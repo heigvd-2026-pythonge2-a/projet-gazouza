@@ -14,7 +14,15 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from app.importers.asc_reader import AscFile, AscFormatError, AscSymbol, AscWire, decode, read_asc
+from app.importers.asc_reader import (
+    AscFile,
+    AscFormatError,
+    AscSymbol,
+    AscText,
+    AscWire,
+    decode,
+    read_asc,
+)
 from app.importers.asc_symbols import (
     GRID,
     PREFIXES,
@@ -35,9 +43,11 @@ from app.models import (
     PinEnd,
     Point,
     Schematic,
+    Text,
     TranAnalysis,
     Wire,
 )
+from app.models.schematic import TextAlign, TextSize
 from app.netlist.connectivity import UnionFind
 from app.netlist.library import get_library
 from app.netlist.values import InvalidValueError, parse_value
@@ -76,10 +86,39 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     junctions, wires = _connect(asc, placed)
 
     result.schematic = Schematic(
-        title=title, components=components, junctions=junctions, wires=wires
+        title=title,
+        components=components,
+        junctions=junctions,
+        wires=wires,
+        texts=[_text(t, n) for n, t in enumerate(asc.texts, 1) if t.content.strip()],
     )
     result.analysis = _analysis(asc, components, result)
     return result
+
+
+# --- Comments -------------------------------------------------------------------------------
+
+# LTspice size index -> Psice size. 2 is LTspice's default (1.5x), the size of a normal text.
+TEXT_SIZES: dict[int, TextSize] = {0: "small", 1: "small", 2: "normal", 3: "large"}
+TEXT_ALIGNS: dict[str, TextAlign] = {"Left": "left", "Right": "right"}  # Center, Top, Bottom
+
+
+def _text(text: AscText, number: int) -> Text:
+    """A comment (";" text) of LTspice, kept as a free text with its size and alignment.
+
+    The position is LTspice's anchor point on the grid: close to where the text was, not exact
+    (LTspice anchors a text by its alignment, Psice by its top-left corner).
+    """
+    vertical = text.alignment.startswith("V")
+    alignment = text.alignment[1:] if vertical else text.alignment
+    return Text(
+        id=f"t{number}",
+        position=Point(x=_grid(text.x), y=_grid(text.y)),
+        content=text.content[:2000],
+        size=TEXT_SIZES.get(text.size, "title"),
+        align=TEXT_ALIGNS.get(alignment, "center"),
+        rotation=90 if vertical else 0,
+    )
 
 
 # --- Components (20b + 20d) -----------------------------------------------------------------

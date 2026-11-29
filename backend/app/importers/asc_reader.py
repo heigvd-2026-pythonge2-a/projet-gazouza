@@ -55,12 +55,24 @@ class AscSymbol:
 
 
 @dataclass
+class AscText:
+    """A comment of the schematic (a TEXT line starting with ";")."""
+
+    x: int
+    y: int
+    alignment: str  # Left, Center, Right, Top, Bottom; a leading "V" = vertical text
+    size: int  # LTspice size index, 2 by default
+    content: str  # without the ";"; LTspice's literal "\n" becomes a real line break
+
+
+@dataclass
 class AscFile:
     wires: list[AscWire] = field(default_factory=list)
     flags: list[AscFlag] = field(default_factory=list)
     iopins: list[AscIopin] = field(default_factory=list)  # direction of the flag at that point
     symbols: list[AscSymbol] = field(default_factory=list)
     directives: list[str] = field(default_factory=list)  # ".tran 5m", without the "!"
+    texts: list[AscText] = field(default_factory=list)  # comments (";"), shown on the schematic
 
 
 def decode(data: bytes) -> str:
@@ -134,4 +146,9 @@ def read_asc(text: str) -> AscFile:
                 for directive in fields[4][1:].split("\\n"):
                     if directive.strip():
                         asc.directives.append(directive.strip())
+            elif len(fields) == 5 and fields[4].startswith(";"):
+                x, y = _ints(fields[0:2], number)
+                size = int(fields[3]) if fields[3].isdigit() else 2
+                content = fields[4][1:].replace("\\n", "\n")
+                asc.texts.append(AscText(x, y, fields[2], size, content))
     return asc

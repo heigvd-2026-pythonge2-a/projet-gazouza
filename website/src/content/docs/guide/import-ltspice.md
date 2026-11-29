@@ -29,6 +29,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 - Les **valeurs**, converties au format de Psice.
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, continu).
 - La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`).
+- Les **commentaires** (textes `;` de LTspice), en textes libres sur le schéma, avec leur
+  taille, leur alignement et leur sens (horizontal ou vertical). Leur position est approchée :
+  déplace-les si besoin.
 
 Les positions sont ramenées sur la grille de Psice, et les noms de nœuds sont rendus sûrs pour
 SPICE.
