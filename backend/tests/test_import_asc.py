@@ -351,9 +351,33 @@ def test_ac_uses_the_source_marked_ac() -> None:
 
 
 @pytest.mark.parametrize(
+    ("sweep", "per_decade"),
+    [
+        ("dec 10 1 1k", 10),
+        ("oct 10 1 1k", 33),  # 10 per octave = 10 x log2(10) = 33.2 per decade
+        ("oct 1 1 1k", 3),
+        ("lin 301 1 1k", 100),  # 301 points over 3 decades: 300 steps = 100 per decade
+        ("lin 2 1 1k", 1),
+    ],
+)
+def test_ac_octave_and_linear_sweeps_become_per_decade(sweep: str, per_decade: int) -> None:
+    text = asc("SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value 0",
+               "SYMATTR Value2 AC 1", f"TEXT 0 0 Left 2 !.ac {sweep}")  # fmt: skip
+    result = import_asc(text)
+    assert result.analysis == AcAnalysis(
+        input_source_id="c1", start_frequency=1, stop_frequency=1000, points_per_decade=per_decade
+    )
+    converted = [w for w in result.warnings if "points par décade" in w]
+    assert converted == ([] if sweep.startswith("dec") else [
+        f"Analyse .ac « {sweep.rsplit(' ', 2)[0]} » : Psice compte les points par décade, elle "
+        f"devient {per_decade} points par décade."
+    ])  # fmt: skip
+
+
+@pytest.mark.parametrize(
     ("directive", "warning"),
     [
-        (".ac oct 10 1 1k", "dec"),  # only per decade
+        (".ac list 1 10 100", "prises en charge"),  # dec, oct and lin only
         (".ac dec 10 1 1k", "AC"),  # no source has an AC amplitude
         (".ac dec ten 1 1k", "pas pu être lue"),
         (".ac dec 10 0 100k", "fréquence"),  # 0 Hz: would crash AcAnalysis (gt=0)

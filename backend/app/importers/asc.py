@@ -10,6 +10,7 @@ Nothing from the file is ever copied into a netlist as is: the result is a norma
 checked by the netlist module like any schematic drawn in the editor.
 """
 
+import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -473,10 +474,22 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
     return found[0] if found else None
 
 
+def _per_decade(sweep: str, points: float, start: float, stop: float) -> int:
+    """LTspice sweep -> points per decade. `oct`: N per octave is N x log2(10) per decade.
+    `lin`: N points in all, spread on a log scale: the same number of points in all."""
+    decades = math.log10(stop / start)
+    if sweep == "oct":
+        return max(1, round(points * math.log2(10)))
+    if sweep == "lin":
+        return max(1, math.ceil((points - 1) / decades))
+    return max(1, round(points))
+
+
 def _ac(args: list[str], result: AscImport) -> Analysis | None:
-    if len(args) != 4 or args[0].lower() != "dec":
+    sweep = args[0].lower() if args else ""
+    if len(args) != 4 or sweep not in ("dec", "oct", "lin"):
         result.warnings.append(
-            "Seule l'analyse .ac « dec » (points par décade) est prise en charge."
+            "Seules les analyses .ac « dec », « oct » et « lin » sont prises en charge."
         )
         return None
     values = _numbers(args[1:])
@@ -484,10 +497,15 @@ def _ac(args: list[str], result: AscImport) -> Analysis | None:
         return None
     if values[0] < 1 or values[1] <= 0 or values[2] <= values[1]:
         result.warnings.append(
-            "Analyse .ac : il faut au moins 1 point par décade et 0 < fréquence de départ "
-            "< fréquence de fin."
+            "Analyse .ac : il faut au moins 1 point et 0 < fréquence de départ < fréquence de fin."
         )
         return None
+    per_decade = _per_decade(sweep, values[0], values[1], values[2])
+    if sweep != "dec":
+        result.warnings.append(
+            f"Analyse .ac « {sweep} {args[1]} » : Psice compte les points par décade, elle "
+            f"devient {per_decade} points par décade."
+        )
     if not result.ac_sources:
         result.warnings.append("Analyse .ac : aucune source n'a d'amplitude « AC ».")
         return None
@@ -500,7 +518,7 @@ def _ac(args: list[str], result: AscImport) -> Analysis | None:
         )
     return AcAnalysis(
         input_source_id=result.ac_sources[0],
-        points_per_decade=max(1, round(values[0])),
+        points_per_decade=per_decade,
         start_frequency=values[1],
         stop_frequency=values[2],
     )

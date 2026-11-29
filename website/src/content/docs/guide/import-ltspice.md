@@ -28,7 +28,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   bidirectionnelle. Elle ne change que le dessin du drapeau.
 - Les **valeurs**, converties au format de Psice.
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, continu).
-- La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`).
+- La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`). Un balayage `.ac` par
+  octave (`oct`) ou linéaire (`lin`) devient un nombre de points par décade, avec un
+  avertissement.
 
 Les positions sont ramenées sur la grille de Psice, et les noms de nœuds sont rendus sûrs pour
 SPICE.
