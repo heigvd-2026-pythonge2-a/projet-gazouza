@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from app.main import app
 from app.models import DiagnosticCode
 from app.netlist.library import ComponentType, get_library
 
@@ -41,3 +42,10 @@ def test_the_site_names_no_unknown_code() -> None:
 @pytest.mark.parametrize("component", get_library().values(), ids=lambda c: c.type)
 def test_every_component_is_in_the_components_guide(component: ComponentType) -> None:
     assert component.label in read(GUIDE / "composants.md")
+
+
+@pytest.mark.parametrize("path", app.openapi()["paths"])
+def test_every_route_is_in_the_api_page(path: str) -> None:
+    assert f"`{path}`" in read(
+        ROOT / "website" / "src" / "content" / "docs" / "developpeurs" / "api.md"
+    )
