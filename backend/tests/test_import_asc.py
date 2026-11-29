@@ -161,6 +161,7 @@ def test_symbol_key_ignores_the_folder_and_the_case() -> None:
         ("ind2", "inductor", [(16, 16), (16, 96)], "10m", "inductance", "10m"),
         ("schottky", "diode", [(16, 0), (16, 64)], "1N5817", "model", "D_SIGNAL"),
         ("Misc\\battery", "voltage_source", [(0, 16), (0, 96)], "9", "dc", "9"),
+        ("res2", "resistor", [(16, 0), (16, 64)], "4.7k", "resistance", "4.7k"),
     ],
 )
 def test_symbol_variants_are_imported(
@@ -598,6 +599,7 @@ def test_transistors_are_imported_with_the_generic_models() -> None:
         "SYMBOL pnp 200 0 R0", "SYMATTR InstName Q2", "SYMATTR Value Q_PNP_GP",
         "SYMBOL nmos 400 0 R0", "SYMATTR InstName M1", "SYMATTR Value BSS123",
         "SYMBOL npn2 600 0 R0", "SYMATTR InstName T1",
+        "SYMBOL npn3 800 0 R0", "SYMATTR InstName Q3",
     ]  # fmt: skip
     result = import_asc(asc(*lines))
     parts = [(c.type, c.name, c.params["model"]) for c in result.schematic.components]
@@ -606,6 +608,7 @@ def test_transistors_are_imported_with_the_generic_models() -> None:
         ("pnp", "Q2", "Q_PNP_GP"),
         ("nmos", "M1", "M_NMOS_GP"),
         ("npn", "QT1", "Q_NPN_GP"),
+        ("npn", "Q3", "Q_NPN_GP"),
     ]
     assert result.errors == []
     assert "Q1 : le modèle LTspice « 2N3904 » est remplacé" in result.warnings[0]

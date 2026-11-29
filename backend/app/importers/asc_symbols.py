@@ -55,6 +55,8 @@ SYMBOLS: dict[str, SymbolDef] = {
     "ind2": SymbolDef("inductor", (("1", 16, 16), ("2", 16, 96)), "inductance"),
     "schottky": SymbolDef("diode", _DIODE_PINS, "model"),
     "battery": SymbolDef("voltage_source", (("+", 0, 16), ("-", 0, 96))),  # Misc\battery
+    "res2": SymbolDef("resistor", (("1", 16, 0), ("2", 16, 64)), "resistance"),  # shorter
+    "npn3": SymbolDef("npn", _BJT_PINS, "model"),
 }
 
 # Real op-amps of the LTspice library (OpAmps\LT1055, OpAmps\opamp2...) share one outline.
