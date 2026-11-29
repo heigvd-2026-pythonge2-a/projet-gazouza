@@ -12,7 +12,6 @@ checked by the netlist module like any schematic drawn in the editor.
 
 import re
 from collections import defaultdict
-from collections.abc import Hashable
 from dataclasses import dataclass, field
 
 from app.importers.asc_reader import AscFile, AscFormatError, AscSymbol, AscWire, decode, read_asc
@@ -197,7 +196,7 @@ def _merge_labels(schematic: Schematic, result: AscImport) -> None:
     `LTspice.exe -netlist`): Psice keeps the first label of the file."""
     groups = UnionFind()
 
-    def key(end: object) -> Hashable:
+    def key(end: object) -> tuple[object, ...]:
         if isinstance(end, PinEnd):
             return ("pin", end.comp, end.pin)
         if isinstance(end, JunctionEnd):
@@ -212,7 +211,7 @@ def _merge_labels(schematic: Schematic, result: AscImport) -> None:
             groups.union(("pin", component.id, "1"), "ground")
         elif component.type == "label":
             groups.union(("pin", component.id, "1"), ("net", component.params["net"].lower()))
-    nodes: dict[Hashable, list[Component]] = defaultdict(list)
+    nodes: dict[object, list[Component]] = defaultdict(list)
     for label in labels:
         nodes[groups.find(("pin", label.id, "1"))].append(label)
     for root, members in nodes.items():
