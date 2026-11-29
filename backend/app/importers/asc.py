@@ -89,15 +89,14 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
 
 def _apply_params(asc: AscFile, result: AscImport) -> None:
     """Write the number of each `{R}` of the values and analyses, from the `.param` of the
-    file (".tran 0 {T*10}" -> ".tran 0 0.01")."""
+    file (".tran 0 {T*10}" -> ".tran 0 0.01"). A constant like `{1300+160}` needs no `.param`:
+    it is computed too."""
     params, unresolved = read_params(asc.directives)
     for item in unresolved:
         result.warnings.append(
             f"Le paramètre « {item} » n'a pas pu être calculé : les valeurs qui l'utilisent "
             "restent à corriger."
         )
-    if not params:
-        return
     for symbol in asc.symbols:
         for key in ("Value", "Value2"):
             if key in symbol.attributes:
@@ -106,6 +105,8 @@ def _apply_params(asc: AscFile, result: AscImport) -> None:
         d if d.split()[0].lower() in (".param", ".params") else substitute(d, params)
         for d in asc.directives
     ]
+    if not params:
+        return
     values = ", ".join(f"{name} = {number_text(value)}" for name, value in params.items())
     result.warnings.append(
         f"Psice n'a pas de .param : les paramètres ({values}) sont remplacés par leur valeur "

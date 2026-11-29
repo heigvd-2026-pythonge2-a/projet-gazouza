@@ -113,6 +113,15 @@ def test_file_without_param_is_unchanged() -> None:
     assert not any(".param" in w for w in result.warnings)
 
 
+def test_constant_expression_needs_no_param() -> None:
+    # "{5.1Meg+120K}" (seen in the LTspice examples) is a number written as a sum.
+    lines = ["SYMBOL res 0 0 R0", "SYMATTR InstName R1", "SYMATTR Value {5.1Meg+120K}",
+             "SYMBOL voltage 200 0 R0", "SYMATTR InstName V1", "SYMATTR Value {3.3/2}"]  # fmt: skip
+    resistor, source = import_asc(asc(*lines)).schematic.components
+    assert resistor.params["resistance"] == "5220000"
+    assert source.params["dc"] == "1.65"
+
+
 def test_deep_nesting_stays_within_the_recursion_limit() -> None:
     # The 200-character limit bounds the depth: no RecursionError, whatever the file says.
     assert evaluate("(" * 99 + "1" + ")" * 99, PARAMS) == 1
