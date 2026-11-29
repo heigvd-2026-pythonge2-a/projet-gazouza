@@ -108,7 +108,7 @@ def _apply_params(asc: AscFile, result: AscImport) -> None:
     )
 
 
-# --- Components (20b + 20d)-----------------------------------------------------------------
+# --- Components (20b + 20d) -----------------------------------------------------------------
 
 
 def _grid(value: float) -> int:
