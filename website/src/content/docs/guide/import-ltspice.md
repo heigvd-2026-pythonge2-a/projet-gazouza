@@ -48,6 +48,9 @@ d'être ignoré en silence. Par exemple :
   rouge sinon) ;
 - le modèle LTspice d'un transistor (`2N3904`, `BSS123`…) ou d'un ampli-op réel (`LT1055`…) :
   il est remplacé par le modèle générique de Psice ;
+- un ampli-op réel dont le symbole LTspice a son propre brochage (`LT1195`, `LT1784`…) : ses
+  broches ne tombent pas sur les fils, l'avertissement les nomme pour que tu refasses les
+  liaisons ;
 - un symbole que Psice ne connaît pas (MOSFET canal P, interrupteur commandé `sw`…) : il est
   laissé de côté.
 

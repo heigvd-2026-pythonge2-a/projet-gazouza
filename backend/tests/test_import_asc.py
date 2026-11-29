@@ -590,6 +590,38 @@ def test_renamed_component_stays_unique() -> None:
     assert names == ["RXU1", "XU1_2", "XU1", "XU1_3"]  # never the name of another one
 
 
+def test_real_opamp_with_another_pinout_is_explained() -> None:
+    # LT1195 has its own outline: In+ at (-32, 16), In- at (-32, -16), OUT at (32, 0)... Its
+    # wires end beside the pins of the common outline, which then touch nothing.
+    lines = [r"SYMBOL OpAmps\LT1195 0 0 R0", "SYMATTR InstName U1",
+             "FLAG -32 16 in", "FLAG -32 -16 fb", "FLAG 32 0 out"]  # fmt: skip
+    result = import_asc(asc(*lines))
+    (warning,) = [w for w in result.warnings if "brochage" in w]
+    assert warning.startswith("XU1 : les broches +, -, out, V+, V- ne sont reliées à rien.")
+    assert r"« OpAmps\LT1195 »" in warning
+
+
+def test_real_opamp_with_one_pin_beside_its_wire() -> None:
+    # LT1207: V- at (-16, 96) instead of (0, 96); only that pin is left alone.
+    pins = [(-32, 80), (-32, 48), (32, 64), (0, 32)]
+    lines = [r"SYMBOL OpAmps\LT1207 0 0 R0", "SYMATTR InstName U1"]
+    lines += [f"FLAG {x} {y} n{i}" for i, (x, y) in enumerate(pins)] + ["FLAG -16 96 vee"]
+    (warning,) = [w for w in import_asc(asc(*lines)).warnings if "brochage" in w]
+    assert warning.startswith("XU1 : la broche V- n'est reliée à rien.")
+
+
+def test_real_opamp_wired_on_every_pin_has_no_pinout_warning() -> None:
+    lines = [r"SYMBOL OpAmps\LT1055 0 0 R0", "SYMATTR InstName U1"]
+    lines += [f"FLAG {x} {y} n{i}" for i, (x, y) in enumerate([(-32, 80), (-32, 48), (32, 64),
+                                                               (0, 32), (0, 96)])]  # fmt: skip
+    assert not any("brochage" in w for w in import_asc(asc(*lines)).warnings)
+
+
+def test_real_ltspice_files_have_no_pinout_warning() -> None:
+    result = import_asc((LTSPICE_DIR / "simu_indicielle_LT1055.asc").read_bytes())
+    assert not any("brochage" in w for w in result.warnings)
+
+
 # --- Transistors and LED colours ---------------------------------------------------------------
 
 
