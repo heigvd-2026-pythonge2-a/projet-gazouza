@@ -649,3 +649,31 @@ def test_imported_common_emitter_simulates() -> None:
     voltages = {t.net: t.values[0] for t in simulation.traces if t.kind == "voltage"}
     assert voltages["b"] == pytest.approx(0.7, abs=0.15)  # base-emitter junction
     assert 1 < voltages["c"] < 11.5  # the transistor conducts, not saturated
+
+
+@pytest.mark.parametrize(
+    ("symbol", "psice_type", "pins", "value", "param", "expected"),
+    [
+        ("polcap", "capacitor", [(16, 0), (16, 64)], "100µ", "capacitance", "100u"),
+        ("ind2", "inductor", [(16, 16), (16, 96)], "10m", "inductance", "10m"),
+        ("schottky", "diode", [(16, 0), (16, 64)], "1N5817", "model", "D_SIGNAL"),
+        ("Misc\\battery", "voltage_source", [(0, 16), (0, 96)], "9", "dc", "9"),
+    ],
+)
+def test_symbol_variants_are_imported(
+    symbol: str,
+    psice_type: str,
+    pins: list[tuple[int, int]],
+    value: str,
+    param: str,
+    expected: str,
+) -> None:
+    (a, b) = pins
+    result = import_asc(asc(f"SYMBOL {symbol} 0 0 R0", "SYMATTR InstName X1",
+                            f"SYMATTR Value {value}", f"FLAG {a[0]} {a[1]} in",
+                            f"FLAG {b[0]} {b[1]} out"))  # fmt: skip
+    component = result.schematic.components[0]
+    assert component.type == psice_type
+    assert component.params[param] == expected
+    assert len(result.schematic.wires) == 2  # both pins touch their flag
+    assert not any("pas pris en charge" in m for m in result.warnings + result.errors)
