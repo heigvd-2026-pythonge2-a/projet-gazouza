@@ -200,6 +200,26 @@ Du texte **purement décoratif** posé sur le schéma (titre, note, « entrée �
 que tapé, retours à la ligne compris, 2000 caractères au plus. La netlist **ignore** la liste
 `texts` : aucun nœud, aucune ligne SPICE, aucun diagnostic, quel que soit le contenu.
 
+Mise en forme (#376), tous les champs sont facultatifs et ont une valeur par défaut :
+
+| Champ | Valeurs | Par défaut |
+|---|---|---|
+| `size` | `"small"`, `"normal"`, `"large"`, `"title"` | `"normal"` |
+| `bold`, `italic` | `true` / `false` | `false` |
+| `align` | `"left"`, `"center"`, `"right"` (alignement des lignes entre elles) | `"left"` |
+| `color` | `"default"`, `"red"`, `"blue"`, `"green"`, `"gray"` | `"default"` |
+| `frame` | `true` : une bordure autour du texte, sans fond | `false` |
+| `rotation` | `0` ou `90` (degrés, sens antihoraire) | `0` |
+
+La couleur est un **nom** de la palette, pas un code hexadécimal : l'éditeur choisit la nuance
+selon le thème clair ou sombre. Avec `rotation: 90`, le texte tourne autour de `position`.
+`version` reste `2` : un ancien fichier s'ouvre tel quel, et une ancienne version de Psice qui
+ouvre un fichier récent ignore ces clés (elle perd seulement la mise en forme).
+
+```json
+{ "id": "t2", "position": { "x": 0, "y": -8 }, "content": "Filtre RC", "size": "title", "bold": true, "frame": true }
+```
+
 ## 5. Bibliothèque
 
 Un fichier JSON par type, par exemple `library/resistor.json`. Elle est servie à l'éditeur par

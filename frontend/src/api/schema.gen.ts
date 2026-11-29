@@ -587,6 +587,9 @@ export interface components {
     /**
      * Text
      * @description Free text on the schematic (title, note...). Decorative only: the netlist ignores it.
+     *
+     *     Every style field has a default: a file without them (or written before #376) opens with
+     *     plain text, and an older version reading a newer file just drops the style.
      */
     Text: {
       /**
@@ -594,13 +597,56 @@ export interface components {
        * @description Stable unique id (e.g. 't1').
        */
       id: string;
-      /** @description Top-left corner of the text. */
+      /** @description Top-left corner of the text before the rotation, which turns around it. */
       position: components["schemas"]["Point"];
       /**
        * Content
        * @description Text as typed, line breaks included.
        */
       content: string;
+      /**
+       * Size
+       * @description Font size, chosen by the editor.
+       * @default normal
+       * @enum {string}
+       */
+      size: "small" | "normal" | "large" | "title";
+      /**
+       * Bold
+       * @default false
+       */
+      bold: boolean;
+      /**
+       * Italic
+       * @default false
+       */
+      italic: boolean;
+      /**
+       * Align
+       * @description Alignment of the lines in the block.
+       * @default left
+       * @enum {string}
+       */
+      align: "left" | "center" | "right";
+      /**
+       * Color
+       * @default default
+       * @enum {string}
+       */
+      color: "default" | "red" | "blue" | "green" | "gray";
+      /**
+       * Frame
+       * @description Border around the text (no background).
+       * @default false
+       */
+      frame: boolean;
+      /**
+       * Rotation
+       * @description Degrees, counter-clockwise.
+       * @default 0
+       * @enum {integer}
+       */
+      rotation: 0 | 90;
     };
     /**
      * TextOffset
