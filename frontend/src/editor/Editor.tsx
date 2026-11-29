@@ -11,10 +11,12 @@ import {
   docBounds,
   freshSimulation,
   getDef,
+  isSwitch,
   layoutCaptions,
   mainParam,
   moveItems,
   moveWirePart,
+  autoLabelDirections,
   nodeIndex,
   currentArrows,
   operatingPointLabels,
@@ -23,6 +25,7 @@ import {
   pinPosition,
   rectFrom,
   samePoint,
+  simulatedDoc,
   unconnectedPins,
   PALETTES,
   useEditorStore,
@@ -42,21 +45,22 @@ import {
 import { AnimationControls } from "./AnimationControls";
 import { CloseDialog } from "./CloseDialog";
 import { ComponentSymbol } from "./ComponentSymbol";
-import { ContextMenu, type MenuItem } from "./ContextMenu";
+import { ContextMenu } from "./ContextMenu";
+import { componentMenu } from "./componentMenu";
 import { DiagnosticHalos } from "./DiagnosticHalos";
 import { EmptyCanvasHint } from "./EmptyCanvasHint";
 import { ErrorBubbles } from "./ErrorBubbles";
 import { Grid, type Viewport } from "./Grid";
 import { fitViewport, showViewport } from "./fitView";
 import { FreeText } from "./FreeText";
-import { newFile, openFile, saveFile, saveFileAs } from "./fileActions";
 import { useFileDrop } from "./fileDrop";
+import { useKeyboardShortcuts } from "./keyboard";
 import { CurrentLayer } from "./CurrentLayer";
 import { LedGlow } from "./LedGlow";
 import { focusInspector } from "./inspectorFocus";
 import { ComponentHighlight, NodeHighlight } from "./NodeHighlight";
 import { DRAG_TYPE } from "./Palette";
-import { entryForKey } from "./paletteLayout";
+import { resimulateOperatingPoint } from "./simulationActions";
 import { CanvasColorsContext, COLORS, GRID, MAX_SCALE, MIN_SCALE, UI } from "./theme";
 import { useUnsavedChangesGuard } from "./unsavedGuard";
 import { ValuePopover } from "./ValuePopover";
@@ -70,6 +74,12 @@ const BUTTON_ZOOM_STEP = 1.25;
 /** Radius of the ring drawn around a pin connected to nothing, in grid units. */
 const UNCONNECTED_RADIUS = 0.4;
 const NO_PINS: ReadonlySet<string> = new Set();
+/** Cursor of the probe tool (#105): a probe whose tip, bottom left, is the hot spot. */
+const PROBE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
+    '<path d="M14 3l7 7-7.5 7.5-7-7z" fill="#f59e0b" stroke="#1f2937" stroke-width="1.5"/>' +
+    '<path d="M9.5 14.5L1.5 22.5" stroke="#1f2937" stroke-width="2"/></svg>',
+)}") 1 23, crosshair`;
 /** A right press that moves more than this (screen pixels) pans the view instead of clicking. */
 const DRAG_THRESHOLD = 4;
 /** A left press in the void that moves more than this (screen pixels) draws a selection box. */
@@ -77,14 +87,6 @@ const BAND_THRESHOLD = 3;
 /** Exported image: pixels per drawing pixel at zoom 1, and white margin around the circuit. */
 const EXPORT_PIXEL_RATIO = 2;
 const EXPORT_MARGIN = 20;
-
-/** Grid step of each arrow key, to move the selection. */
-const ARROWS: Record<string, GridPoint> = {
-  ArrowLeft: { x: -1, y: 0 },
-  ArrowRight: { x: 1, y: 0 },
-  ArrowUp: { x: 0, y: -1 },
-  ArrowDown: { x: 0, y: 1 },
-};
 
 /** Middle or right button held on the canvas. */
 interface Press {
@@ -100,7 +102,6 @@ interface Press {
   componentId: string | null;
 }
 
-/** Actions of the menu opened by a right click on a component; they apply to the selection. */
 /** Width of the box of a value written on the schematic, and its font size, in pixels. */
 const VALUE_WIDTH = 90;
 const VALUE_FONT_SIZE = 11;
@@ -148,40 +149,6 @@ function ValueText({ label: l, color }: { label: OperatingPointLabel; color: str
   );
 }
 
-function componentMenu(selectionSize: number): MenuItem[] {
-  const s = () => useEditorStore.getState();
-  return [
-    { label: "Tourner", shortcut: "R", keys: ["r", "R"], onSelect: () => s().rotate() },
-    { label: "Miroir", shortcut: "M", keys: ["m", "M"], onSelect: () => s().mirror() },
-    {
-      label: "Replacer les textes automatiquement",
-      shortcut: "O",
-      keys: ["o", "O"],
-      onSelect: () => s().resetCaptions(),
-    },
-    {
-      label: "Dupliquer",
-      shortcut: "Ctrl+D",
-      keys: ["d", "D"],
-      onSelect: () => s().duplicate(),
-    },
-    { label: "Copier", shortcut: "Ctrl+C", keys: ["c", "C"], onSelect: () => s().copy() },
-    {
-      label: "Supprimer",
-      shortcut: "Suppr",
-      keys: ["Delete", "Backspace"],
-      onSelect: () => s().deleteSelection(),
-    },
-    {
-      label: "Propriétés…",
-      // The properties panel only shows the fields of a single component.
-      disabled: selectionSize !== 1,
-      // After the menu has closed and given the focus back to where it was.
-      onSelect: () => setTimeout(() => focusInspector()),
-    },
-  ];
-}
-
 /** Tracks the size of an element, so the Konva stage can fill its container. */
 function useElementSize<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -196,85 +163,6 @@ function useElementSize<T extends HTMLElement>() {
     return () => observer.disconnect();
   }, []);
   return [ref, size] as const;
-}
-
-function useKeyboardShortcuts() {
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable]")) return;
-      const s = useEditorStore.getState();
-      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-        // In a text field the browser's own undo, copy... apply instead (returned above).
-        const key = e.key.toLowerCase();
-        if (key === "z" && !e.shiftKey) s.undo();
-        else if (key === "y" || (key === "z" && e.shiftKey)) s.redo();
-        else if (key === "a") s.selectAll();
-        else if (key === "c") s.copy();
-        else if (key === "v") s.paste();
-        else if (key === "d")
-          s.duplicate(); // also keeps the browser from adding a bookmark
-        else if (key === "n") newFile();
-        else if (key === "o") openFile();
-        else if (key === "s" && e.shiftKey) saveFileAs();
-        else if (key === "s") saveFile();
-        else return;
-        e.preventDefault();
-        return;
-      }
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      const arrow = ARROWS[e.key];
-      if (arrow) {
-        if (s.tool.kind !== "select" || s.selection.length === 0) return;
-        // Holding the key down repeats it: one undo step for the whole move.
-        s.moveSelection(arrow, { merge: true });
-        e.preventDefault();
-        return;
-      }
-      // 1 to 9: the palette tool with that number.
-      const entry = entryForKey(e.key);
-      if (entry) {
-        if (entry.kind === "wire") s.startWiring();
-        else s.startPlacing(entry.def.type);
-        e.preventDefault();
-        return;
-      }
-      switch (e.key) {
-        case "r":
-        case "R":
-          s.rotate();
-          break;
-        case "m":
-        case "M":
-          s.mirror();
-          break;
-        case "o":
-        case "O":
-          s.resetCaptions();
-          break;
-        case "w":
-        case "W":
-          s.startWiring();
-          break;
-        case "t":
-        case "T":
-          s.startText();
-          break;
-        case "Delete":
-        case "Backspace":
-          s.deleteSelection();
-          break;
-        case "Escape":
-          s.cancel();
-          break;
-        default:
-          return;
-      }
-      e.preventDefault();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
 }
 
 /** Schematic canvas: zoomable, pannable; accepts components dragged from the palette. */
@@ -306,6 +194,11 @@ export function SchematicCanvas() {
   /** Component under the right press being handled (set by the component, read by the stage). */
   const rightPressed = useRef<string | null>(null);
   /**
+   * Switch or push button pressed with the left button (#43), and whether it has been dragged
+   * since: a press released where it started toggles the switch, a drag only moves it.
+   */
+  const switchPress = useRef<{ id: string; moved: boolean } | null>(null);
+  /**
    * Items being dragged and how far (grid units): shown moved before the store changes. With
    * Ctrl (`detach`), the wires stay where they are.
    */
@@ -335,6 +228,10 @@ export function SchematicCanvas() {
   const pasteAt = useEditorStore((s) => s.pasteAt);
   const select = useEditorStore((s) => s.select);
   const toggleSelected = useEditorStore((s) => s.toggleSelected);
+  const toggleSwitch = useEditorStore((s) => s.toggleSwitch);
+  const probeAt = useEditorStore((s) => s.probeAt);
+  const pressButton = useEditorStore((s) => s.pressButton);
+  const pressedButton = useEditorStore((s) => s.pressedButton);
   const moveSelection = useEditorStore((s) => s.moveSelection);
   const moveCaption = useEditorStore((s) => s.moveCaption);
   const draft = useEditorStore((s) => s.draft);
@@ -446,9 +343,27 @@ export function SchematicCanvas() {
     if (wirePart) wireIds.add(wirePart.wire);
     for (const wire of wireIds) add(index({ wire }), true);
     if (hovered) add(index(hovered), false);
+    // A hovered label lights its node, with the other labels of the same name (#295).
+    const hoveredLabel = storeDoc.components.find(
+      (c) => c.id === hoveredComponent && c.type === "label",
+    );
+    if (hoveredLabel) add(index({ comp: hoveredLabel.id, pin: "1" }), false);
     if (reportHighlight && !("component" in reportHighlight)) add(index(reportHighlight), true);
     return out;
-  }, [exporting, doc, storeDoc, tool.kind, selection, wirePart, hovered, reportHighlight]);
+  }, [
+    exporting,
+    doc,
+    storeDoc,
+    tool.kind,
+    selection,
+    wirePart,
+    hovered,
+    hoveredComponent,
+    reportHighlight,
+  ]);
+
+  /** Directions of the labels on "Automatique", from the circuit as drawn (#295). */
+  const labelDirections = useMemo(() => autoLabelDirections(doc), [doc]);
 
   /** The component of a hovered line of the results panel (#292), glowing on the schematic. */
   const highlightedComponent =
@@ -814,6 +729,8 @@ export function SchematicCanvas() {
       placeText(p);
       // The new text is selected: type its content in the properties panel.
       focusInspector();
+    } else if (tool.kind === "probe") {
+      // Wires and components handle their own click (`probeAt`); the empty canvas does nothing.
     } else if (e.target === e.target.getStage()) {
       startBand(e.evt);
     }
@@ -852,6 +769,42 @@ export function SchematicCanvas() {
     if (tool.kind !== "select") return;
     if (e.evt.shiftKey) toggleSelected(id);
     else if (!selection.includes(id)) select([id]);
+  };
+
+  /**
+   * Left press on a switch or a push button (#43), with the select tool and without Shift: it is
+   * not selected (a click works it). A push button closes at once, until the button is released;
+   * a switch toggles on release, unless it was dragged meanwhile.
+   */
+  const pressSwitch = (c: PlacedComponent) => {
+    switchPress.current = { id: c.id, moved: false };
+    if (c.type === "push_button") {
+      pressButton(c.id);
+      resimulateOperatingPoint();
+    }
+    window.addEventListener(
+      "mouseup",
+      () => {
+        const press = switchPress.current;
+        switchPress.current = null;
+        if (!press || press.moved) return;
+        if (c.type === "push_button") pressButton(null);
+        else toggleSwitch(c.id);
+        resimulateOperatingPoint();
+      },
+      { once: true },
+    );
+  };
+
+  /** A pressed switch or push button that moves is dragged, not worked: it opens again. */
+  const switchDragged = (c: PlacedComponent, delta: GridPoint) => {
+    const press = switchPress.current;
+    if (!press || press.id !== c.id || press.moved || (delta.x === 0 && delta.y === 0)) return;
+    press.moved = true;
+    if (c.type === "push_button") {
+      pressButton(null);
+      resimulateOperatingPoint();
+    }
   };
 
   const onDragOver = (e: DragEvent<HTMLDivElement>) => {
@@ -910,7 +863,9 @@ export function SchematicCanvas() {
             ? "default"
             : tool.kind === "text"
               ? "text"
-              : "crosshair",
+              : tool.kind === "probe"
+                ? PROBE_CURSOR
+                : "crosshair",
       }}
       onContextMenu={(e) => e.preventDefault()}
       onDragOver={onDragOver}
@@ -957,7 +912,13 @@ export function SchematicCanvas() {
               selection={shownSelection}
               part={tool.kind === "select" && !exporting ? wirePart : null}
               segments={tool.kind === "select" && !exporting ? segments : []}
-              onSelect={tool.kind === "select" ? selectItem : undefined}
+              onSelect={
+                tool.kind === "select"
+                  ? selectItem
+                  : tool.kind === "probe"
+                    ? (id) => probeAt({ wire: id })
+                    : undefined
+              }
               onWirePress={tool.kind === "select" ? startWirePartPress : undefined}
               onWireDoubleClick={tool.kind === "select" ? (id) => select([id]) : undefined}
               onWireHover={(id) => setHovered(id === null ? null : { wire: id })}
@@ -965,7 +926,13 @@ export function SchematicCanvas() {
             {doc.components.map((c) => (
               <ComponentSymbol
                 key={c.id}
-                component={c}
+                // A push button held down is drawn closed (#43).
+                component={
+                  pressedButton === c.id
+                    ? (simulatedDoc(doc, c.id).components.find((x) => x.id === c.id) ?? c)
+                    : c
+                }
+                autoDirection={labelDirections.get(c.id)}
                 selected={shownSelection.includes(c.id)}
                 markedPins={freePinsByComp.get(c.id) ?? NO_PINS}
                 captions={captions.get(c.id)}
@@ -975,13 +942,21 @@ export function SchematicCanvas() {
                   moveCaption(c.id, kind, centre);
                 }}
                 draggable={tool.kind === "select"}
-                onSelect={(e) => selectItem(c.id, e)}
+                onSelect={(e) =>
+                  tool.kind === "probe"
+                    ? probeAt({ component: c.id })
+                    : tool.kind === "select" && isSwitch(c.type) && !e.evt.shiftKey
+                      ? pressSwitch(c)
+                      : selectItem(c.id, e)
+                }
                 onContextPress={() => {
                   rightPressed.current = c.id;
                 }}
-                onDrag={(position, detach) =>
-                  dragTo(c, deltaFrom(storeComponent(c), position), detach)
-                }
+                onDrag={(position, detach) => {
+                  const delta = deltaFrom(storeComponent(c), position);
+                  switchDragged(c, delta);
+                  dragTo(c, delta, detach);
+                }}
                 onMove={(position, detach) =>
                   dropAt(c, deltaFrom(storeComponent(c), position), detach)
                 }

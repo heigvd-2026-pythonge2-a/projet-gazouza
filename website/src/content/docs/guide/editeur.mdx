@@ -48,6 +48,10 @@ chose et revient si tu effaces tout. Elle ne gêne rien : tu peux cliquer ou dé
   diode Zener, « resist » trouve la résistance (majuscules et accents ne comptent pas). Le
   désignateur (`R`, `C`, `Q`…) et la catégorie marchent aussi. <kbd>Entrée</kbd> choisit le
   premier composant trouvé, prêt à poser ; <kbd>Échap</kbd> efface la recherche.
+- Un clic sur le titre d'une catégorie (Passifs, Sources…) la **replie** ou la déplie ; Psice
+  s'en souvient au prochain lancement. Une recherche montre ses résultats même dans une catégorie
+  repliée, et les touches <kbd>1</kbd> à <kbd>9</kbd> gardent leurs outils.
+- Élargis le panneau des composants pour voir **plus de colonnes** de tuiles.
 - <kbd>Échap</kbd> ou un clic droit arrête de poser.
 - Chaque composant reçoit un nom unique (`R1`, `R2`, `C1`…) et ses **valeurs par défaut** :
   il est simulable tout de suite.
@@ -121,17 +125,33 @@ Un texte se sélectionne, se déplace, se copie et se supprime comme un composan
 dessus pour modifier son contenu. Il est enregistré avec le schéma, mais il est **purement
 décoratif** : la simulation l'ignore complètement.
 
+## Sonder une tension ou un courant
+
+Après une simulation, appuie sur <kbd>P</kbd> ou clique sur le bouton **Sonder** de la barre
+d'outils : le curseur prend la forme d'une sonde. Clique ensuite :
+
+- sur un **fil** pour la tension de son nœud par rapport à la masse ;
+- sur un **composant** pour le courant qui le traverse.
+
+Un nouveau clic sur le même nœud (n'importe lequel de ses fils) ou le même composant retire la
+sonde. <kbd>Échap</kbd> revient à l'outil de sélection, sans retirer les sondes posées. Si le
+clic ne donne rien, la barre d'état dit pourquoi : pas encore de simulation, la masse (toujours
+0 V), ou un fil dessiné après la dernière simulation (relance-la). Voir aussi
+[Courbes et sondes](/projet-gazouza/guide/courbes-et-sondes/).
+
 ## Sélectionner et modifier
 
 | Geste | Effet |
 |---|---|
 | Clic | Sélectionner un composant, un fil ou un texte |
+| Clic sur un interrupteur | L'ouvrir ou le fermer (bouton-poussoir : fermé tant que le clic est appuyé) |
 | <kbd>Maj</kbd> + clic | Ajouter ou retirer de la sélection |
 | Glisser dans le vide | Sélection par zone : ce qui est entièrement dedans, y compris les **tronçons** d'un fil qui dépasse (à supprimer avec <kbd>Suppr</kbd>) |
 | <kbd>Maj</kbd> + glisser dans le vide | Zone verte en pointillés : ajoute ce qui **touche** la zone, retire ce qui était déjà sélectionné |
 | Clic sur un fil | Sélectionner un coude ou un tronçon, à glisser pour le déplacer (un tronçon glisse aussi dans sa longueur : ses voisins le suivent) |
 | Double-clic sur un fil | Sélectionner le fil entier |
 | <kbd>R</kbd> / <kbd>M</kbd> | Tourner de 90° / retourner en miroir |
+| <kbd>Maj+R</kbd> | Tourner de 45° (composants à deux broches : pont de Graetz…) |
 | Flèches | Déplacer la sélection d'un pas de grille |
 | <kbd>Ctrl</kbd> + glisser | Déplacer sans que les fils suivent |
 | <kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd> | Copier / coller (avec de nouveaux noms) : la copie suit la souris, <kbd>R</kbd> / <kbd>M</kbd> la tournent / la retournent, un clic la pose |
@@ -139,6 +159,15 @@ décoratif** : la simulation l'ignore complètement.
 | <kbd>Suppr</kbd> | Supprimer |
 | <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> | Annuler / rétablir |
 | Clic droit sur un composant | Menu des actions (tourner, propriétés, supprimer…) |
+
+### Composants en diagonale
+
+Pour dessiner un schéma comme dans le cours, par exemple un **pont de Graetz** avec ses quatre
+diodes en losange, <kbd>Maj+R</kbd> tourne les composants à deux broches (résistance, diode,
+condensateur, source…) de **45°** à chaque appui. En diagonale, les broches restent sur la grille
+pour que les fils s'y accrochent : le corps du symbole ne change pas, ce sont ses pattes qui
+s'allongent un peu. Les fils, eux, restent horizontaux et verticaux. <kbd>R</kbd> continue
+ensuite par quarts de tour, et l'orientation est gardée dans le fichier enregistré.
 
 ### Ranger le nom et la valeur d'un composant
 
@@ -206,9 +235,10 @@ Les schémas sont enregistrés dans des fichiers **`.psice.json`** : du JSON lis
 
 Pour ouvrir un schéma plus vite qu'avec **Ouvrir** (<kbd>Ctrl+O</kbd>), fais glisser son fichier
 `.psice.json` depuis l'Explorateur Windows et dépose-le sur le schéma : un cadre « Déposer pour
-ouvrir le schéma » montre où le lâcher. Comme avec **Ouvrir**, Psice te demande d'abord
-confirmation si tu as des modifications non enregistrées. Un autre type de fichier est refusé avec un message (l'import des schémas
-LTspice `.asc` depuis l'éditeur n'est pas encore disponible).
+ouvrir le schéma » montre où le lâcher. Comme avec **Ouvrir**, Psice te demande quoi faire des
+modifications non enregistrées. Un schéma LTspice `.asc` déposé est
+importé, comme avec le bouton **Importer** (voir [Import LTspice](/projet-gazouza/guide/import-ltspice/)).
+Un autre type de fichier est refusé avec un message.
 
 <kbd>Ctrl+S</kbd> enregistre toujours, même sans modification. Si le fichier a été supprimé ou
 déplacé entre-temps, Psice te demande où l'enregistrer.
@@ -224,9 +254,13 @@ image : tout le circuit, sans la grille ni la sélection, cadré sur le circuit.
 Le fond est blanc par défaut ; coche **Fond transparent** pour poser l'image sur n'importe quel
 fond (pour les deux formats). Psice retient tes choix pour les exports suivants.
 
-Psice te demande confirmation avant de fermer ou d'ouvrir un autre schéma si tu as des
-modifications non enregistrées : à la fermeture de la fenêtre, tu peux annuler, fermer sans
-enregistrer, ou **Enregistrer et fermer** en un seul clic. Et si un panneau rencontre une erreur
+Si tu as des modifications non enregistrées, Psice te pose la question avant de les perdre : en
+fermant la fenêtre, avec **Nouveau**, **Ouvrir**, **Exemples**, **Importer** ou en déposant un
+fichier. Tu peux **annuler**, continuer **sans enregistrer** (« Ouvrir sans enregistrer »…), ou
+**enregistrer puis continuer** en un seul clic (« Enregistrer et ouvrir », « Enregistrer et
+fermer »…). Si l'enregistrement n'a pas lieu (tu fermes la fenêtre « Enregistrer sous »), rien
+n'est perdu : la question reste affichée. Pour **Ouvrir** et **Importer**, tu choisis d'abord le
+fichier, puis Psice pose la question. Et si un panneau rencontre une erreur
 inattendue, il te propose d'enregistrer une **copie de secours** (`schema-recupere.psice.json`)
 pour ne rien perdre.
 
@@ -236,3 +270,8 @@ Après une simulation `.op` ou `.tran`, le bouton **Animer** de la barre d'outil
 des points le long des fils, dans le sens du courant et d'autant plus vite que le courant est
 fort. Tu peux choisir le sens conventionnel du courant ou le sens des électrons. C'est une
 manière visuelle de vérifier où passe le courant dans le circuit.
+
+En `.tran`, les points ralentissent quand le courant diminue et **s'arrêtent sans disparaître**
+quand il s'annule, puis repartent quand il revient : dans un redresseur, on voit la diode
+**bloquer** le courant pendant l'alternance négative. Un fil où aucun courant ne passe pendant
+toute la simulation n'a pas de points.

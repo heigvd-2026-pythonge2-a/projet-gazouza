@@ -1,13 +1,14 @@
 """LTspice .asc import (#110): one part per step of the plan (20a to 20d), then golden tests."""
 
+import time
 from pathlib import Path
 
 import pytest
 from pydantic import TypeAdapter
 
 from app.engines import NgspiceNotFoundError, locate_ngspice, run_simulation
-from app.importers.asc import AscFormatError, import_asc
-from app.importers.asc_reader import decode, read_asc
+from app.importers.asc import AscFormatError, _touching, import_asc
+from app.importers.asc_reader import AscWire, decode, read_asc
 from app.importers.asc_symbols import parse_orientation, place, symbol_key
 from app.models import (
     AcAnalysis,
@@ -101,6 +102,12 @@ def test_file_too_large() -> None:
         decode(b" " * 2_000_000)
 
 
+def test_text_too_large() -> None:
+    # The route receives text, not bytes: the limit must hold there too.
+    with pytest.raises(AscFormatError, match="volumineux"):
+        import_asc(HEADER + " " * 2_000_000)
+
+
 # --- 20b. Symbols and pin positions ------------------------------------------------------------
 
 
@@ -112,12 +119,36 @@ def test_file_too_large() -> None:
         ("R180", (-16, -96)),
         ("R270", (96, -16)),
         ("M0", (-16, 96)),  # mirror x -> -x
-        ("M90", (-96, -16)),  # mirror first, then rotate
+        # LTspice rotates first, then mirrors (checked with `LTspice.exe -netlist`).
+        ("M90", (96, 16)),
+        ("M180", (16, -96)),
+        ("M270", (-96, -16)),
     ],
 )
 def test_place_a_pin(orientation: str, expected: tuple[int, int]) -> None:
     rotation, mirror = parse_orientation(orientation)
     assert place(16, 96, rotation, mirror) == expected
+
+
+@pytest.mark.parametrize(
+    ("orientation", "psice"),
+    [("R0", (0, False)), ("R270", (270, False)), ("M0", (0, True)), ("M90", (270, True)),
+     ("M180", (180, True)), ("M270", (90, True))],
+)  # fmt: skip
+def test_orientation_in_the_psice_convention(orientation: str, psice: tuple[int, bool]) -> None:
+    """Psice mirrors first, then turns clockwise: an LTspice Mn is a mirror then -n degrees."""
+    assert parse_orientation(orientation) == psice
+
+
+def test_mirrored_and_turned_resistor_is_connected() -> None:
+    # R1 in M90 lies horizontally, its pins at (16, 16) and (96, 16) (as LTspice netlists it).
+    result = import_asc(asc("SYMBOL res 0 0 M90", "SYMATTR InstName R1",
+                            "FLAG 16 16 a", "FLAG 96 16 b"))  # fmt: skip
+    assert sorted(sorted(ends(w)) for w in result.schematic.wires) == [
+        [("c1", "1"), ("c2", "1")],
+        [("c1", "2"), ("c3", "1")],
+    ]
+    assert result.schematic.components[0].rotation == 270
 
 
 @pytest.mark.parametrize("orientation", ["R45", "X0", ""])
@@ -128,6 +159,35 @@ def test_unknown_orientation(orientation: str) -> None:
 
 def test_symbol_key_ignores_the_folder_and_the_case() -> None:
     assert symbol_key("Misc\\RES") == symbol_key("res") == "res"
+
+
+@pytest.mark.parametrize(
+    ("symbol", "psice_type", "pins", "value", "param", "expected"),
+    [
+        ("polcap", "capacitor", [(16, 0), (16, 64)], "100µ", "capacitance", "100u"),
+        ("ind2", "inductor", [(16, 16), (16, 96)], "10m", "inductance", "10m"),
+        ("schottky", "diode", [(16, 0), (16, 64)], "1N5817", "model", "D_SIGNAL"),
+        ("Misc\\battery", "voltage_source", [(0, 16), (0, 96)], "9", "dc", "9"),
+        ("res2", "resistor", [(16, 0), (16, 64)], "4.7k", "resistance", "4.7k"),
+    ],
+)
+def test_symbol_variants_are_imported(
+    symbol: str,
+    psice_type: str,
+    pins: list[tuple[int, int]],
+    value: str,
+    param: str,
+    expected: str,
+) -> None:
+    (a, b) = pins
+    result = import_asc(asc(f"SYMBOL {symbol} 0 0 R0", "SYMATTR InstName X1",
+                            f"SYMATTR Value {value}", f"FLAG {a[0]} {a[1]} in",
+                            f"FLAG {b[0]} {b[1]} out"))  # fmt: skip
+    component = result.schematic.components[0]
+    assert component.type == psice_type
+    assert component.params[param] == expected
+    assert len(result.schematic.wires) == 2  # both pins touch their flag
+    assert not any("pas pris en charge" in m for m in result.warnings + result.errors)
 
 
 # --- 20c. Connections --------------------------------------------------------------------------
@@ -168,6 +228,32 @@ def test_pin_in_the_middle_of_a_wire_is_connected() -> None:
     assert len(result.schematic.wires) == 3
 
 
+@pytest.mark.parametrize(
+    ("wire", "inside", "outside"),
+    [
+        (AscWire(0, 16, 160, 16), [(80, 16)], [(0, 16), (160, 16), (80, 32), (176, 16)]),
+        (AscWire(160, 16, 0, 16), [(80, 16)], [(0, 16), (160, 16)]),  # drawn right to left
+        (AscWire(32, 96, 32, 0), [(32, 48), (32, 16)], [(32, 0), (32, 96), (48, 48)]),
+        (AscWire(0, 0, 64, 64), [(32, 32)], [(0, 0), (64, 64), (32, 48)]),  # diagonal
+        (AscWire(16, 16, 16, 16), [], [(16, 16)]),  # zero length
+    ],
+)
+def test_touching_points(
+    wire: AscWire, inside: list[tuple[int, int]], outside: list[tuple[int, int]]
+) -> None:
+    found = {point for point, _ in _touching({*inside, *outside}, [wire])}
+    assert found == set(inside)
+
+
+def test_big_file_is_imported_quickly() -> None:
+    # 20 000 wires fit in the 1 MiB limit; comparing every point with every wire took minutes.
+    wires = [f"WIRE {i * 32} 0 {i * 32 + 32} 0" for i in range(20_000)]
+    start = time.perf_counter()
+    result = import_asc(asc(*wires))
+    assert time.perf_counter() - start < 5
+    assert result.schematic.wires == []  # no component: nothing to draw
+
+
 def test_pins_at_the_same_place_are_connected() -> None:
     # No wire at all: the flag sits on the pin.
     result = import_asc(asc("SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "FLAG 0 96 0"))
@@ -186,6 +272,30 @@ def test_flags() -> None:
     assert [c.type for c in components] == ["ground", "ground", "label", "label", "label", "label"]
     assert [c.params["net"] for c in components[2:]] == ["out", "V_out", "N_2x", "N_n3"]
     assert len(result.warnings) == 3  # the 3 renamed nodes
+
+
+def test_iopin_gives_the_label_direction() -> None:
+    # IOPIN In / Out / BiDir (#234); unknown, lonely or incomplete ones are ignored.
+    result = import_asc(asc("FLAG 0 0 a", "IOPIN 0 0 In", "FLAG 0 16 b", "IOPIN 0 16 Out",
+                            "FLAG 0 32 c", "IOPIN 0 32 BiDir", "FLAG 0 48 d", "IOPIN 0 48 Up",
+                            "FLAG 0 64 e", "IOPIN 99 99 In", "IOPIN 0 80", "IOPIN a b In",
+                            "FLAG 0 80 0", "IOPIN 0 80 In"))  # fmt: skip
+    components = result.schematic.components
+    assert [c.params.get("direction") for c in components[:5]] == [
+        "input", "output", "bidir", None, None,
+    ]  # fmt: skip
+    assert components[5].type == "ground" and components[5].params == {}
+    assert result.errors == [] and result.warnings == []
+
+
+def test_iopin_does_not_change_the_netlist() -> None:
+    lines = ["SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value 5", "FLAG 0 96 0",
+             "FLAG 0 16 out"]  # fmt: skip
+    netlists = [
+        generate_netlist(import_asc(asc(*extra)).schematic, OpAnalysis()).netlist
+        for extra in (lines, [*lines, "IOPIN 0 16 Out"])
+    ]
+    assert netlists[0] == netlists[1]
 
 
 # --- 20d. Values, sources and directives -------------------------------------------------------
@@ -303,9 +413,53 @@ def test_ac_uses_the_source_marked_ac() -> None:
 
 
 @pytest.mark.parametrize(
+    ("sweep", "per_decade"),
+    [
+        ("dec 10 1 1k", 10),
+        ("oct 10 1 1k", 33),  # 10 per octave = 10 x log2(10) = 33.2 per decade
+        ("oct 1 1 1k", 3),
+        ("lin 301 1 1k", 100),  # 301 points over 3 decades: 300 steps = 100 per decade
+        ("lin 2 1 1k", 1),
+    ],
+)
+def test_ac_octave_and_linear_sweeps_become_per_decade(sweep: str, per_decade: int) -> None:
+    text = asc("SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value 0",
+               "SYMATTR Value2 AC 1", f"TEXT 0 0 Left 2 !.ac {sweep}")  # fmt: skip
+    result = import_asc(text)
+    assert result.analysis == AcAnalysis(
+        input_source_id="c1", start_frequency=1, stop_frequency=1000, points_per_decade=per_decade
+    )
+    converted = [w for w in result.warnings if "points par décade" in w]
+    assert converted == ([] if sweep.startswith("dec") else [
+        f"Analyse .ac « {sweep.rsplit(' ', 2)[0]} » : Psice compte les points par décade, elle "
+        f"devient {per_decade} points par décade."
+    ])  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("directive", "analysis", "warning"),
+    [
+        (".dc lin V1 0 5 1", DcAnalysis(source_id="c1", start=0, stop=5, step=1), None),
+        (".dc V1 0 5 1 V2 0 1 0.5", DcAnalysis(source_id="c1", start=0, stop=5, step=1),
+         "seul le premier balayage (V1) est gardé"),
+        (".dc TEMP -40 125 .1", None, "température"),
+        (".dc dec V1 10u 10 10", None, "linéaire"),
+    ],
+)  # fmt: skip
+def test_dc_sweeps(directive: str, analysis: DcAnalysis | None, warning: str | None) -> None:
+    text = asc("SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value 1",
+               f"TEXT 0 0 Left 2 !{directive}")  # fmt: skip
+    result = import_asc(text)
+    assert result.analysis == analysis
+    found = [w for w in result.warnings if w.startswith("Analyse .dc")]
+    assert [warning in w for w in found] == ([True] if warning else [])
+    assert not any("pas pu être lue" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize(
     ("directive", "warning"),
     [
-        (".ac oct 10 1 1k", "dec"),  # only per decade
+        (".ac list 1 10 100", "prises en charge"),  # dec, oct and lin only
         (".ac dec 10 1 1k", "AC"),  # no source has an AC amplitude
         (".ac dec ten 1 1k", "pas pu être lue"),
         (".ac dec 10 0 100k", "fréquence"),  # 0 Hz: would crash AcAnalysis (gt=0)
@@ -314,7 +468,7 @@ def test_ac_uses_the_source_marked_ac() -> None:
         (".ac dec 0 1 1k", "point"),
         (".tran abc", "pas pu être lue"),
         (".dc V9 0 1 0.1", "pas pu être lue"),  # unknown source
-        (".param R=1k", "ignorée"),
+        (".step param R 1k 10k 1k", "ignorée"),
         (".include models.lib", "ignorée"),  # never copied: the netlist only uses Psice data
     ],
 )
@@ -511,3 +665,171 @@ def test_renamed_component_stays_unique() -> None:
              opamp, "SYMATTR InstName XU1", opamp, "SYMATTR InstName U1"]  # fmt: skip
     names = [c.name for c in import_asc(asc(*lines)).schematic.components]
     assert names == ["RXU1", "XU1_2", "XU1", "XU1_3"]  # never the name of another one
+
+
+def test_real_opamp_with_another_pinout_is_explained() -> None:
+    # LT1195 has its own outline: In+ at (-32, 16), In- at (-32, -16), OUT at (32, 0)... Its
+    # wires end beside the pins of the common outline, which then touch nothing.
+    lines = [r"SYMBOL OpAmps\LT1195 0 0 R0", "SYMATTR InstName U1",
+             "FLAG -32 16 in", "FLAG -32 -16 fb", "FLAG 32 0 out"]  # fmt: skip
+    result = import_asc(asc(*lines))
+    (warning,) = [w for w in result.warnings if "brochage" in w]
+    assert warning.startswith("XU1 : les broches +, -, out, V+, V- ne sont reliées à rien.")
+    assert r"« OpAmps\LT1195 »" in warning
+
+
+def test_real_opamp_with_one_pin_beside_its_wire() -> None:
+    # LT1207: V- at (-16, 96) instead of (0, 96); only that pin is left alone.
+    pins = [(-32, 80), (-32, 48), (32, 64), (0, 32)]
+    lines = [r"SYMBOL OpAmps\LT1207 0 0 R0", "SYMATTR InstName U1"]
+    lines += [f"FLAG {x} {y} n{i}" for i, (x, y) in enumerate(pins)] + ["FLAG -16 96 vee"]
+    (warning,) = [w for w in import_asc(asc(*lines)).warnings if "brochage" in w]
+    assert warning.startswith("XU1 : la broche V- n'est reliée à rien.")
+
+
+def test_real_opamp_wired_on_every_pin_has_no_pinout_warning() -> None:
+    lines = [r"SYMBOL OpAmps\LT1055 0 0 R0", "SYMATTR InstName U1"]
+    lines += [f"FLAG {x} {y} n{i}" for i, (x, y) in enumerate([(-32, 80), (-32, 48), (32, 64),
+                                                               (0, 32), (0, 96)])]  # fmt: skip
+    assert not any("brochage" in w for w in import_asc(asc(*lines)).warnings)
+
+
+def test_real_ltspice_files_have_no_pinout_warning() -> None:
+    result = import_asc((LTSPICE_DIR / "simu_indicielle_LT1055.asc").read_bytes())
+    assert not any("brochage" in w for w in result.warnings)
+
+
+# --- Transistors and LED colours ---------------------------------------------------------------
+
+
+def test_transistors_are_imported_with_the_generic_models() -> None:
+    lines = [
+        "SYMBOL npn 0 0 R0", "SYMATTR InstName Q1", "SYMATTR Value 2N3904",
+        "SYMBOL pnp 200 0 R0", "SYMATTR InstName Q2", "SYMATTR Value Q_PNP_GP",
+        "SYMBOL nmos 400 0 R0", "SYMATTR InstName M1", "SYMATTR Value BSS123",
+        "SYMBOL npn2 600 0 R0", "SYMATTR InstName T1",
+        "SYMBOL npn3 800 0 R0", "SYMATTR InstName Q3",
+    ]  # fmt: skip
+    result = import_asc(asc(*lines))
+    parts = [(c.type, c.name, c.params["model"]) for c in result.schematic.components]
+    assert parts == [
+        ("npn", "Q1", "Q_NPN_GP"),
+        ("pnp", "Q2", "Q_PNP_GP"),
+        ("nmos", "M1", "M_NMOS_GP"),
+        ("npn", "QT1", "Q_NPN_GP"),
+        ("npn", "Q3", "Q_NPN_GP"),
+    ]
+    assert result.errors == []
+    assert "Q1 : le modèle LTspice « 2N3904 » est remplacé" in result.warnings[0]
+    assert not any(w.startswith("Q2") for w in result.warnings)  # already the Psice model
+
+
+def test_pnp_is_turned_over() -> None:
+    # Collector at the top in LTspice, at the bottom in Psice: drawn upside down.
+    result = import_asc(asc("SYMBOL pnp 0 0 R0", "SYMATTR InstName Q1",
+                            "SYMBOL pnp 200 0 M90", "SYMATTR InstName Q2"))  # fmt: skip
+    turns = [(c.rotation, c.mirror) for c in result.schematic.components]
+    assert turns == [(180, True), (90, False)]
+
+
+@pytest.mark.parametrize(
+    ("symbol", "flags"),
+    [
+        # Pin positions as `LTspice.exe -netlist` connects them (M90: turned, then mirrored).
+        ("npn 0 0 M90", {"c": (0, 64), "b": (48, 0), "e": (96, 64)}),
+        ("pnp 0 0 R90", {"c": (0, 64), "b": (-48, 0), "e": (-96, 64)}),
+        ("nmos 0 0 M270", {"d": (0, -48), "g": (-80, 0), "s": (-96, -48)}),
+    ],
+)
+def test_transistor_pins_are_where_ltspice_puts_them(
+    symbol: str, flags: dict[str, tuple[int, int]]
+) -> None:
+    lines = [f"SYMBOL {symbol}", "SYMATTR InstName X1"]
+    lines += [f"FLAG {x} {y} {net}" for net, (x, y) in flags.items()]
+    result = import_asc(asc(*lines))
+    comps = {c.id: c for c in result.schematic.components}
+    nets = {}
+    for wire in result.schematic.wires:
+        pin, label = sorted(ends(wire), key=lambda e: comps[e[0]].type == "label")
+        nets[pin[1].lower()] = comps[label[0]].params["net"]
+    assert nets == {net: net for net in flags}
+
+
+def test_led_colours() -> None:
+    values = ["LXHL-YELLOW", "QTLP690C-BLUE", "NSPW500BS (white)", "LXHL-RED", "LED-VERT"]
+    lines = [f"SYMBOL led {i * 100} 0 R0\nSYMATTR InstName D{i}\nSYMATTR Value {v}"
+             for i, v in enumerate(values)]  # fmt: skip
+    models = [c.params["model"] for c in import_asc(asc(*lines)).schematic.components]
+    assert models == ["D_LED_YELLOW", "D_LED_BLUE", "D_LED_WHITE", "D_LED_RED", "D_LED_GREEN"]
+
+
+COMMON_EMITTER = [
+    # V1 = 12 V; RB = 470k from vcc to the base; RC = 1k from vcc to the collector.
+    "SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value 12",
+    "FLAG 0 16 vcc", "FLAG 0 96 0",
+    "SYMBOL res 200 0 R0", "SYMATTR InstName RB", "SYMATTR Value 470k",
+    "FLAG 216 16 vcc", "FLAG 216 96 b",
+    "SYMBOL res 600 0 R0", "SYMATTR InstName RC", "SYMATTR Value 1k",
+    "FLAG 616 16 vcc", "FLAG 616 96 c",
+    "SYMBOL npn 400 0 R0", "SYMATTR InstName Q1", "SYMATTR Value 2N3904",
+    "FLAG 464 0 c", "FLAG 400 48 b", "FLAG 464 96 0",
+    "TEXT 0 200 Left 2 !.op",
+]  # fmt: skip
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_imported_common_emitter_simulates() -> None:
+    result = import_asc(asc(*COMMON_EMITTER))
+    assert result.errors == [] and result.analysis is not None
+    netlist = generate_netlist(result.schematic, result.analysis)
+    assert netlist.errors == []
+    simulation = run_simulation(netlist, result.analysis)
+    assert simulation.errors == []
+    voltages = {t.net: t.values[0] for t in simulation.traces if t.kind == "voltage"}
+    assert voltages["b"] == pytest.approx(0.7, abs=0.15)  # base-emitter junction
+    assert 1 < voltages["c"] < 11.5  # the transistor conducts, not saturated
+
+
+# --- Labels joined by LTspice ------------------------------------------------------------------
+
+DIVIDER = ["WIRE 0 16 160 16", "SYMBOL voltage 0 0 R0", "SYMATTR InstName V1",
+           "SYMATTR Value 5", "SYMBOL res 144 0 R0", "SYMATTR InstName R1",
+           "SYMATTR Value 1k", "FLAG 0 96 0", "FLAG 160 96 0",
+           "TEXT 0 200 Left 2 !.op"]  # fmt: skip
+
+
+def test_labels_on_one_node_keep_the_first_name() -> None:
+    # LTspice makes one node of Zeta and alpha; a third label "alpha" far away is that node too.
+    result = import_asc(asc(*DIVIDER, "FLAG 160 16 Zeta", "FLAG 80 16 alpha",
+                            "FLAG 400 400 alpha"))  # fmt: skip
+    nets = [c.params["net"] for c in result.schematic.components if c.type == "label"]
+    assert nets == ["Zeta", "Zeta", "Zeta"]
+    assert "Les étiquettes « Zeta », « alpha » sont sur le même nœud" in result.warnings[-1]
+    netlist = generate_netlist(result.schematic, OpAnalysis())
+    assert "LABEL_CONFLICT" not in [e.code for e in netlist.errors]
+
+
+def test_joined_labels_simulate_as_in_ltspice() -> None:
+    result = import_asc(asc(*DIVIDER, "FLAG 160 16 Zeta", "FLAG 80 16 alpha"))
+    netlist = generate_netlist(result.schematic, OpAnalysis())
+    assert netlist.errors == []
+    assert "V1 Zeta 0" in netlist.netlist
+
+
+def test_label_on_the_ground_becomes_a_ground() -> None:
+    result = import_asc(asc(*DIVIDER, "FLAG 0 16 out", "FLAG 160 96 Vee"))
+    types = [(c.type, c.params) for c in result.schematic.components]
+    assert ("label", {"net": "out"}) in types
+    assert ("ground", {}) in types and not any(p == {"net": "Vee"} for _, p in types)
+    assert "Étiquette « Vee » reliée à la masse : LTspice appelle ce nœud 0" in " ".join(
+        result.warnings
+    )
+    netlist = generate_netlist(result.schematic, OpAnalysis())
+    assert netlist.errors == []
+
+
+def test_labels_alone_on_their_node_are_unchanged() -> None:
+    result = import_asc(asc(*DIVIDER, "FLAG 160 16 out"))
+    assert [c.params for c in result.schematic.components if c.type == "label"] == [{"net": "out"}]
+    assert not any("même nœud" in w or "masse" in w for w in result.warnings)

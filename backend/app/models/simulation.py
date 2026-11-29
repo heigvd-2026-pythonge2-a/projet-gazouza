@@ -19,7 +19,19 @@ class OpAnalysis(BaseModel):
 class TranAnalysis(BaseModel):
     kind: Literal["tran"] = "tran"
     stop_time: float = Field(gt=0, description="Simulation end, in seconds.")
-    max_step: float | None = Field(default=None, gt=0, description="Optional, in seconds.")
+    points: int | None = Field(
+        default=None,
+        gt=0,
+        description="Optional: at least this many time points (#334); the maximum step is "
+        "stop_time / points. ngspice may give more points (adaptive step), never fewer. "
+        "None: about 1000.",
+    )
+    max_step: float | None = Field(
+        default=None,
+        gt=0,
+        description="Optional advanced setting, in seconds. With `points` too, the smaller "
+        "step of the two is used.",
+    )
 
 
 class AcAnalysis(BaseModel):
@@ -64,6 +76,12 @@ class Trace(BaseModel):
     unit: Literal["V", "A"]
     net: str | None = Field(default=None, description="SPICE node name, for voltages.")
     component_id: str | None = Field(default=None, description="Schematic id, for currents.")
+    pin: str | None = Field(
+        default=None,
+        description="Pin name of the component (e.g. 'C', 'B', 'E') for a current flowing INTO "
+        "that pin, named like 'i(Q1:C)' (#289). None for two-pin components, whose current keeps "
+        "its usual direction.",
+    )
     values: list[float] = Field(description="Real part; one value per axis point (1 for .op).")
     imag: list[float] | None = Field(default=None, description="Imaginary part, `.ac` only.")
 
