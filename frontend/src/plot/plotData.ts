@@ -388,6 +388,10 @@ export function computeZoomBounds(
   return { min, max };
 }
 
+export const MAX_DEFAULT_TRACES = 3;
+
+const AUTO_NODE_VOLTAGE_RE = /^v\(n\d+\)$/i;
+
 /**
  * Return the subset of `probedTraces` present in `series`.
  */
@@ -401,22 +405,71 @@ export function activeProbeNames(
 }
 
 /**
- * Compute visible trace names from schematic probes, analysis mode, and user legend toggles.
- * When at least one active probe exists, only probed traces are visible by default; otherwise,
- * `.ac` Bode plots hide currents by default while `.tran`/`.dc` show all traces.
- * `toggledNames` acts as a symmetric toggle (XOR) over that baseline.
+ * Select a clean initial subset of traces when no probe is active:
+ * hide currents by default across all analyses, and keep user-labeled voltage nodes
+ * (or up to `MAX_DEFAULT_TRACES` voltages if no node has an explicit label).
+ */
+export function defaultVisibleTraceNames(
+  series: readonly PlotSeriesMeta[],
+  labeledTraces?: ReadonlySet<string>,
+): Set<string> {
+  const voltages = series.filter((s) => s.kind === "voltage");
+  if (voltages.length === 0) {
+    return new Set(series.slice(0, MAX_DEFAULT_TRACES).map((s) => s.name));
+  }
+  const labeled = voltages.filter(
+    (s) => labeledTraces?.has(s.name) || !AUTO_NODE_VOLTAGE_RE.test(s.name),
+  );
+  const picked = labeled.length > 0 ? labeled : voltages.slice(0, MAX_DEFAULT_TRACES);
+  return new Set(picked.map((s) => s.name));
+}
+
+/**
+ * Keep only manual visibility overrides for traces that still exist in `availableNames`.
+ */
+export function pruneTraceChoices(
+  choices: ReadonlyMap<string, boolean>,
+  availableNames: ReadonlySet<string>,
+): Map<string, boolean> {
+  const next = new Map<string, boolean>();
+  for (const [name, visible] of choices) {
+    if (availableNames.has(name)) next.set(name, visible);
+  }
+  return next;
+}
+
+/**
+ * Compute visible trace names from schematic probes, default filtering, and user legend choices.
+ * When at least one active probe exists, only probed traces are visible by default (flippable via
+ * `probeToggles`). Otherwise, `defaultVisibleTraceNames` sets the baseline and `userChoices`
+ * overrides individual traces while they remain present across re-simulations.
  */
 export function computeVisibleTraceNames(
   series: readonly PlotSeriesMeta[],
   activeProbes: ReadonlySet<string>,
-  isBode: boolean,
-  toggledNames: ReadonlySet<string> = new Set(),
+  options: {
+    labeledTraces?: ReadonlySet<string>;
+    userChoices?: ReadonlyMap<string, boolean>;
+    probeToggles?: ReadonlySet<string>;
+  } = {},
 ): Set<string> {
-  const hasProbes = activeProbes.size > 0;
+  const { labeledTraces, userChoices, probeToggles } = options;
+  if (activeProbes.size > 0) {
+    const visible = new Set<string>();
+    for (const s of series) {
+      const baseline = activeProbes.has(s.name);
+      if (baseline !== Boolean(probeToggles?.has(s.name))) {
+        visible.add(s.name);
+      }
+    }
+    return visible;
+  }
+
+  const defaults = defaultVisibleTraceNames(series, labeledTraces);
   const visible = new Set<string>();
   for (const s of series) {
-    const baseline = hasProbes ? activeProbes.has(s.name) : !(isBode && s.kind === "current");
-    if (baseline !== toggledNames.has(s.name)) {
+    const manual = userChoices?.get(s.name);
+    if (manual !== undefined ? manual : defaults.has(s.name)) {
       visible.add(s.name);
     }
   }

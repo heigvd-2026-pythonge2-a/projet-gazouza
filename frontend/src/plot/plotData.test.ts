@@ -11,7 +11,9 @@ import {
   computeCursorReadout,
   computeVisibleTraceNames,
   computeZoomBounds,
+  defaultVisibleTraceNames,
   nearestIndex,
+  pruneTraceChoices,
 } from "./plotData";
 
 const rcResult = rcTranResult as SimulationResult;
@@ -176,37 +178,98 @@ describe("computeZoomBounds", () => {
   });
 });
 
-describe("probe trace visibility helpers (#105)", () => {
+describe("probe and default trace visibility helpers (#105, #330)", () => {
   it("filters probed names to existing series and derives visible traces", () => {
     const plot = buildPlotData(rcResult)!;
     const active = activeProbeNames(plot.series, ["v(out)", "i(R1)", "missing"]);
     expect([...active]).toEqual(["v(out)", "i(R1)"]);
     expect([...activeProbeNames(plot.series, [])]).toEqual([]);
 
-    // No probes: .tran shows all traces, .ac hides currents.
-    expect([...computeVisibleTraceNames(plot.series, new Set(), false)]).toEqual([
-      "v(in)",
-      "v(out)",
-      "i(V1)",
-      "i(R1)",
-      "i(C1)",
-    ]);
-    expect([...computeVisibleTraceNames(plot.series, new Set(), true)]).toEqual([
-      "v(in)",
-      "v(out)",
-    ]);
+    // No probes: rc_tran hides currents by default and shows labeled voltages v(in), v(out).
+    expect([...computeVisibleTraceNames(plot.series, new Set())]).toEqual(["v(in)", "v(out)"]);
 
-    // Active probes filter to probed traces even in Bode (.ac) mode for currents.
-    const probedBode = new Set(["i(R1)"]);
-    expect([...computeVisibleTraceNames(plot.series, probedBode, true)]).toEqual(["i(R1)"]);
+    // Active probes filter to probed traces even for currents.
+    const probedCurrent = new Set(["i(R1)"]);
+    expect([...computeVisibleTraceNames(plot.series, probedCurrent)]).toEqual(["i(R1)"]);
 
     // Manual legend toggles flip traces symmetrically on top of active probes.
-    const withToggle = computeVisibleTraceNames(
-      plot.series,
-      active,
-      false,
-      new Set(["i(R1)", "v(in)"]),
-    );
+    const withToggle = computeVisibleTraceNames(plot.series, active, {
+      probeToggles: new Set(["i(R1)", "v(in)"]),
+    });
     expect([...withToggle]).toEqual(["v(in)", "v(out)"]);
+  });
+
+  it("picks labeled voltages or caps unnamed voltages at 3 and preserves valid user choices (#330)", () => {
+    const plot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1] },
+      traces: [
+        {
+          name: "v(n1)",
+          kind: "voltage",
+          unit: "V",
+          net: "n1",
+          component_id: null,
+          values: [1, 1],
+          imag: null,
+        },
+        {
+          name: "v(n2)",
+          kind: "voltage",
+          unit: "V",
+          net: "n2",
+          component_id: null,
+          values: [2, 2],
+          imag: null,
+        },
+        {
+          name: "v(n3)",
+          kind: "voltage",
+          unit: "V",
+          net: "n3",
+          component_id: null,
+          values: [3, 3],
+          imag: null,
+        },
+        {
+          name: "v(n4)",
+          kind: "voltage",
+          unit: "V",
+          net: "n4",
+          component_id: null,
+          values: [4, 4],
+          imag: null,
+        },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          net: null,
+          component_id: "c1",
+          values: [0.1, 0.1],
+          imag: null,
+        },
+      ],
+    })!;
+
+    // Unnamed circuit: first 3 voltages only, currents hidden.
+    expect([...defaultVisibleTraceNames(plot.series)]).toEqual(["v(n1)", "v(n2)", "v(n3)"]);
+
+    // When explicit labels exist (even on a node named n4), only labeled voltages are picked.
+    expect([...defaultVisibleTraceNames(plot.series, new Set(["v(n4)"]))]).toEqual(["v(n4)"]);
+
+    // User overrides apply on top of defaults and disappeared traces are pruned cleanly.
+    const choices = pruneTraceChoices(
+      new Map([
+        ["v(n1)", false],
+        ["i(R1)", true],
+        ["v(removed)", true],
+      ]),
+      new Set(plot.series.map((s) => s.name)),
+    );
+    expect([...choices.keys()]).toEqual(["v(n1)", "i(R1)"]);
+    expect([...computeVisibleTraceNames(plot.series, new Set(), { userChoices: choices })]).toEqual(
+      ["v(n2)", "v(n3)", "i(R1)"],
+    );
   });
 });

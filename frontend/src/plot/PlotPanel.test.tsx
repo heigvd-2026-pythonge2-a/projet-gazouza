@@ -118,8 +118,11 @@ describe("PlotPanel", () => {
     render(<PlotPanel />);
 
     const legend = screen.getByRole("group", { name: "Traces affichées" });
-    for (const name of ["v(in)", "v(out)", "i(V1)", "i(R1)", "i(C1)"]) {
+    for (const name of ["v(in)", "v(out)"]) {
       expect(within(legend).getByLabelText(name)).toBeChecked();
+    }
+    for (const name of ["i(V1)", "i(R1)", "i(C1)"]) {
+      expect(within(legend).getByLabelText(name)).not.toBeChecked();
     }
 
     await waitFor(() => expect(mockInstances).toHaveLength(1));
@@ -131,6 +134,8 @@ describe("PlotPanel", () => {
     expect(within(table).getByText("Temps (s)")).toBeInTheDocument();
     expect(within(table).getByText("v(out)")).toBeInTheDocument();
 
+    await user.click(within(legend).getByLabelText("i(R1)"));
+    expect(within(table).getByText("i(R1)")).toBeInTheDocument();
     await user.click(within(legend).getByLabelText("i(R1)"));
     expect(within(table).queryByText("i(R1)")).not.toBeInTheDocument();
     expect(chart.setSeries).toHaveBeenCalled();
@@ -338,5 +343,54 @@ describe("PlotPanel", () => {
     expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
     expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
     expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
+  });
+
+  it("limits initial visible traces on larger circuits and preserves user choices on re-run (#330)", async () => {
+    const user = userEvent.setup();
+    const mkTrace = (name: string, kind: "voltage" | "current") => ({
+      name,
+      kind,
+      unit: (kind === "voltage" ? "V" : "A") as "V" | "A",
+      net: kind === "voltage" ? name.slice(2, -1) : null,
+      component_id: kind === "current" ? "c1" : null,
+      values: [1, 2],
+      imag: null,
+    });
+    const largeSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001] },
+      traces: [
+        mkTrace("v(n1)", "voltage"),
+        mkTrace("v(n2)", "voltage"),
+        mkTrace("v(n3)", "voltage"),
+        mkTrace("v(n4)", "voltage"),
+        mkTrace("i(R1)", "current"),
+      ],
+    };
+
+    act(() => editorState().setSimulation(largeSim));
+    render(<PlotPanel />);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(n1)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(n2)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(n3)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(n4)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+
+    await user.click(within(legend).getByLabelText("v(n1)"));
+    await user.click(within(legend).getByLabelText("i(R1)"));
+
+    // Re-running with an added trace keeps the user's existing choices intact.
+    const rerunSim: SimulationResult = {
+      ...largeSim,
+      traces: [...largeSim.traces!, mkTrace("i(R2)", "current")],
+    };
+    act(() => editorState().setSimulation(rerunSim));
+
+    expect(within(legend).getByLabelText("v(n1)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(n2)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(R2)")).not.toBeChecked();
   });
 });
