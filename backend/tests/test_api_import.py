@@ -36,6 +36,14 @@ def test_unreadable_file_is_an_error_without_schematic() -> None:
     assert "LTspice" in result.errors[0].message
 
 
+def test_too_large_text_is_refused() -> None:
+    # The editor sends decoded text: the 1 MiB limit of the importer must hold here too.
+    result = post(HEADER + "WIRE 0 0 16 0\n" * 100_000)
+    assert result.schematic is None
+    assert [e.code for e in result.errors] == ["IMPORT_UNREADABLE"]
+    assert "volumineux" in result.errors[0].message
+
+
 def test_unknown_part_is_left_out_with_a_warning() -> None:
     text = HEADER + "SYMBOL voltage 0 0 R0\nSYMATTR InstName V1\nSYMATTR Value 5\n"
     text += "SYMBOL triode 200 0 R0\nSYMATTR InstName U1\nFLAG 0 96 0\nFLAG 0 16 out$\n"

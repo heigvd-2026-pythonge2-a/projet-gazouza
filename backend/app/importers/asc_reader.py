@@ -86,6 +86,10 @@ def _ints(values: list[str], line_number: int) -> list[int]:
 
 def read_asc(text: str) -> AscFile:
     """Parse the lines of an `.asc` file. Unknown lines (WINDOW, SHEET...) are skipped."""
+    # The route POST /api/import/asc receives text already decoded by the editor: decode()
+    # never sees it, so the size is checked here too.
+    if len(text) > MAX_FILE_BYTES:
+        raise AscFormatError("Le fichier est trop volumineux pour un schéma LTspice.")
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     first = next((line.strip() for line in lines if line.strip()), "")  # skip blank lines
     if not first.startswith("Version"):
