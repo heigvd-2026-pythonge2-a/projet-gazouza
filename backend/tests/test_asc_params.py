@@ -102,3 +102,11 @@ def test_file_without_param_is_unchanged() -> None:
     result = import_asc(asc(*lines))
     assert result.schematic.components[0].params["resistance"] == "{R}"
     assert not any(".param" in w for w in result.warnings)
+
+
+def test_deep_nesting_stays_within_the_recursion_limit() -> None:
+    # The 200-character limit bounds the depth: no RecursionError, whatever the file says.
+    assert evaluate("(" * 99 + "1" + ")" * 99, PARAMS) == 1
+    assert evaluate("-" * 198 + "1", PARAMS) == 1
+    with pytest.raises(UnresolvedError):
+        evaluate("(" * 1000 + "1" + ")" * 1000, PARAMS)
