@@ -10,6 +10,7 @@ Nothing from the file is ever copied into a netlist as is: the result is a norma
 checked by the netlist module like any schematic drawn in the editor.
 """
 
+import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -479,6 +480,7 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
         elif command == ".ac":
             analysis = _ac(args, result)
         elif command == ".dc":
+            args = _dc_args(args, result)
             source = by_name.get(args[0].lower()) if args else None
             values = _numbers(args[1:4])
             if source is not None and len(values) == 3 and values[2] > 0:
@@ -498,10 +500,46 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
     return found[0] if found else None
 
 
-def _ac(args: list[str], result: AscImport) -> Analysis | None:
-    if len(args) != 4 or args[0].lower() != "dec":
+def _per_decade(sweep: str, points: float, start: float, stop: float) -> int:
+    """LTspice sweep -> points per decade. `oct`: N per octave is N x log2(10) per decade.
+    `lin`: N points in all, spread on a log scale: the same number of points in all."""
+    decades = math.log10(stop / start)
+    if sweep == "oct":
+        return max(1, round(points * math.log2(10)))
+    if sweep == "lin":
+        return max(1, math.ceil((points - 1) / decades))
+    return max(1, round(points))
+
+
+def _dc_args(args: list[str], result: AscImport) -> list[str]:
+    """`.dc [lin] V1 start stop step [V2 ...]` -> the first sweep. Psice sweeps one source,
+    linearly: a sweep it cannot do gives [] (and a warning that says why)."""
+    if args and args[0].lower() == "lin":  # the default sweep of LTspice, written out
+        args = args[1:]
+    if args and args[0].lower() in ("dec", "oct"):
         result.warnings.append(
-            "Seule l'analyse .ac « dec » (points par décade) est prise en charge."
+            "Analyse .dc : seul le balayage linéaire est pris en charge (pas « dec » ni « oct »)."
+        )
+        return []
+    if args and args[0].lower() == "temp":
+        result.warnings.append(
+            "Analyse .dc : le balayage en température n'est pas pris en charge, Psice balaie "
+            "une source."
+        )
+        return []
+    if len(args) > 4:
+        result.warnings.append(
+            f"Analyse .dc : seul le premier balayage ({args[0]}) est gardé, Psice ne balaie "
+            "qu'une source à la fois."
+        )
+    return args[:4]
+
+
+def _ac(args: list[str], result: AscImport) -> Analysis | None:
+    sweep = args[0].lower() if args else ""
+    if len(args) != 4 or sweep not in ("dec", "oct", "lin"):
+        result.warnings.append(
+            "Seules les analyses .ac « dec », « oct » et « lin » sont prises en charge."
         )
         return None
     values = _numbers(args[1:])
@@ -509,10 +547,15 @@ def _ac(args: list[str], result: AscImport) -> Analysis | None:
         return None
     if values[0] < 1 or values[1] <= 0 or values[2] <= values[1]:
         result.warnings.append(
-            "Analyse .ac : il faut au moins 1 point par décade et 0 < fréquence de départ "
-            "< fréquence de fin."
+            "Analyse .ac : il faut au moins 1 point et 0 < fréquence de départ < fréquence de fin."
         )
         return None
+    per_decade = _per_decade(sweep, values[0], values[1], values[2])
+    if sweep != "dec":
+        result.warnings.append(
+            f"Analyse .ac « {sweep} {args[1]} » : Psice compte les points par décade, elle "
+            f"devient {per_decade} points par décade."
+        )
     if not result.ac_sources:
         result.warnings.append("Analyse .ac : aucune source n'a d'amplitude « AC ».")
         return None
@@ -525,7 +568,7 @@ def _ac(args: list[str], result: AscImport) -> Analysis | None:
         )
     return AcAnalysis(
         input_source_id=result.ac_sources[0],
-        points_per_decade=max(1, round(values[0])),
+        points_per_decade=per_decade,
         start_frequency=values[1],
         stop_frequency=values[2],
     )
