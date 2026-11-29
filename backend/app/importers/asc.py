@@ -455,6 +455,7 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
         elif command == ".ac":
             analysis = _ac(args, result)
         elif command == ".dc":
+            args = _dc_args(args, result)
             source = by_name.get(args[0].lower()) if args else None
             values = _numbers(args[1:4])
             if source is not None and len(values) == 3 and values[2] > 0:
@@ -483,6 +484,30 @@ def _per_decade(sweep: str, points: float, start: float, stop: float) -> int:
     if sweep == "lin":
         return max(1, math.ceil((points - 1) / decades))
     return max(1, round(points))
+
+
+def _dc_args(args: list[str], result: AscImport) -> list[str]:
+    """`.dc [lin] V1 start stop step [V2 ...]` -> the first sweep. Psice sweeps one source,
+    linearly: a sweep it cannot do gives [] (and a warning that says why)."""
+    if args and args[0].lower() == "lin":  # the default sweep of LTspice, written out
+        args = args[1:]
+    if args and args[0].lower() in ("dec", "oct"):
+        result.warnings.append(
+            "Analyse .dc : seul le balayage linéaire est pris en charge (pas « dec » ni « oct »)."
+        )
+        return []
+    if args and args[0].lower() == "temp":
+        result.warnings.append(
+            "Analyse .dc : le balayage en température n'est pas pris en charge, Psice balaie "
+            "une source."
+        )
+        return []
+    if len(args) > 4:
+        result.warnings.append(
+            f"Analyse .dc : seul le premier balayage ({args[0]}) est gardé, Psice ne balaie "
+            "qu'une source à la fois."
+        )
+    return args[:4]
 
 
 def _ac(args: list[str], result: AscImport) -> Analysis | None:

@@ -375,6 +375,26 @@ def test_ac_octave_and_linear_sweeps_become_per_decade(sweep: str, per_decade: i
 
 
 @pytest.mark.parametrize(
+    ("directive", "analysis", "warning"),
+    [
+        (".dc lin V1 0 5 1", DcAnalysis(source_id="c1", start=0, stop=5, step=1), None),
+        (".dc V1 0 5 1 V2 0 1 0.5", DcAnalysis(source_id="c1", start=0, stop=5, step=1),
+         "seul le premier balayage (V1) est gardé"),
+        (".dc TEMP -40 125 .1", None, "température"),
+        (".dc dec V1 10u 10 10", None, "linéaire"),
+    ],
+)  # fmt: skip
+def test_dc_sweeps(directive: str, analysis: DcAnalysis | None, warning: str | None) -> None:
+    text = asc("SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value 1",
+               f"TEXT 0 0 Left 2 !{directive}")  # fmt: skip
+    result = import_asc(text)
+    assert result.analysis == analysis
+    found = [w for w in result.warnings if w.startswith("Analyse .dc")]
+    assert [warning in w for w in found] == ([True] if warning else [])
+    assert not any("pas pu être lue" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize(
     ("directive", "warning"),
     [
         (".ac list 1 10 100", "prises en charge"),  # dec, oct and lin only
