@@ -7,11 +7,30 @@ import { TranChart } from "./TranChart";
 import {
   buildBodePlotData,
   buildPlotData,
+  type BodeGainUnit,
   type BodePlotData,
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
 import { formatSI } from "./siFormat";
+
+const BODE_GAIN_UNIT_KEY = "psice.bodeGainUnit.v1";
+
+function loadBodeGainUnit(): BodeGainUnit {
+  try {
+    return window.sessionStorage.getItem(BODE_GAIN_UNIT_KEY) === "linear" ? "linear" : "db";
+  } catch {
+    return "db";
+  }
+}
+
+function saveBodeGainUnit(unit: BodeGainUnit): void {
+  try {
+    window.sessionStorage.setItem(BODE_GAIN_UNIT_KEY, unit);
+  } catch {
+    // Session storage unavailable: keep the choice in React state only.
+  }
+}
 
 function DiagnosticsList({ result }: { result: SimulationResult }) {
   const errors = result.errors ?? [];
@@ -176,10 +195,14 @@ function CurveSection({
   series,
   plotData,
   bodeData,
+  gainUnit,
+  onGainUnitChange,
 }: {
   series: readonly PlotSeriesMeta[];
   plotData: TranPlotData | null;
   bodeData: BodePlotData | null;
+  gainUnit: BodeGainUnit;
+  onGainUnitChange: (unit: BodeGainUnit) => void;
 }) {
   // In .ac Bode plots, currents expressed in dB(A) (~ -80 dB) compress voltage gain (0 to -20 dB):
   // hide currents by default so voltage curves are legible immediately.
@@ -206,6 +229,8 @@ function CurveSection({
           key={`${bodeData.gain.xValues.length}:${bodeData.gain.xMin}:${bodeData.gain.xMax}`}
           bode={bodeData}
           visibleNames={visibleNames}
+          gainUnit={gainUnit}
+          onGainUnitChange={onGainUnitChange}
         />
       ) : plotData ? (
         <TranChart
@@ -225,13 +250,19 @@ function CurveSection({
 export function PlotPanel() {
   const simulation = useEditorStore((s) => s.simulation);
   const doc = useEditorStore((s) => s.doc);
+  const [bodeGainUnit, setBodeGainUnit] = useState<BodeGainUnit>(loadBodeGainUnit);
+
+  const handleBodeGainUnitChange = (unit: BodeGainUnit) => {
+    setBodeGainUnit(unit);
+    saveBodeGainUnit(unit);
+  };
 
   const result = simulation?.result ?? null;
   const isStale = simulation !== null && simulation.doc !== doc;
 
   const bodeData = useMemo(
-    () => (result?.analysis === "ac" ? buildBodePlotData(result) : null),
-    [result],
+    () => (result?.analysis === "ac" ? buildBodePlotData(result, bodeGainUnit) : null),
+    [result, bodeGainUnit],
   );
   const plotData = useMemo(
     () =>
@@ -270,7 +301,14 @@ export function PlotPanel() {
       {result.analysis === "op" && <OperatingPointTable result={result} />}
 
       {result.analysis !== "op" && (plotData || bodeData) && (
-        <CurveSection key={traceKey} series={series} plotData={plotData} bodeData={bodeData} />
+        <CurveSection
+          key={traceKey}
+          series={series}
+          plotData={plotData}
+          bodeData={bodeData}
+          gainUnit={bodeGainUnit}
+          onGainUnitChange={handleBodeGainUnitChange}
+        />
       )}
 
       {result.analysis !== "op" && !plotData && !bodeData && (result.errors ?? []).length === 0 && (

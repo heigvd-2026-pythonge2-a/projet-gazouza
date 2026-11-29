@@ -97,6 +97,7 @@ const dcResult = dcResultJson as SimulationResult;
 
 beforeEach(() => {
   mockInstances.length = 0;
+  window.sessionStorage.clear();
   resetEditorStore();
 });
 
@@ -275,5 +276,38 @@ describe("PlotPanel", () => {
       screen.getByText("Le schéma a été modifié depuis cette simulation."),
     ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Convergence impossible");
+  });
+
+  it("toggles Bode gain between dB and linear (V/V) and keeps the choice in session (#340)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(acResult));
+    const { unmount } = render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const dbBtn = screen.getByRole("button", { name: "dB" });
+    const linBtn = screen.getByRole("button", { name: "Linéaire (V/V)" });
+    expect(dbBtn).toHaveAttribute("aria-pressed", "true");
+    expect(linBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(mockInstances[0]!.over, { button: 0, clientX: 200 });
+    fireEvent.mouseUp(window);
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText(/-3[.,]01 dB/)).toBeInTheDocument();
+
+    await user.click(linBtn);
+    expect(dbBtn).toHaveAttribute("aria-pressed", "false");
+    expect(linBtn).toHaveAttribute("aria-pressed", "true");
+    expect(within(table).getByText(/0[.,]707 V\/V/)).toBeInTheDocument();
+
+    unmount();
+    render(<PlotPanel />);
+    expect(screen.getByRole("button", { name: "Linéaire (V/V)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const table2 = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table2).getAllByText(/V\/V/).length).toBeGreaterThan(0);
   });
 });

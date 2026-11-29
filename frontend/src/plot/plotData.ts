@@ -21,7 +21,19 @@ export const CURSOR_COLORS = {
   c2: "#d97706",
 } as const;
 
-export type PlotUnit = "V" | "A" | "dB" | "°";
+export type PlotUnit = "V" | "A" | "dB" | "V/V" | "°";
+
+export type BodeGainUnit = "db" | "linear";
+
+/** Convert gain in decibels (`20·log10(|H|)`) to linear magnitude (`|H|`). */
+export function dbToLinear(db: number): number {
+  return 10 ** (db / 20);
+}
+
+/** Convert strictly positive finite magnitude (`|H|`) to decibels (`20·log10(|H|)`). */
+export function linearToDb(mag: number): number | null {
+  return mag > 0 && Number.isFinite(mag) ? 20 * Math.log10(mag) : null;
+}
 
 export interface PlotAxisMeta {
   scale: PlotUnit;
@@ -157,10 +169,13 @@ export function buildPlotData(result: SimulationResult): TranPlotData | null {
 }
 
 /**
- * Convert an `.ac` `SimulationResult` into linked Gain (dB) and Phase (°) datasets
- * on a logarithmic frequency axis. Phase is unwrapped across adjacent frequencies.
+ * Convert an `.ac` `SimulationResult` into linked Gain (`dB` or linear `V/V`) and Phase (`°`)
+ * datasets on a logarithmic frequency axis. Phase is unwrapped across adjacent frequencies.
  */
-export function buildBodePlotData(result: SimulationResult): BodePlotData | null {
+export function buildBodePlotData(
+  result: SimulationResult,
+  gainUnit: BodeGainUnit = "db",
+): BodePlotData | null {
   const traces = result.traces ?? [];
   if (!result.axis || result.axis.values.length === 0 || traces.length === 0) {
     return null;
@@ -190,6 +205,9 @@ export function buildBodePlotData(result: SimulationResult): BodePlotData | null
   const xMax = xValues[xValues.length - 1] ?? xMin;
   const xLabel = axisLabelFor(result.axis.name, result.axis.unit);
 
+  const yUnit: PlotUnit = gainUnit === "linear" ? "V/V" : "dB";
+  const yAxisLabel = gainUnit === "linear" ? "Gain (V/V)" : "Gain (dB)";
+
   const gainArrays: (number | null)[][] = [];
   const phaseArrays: (number | null)[][] = [];
   const gainSeries: PlotSeriesMeta[] = [];
@@ -206,12 +224,20 @@ export function buildBodePlotData(result: SimulationResult): BodePlotData | null
       const re = trace.values[i] ?? 0;
       const im = imag[i] ?? 0;
       const mag = Math.hypot(re, im);
-      if (mag <= 0 || !Number.isFinite(mag)) {
+      if (!Number.isFinite(mag)) {
         gains.push(null);
         phases.push(null);
         continue;
       }
-      gains.push(20 * Math.log10(mag));
+      if (gainUnit === "linear") {
+        gains.push(mag);
+      } else {
+        gains.push(linearToDb(mag));
+      }
+      if (mag <= 0) {
+        phases.push(null);
+        continue;
+      }
       let deg = (Math.atan2(im, re) * 180) / Math.PI;
       if (prevPhase !== null) {
         while (deg - prevPhase > 180) deg -= 360;
@@ -227,7 +253,7 @@ export function buildBodePlotData(result: SimulationResult): BodePlotData | null
       seriesIndex: idx + 1,
       name: trace.name,
       kind: trace.kind,
-      unit: "dB",
+      unit: yUnit,
       color,
     });
     phaseSeries.push({
@@ -245,7 +271,7 @@ export function buildBodePlotData(result: SimulationResult): BodePlotData | null
       xUnit: result.axis.unit,
       xLog: true,
       xValues,
-      leftAxis: { scale: "dB", label: "Gain (dB)" },
+      leftAxis: { scale: yUnit, label: yAxisLabel },
       rightAxis: null,
       series: gainSeries,
       data: [xValues, ...gainArrays],
