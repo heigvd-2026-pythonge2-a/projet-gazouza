@@ -63,6 +63,7 @@ def test_find_free_port_rejects_non_loopback_ip_host(bad_host: str) -> None:
 
 
 def test_resolve_default_port_prefers_fixed_port_and_falls_back_when_busy(
+    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     preferred = launcher.find_free_port()
@@ -71,18 +72,83 @@ def test_resolve_default_port_prefers_fixed_port_and_falls_back_when_busy(
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
         blocker.bind((launcher.LOCALHOST_HOST, preferred))
         blocker.listen(1)
-        with caplog.at_level("INFO"):
+        monkeypatch.setattr(launcher, "_is_psice_health_ok", lambda *_a, **_kw: False)
+        with caplog.at_level("WARNING"):
             fallback = launcher.resolve_default_port(preferred=preferred)
 
     assert fallback != preferred
     assert 1 <= fallback <= 65535
     assert f"Default port {preferred} is unavailable" in caplog.text
 
+    caplog.clear()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
+        blocker.bind((launcher.LOCALHOST_HOST, preferred))
+        blocker.listen(1)
+        monkeypatch.setattr(launcher, "_is_psice_health_ok", lambda *_a, **_kw: True)
+        with caplog.at_level("WARNING"):
+            fallback_psice = launcher.resolve_default_port(preferred=preferred)
+
+    assert fallback_psice != preferred
+    assert f"Default port {preferred} is held by another running Psice instance" in caplog.text
+
     with pytest.raises(ValueError, match="127.0.0.1"):
         launcher.resolve_default_port(host="0.0.0.0", preferred=preferred)
     for bad_port in (0, -1, 65536, True):
         with pytest.raises(ValueError, match="Port"):
             launcher.resolve_default_port(preferred=bad_port)  # type: ignore[arg-type]
+
+
+def test_is_psice_health_ok_checks_status_and_payload(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    app = launcher.create_launcher_app(frontend_dist=tmp_path / "missing")
+    with launcher.RunningServer(app) as server:
+        assert launcher._is_psice_health_ok(server.host, server.port) is True
+
+    # Non-200 / invalid JSON / connection errors return False cleanly.
+    class _FakeConn:
+        def __init__(self, status: int, body: bytes) -> None:
+            self.status = status
+            self.body = body
+            self.closed = False
+
+        def request(self, _method: str, _path: str) -> None:
+            return None
+
+        def getresponse(self) -> SimpleNamespace:
+            return SimpleNamespace(status=self.status, read=lambda: self.body)
+
+        def close(self) -> None:
+            self.closed = True
+
+    monkeypatch.setattr(
+        launcher.http.client,
+        "HTTPConnection",
+        lambda *_a, **_kw: _FakeConn(200, b'{"status": "other"}'),
+    )
+    assert launcher._is_psice_health_ok("127.0.0.1", 47521) is False
+
+    monkeypatch.setattr(
+        launcher.http.client,
+        "HTTPConnection",
+        lambda *_a, **_kw: _FakeConn(503, b'{"status": "ok"}'),
+    )
+    assert launcher._is_psice_health_ok("127.0.0.1", 47521) is False
+
+    monkeypatch.setattr(
+        launcher.http.client,
+        "HTTPConnection",
+        lambda *_a, **_kw: _FakeConn(200, b"not-json"),
+    )
+    assert launcher._is_psice_health_ok("127.0.0.1", 47521) is False
+
+    monkeypatch.setattr(
+        launcher.http.client,
+        "HTTPConnection",
+        lambda *_a, **_kw: (_ for _ in ()).throw(OSError("refused")),
+    )
+    assert launcher._is_psice_health_ok("127.0.0.1", 47521) is False
 
 
 def test_resolve_storage_path_across_platforms_and_failures(
@@ -1162,6 +1228,120 @@ def test_launch_uses_default_port_when_port_is_none(
 
     launcher.launch(frontend_dist=tmp_path / "missing")
     assert started_ports == [47521]
+
+
+@pytest.mark.parametrize("is_psice_running", [True, False])
+def test_launch_warns_user_when_default_port_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    is_psice_running: bool,
+) -> None:
+    fallback_port = launcher.find_free_port()
+    banner_called = threading.Event()
+    evaluated_scripts: list[str] = []
+
+    class _FakeServer:
+        def __init__(self, config: uvicorn.Config) -> None:
+            self.config = config
+            self.started = False
+            self.should_exit = False
+
+        def run(self) -> None:
+            self.started = True
+            while not self.should_exit:
+                time.sleep(0.01)
+
+    fake_window = _make_fake_window()
+
+    def fake_evaluate_js(script: str) -> None:
+        evaluated_scripts.append(script)
+        banner_called.set()
+
+    fake_window.evaluate_js = fake_evaluate_js
+
+    def fake_start(**kwargs: object) -> None:
+        func = kwargs.get("func")
+        assert callable(func)
+        fake_window.events.loaded.fire()
+        func()
+        fake_window.events.loaded.fire()
+        assert banner_called.wait(timeout=2.0)
+        fake_window.events.closed.fire()
+
+    monkeypatch.setattr(launcher, "resolve_default_port", lambda: fallback_port)
+    monkeypatch.setattr(launcher, "_is_psice_health_ok", lambda *_a, **_kw: is_psice_running)
+    monkeypatch.setattr(
+        launcher,
+        "_wait_for_health_endpoint",
+        lambda *_a, **_kw: None,
+    )
+    monkeypatch.setattr(launcher.uvicorn, "Server", _FakeServer)
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: fake_window)
+    monkeypatch.setattr(launcher.webview, "start", fake_start)
+
+    launcher.launch(frontend_dist=tmp_path / "missing")
+
+    assert len(evaluated_scripts) == 1
+    assert "psice-port-fallback-banner" in evaluated_scripts[0]
+    if is_psice_running:
+        assert "Une autre instance de Psice" in evaluated_scripts[0]
+    else:
+        assert "un autre programme" in evaluated_scripts[0]
+
+
+def test_launch_retries_ephemeral_port_on_default_port_startup_race(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    started_ports: list[int] = []
+    banner_called = threading.Event()
+
+    class _RaceServer:
+        def __init__(self, config: uvicorn.Config) -> None:
+            self.config = config
+            self.started = False
+            self.should_exit = False
+            started_ports.append(config.port)
+
+        def run(self) -> None:
+            if self.config.port == launcher.DEFAULT_SERVER_PORT:
+                raise SystemExit(1)
+            self.started = True
+            while not self.should_exit:
+                time.sleep(0.01)
+
+    fake_window = _make_fake_window()
+
+    def failing_evaluate_js(_script: str) -> None:
+        banner_called.set()
+        raise RuntimeError("js error")
+
+    fake_window.evaluate_js = failing_evaluate_js
+
+    def fake_start(**kwargs: object) -> None:
+        func = kwargs.get("func")
+        assert callable(func)
+        fake_window.events.loaded.fire()
+        func()
+        fake_window.events.loaded.fire()
+        assert banner_called.wait(timeout=2.0)
+        fake_window.events.closed.fire()
+
+    monkeypatch.setattr(launcher, "resolve_default_port", lambda: launcher.DEFAULT_SERVER_PORT)
+    monkeypatch.setattr(launcher, "_is_psice_health_ok", lambda *_a, **_kw: False)
+    monkeypatch.setattr(launcher, "_wait_for_health_endpoint", lambda *_a, **_kw: None)
+    monkeypatch.setattr(launcher.uvicorn, "Server", _RaceServer)
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: fake_window)
+    monkeypatch.setattr(launcher.webview, "start", fake_start)
+
+    with caplog.at_level("WARNING"):
+        launcher.launch(frontend_dist=tmp_path / "missing")
+
+    assert len(started_ports) == 2
+    assert started_ports[0] == launcher.DEFAULT_SERVER_PORT
+    assert started_ports[1] != launcher.DEFAULT_SERVER_PORT
+    assert "retrying on an ephemeral port" in caplog.text
 
 
 @pytest.mark.parametrize(
