@@ -12,6 +12,7 @@ checked by the netlist module like any schematic drawn in the editor.
 
 import re
 from collections import defaultdict
+from collections.abc import Hashable
 from dataclasses import dataclass, field
 
 from app.importers.asc_reader import AscFile, AscFormatError, AscSymbol, AscWire, decode, read_asc
@@ -78,6 +79,8 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     result.schematic = Schematic(
         title=title, components=components, junctions=junctions, wires=wires
     )
+
+    _merge_labels(result.schematic, result)
     result.analysis = _analysis(asc, components, result)
     return result
 
@@ -185,6 +188,53 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
             component = Component(id=comp_id, type="label", position=position, params=params)
         placed.append(_Placed(component, {"1": (flag.x, flag.y)}))
     return placed
+
+
+def _merge_labels(schematic: Schematic, result: AscImport) -> None:
+    """LTspice makes one node of labels that touch (a wire, or the same name), and calls 0 a
+    node that touches the ground. Psice refuses both (LABEL_CONFLICT, LABEL_ON_GROUND): do as
+    LTspice, and say so. LTspice's choice of the name kept is not simple (checked with
+    `LTspice.exe -netlist`): Psice keeps the first label of the file."""
+    groups = UnionFind()
+
+    def key(end: object) -> Hashable:
+        if isinstance(end, PinEnd):
+            return ("pin", end.comp, end.pin)
+        if isinstance(end, JunctionEnd):
+            return ("junction", end.junction)
+        return ("other", id(end))  # the importer never draws free ends
+
+    for wire in schematic.wires:
+        groups.union(key(wire.from_), key(wire.to))
+    labels = [c for c in schematic.components if c.type == "label"]
+    for component in schematic.components:
+        if component.type == "ground":
+            groups.union(("pin", component.id, "1"), "ground")
+        elif component.type == "label":
+            groups.union(("pin", component.id, "1"), ("net", component.params["net"].lower()))
+    nodes: dict[Hashable, list[Component]] = defaultdict(list)
+    for label in labels:
+        nodes[groups.find(("pin", label.id, "1"))].append(label)
+    for root, members in nodes.items():
+        names = list(dict.fromkeys(label.params["net"] for label in members))
+        quoted = ", ".join(f"« {name} »" for name in names)
+        if root == groups.find("ground"):
+            for label in members:
+                label.type, label.params = "ground", {}
+            result.warnings.append(
+                f"Étiquette {quoted} reliée à la masse : LTspice appelle ce nœud 0, elle "
+                "devient une masse."
+                if len(names) == 1
+                else f"Étiquettes {quoted} reliées à la masse : LTspice appelle ce nœud 0, "
+                "elles deviennent des masses."
+            )
+        elif len(names) > 1:
+            for label in members:
+                label.params["net"] = names[0]
+            result.warnings.append(
+                f"Les étiquettes {quoted} sont sur le même nœud : LTspice n'en fait qu'un, "
+                f"Psice garde le nom « {names[0]} »."
+            )
 
 
 def _label_name(name: str, taken: set[str]) -> str:
