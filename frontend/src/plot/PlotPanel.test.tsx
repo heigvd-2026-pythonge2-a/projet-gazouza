@@ -276,4 +276,67 @@ describe("PlotPanel", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("Convergence impossible");
   });
+
+  it("filters plotted curves when schematic probes are active and resets when cleared (#105)", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ wire: "w2" });
+    });
+    render(<PlotPanel />);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText("v(out)")).toBeInTheDocument();
+    expect(within(table).queryByText("v(in)")).not.toBeInTheDocument();
+
+    // Toggling the same wire again removes its probe and restores all default traces.
+    act(() => editorState().probeAt({ wire: "w2" }));
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(screen.queryByRole("button", { name: "Effacer les sondes" })).not.toBeInTheDocument();
+
+    // Probing again shows the clear-probes button, which resets to all default traces when clicked.
+    act(() => editorState().probeAt({ wire: "w2" }));
+    const clearBtn = screen.getByRole("button", { name: "Effacer les sondes" });
+    await user.click(clearBtn);
+    expect(editorState().probes).toHaveLength(0);
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+  });
+
+  it("highlights probed rows in the .op table and shows probed currents in .ac Bode mode (#105)", () => {
+    act(() => {
+      editorState().setSimulation(opResult, { in: ["w1"] });
+      editorState().startProbe();
+      editorState().probeAt({ wire: "w1" });
+    });
+    const { rerender } = render(<PlotPanel />);
+    const opTable = screen.getByRole("table", { name: "Point de fonctionnement" });
+    const probedRow = within(opTable).getByText("v(in)").closest("tr");
+    const otherRow = within(opTable).getByText("v(out)").closest("tr");
+    expect(probedRow).toHaveAttribute("data-probed", "true");
+    expect(otherRow).not.toHaveAttribute("data-probed", "true");
+
+    act(() => {
+      editorState().clearProbes();
+      editorState().setSimulation(acResult, { out: ["w2"] });
+      const r1Id = acResult.traces?.find((t) => t.name === "i(R1)")?.component_id ?? "c2";
+      editorState().dropComponent("voltage_source", { x: 0, y: 0 });
+      editorState().dropComponent("resistor", { x: 100, y: 0 });
+      // Ensure simulation stays current for the two dropped components so probeAt finds r1Id.
+      editorState().setSimulation(acResult, { out: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ component: r1Id });
+    });
+    rerender(<PlotPanel />);
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
+  });
 });
