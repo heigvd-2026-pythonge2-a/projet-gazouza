@@ -4,6 +4,7 @@ import pytest
 
 from app.importers.asc import import_asc
 from app.importers.asc_params import UnresolvedError, evaluate, read_params, substitute
+from app.models import TranAnalysis
 from tests.test_import_asc import asc
 
 PARAMS = {"R": 10e3, "C": 1e-9}
@@ -87,6 +88,14 @@ def test_param_values_are_written_in_the_components() -> None:
         in (result.warnings[-1])
     )
     assert not any("ignorée" in w for w in result.warnings)
+
+
+def test_param_values_are_written_in_the_analysis() -> None:
+    lines = ["SYMBOL res 0 0 R0", "SYMATTR InstName R1", "SYMATTR Value 1k",
+             "TEXT 0 0 Left 2 !.param tau=1m",
+             "TEXT 0 0 Left 2 !.tran 0 {5*tau} 0 {tau/100}"]  # fmt: skip
+    result = import_asc(asc(*lines))
+    assert result.analysis == TranAnalysis(stop_time=5e-3, max_step=1e-5)
 
 
 def test_param_that_cannot_be_computed_is_reported() -> None:
