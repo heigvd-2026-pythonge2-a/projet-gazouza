@@ -101,6 +101,12 @@ def test_file_too_large() -> None:
         decode(b" " * 2_000_000)
 
 
+def test_text_too_large() -> None:
+    # The route receives text, not bytes: the limit must hold there too.
+    with pytest.raises(AscFormatError, match="volumineux"):
+        import_asc(HEADER + " " * 2_000_000)
+
+
 # --- 20b. Symbols and pin positions ------------------------------------------------------------
 
 
