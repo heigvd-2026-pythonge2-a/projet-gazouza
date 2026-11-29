@@ -199,9 +199,8 @@ def _merge_labels(schematic: Schematic, result: AscImport) -> None:
     def key(end: object) -> tuple[object, ...]:
         if isinstance(end, PinEnd):
             return ("pin", end.comp, end.pin)
-        if isinstance(end, JunctionEnd):
-            return ("junction", end.junction)
-        return ("other", id(end))  # the importer never draws free ends
+        assert isinstance(end, JunctionEnd)  # the importer draws only pins and junctions
+        return ("junction", end.junction)
 
     for wire in schematic.wires:
         groups.union(key(wire.from_), key(wire.to))
