@@ -173,6 +173,49 @@ def test_free_text_keeps_its_line_breaks() -> None:
     assert schematic.texts == [Text(id="t1", position=Point(x=2, y=-4), content="Entrée\n10 V")]
 
 
+def test_free_text_without_style_is_plain() -> None:
+    """A text saved before #376 opens with the default style."""
+    text = Text.model_validate({"id": "t1", "position": {"x": 0, "y": 0}, "content": "Note"})
+    assert text.model_dump(exclude={"id", "position", "content"}) == {
+        "size": "normal",
+        "bold": False,
+        "italic": False,
+        "align": "left",
+        "color": "default",
+        "frame": False,
+        "rotation": 0,
+    }
+
+
+def test_free_text_keeps_its_style() -> None:
+    style = {
+        "size": "title",
+        "bold": True,
+        "italic": True,
+        "align": "center",
+        "color": "blue",
+        "frame": True,
+        "rotation": 90,
+    }
+    data = {"id": "t1", "position": {"x": 0, "y": 0}, "content": "Filtre RC", **style}
+    assert Text.model_validate(data).model_dump() == data
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        {"size": "huge"},
+        {"align": "justify"},
+        {"color": "#ff0000"},  # palette names only: the editor picks the shade for the theme
+        {"rotation": 180},
+        {"rotation": 45},
+    ],
+)
+def test_free_text_rejects_an_unknown_style(style: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Text.model_validate({"id": "t1", "position": {"x": 0, "y": 0}, "content": "x", **style})
+
+
 @pytest.mark.parametrize(
     "text",
     [
