@@ -1,11 +1,14 @@
 """Subprocess runner for executing SPICE netlists with bundled ngspice."""
 
+import contextlib
 import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -30,7 +33,8 @@ from app.models.simulation import (
     TranAnalysis,
 )
 
-DEFAULT_TIMEOUT_SECONDS: float = 10.0
+DEFAULT_TIMEOUT_SECONDS: float = 300.0
+_CANCEL_POLL_INTERVAL_SECONDS: float = 0.05
 MAX_NETLIST_BYTES: int = 1_048_576
 MAX_RAWFILE_BYTES: int = 200 * 1024 * 1024
 
@@ -1317,6 +1321,107 @@ def _build_ngspice_env(executable: Path) -> dict[str, str]:
     return env
 
 
+def _format_french_thousands(value: float) -> str:
+    """Format an integer/float with narrow no-break spaces for French user messages."""
+    return f"{value:,.0f}".replace(",", "\u202f")
+
+
+def _check_estimated_points_limit(analysis: Analysis, max_points: int) -> str | None:
+    """Reject analyses guaranteed to exceed ``max_points`` before spawning ngspice."""
+    if isinstance(analysis, TranAnalysis):
+        steps = [analysis.max_step] if analysis.max_step is not None else []
+        if analysis.points is not None:
+            steps.append(analysis.stop_time / analysis.points)
+        if not steps:
+            return None
+        effective_step = min(steps)
+        estimated_points = analysis.stop_time / effective_step
+        by_points = analysis.points is not None and (
+            analysis.max_step is None or analysis.stop_time / analysis.points <= analysis.max_step
+        )
+        advice = (
+            "réduis le nombre de points ou la durée"
+            if by_points
+            else "augmente le pas maximal ou réduis la durée"
+        )
+    elif isinstance(analysis, DcAnalysis):
+        estimated_points = abs(analysis.stop - analysis.start) / analysis.step + 1
+        advice = "augmente le pas du balayage"
+    elif isinstance(analysis, AcAnalysis):
+        low, high = sorted((analysis.start_frequency, analysis.stop_frequency))
+        estimated_points = math.log10(high / low) * analysis.points_per_decade + 1
+        advice = "réduis le nombre de points par décade ou la plage de fréquences"
+    else:
+        return None
+
+    if estimated_points > max_points:
+        return (
+            f"La simulation produirait au moins {_format_french_thousands(estimated_points)} "
+            f"points, la limite est {_format_french_thousands(max_points)} : {advice}."
+        )
+    return None
+
+
+def _terminate_process(proc: subprocess.Popen[str]) -> None:
+    """Kill a running ngspice subprocess and drain/wait so Windows releases file locks."""
+    with contextlib.suppress(OSError):
+        proc.kill()
+    try:
+        proc.communicate(timeout=2.0)
+    except (OSError, subprocess.TimeoutExpired):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            proc.wait(timeout=1.0)
+
+
+def _run_ngspice_subprocess(
+    cmd: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    creationflags: int,
+    timeout: float,
+    cancel_event: threading.Event | None,
+) -> tuple[int, str, str, str | None]:
+    """Execute ngspice via Popen, supporting cancellation and timeout.
+
+    Returns ``(returncode, stdout, stderr, failure_kind)`` where ``failure_kind`` is
+    ``None``, ``"cancelled"``, or ``"timeout"``.
+    """
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        creationflags=creationflags,
+        shell=False,
+    )
+    deadline = time.monotonic() + timeout
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            _terminate_process(proc)
+            return -1, "", "", "cancelled"
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _terminate_process(proc)
+            return -1, "", "", "timeout"
+        step_timeout = (
+            min(_CANCEL_POLL_INTERVAL_SECONDS, remaining) if cancel_event is not None else remaining
+        )
+        try:
+            stdout_text, stderr_text = proc.communicate(timeout=step_timeout)
+            returncode = 0 if proc.returncode is None else proc.returncode
+            return returncode, stdout_text or "", stderr_text or "", None
+        except subprocess.TimeoutExpired:
+            if cancel_event is None:
+                _terminate_process(proc)
+                return -1, "", "", "timeout"
+
+
 def run_simulation(
     netlist_result: NetlistResult,
     analysis: Analysis,
@@ -1325,6 +1430,7 @@ def run_simulation(
     ngspice_path: Path | None = None,
     max_points: int = MAX_RESULT_POINTS,
     max_raw_bytes: int = MAX_RAWFILE_BYTES,
+    cancel_event: threading.Event | None = None,
 ) -> SimulationResult:
     """Execute a SPICE netlist with ngspice in an isolated temporary directory.
 
@@ -1388,6 +1494,23 @@ def run_simulation(
             analysis,
             "SIMULATION_FAILED",
             analysis_error,
+            warnings,
+        )
+
+    points_error = _check_estimated_points_limit(analysis, max_points)
+    if points_error is not None:
+        return _error_result(
+            analysis,
+            "SIMULATION_FAILED",
+            points_error,
+            warnings,
+        )
+
+    if cancel_event is not None and cancel_event.is_set():
+        return _error_result(
+            analysis,
+            "SIMULATION_FAILED",
+            "La simulation a été annulée.",
             warnings,
         )
 
@@ -1484,27 +1607,13 @@ def run_simulation(
         circuit_path.write_text(prepared_netlist, encoding="utf-8", newline="\n")
 
         try:
-            completed = subprocess.run(
+            returncode, stdout_text, stderr_text, failure_kind = _run_ngspice_subprocess(
                 [str(executable), "-n", "-b", _CIRCUIT_FILENAME, "-r", _RAWFILE_FILENAME],
                 cwd=tmp_path,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
                 env=env,
                 creationflags=creationflags,
-                shell=False,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return _error_result(
-                analysis,
-                "SIMULATION_TIMEOUT",
-                f"La simulation ngspice a dépassé le délai maximal de {timeout:g} s "
-                "et a été interrompue.",
-                warnings,
+                timeout=timeout,
+                cancel_event=cancel_event,
             )
         except OSError as exc:
             return _error_result(
@@ -1514,11 +1623,28 @@ def run_simulation(
                 warnings,
             )
 
-        if completed.returncode != 0:
+        if failure_kind == "cancelled":
+            return _error_result(
+                analysis,
+                "SIMULATION_FAILED",
+                "La simulation a été annulée.",
+                warnings,
+            )
+
+        if failure_kind == "timeout":
+            return _error_result(
+                analysis,
+                "SIMULATION_TIMEOUT",
+                f"La simulation ngspice a dépassé le délai maximal de {timeout:g} s "
+                "et a été interrompue.",
+                warnings,
+            )
+
+        if returncode != 0:
             diagnostic = _build_failure_diagnostic(
-                completed.stdout,
-                completed.stderr,
-                completed.returncode,
+                stdout_text,
+                stderr_text,
+                returncode,
                 netlist_result,
                 node_aliases=node_aliases or None,
             )
@@ -1529,8 +1655,8 @@ def run_simulation(
             )
 
         structural_diagnostic = _match_structural_ngspice_diagnostic(
-            completed.stdout,
-            completed.stderr,
+            stdout_text,
+            stderr_text,
             netlist_result,
             node_aliases=node_aliases or None,
         )
@@ -1554,8 +1680,8 @@ def run_simulation(
 
         if not is_raw_file:
             diagnostic = _match_ngspice_diagnostic(
-                completed.stdout,
-                completed.stderr,
+                stdout_text,
+                stderr_text,
                 netlist_result,
                 node_aliases=node_aliases or None,
             )
@@ -1565,7 +1691,7 @@ def run_simulation(
                     errors=[diagnostic],
                     warnings=warnings,
                 )
-            summary = _extract_error_summary(completed.stderr, completed.stdout)
+            summary = _extract_error_summary(stderr_text, stdout_text)
             message = (
                 "La simulation ngspice s'est terminée sans produire de fichier de résultats : "
                 f"{summary}"
@@ -1607,8 +1733,8 @@ def run_simulation(
     )
     if parsed.errors:
         diagnostic = _match_ngspice_diagnostic(
-            completed.stdout,
-            completed.stderr,
+            stdout_text,
+            stderr_text,
             netlist_result,
             node_aliases=node_aliases or None,
         )
@@ -1618,7 +1744,7 @@ def run_simulation(
                 errors=[diagnostic],
                 warnings=warnings,
             )
-        summary = _extract_error_summary(completed.stderr, completed.stdout)
+        summary = _extract_error_summary(stderr_text, stdout_text)
         if summary:
             return _error_result(
                 analysis,
