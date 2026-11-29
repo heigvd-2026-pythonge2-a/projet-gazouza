@@ -524,6 +524,12 @@ _SPLASH_HTML_TEMPLATE = """<!doctype html>
         color: #475569;
         animation: psice-caption-fade 1.8s ease-in-out infinite;
       }
+      .psice-authors {
+        margin: -0.75rem 0 0;
+        font-size: 0.78rem;
+        color: #64748b;
+        text-align: center;
+      }
       @keyframes psice-pop {
         0% {
           opacity: 0;
@@ -704,6 +710,9 @@ _SPLASH_HTML_TEMPLATE = """<!doctype html>
         />
       </svg>
       <p class="psice-caption">Démarrage du simulateur…</p>
+      <p class="psice-authors">
+        Noé Guenin · Noémi Voélin · Damien Bignens · Antoine Bezençon
+      </p>
     </main>
   </body>
 </html>

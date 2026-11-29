@@ -985,6 +985,8 @@ def test_build_splash_html_is_offline_animated_and_respects_reduced_motion() -> 
     splash_html = launcher.build_splash_html()
     assert '<html lang="fr">' in splash_html
     assert "Démarrage du simulateur…" in splash_html
+    for author in ("Noé Guenin", "Noémi Voélin", "Damien Bignens", "Antoine Bezençon"):
+        assert author in splash_html
     assert "background: #ffffff;" in splash_html
     assert 'viewBox="420.01 299.80 765.99 349.20"' in splash_html
     for color in ("#0F172A", "#2563EB", "#DC2626", "#FADEDE"):
