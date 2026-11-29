@@ -63,6 +63,7 @@ class _Placed:
 
     component: Component
     pins: dict[str, tuple[int, int]]
+    symbol: str = ""  # LTspice symbol name, for the messages
 
 
 def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
@@ -74,6 +75,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     placed += _flags(asc, len(placed), result)
     components = [p.component for p in placed]
     junctions, wires = _connect(asc, placed)
+    _check_opamp_pinout(placed, wires, result)
 
     result.schematic = Schematic(
         title=title, components=components, junctions=junctions, wires=wires
@@ -137,7 +139,7 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             symbol.attributes
         ):
             result.ac_sources.append(component.id)
-        placed.append(_Placed(component, pins))
+        placed.append(_Placed(component, pins, symbol.name))
     return placed
 
 
@@ -415,6 +417,24 @@ def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[
                     Wire(id=f"w{len(wires) + 1}", from_=end, to=JunctionEnd(junction=junction.id))
                 )
     return junctions, wires
+
+
+def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImport) -> None:
+    """Real op-amps of LTspice do not all have the common outline of REAL_OPAMP (LT1195,
+    LT1784... have their own). Their pins then land beside the wires: say why, instead of
+    leaving only "pin not connected" errors that the student cannot explain."""
+    ends = [end for w in wires for end in (w.from_, w.to) if isinstance(end, PinEnd)]
+    wired = {(end.comp, end.pin) for end in ends}
+    for item in placed:
+        if item.component.type != "opamp_real":
+            continue
+        lone = [pin for pin in item.pins if (item.component.id, pin) not in wired]
+        if lone:
+            result.warnings.append(
+                f"{item.component.name} : les broches {', '.join(lone)} ne touchent aucun fil. "
+                f"Le symbole LTspice « {item.symbol} » n'a peut-être pas le brochage habituel "
+                "des amplis-op : vérifie ses liaisons dans Psice."
+            )
 
 
 # --- Directives (20d) -------------------------------------------------------------------------
