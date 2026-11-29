@@ -12,7 +12,9 @@ checked by the netlist module like any schematic drawn in the editor.
 
 import math
 import re
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from app.importers.asc_params import number_text, read_params, substitute
@@ -404,6 +406,37 @@ def _on_segment(point: tuple[int, int], wire: AscWire) -> bool:
     return collinear and inside
 
 
+def _touching(
+    points: set[tuple[int, int]], wires: list[AscWire]
+) -> Iterator[tuple[tuple[int, int], AscWire]]:
+    """Every (point, wire) where the point lies strictly inside the wire.
+
+    Comparing each point with each wire takes minutes for a big file (40 000 wires fit in the
+    1 MiB limit). LTspice wires are almost always horizontal or vertical: the points of each
+    row and column are sorted once, and a wire finds its points by bisection.
+    """
+    rows: dict[int, list[int]] = defaultdict(list)
+    columns: dict[int, list[int]] = defaultdict(list)
+    for x, y in points:
+        rows[y].append(x)
+        columns[x].append(y)
+    for line in (*rows.values(), *columns.values()):
+        line.sort()
+    for wire in wires:
+        if wire.y1 == wire.y2:
+            xs, (low, high) = rows.get(wire.y1, []), sorted((wire.x1, wire.x2))
+            for x in xs[bisect_right(xs, low) : bisect_left(xs, high)]:
+                yield (x, wire.y1), wire
+        elif wire.x1 == wire.x2:
+            ys, (low, high) = columns.get(wire.x1, []), sorted((wire.y1, wire.y2))
+            for y in ys[bisect_right(ys, low) : bisect_left(ys, high)]:
+                yield (wire.x1, y), wire
+        else:  # a diagonal wire: rare, checked against every point
+            for point in points:
+                if _on_segment(point, wire):
+                    yield point, wire
+
+
 def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[Wire]]:
     """Group everything that touches (wire ends, pins, flags), then draw explicit wires.
 
@@ -422,10 +455,8 @@ def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[
         for pin, point in item.pins.items():
             groups.union(("pin", item.component.id, pin), point)
             points.add(point)
-    for point in points:  # touching the middle of a wire
-        for wire in asc.wires:
-            if _on_segment(point, wire):
-                groups.union(point, (wire.x1, wire.y1))
+    for point, wire in _touching(points, asc.wires):  # touching the middle of a wire
+        groups.union(point, (wire.x1, wire.y1))
 
     members: dict[object, list[tuple[str, str]]] = defaultdict(list)
     where: dict[object, tuple[int, int]] = {}

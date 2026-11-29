@@ -1,13 +1,14 @@
 """LTspice .asc import (#110): one part per step of the plan (20a to 20d), then golden tests."""
 
+import time
 from pathlib import Path
 
 import pytest
 from pydantic import TypeAdapter
 
 from app.engines import NgspiceNotFoundError, locate_ngspice, run_simulation
-from app.importers.asc import AscFormatError, import_asc
-from app.importers.asc_reader import decode, read_asc
+from app.importers.asc import AscFormatError, _touching, import_asc
+from app.importers.asc_reader import AscWire, decode, read_asc
 from app.importers.asc_symbols import parse_orientation, place, symbol_key
 from app.models import (
     AcAnalysis,
@@ -219,6 +220,32 @@ def test_pin_in_the_middle_of_a_wire_is_connected() -> None:
                             "FLAG 160 16 out"))  # fmt: skip
     assert len(result.schematic.junctions) == 1
     assert len(result.schematic.wires) == 3
+
+
+@pytest.mark.parametrize(
+    ("wire", "inside", "outside"),
+    [
+        (AscWire(0, 16, 160, 16), [(80, 16)], [(0, 16), (160, 16), (80, 32), (176, 16)]),
+        (AscWire(160, 16, 0, 16), [(80, 16)], [(0, 16), (160, 16)]),  # drawn right to left
+        (AscWire(32, 96, 32, 0), [(32, 48), (32, 16)], [(32, 0), (32, 96), (48, 48)]),
+        (AscWire(0, 0, 64, 64), [(32, 32)], [(0, 0), (64, 64), (32, 48)]),  # diagonal
+        (AscWire(16, 16, 16, 16), [], [(16, 16)]),  # zero length
+    ],
+)
+def test_touching_points(
+    wire: AscWire, inside: list[tuple[int, int]], outside: list[tuple[int, int]]
+) -> None:
+    found = {point for point, _ in _touching({*inside, *outside}, [wire])}
+    assert found == set(inside)
+
+
+def test_big_file_is_imported_quickly() -> None:
+    # 20 000 wires fit in the 1 MiB limit; comparing every point with every wire took minutes.
+    wires = [f"WIRE {i * 32} 0 {i * 32 + 32} 0" for i in range(20_000)]
+    start = time.perf_counter()
+    result = import_asc(asc(*wires))
+    assert time.perf_counter() - start < 5
+    assert result.schematic.wires == []  # no component: nothing to draw
 
 
 def test_pins_at_the_same_place_are_connected() -> None:
