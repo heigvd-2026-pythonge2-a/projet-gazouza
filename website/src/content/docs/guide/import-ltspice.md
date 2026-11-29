@@ -27,7 +27,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   jonction.
 - La **direction** des étiquettes (port `In`, `Out` ou `BiDir` de LTspice) : entrée, sortie ou
   bidirectionnelle. Elle ne change que le dessin du drapeau.
-- Les **valeurs**, converties au format de Psice.
+- Les **valeurs**, converties au format de Psice. Une valeur écrite avec un paramètre
+  (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
+  `.param` : un avertissement donne les valeurs utilisées.
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, continu).
 - La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`). Un balayage `.ac` par
   octave (`oct`) ou linéaire (`lin`) devient un nombre de points par décade, avec un
@@ -42,7 +44,7 @@ SPICE.
 Tout ce que Psice ne sait pas reprendre est **signalé par un avertissement** en français, au lieu
 d'être ignoré en silence. Par exemple :
 
-- une directive inconnue (`.param`, `.meas`, `.step`…) : « La directive … est ignorée » ;
+- une directive inconnue (`.meas`, `.step`…) : « La directive … est ignorée » ;
 - plusieurs analyses : seule la première est gardée ;
 - un nombre de cycles sur une source `PULSE` ou `SIN` ;
 - une valeur absente : la valeur par défaut est utilisée ;
