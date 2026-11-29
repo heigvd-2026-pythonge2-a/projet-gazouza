@@ -362,7 +362,7 @@ def test_ac_uses_the_source_marked_ac() -> None:
         (".ac dec 0 1 1k", "point"),
         (".tran abc", "pas pu être lue"),
         (".dc V9 0 1 0.1", "pas pu être lue"),  # unknown source
-        (".param R=1k", "ignorée"),
+        (".step param R 1k 10k 1k", "ignorée"),
         (".include models.lib", "ignorée"),  # never copied: the netlist only uses Psice data
     ],
 )

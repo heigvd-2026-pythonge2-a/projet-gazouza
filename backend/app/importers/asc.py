@@ -14,6 +14,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from app.importers.asc_params import number_text, read_params, substitute
 from app.importers.asc_reader import AscFile, AscFormatError, AscSymbol, AscWire, decode, read_asc
 from app.importers.asc_symbols import (
     GRID,
@@ -70,6 +71,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     asc = read_asc(decode(data) if isinstance(data, bytes) else data)
     result = AscImport(schematic=Schematic(title=title))
 
+    _apply_params(asc, result)
     placed = _components(asc, result)
     placed += _flags(asc, len(placed), result)
     components = [p.component for p in placed]
@@ -82,7 +84,31 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     return result
 
 
-# --- Components (20b + 20d) -----------------------------------------------------------------
+# --- Parameters ------------------------------------------------------------------------------
+
+
+def _apply_params(asc: AscFile, result: AscImport) -> None:
+    """Write the number of each `{R}` of the values, from the `.param` of the file."""
+    params, unresolved = read_params(asc.directives)
+    for item in unresolved:
+        result.warnings.append(
+            f"Le paramètre « {item} » n'a pas pu être calculé : les valeurs qui l'utilisent "
+            "restent à corriger."
+        )
+    if not params:
+        return
+    for symbol in asc.symbols:
+        for key in ("Value", "Value2"):
+            if key in symbol.attributes:
+                symbol.attributes[key] = substitute(symbol.attributes[key], params)
+    values = ", ".join(f"{name} = {number_text(value)}" for name, value in params.items())
+    result.warnings.append(
+        f"Psice n'a pas de .param : les paramètres ({values}) sont remplacés par leur valeur "
+        "dans les composants."
+    )
+
+
+# --- Components (20b + 20d)-----------------------------------------------------------------
 
 
 def _grid(value: float) -> int:
@@ -460,6 +486,8 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
                 analysis = DcAnalysis(
                     source_id=source.id, start=values[0], stop=values[1], step=values[2]
                 )
+        elif command in (".param", ".params"):
+            continue  # already written in the values (_apply_params)
         else:
             result.warnings.append(f"La directive « {directive} » est ignorée.")
             continue
