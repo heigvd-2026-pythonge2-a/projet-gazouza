@@ -147,18 +147,22 @@ def _validate_save_component_name(spice_name: str) -> None:
     _validate_save_identifier(spice_name, en_kind="component", fr_kind="composant")
 
 
-def _non_vl_current_save_token(comp_lower: str) -> str | None:
-    """Return the ngspice @comp[...] .save token for non-V/L 2-pin elements, or None."""
-    # Only 2-pin elements with a scalar ngspice current parameter get `@comp[...]` tokens;
-    # multi-terminal devices (Q*, M*, X*, ...) would produce silent 0.0 vectors for `@comp[i]`,
-    # and switches (S*) use 0V sense sources because ngspice reports V/Roff for `@s[i]` in .op.
+def _non_vl_current_save_tokens(comp_lower: str) -> tuple[str, ...]:
+    """Return ngspice @comp[...] .save tokens for non-V/L elements."""
+    # 2-pin elements use their scalar ngspice current parameter, transistors (Q*, M*) emit one
+    # token per schematic pin, subcircuits (X*) are excluded because `@x1[i]` is 0.0, and
+    # switches (S*) use 0V sense sources because ngspice reports V/Roff for `@s[i]` in .op.
     if comp_lower.startswith(("r", "c")):
-        return f"@{comp_lower}[i]"
+        return (f"@{comp_lower}[i]",)
     if comp_lower.startswith("d"):
-        return f"@{comp_lower}[id]"
+        return (f"@{comp_lower}[id]",)
     if comp_lower.startswith("i"):
-        return f"@{comp_lower}[c]"
-    return None
+        return (f"@{comp_lower}[c]",)
+    if comp_lower.startswith("q"):
+        return (f"@{comp_lower}[ic]", f"@{comp_lower}[ib]", f"@{comp_lower}[ie]")
+    if comp_lower.startswith("m"):
+        return (f"@{comp_lower}[id]", f"@{comp_lower}[ig]", f"@{comp_lower}[is]")
+    return ()
 
 
 def _collect_save_tokens(
@@ -208,7 +212,7 @@ def _collect_save_tokens(
             # In .ac, ngspice ignores/warns on @comp[i]; non-V/L elements use 0V sense sources
             # (already captured by `all` when `nets` is empty).
             continue
-        if (token := _non_vl_current_save_token(comp_lower)) is not None:
+        for token in _non_vl_current_save_tokens(comp_lower):
             _add(token)
 
     return needed
