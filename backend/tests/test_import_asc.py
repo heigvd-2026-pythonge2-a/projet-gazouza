@@ -789,3 +789,47 @@ def test_imported_common_emitter_simulates() -> None:
     voltages = {t.net: t.values[0] for t in simulation.traces if t.kind == "voltage"}
     assert voltages["b"] == pytest.approx(0.7, abs=0.15)  # base-emitter junction
     assert 1 < voltages["c"] < 11.5  # the transistor conducts, not saturated
+
+
+# --- Labels joined by LTspice ------------------------------------------------------------------
+
+DIVIDER = ["WIRE 0 16 160 16", "SYMBOL voltage 0 0 R0", "SYMATTR InstName V1",
+           "SYMATTR Value 5", "SYMBOL res 144 0 R0", "SYMATTR InstName R1",
+           "SYMATTR Value 1k", "FLAG 0 96 0", "FLAG 160 96 0",
+           "TEXT 0 200 Left 2 !.op"]  # fmt: skip
+
+
+def test_labels_on_one_node_keep_the_first_name() -> None:
+    # LTspice makes one node of Zeta and alpha; a third label "alpha" far away is that node too.
+    result = import_asc(asc(*DIVIDER, "FLAG 160 16 Zeta", "FLAG 80 16 alpha",
+                            "FLAG 400 400 alpha"))  # fmt: skip
+    nets = [c.params["net"] for c in result.schematic.components if c.type == "label"]
+    assert nets == ["Zeta", "Zeta", "Zeta"]
+    assert "Les étiquettes « Zeta », « alpha » sont sur le même nœud" in result.warnings[-1]
+    netlist = generate_netlist(result.schematic, OpAnalysis())
+    assert "LABEL_CONFLICT" not in [e.code for e in netlist.errors]
+
+
+def test_joined_labels_simulate_as_in_ltspice() -> None:
+    result = import_asc(asc(*DIVIDER, "FLAG 160 16 Zeta", "FLAG 80 16 alpha"))
+    netlist = generate_netlist(result.schematic, OpAnalysis())
+    assert netlist.errors == []
+    assert "V1 Zeta 0" in netlist.netlist
+
+
+def test_label_on_the_ground_becomes_a_ground() -> None:
+    result = import_asc(asc(*DIVIDER, "FLAG 0 16 out", "FLAG 160 96 Vee"))
+    types = [(c.type, c.params) for c in result.schematic.components]
+    assert ("label", {"net": "out"}) in types
+    assert ("ground", {}) in types and not any(p == {"net": "Vee"} for _, p in types)
+    assert "Étiquette « Vee » reliée à la masse : LTspice appelle ce nœud 0" in " ".join(
+        result.warnings
+    )
+    netlist = generate_netlist(result.schematic, OpAnalysis())
+    assert netlist.errors == []
+
+
+def test_labels_alone_on_their_node_are_unchanged() -> None:
+    result = import_asc(asc(*DIVIDER, "FLAG 160 16 out"))
+    assert [c.params for c in result.schematic.components if c.type == "label"] == [{"net": "out"}]
+    assert not any("même nœud" in w or "masse" in w for w in result.warnings)

@@ -48,6 +48,8 @@ d'être ignoré en silence. Par exemple :
 - plusieurs analyses : seule la première est gardée ;
 - un nombre de cycles sur une source `PULSE` ou `SIN` ;
 - une valeur absente : la valeur par défaut est utilisée ;
+- deux étiquettes différentes sur le même nœud : LTspice n'en fait qu'un nœud, Psice garde le
+  nom de la première ; une étiquette reliée à la masse devient une masse ;
 - le modèle LTspice d'une diode (`1N4148`…) : il est remplacé par le modèle générique de Psice
   le plus proche (signal, redressement, Zener, LED de la couleur indiquée dans le nom du modèle,
   rouge sinon) ;
