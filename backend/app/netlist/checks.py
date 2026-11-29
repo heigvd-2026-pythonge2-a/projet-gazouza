@@ -304,14 +304,25 @@ def _thousands(value: float) -> str:
     return f"{value:,.0f}".replace(",", " ")
 
 
+def _tran_advice(analysis: TranAnalysis) -> str:
+    """Name the setting that sets the step: the number of points (#334) or the maximum step."""
+    by_points = analysis.points is not None and (
+        analysis.max_step is None or analysis.stop_time / analysis.points <= analysis.max_step
+    )
+    if by_points:
+        return "réduis le nombre de points ou la durée"
+    return "augmente le pas maximal ou réduis la durée"
+
+
 def _check_points(report: Report, analysis: Analysis) -> None:
     points = minimum_points(analysis)
     if points > MAX_RESULT_POINTS:
-        advice = {
-            "tran": "augmente le pas maximal ou réduis la durée",
-            "dc": "augmente le pas du balayage",
-            "ac": "réduis le nombre de points par décade ou la plage de fréquences",
-        }.get(analysis.kind, "réduis la taille de l'analyse")
+        if isinstance(analysis, TranAnalysis):
+            advice = _tran_advice(analysis)
+        elif isinstance(analysis, DcAnalysis):
+            advice = "augmente le pas du balayage"
+        else:
+            advice = "réduis le nombre de points par décade ou la plage de fréquences"
         report.error(
             "SIMULATION_FAILED",
             f"La simulation produirait au moins {_thousands(points)} points, la limite est "

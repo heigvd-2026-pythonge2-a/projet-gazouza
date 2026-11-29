@@ -82,3 +82,21 @@ def test_ngspice_gives_at_least_the_points_asked(points: int) -> None:
     assert result.errors == []
     assert result.axis is not None
     assert points <= len(result.axis.values) < points * 1.5
+
+
+@pytest.mark.parametrize(
+    ("analysis", "advice"),
+    [
+        # The setting that sets the step is the one to change (#334).
+        (TranAnalysis(stop_time=1e-3, points=300_000), "réduis le nombre de points ou la durée"),
+        (TranAnalysis(stop_time=1, points=300_000, max_step=1e-3), "réduis le nombre de points"),
+        (TranAnalysis(stop_time=1, points=10, max_step=1e-6), "augmente le pas maximal"),
+        (TranAnalysis(stop_time=1, points=1_000_000, max_step=1e-6), "réduis le nombre de points"),
+    ],
+)
+def test_tran_advice_names_the_setting_that_sets_the_step(
+    analysis: TranAnalysis, advice: str
+) -> None:
+    result = generate_netlist(schematic([SOURCE, RESISTOR, GROUND], LOOP), analysis)
+    assert [e.code for e in result.errors] == ["SIMULATION_FAILED"]
+    assert advice in result.errors[0].message
