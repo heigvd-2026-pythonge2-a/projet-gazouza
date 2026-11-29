@@ -430,8 +430,13 @@ def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImp
             continue
         lone = [pin for pin in item.pins if (item.component.id, pin) not in wired]
         if lone:
+            pins = (
+                f"la broche {lone[0]} n'est reliée"
+                if len(lone) == 1
+                else f"les broches {', '.join(lone)} ne sont reliées"
+            )
             result.warnings.append(
-                f"{item.component.name} : les broches {', '.join(lone)} ne touchent aucun fil. "
+                f"{item.component.name} : {pins} à rien. "
                 f"Le symbole LTspice « {item.symbol} » n'a peut-être pas le brochage habituel "
                 "des amplis-op : vérifie ses liaisons dans Psice."
             )

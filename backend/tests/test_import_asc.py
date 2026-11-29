@@ -658,8 +658,17 @@ def test_real_opamp_with_another_pinout_is_explained() -> None:
              "FLAG -32 16 in", "FLAG -32 -16 fb", "FLAG 32 0 out"]  # fmt: skip
     result = import_asc(asc(*lines))
     (warning,) = [w for w in result.warnings if "brochage" in w]
-    assert warning.startswith("XU1 : les broches +, -, out, V+, V- ne touchent aucun fil.")
+    assert warning.startswith("XU1 : les broches +, -, out, V+, V- ne sont reliées à rien.")
     assert r"« OpAmps\LT1195 »" in warning
+
+
+def test_real_opamp_with_one_pin_beside_its_wire() -> None:
+    # LT1207: V- at (-16, 96) instead of (0, 96); only that pin is left alone.
+    pins = [(-32, 80), (-32, 48), (32, 64), (0, 32)]
+    lines = [r"SYMBOL OpAmps\LT1207 0 0 R0", "SYMATTR InstName U1"]
+    lines += [f"FLAG {x} {y} n{i}" for i, (x, y) in enumerate(pins)] + ["FLAG -16 96 vee"]
+    (warning,) = [w for w in import_asc(asc(*lines)).warnings if "brochage" in w]
+    assert warning.startswith("XU1 : la broche V- n'est reliée à rien.")
 
 
 def test_real_opamp_wired_on_every_pin_has_no_pinout_warning() -> None:
