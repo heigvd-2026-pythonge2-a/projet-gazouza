@@ -66,9 +66,10 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
   n'afficher que les signaux utiles. En **`.tran`** et **`.dc`**, les tensions utilisent l'axe
   gauche et les courants l'axe droit ; en **`.ac`**, les courants sont masqués par défaut pour ne
   pas tasser la courbe de gain en tension (`dB`), et peuvent être réaffichés depuis la légende.
-- **Diagramme de Bode (`.ac`)** : deux graphiques liés (**gain en dB** et **phase en degrés**)
-  sur une **échelle de fréquence logarithmique**. Le zoom et les curseurs sont synchronisés entre
-  les deux graphiques.
+- **Diagramme de Bode (`.ac`)** : deux graphiques liés (**gain en dB ou linéaire en V/V** et
+  **phase en degrés**) sur une **échelle de fréquence logarithmique**. Les boutons `dB` /
+  `Linéaire (V/V)` basculent l'unité du gain et des curseurs pendant toute la session ; le zoom et
+  les curseurs restent synchronisés entre les deux graphiques.
 - **Balayage DC (`.dc`)** : trace les tensions et courants en fonction de la valeur de la source
   balayée (`V` ou `A`) en abscisse.
 - **Zoom** : glisse horizontalement sur le graphe ou utilise la molette de la souris ;

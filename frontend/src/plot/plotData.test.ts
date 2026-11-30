@@ -11,6 +11,8 @@ import {
   computeCursorReadout,
   computeVisibleTraceNames,
   computeZoomBounds,
+  dbToLinear,
+  linearToDb,
   nearestIndex,
 } from "./plotData";
 
@@ -119,6 +121,25 @@ describe("buildBodePlotData", () => {
     expect(phases[0]).toBeCloseTo(-170, 5);
     expect(phases[1]).toBeCloseTo(-190, 5);
     expect(phases[2]).toBeCloseTo(-210, 5);
+  });
+
+  it("converts between dB and linear gain and builds linear Bode data (#340)", () => {
+    expect(dbToLinear(0)).toBeCloseTo(1, 8);
+    expect(dbToLinear(20)).toBeCloseTo(10, 8);
+    expect(dbToLinear(-20)).toBeCloseTo(0.1, 8);
+    expect(linearToDb(1)).toBeCloseTo(0, 8);
+    expect(linearToDb(10)).toBeCloseTo(20, 8);
+    expect(linearToDb(0)).toBeNull();
+    expect(linearToDb(-1)).toBeNull();
+
+    const linearBode = buildBodePlotData(acResult, "linear")!;
+    expect(linearBode.gain.leftAxis).toEqual({ scale: "V/V", label: "Gain (V/V)" });
+    expect(linearBode.gain.series[0]!.unit).toBe("V/V");
+
+    const fcIdx = nearestIndex(linearBode.gain.xValues, 1000, true);
+    const readout = computeCursorReadout(linearBode.gain, fcIdx, fcIdx, new Set(["v(out)"]));
+    expect(readout.traces[0]!.v1).toBeCloseTo(Math.SQRT1_2, 2);
+    expect(readout.traces[0]!.unit).toBe("V/V");
   });
 });
 

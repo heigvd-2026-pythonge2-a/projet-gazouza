@@ -8,12 +8,31 @@ import {
   activeProbeNames,
   buildBodePlotData,
   buildPlotData,
+  type BodeGainUnit,
   computeVisibleTraceNames,
   type BodePlotData,
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
 import { formatSI } from "./siFormat";
+
+const BODE_GAIN_UNIT_KEY = "psice.bodeGainUnit.v1";
+
+function loadBodeGainUnit(): BodeGainUnit {
+  try {
+    return window.sessionStorage.getItem(BODE_GAIN_UNIT_KEY) === "linear" ? "linear" : "db";
+  } catch {
+    return "db";
+  }
+}
+
+function saveBodeGainUnit(unit: BodeGainUnit): void {
+  try {
+    window.sessionStorage.setItem(BODE_GAIN_UNIT_KEY, unit);
+  } catch {
+    // Session storage unavailable: keep the choice in React state only.
+  }
+}
 
 function DiagnosticsList({ result }: { result: SimulationResult }) {
   const errors = result.errors ?? [];
@@ -219,12 +238,16 @@ function CurveSection({
   series,
   plotData,
   bodeData,
+  gainUnit,
+  onGainUnitChange,
   probedTraces,
   onClearProbes,
 }: {
   series: readonly PlotSeriesMeta[];
   plotData: TranPlotData | null;
   bodeData: BodePlotData | null;
+  gainUnit: BodeGainUnit;
+  onGainUnitChange: (unit: BodeGainUnit) => void;
   probedTraces: readonly string[];
   onClearProbes: () => void;
 }) {
@@ -269,6 +292,8 @@ function CurveSection({
           key={`${bodeData.gain.xValues.length}:${bodeData.gain.xMin}:${bodeData.gain.xMax}`}
           bode={bodeData}
           visibleNames={visibleNames}
+          gainUnit={gainUnit}
+          onGainUnitChange={onGainUnitChange}
         />
       ) : plotData ? (
         <TranChart
@@ -288,6 +313,13 @@ function CurveSection({
 export function PlotPanel() {
   const simulation = useEditorStore((s) => s.simulation);
   const doc = useEditorStore((s) => s.doc);
+  const [bodeGainUnit, setBodeGainUnit] = useState<BodeGainUnit>(loadBodeGainUnit);
+
+  const handleBodeGainUnitChange = (unit: BodeGainUnit) => {
+    setBodeGainUnit(unit);
+    saveBodeGainUnit(unit);
+  };
+
   const probes = useEditorStore((s) => s.probes);
   const clearProbes = useEditorStore((s) => s.clearProbes);
 
@@ -298,8 +330,8 @@ export function PlotPanel() {
   const probedSet = useMemo(() => new Set(probedTraces), [probedTraces]);
 
   const bodeData = useMemo(
-    () => (result?.analysis === "ac" ? buildBodePlotData(result) : null),
-    [result],
+    () => (result?.analysis === "ac" ? buildBodePlotData(result, bodeGainUnit) : null),
+    [result, bodeGainUnit],
   );
   const plotData = useMemo(
     () =>
@@ -343,6 +375,8 @@ export function PlotPanel() {
           series={series}
           plotData={plotData}
           bodeData={bodeData}
+          gainUnit={bodeGainUnit}
+          onGainUnitChange={handleBodeGainUnitChange}
           probedTraces={probedTraces}
           onClearProbes={clearProbes}
         />
