@@ -61,6 +61,30 @@ version plus récente de l'éditeur (avec des métadonnées d'affichage en plus)
 Seules les extrémités de fil et les cibles d'erreur refusent les clés en trop, car c'est ce qui
 garantit qu'elles n'ont qu'une seule forme.
 
+### Fichier enregistré par l'éditeur
+
+Le fichier `.psice.json` que l'éditeur enregistre et ouvre (boutons Enregistrer et Ouvrir) met le
+schéma ci-dessus dans une **enveloppe** :
+
+```json
+{
+  "format": "psice-schematic",
+  "version": 1,
+  "doc": { "version": 2, "title": "Circuit RC", "components": [ ... ], ... }
+}
+```
+
+| Clé | Contenu |
+| --- | --- |
+| `format` | Toujours `"psice-schematic"`. Sinon : « format inconnu ». |
+| `version` | Version de l'**enveloppe**, `1` (à ne pas confondre avec la `version` du schéma, `2`). Sinon : « version … non prise en charge ». |
+| `doc` | Le schéma (structure ci-dessus). Chaque fil doit avoir `points` (une liste, vide si le fil est droit). |
+
+Un schéma « nu » (`{"version": 2, ...}`) est donc refusé à l'ouverture. Le code est dans
+`frontend/src/store/fileFormat.ts` (`serializeDoc`, `parseDoc`). Pour générer un fichier à ouvrir
+dans l'application, le skill [`creer-circuit`](../.claude/skills/creer-circuit/SKILL.md) fournit
+un générateur Python qui vérifie le schéma avec le backend et écrit l'enveloppe.
+
 ## 3. Composants
 
 ```json
