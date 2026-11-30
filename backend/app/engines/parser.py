@@ -28,7 +28,9 @@ class RawParseError(ValueError):
 MAX_RESULT_POINTS: int = 200_000
 
 
-def _validate_max_points(max_points: int) -> None:
+def _validate_max_points(max_points: int | None) -> None:
+    if max_points is None:
+        return
     if isinstance(max_points, bool) or not isinstance(max_points, int) or max_points <= 0:
         raise RawParseError(
             f"max_points must be a positive integer, got {max_points!r}.",
@@ -142,7 +144,7 @@ def _append_variable_line(variables: list[RawVariable], stripped_line: str) -> N
 
 def _parse_header_and_variables(
     lines: list[str],
-    max_points: int = MAX_RESULT_POINTS,
+    max_points: int | None = None,
 ) -> tuple[dict[str, str], tuple[str, ...], int, int, tuple[RawVariable, ...], int]:
     """Parse header metadata and variable declarations, returning the index of Value lines."""
     metadata: dict[str, str] = {"title": "", "date": "", "plotname": ""}
@@ -206,7 +208,7 @@ def _parse_header_and_variables(
                 )
         elif norm_key == "no. points":
             num_points = _parse_non_negative_int(norm_val, "No. Points")
-            if num_points > max_points:
+            if max_points is not None and num_points > max_points:
                 raise RawParseError(
                     f"Rawfile declares {num_points} points, exceeding maximum {max_points}.",
                     user_message=(
@@ -234,15 +236,16 @@ def _parse_header_and_variables(
     )
 
 
-def parse_raw_ascii(raw_text: str, max_points: int = MAX_RESULT_POINTS) -> RawPlot:
+def parse_raw_ascii(raw_text: str, max_points: int | None = None) -> RawPlot:
     """Parse a SPICE3 ASCII rawfile string into a structured RawPlot.
 
     Supports both ``Flags: real`` scalar values and ``Flags: complex`` (``real,imag``)
-    values.
+    values. When ``max_points`` is ``None`` (default), no arbitrary point-count cap is
+    applied beyond the input text size itself.
 
     Raises:
-        RawParseError: If the rawfile is empty, binary, exceeds ``max_points``, or is
-            malformed.
+        RawParseError: If the rawfile is empty, binary, exceeds ``max_points`` (when
+            set), or is malformed.
     """
     _validate_max_points(max_points)
 
@@ -264,11 +267,22 @@ def parse_raw_ascii(raw_text: str, max_points: int = MAX_RESULT_POINTS) -> RawPl
             user_message="La simulation ngspice n'a produit aucun résultat exploitable.",
         )
 
+    expected_tokens = num_points * (1 + num_vars)
+    # Each whitespace-separated token needs >= 1 char plus >= 1 separator on a line,
+    # so a line of length L holds at most (L + 1) // 2 tokens. Reject impossible
+    # crafted No. Points headers before splitting/allocating token lists.
+    max_possible_tokens = sum((len(line) + 1) // 2 for line in lines[values_start:])
+    if expected_tokens > max_possible_tokens:
+        raise RawParseError(
+            f"Rawfile declares {num_points} points ({expected_tokens} expected tokens in "
+            f"'Values:'), exceeding upper bound {max_possible_tokens} from remaining text.",
+            user_message="Les données numériques produites par ngspice sont incomplètes.",
+        )
+
     tokens: list[str] = []
     for line in lines[values_start:]:
         tokens.extend(line.split())
 
-    expected_tokens = num_points * (1 + num_vars)
     if len(tokens) != expected_tokens:
         raise RawParseError(
             f"Expected {expected_tokens} tokens in 'Values:' for {num_points} points and "
@@ -673,7 +687,7 @@ def parse_ngspice_output(
     raw_text: str,
     netlist_result: NetlistResult,
     analysis: Analysis,
-    max_points: int = MAX_RESULT_POINTS,
+    max_points: int | None = None,
     current_aliases: Mapping[str, str] | None = None,
 ) -> SimulationResult:
     """Parse raw SPICE3 ASCII output and map variables to a SimulationResult.

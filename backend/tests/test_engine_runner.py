@@ -2021,6 +2021,60 @@ def test_run_simulation_forwards_max_points_and_validates_limits(
         assert res_bytes.errors[0].targets == []
 
 
+def test_run_simulation_allows_over_200k_points_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_exe = tmp_path / "ngspice_con.exe"
+    num_points = MAX_RESULT_POINTS + 5
+    rows = "\n".join(f"{idx}\t{idx * 1e-6:.6e}\t5.0" for idx in range(num_points))
+    tran_raw_over_200k = (
+        "Title: * high_density_tran\n"
+        "Plotname: Transient Analysis\n"
+        "Flags: real\n"
+        "No. Variables: 2\n"
+        f"No. Points: {num_points}\n"
+        "Variables:\n"
+        "\t0\ttime\ttime\n"
+        "\t1\tv(out)\tvoltage\n"
+        "Values:\n"
+        f"{rows}\n"
+    )
+    assert len(tran_raw_over_200k.encode("utf-8")) < MAX_RAWFILE_BYTES
+
+    tran_netlist = NetlistResult(
+        netlist="* high_density_tran\nV1 out 0 DC 5\n.tran 1u 200m\n.end\n",
+        nets={"out": ["w1"], "0": ["w2"]},
+        components={"V1": "c1"},
+    )
+
+    def _write_raw(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
+        (Path(kwargs["cwd"]) / "output.raw").write_text(tran_raw_over_200k, encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(runner_module.subprocess, "run", _write_raw)
+
+    res_default = run_simulation(
+        tran_netlist,
+        TranAnalysis(stop_time=0.200005),
+        ngspice_path=fake_exe,
+    )
+    assert res_default.errors == []
+    assert res_default.axis is not None
+    assert len(res_default.axis.values) == num_points
+    assert len(res_default.traces) == 1
+    assert len(res_default.traces[0].values) == num_points
+
+    res_capped = run_simulation(
+        tran_netlist,
+        TranAnalysis(stop_time=0.200005),
+        ngspice_path=fake_exe,
+        max_points=MAX_RESULT_POINTS,
+    )
+    assert len(res_capped.errors) == 1
+    assert res_capped.errors[0].code == "SIMULATION_FAILED"
+    assert f"{num_points} > {MAX_RESULT_POINTS}" in res_capped.errors[0].message
+
+
 def test_build_ngspice_env_sets_spice_scripts_when_spinit_exists(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

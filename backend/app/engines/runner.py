@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.engines.locator import NgspiceNotFoundError, locate_ngspice
-from app.engines.parser import MAX_RESULT_POINTS, parse_ngspice_output, resolve_source_name
+from app.engines.parser import parse_ngspice_output, resolve_source_name
 from app.models.netlist import (
     ComponentTarget,
     Diagnostic,
@@ -1323,7 +1323,7 @@ def run_simulation(
     *,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ngspice_path: Path | None = None,
-    max_points: int = MAX_RESULT_POINTS,
+    max_points: int | None = None,
     max_raw_bytes: int = MAX_RAWFILE_BYTES,
 ) -> SimulationResult:
     """Execute a SPICE netlist with ngspice in an isolated temporary directory.
@@ -1366,7 +1366,7 @@ def run_simulation(
             warnings,
         )
 
-    if not _is_positive_int(max_points):
+    if max_points is not None and not _is_positive_int(max_points):
         return _error_result(
             analysis,
             "SIMULATION_FAILED",
