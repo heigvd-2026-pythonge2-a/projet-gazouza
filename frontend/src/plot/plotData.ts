@@ -387,3 +387,38 @@ export function computeZoomBounds(
   }
   return { min, max };
 }
+
+/**
+ * Return the subset of `probedTraces` present in `series`.
+ */
+export function activeProbeNames(
+  series: readonly PlotSeriesMeta[],
+  probedTraces: readonly string[],
+): Set<string> {
+  if (probedTraces.length === 0) return new Set();
+  const available = new Set(series.map((s) => s.name));
+  return new Set(probedTraces.filter((name) => available.has(name)));
+}
+
+/**
+ * Compute visible trace names from schematic probes, analysis mode, and user legend toggles.
+ * When at least one active probe exists, only probed traces are visible by default; otherwise,
+ * `.ac` Bode plots hide currents by default while `.tran`/`.dc` show all traces.
+ * `toggledNames` acts as a symmetric toggle (XOR) over that baseline.
+ */
+export function computeVisibleTraceNames(
+  series: readonly PlotSeriesMeta[],
+  activeProbes: ReadonlySet<string>,
+  isBode: boolean,
+  toggledNames: ReadonlySet<string> = new Set(),
+): Set<string> {
+  const hasProbes = activeProbes.size > 0;
+  const visible = new Set<string>();
+  for (const s of series) {
+    const baseline = hasProbes ? activeProbes.has(s.name) : !(isBode && s.kind === "current");
+    if (baseline !== toggledNames.has(s.name)) {
+      visible.add(s.name);
+    }
+  }
+  return visible;
+}

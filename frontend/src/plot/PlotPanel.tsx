@@ -5,8 +5,10 @@ import { COLORS, UI, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
 import { TranChart } from "./TranChart";
 import {
+  activeProbeNames,
   buildBodePlotData,
   buildPlotData,
+  computeVisibleTraceNames,
   type BodePlotData,
   type PlotSeriesMeta,
   type TranPlotData,
@@ -52,7 +54,13 @@ function DiagnosticsList({ result }: { result: SimulationResult }) {
   );
 }
 
-function OperatingPointTable({ result }: { result: SimulationResult }) {
+function OperatingPointTable({
+  result,
+  probedNames,
+}: {
+  result: SimulationResult;
+  probedNames: ReadonlySet<string>;
+}) {
   const traces = result.traces ?? [];
   if (traces.length === 0) {
     return <p style={{ color: UI.muted }}>Aucun point de fonctionnement calculé.</p>;
@@ -93,8 +101,17 @@ function OperatingPointTable({ result }: { result: SimulationResult }) {
       <tbody>
         {traces.map((trace) => {
           const val = trace.values[0];
+          const probed = probedNames.has(trace.name);
           return (
-            <tr key={trace.name}>
+            <tr
+              key={trace.name}
+              data-probed={probed ? "true" : undefined}
+              style={
+                probed
+                  ? { background: UI.activeBackground, fontWeight: 600, color: COLORS.selected }
+                  : undefined
+              }
+            >
               <td style={{ padding: "4px 8px", borderBottom: `1px solid ${UI.border}` }}>
                 {trace.name}
               </td>
@@ -119,23 +136,29 @@ function OperatingPointTable({ result }: { result: SimulationResult }) {
 function TraceLegend({
   series,
   visibleNames,
+  probedNames,
   onToggle,
+  onClearProbes,
 }: {
   series: readonly PlotSeriesMeta[];
   visibleNames: ReadonlySet<string>;
+  probedNames: ReadonlySet<string>;
   onToggle: (name: string) => void;
+  onClearProbes: () => void;
 }) {
   return (
     <div
       role="group"
       aria-label="Traces affichées"
-      style={{ display: "flex", flexWrap: "wrap", gap: 6, fontSize: 12 }}
+      style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12 }}
     >
       {series.map((s) => {
         const checked = visibleNames.has(s.name);
+        const probed = probedNames.has(s.name);
         return (
           <label
             key={s.name}
+            title={probed ? "Trace sondée sur le schéma" : undefined}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -145,6 +168,7 @@ function TraceLegend({
               border: `1px solid ${checked ? s.color : UI.border}`,
               background: checked ? UI.surface : UI.panel,
               color: checked ? COLORS.text : UI.muted,
+              fontWeight: probed ? 600 : undefined,
               cursor: "pointer",
               userSelect: "none",
             }}
@@ -168,6 +192,25 @@ function TraceLegend({
           </label>
         );
       })}
+      {probedNames.size > 0 && (
+        <button
+          type="button"
+          onClick={onClearProbes}
+          title="Retirer toutes les sondes posées sur le schéma"
+          style={{
+            fontFamily: "inherit",
+            fontSize: 11,
+            padding: "2px 8px",
+            borderRadius: 999,
+            border: `1px solid ${UI.border}`,
+            background: UI.panel,
+            color: UI.muted,
+            cursor: "pointer",
+          }}
+        >
+          Effacer les sondes
+        </button>
+      )}
     </div>
   );
 }
@@ -176,31 +219,51 @@ function CurveSection({
   series,
   plotData,
   bodeData,
+  probedTraces,
+  onClearProbes,
 }: {
   series: readonly PlotSeriesMeta[];
   plotData: TranPlotData | null;
   bodeData: BodePlotData | null;
+  probedTraces: readonly string[];
+  onClearProbes: () => void;
 }) {
-  // In .ac Bode plots, currents expressed in dB(A) (~ -80 dB) compress voltage gain (0 to -20 dB):
-  // hide currents by default so voltage curves are legible immediately.
-  const [hidden, setHidden] = useState<Set<string>>(
-    () => new Set(bodeData ? series.filter((s) => s.kind === "current").map((s) => s.name) : []),
+  const probedNames = useMemo(() => activeProbeNames(series, probedTraces), [series, probedTraces]);
+  const probesKey = useMemo(() => [...probedNames].sort().join("\0"), [probedNames]);
+
+  // Manual legend overrides reset automatically whenever schematic probes change.
+  const [toggled, setToggled] = useState<{ forKey: string; names: ReadonlySet<string> }>({
+    forKey: probesKey,
+    names: new Set(),
+  });
+  const toggledNames = useMemo(
+    () => (toggled.forKey === probesKey ? toggled.names : new Set<string>()),
+    [toggled, probesKey],
   );
 
-  const visibleNames = new Set(series.map((s) => s.name).filter((name) => !hidden.has(name)));
+  const visibleNames = useMemo(
+    () => computeVisibleTraceNames(series, probedNames, bodeData !== null, toggledNames),
+    [series, probedNames, bodeData, toggledNames],
+  );
 
   const toggleTrace = (name: string) => {
-    setHidden((prev) => {
-      const next = new Set(prev);
+    setToggled((prev) => {
+      const next = new Set(prev.forKey === probesKey ? prev.names : []);
       if (next.has(name)) next.delete(name);
       else next.add(name);
-      return next;
+      return { forKey: probesKey, names: next };
     });
   };
 
   return (
     <>
-      <TraceLegend series={series} visibleNames={visibleNames} onToggle={toggleTrace} />
+      <TraceLegend
+        series={series}
+        visibleNames={visibleNames}
+        probedNames={probedNames}
+        onToggle={toggleTrace}
+        onClearProbes={onClearProbes}
+      />
       {bodeData ? (
         <BodeChart
           key={`${bodeData.gain.xValues.length}:${bodeData.gain.xMin}:${bodeData.gain.xMax}`}
@@ -225,9 +288,14 @@ function CurveSection({
 export function PlotPanel() {
   const simulation = useEditorStore((s) => s.simulation);
   const doc = useEditorStore((s) => s.doc);
+  const probes = useEditorStore((s) => s.probes);
+  const clearProbes = useEditorStore((s) => s.clearProbes);
 
   const result = simulation?.result ?? null;
   const isStale = simulation !== null && simulation.doc !== doc;
+
+  const probedTraces = useMemo(() => probes.map((p) => p.trace), [probes]);
+  const probedSet = useMemo(() => new Set(probedTraces), [probedTraces]);
 
   const bodeData = useMemo(
     () => (result?.analysis === "ac" ? buildBodePlotData(result) : null),
@@ -267,10 +335,17 @@ export function PlotPanel() {
 
       <DiagnosticsList result={result} />
 
-      {result.analysis === "op" && <OperatingPointTable result={result} />}
+      {result.analysis === "op" && <OperatingPointTable result={result} probedNames={probedSet} />}
 
       {result.analysis !== "op" && (plotData || bodeData) && (
-        <CurveSection key={traceKey} series={series} plotData={plotData} bodeData={bodeData} />
+        <CurveSection
+          key={traceKey}
+          series={series}
+          plotData={plotData}
+          bodeData={bodeData}
+          probedTraces={probedTraces}
+          onClearProbes={clearProbes}
+        />
       )}
 
       {result.analysis !== "op" && !plotData && !bodeData && (result.errors ?? []).length === 0 && (

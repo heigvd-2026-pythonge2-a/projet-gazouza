@@ -5,9 +5,11 @@ import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import {
+  activeProbeNames,
   buildBodePlotData,
   buildPlotData,
   computeCursorReadout,
+  computeVisibleTraceNames,
   computeZoomBounds,
   nearestIndex,
 } from "./plotData";
@@ -171,5 +173,40 @@ describe("computeZoomBounds", () => {
     const logZoom = computeZoomBounds(10, 100_000, 10, 100_000, 1000, 0.5, true);
     expect(logZoom.min).toBeCloseTo(100, 4);
     expect(logZoom.max).toBeCloseTo(10_000, 4);
+  });
+});
+
+describe("probe trace visibility helpers (#105)", () => {
+  it("filters probed names to existing series and derives visible traces", () => {
+    const plot = buildPlotData(rcResult)!;
+    const active = activeProbeNames(plot.series, ["v(out)", "i(R1)", "missing"]);
+    expect([...active]).toEqual(["v(out)", "i(R1)"]);
+    expect([...activeProbeNames(plot.series, [])]).toEqual([]);
+
+    // No probes: .tran shows all traces, .ac hides currents.
+    expect([...computeVisibleTraceNames(plot.series, new Set(), false)]).toEqual([
+      "v(in)",
+      "v(out)",
+      "i(V1)",
+      "i(R1)",
+      "i(C1)",
+    ]);
+    expect([...computeVisibleTraceNames(plot.series, new Set(), true)]).toEqual([
+      "v(in)",
+      "v(out)",
+    ]);
+
+    // Active probes filter to probed traces even in Bode (.ac) mode for currents.
+    const probedBode = new Set(["i(R1)"]);
+    expect([...computeVisibleTraceNames(plot.series, probedBode, true)]).toEqual(["i(R1)"]);
+
+    // Manual legend toggles flip traces symmetrically on top of active probes.
+    const withToggle = computeVisibleTraceNames(
+      plot.series,
+      active,
+      false,
+      new Set(["i(R1)", "v(in)"]),
+    );
+    expect([...withToggle]).toEqual(["v(in)", "v(out)"]);
   });
 });
