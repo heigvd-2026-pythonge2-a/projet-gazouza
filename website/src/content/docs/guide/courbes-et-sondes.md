@@ -96,7 +96,9 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 
 ## Export
 
-- Les **courbes** en CSV, pour les retravailler dans un tableur ou en Python.
+- Les **courbes** en CSV (bouton **Exporter CSV** dans le panneau Résultats) : exporte l'axe
+  des abscisses et les traces actuellement affichées (avec leurs unités, ou le tableau du `.op`)
+  dans un fichier ouvrable directement dans Excel, LibreOffice Calc ou Python.
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.
 

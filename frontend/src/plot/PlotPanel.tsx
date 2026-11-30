@@ -4,9 +4,11 @@ import type { SimulationResult } from "../api/client";
 import { COLORS, UI, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
 import { TranChart } from "./TranChart";
+import { saveCsvFile } from "./csvExport";
 import {
   activeProbeNames,
   buildBodePlotData,
+  buildOpCsv,
   buildPlotData,
   type BodeGainUnit,
   computeVisibleTraceNames,
@@ -15,6 +17,7 @@ import {
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
+import { PLOT_BTN } from "./plotStyles";
 import { formatSI } from "./siFormat";
 
 const BODE_GAIN_UNIT_KEY = "psice.bodeGainUnit.v1";
@@ -150,6 +153,33 @@ function OperatingPointTable({
         })}
       </tbody>
     </table>
+  );
+}
+
+function OperatingPointSection({
+  result,
+  probedNames,
+}: {
+  result: SimulationResult;
+  probedNames: ReadonlySet<string>;
+}) {
+  const hasTraces = (result.traces ?? []).length > 0;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {hasTraces && (
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            onClick={() => void saveCsvFile(buildOpCsv(result), "psice-op.csv")}
+            title="Exporter le point de fonctionnement au format CSV"
+            style={PLOT_BTN}
+          >
+            Exporter CSV
+          </button>
+        </div>
+      )}
+      <OperatingPointTable result={result} probedNames={probedNames} />
+    </div>
   );
 }
 
@@ -421,7 +451,9 @@ export function PlotPanel() {
 
       <DiagnosticsList result={result} />
 
-      {result.analysis === "op" && <OperatingPointTable result={result} probedNames={probedSet} />}
+      {result.analysis === "op" && (
+        <OperatingPointSection result={result} probedNames={probedSet} />
+      )}
 
       {result.analysis !== "op" && (plotData || bodeData) && (
         <CurveSection
