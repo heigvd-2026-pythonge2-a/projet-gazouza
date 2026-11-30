@@ -26,14 +26,14 @@ n'a aucun calcul géométrique à faire, et un composant déplacé garde ses fil
 }
 ```
 
-| Clé          | Contenu                                                           |
-| ------------ | ----------------------------------------------------------------- |
-| `version`    | `2`, augmentée à chaque changement incompatible                   |
-| `title`      | Facultatif ; devient l'en-tête de la netlist (`* Circuit RC`)     |
-| `components` | Les composants posés, y compris masses et étiquettes              |
-| `junctions`  | Les points où des fils se rejoignent hors d'une broche (un « T ») |
-| `wires`      | Les fils                                                          |
-| `texts`      | Facultatif ; texte libre décoratif, ignoré par la netlist         |
+| Clé          | Contenu                                                                       |
+| ------------ | ----------------------------------------------------------------------------- |
+| `version`    | `2`, augmentée à chaque changement incompatible                               |
+| `title`      | Facultatif ; devient l'en-tête de la netlist (`* Circuit RC`)                 |
+| `components` | Les composants posés, y compris masses et étiquettes                          |
+| `junctions`  | Les points où des fils se rejoignent hors d'une broche (un « T »)             |
+| `wires`      | Les fils                                                                      |
+| `texts`      | Facultatif ; texte libre décoratif et sa mise en forme, ignoré par la netlist |
 
 L'**analyse** n'est pas dans le schéma : elle est envoyée à côté
 (`{ schematic, analysis }`, voir [API du backend](/projet-gazouza/developpeurs/api/)).

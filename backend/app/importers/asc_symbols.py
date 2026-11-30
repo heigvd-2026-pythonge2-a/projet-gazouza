@@ -48,6 +48,15 @@ SYMBOLS: dict[str, SymbolDef] = {
     "pnp": SymbolDef("pnp", _BJT_PINS, "model", flipped=True),
     "pnp2": SymbolDef("pnp", _BJT_PINS, "model", flipped=True),
     "nmos": SymbolDef("nmos", _MOS_PINS, "model"),
+    # Variants with the same pins as a symbol above (read in their .asy files). SPICE has no
+    # polarity for a capacitor, and a Schottky diode gets a generic Psice diode model (with
+    # the usual "model replaced" warning).
+    "polcap": SymbolDef("capacitor", (("1", 16, 0), ("2", 16, 64)), "capacitance"),
+    "ind2": SymbolDef("inductor", (("1", 16, 16), ("2", 16, 96)), "inductance"),
+    "schottky": SymbolDef("diode", _DIODE_PINS, "model"),
+    "battery": SymbolDef("voltage_source", (("+", 0, 16), ("-", 0, 96))),  # Misc\battery
+    "res2": SymbolDef("resistor", (("1", 16, 0), ("2", 16, 64)), "resistance"),  # shorter
+    "npn3": SymbolDef("npn", _BJT_PINS, "model"),
 }
 
 # Real op-amps of the LTspice library (OpAmps\LT1055, OpAmps\opamp2...) share one outline.

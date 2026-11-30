@@ -19,16 +19,25 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 
 ## Ce qui est importé
 
-- Les **composants du périmètre** de Psice : résistances, condensateurs, bobines, sources de
-  tension et de courant (y compris les piles), masses et étiquettes de nœud, diodes, Zener et
-  LED, amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N.
+- Les **composants du périmètre** de Psice : résistances, condensateurs (aussi polarisés),
+  bobines, sources de tension et de courant (y compris les piles et batteries), masses et
+  étiquettes de nœud, diodes (une Schottky devient une diode générique), Zener et LED,
+  amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N.
 - Les **fils**, avec leurs connexions : un fil qui touche le milieu d'un autre devient une
   jonction.
+- Les **commentaires** (textes `;` de LTspice), en textes libres sur le schéma, avec leur
+  taille, leur alignement et leur sens (horizontal ou vertical). Leur position est approchée :
+  déplace-les si besoin.
 - La **direction** des étiquettes (port `In`, `Out` ou `BiDir` de LTspice) : entrée, sortie ou
   bidirectionnelle. Elle ne change que le dessin du drapeau.
-- Les **valeurs**, converties au format de Psice.
+- Les **valeurs**, converties au format de Psice. Une valeur écrite avec un paramètre
+  (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
+  `.param` : un avertissement donne les valeurs utilisées.
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, continu).
-- La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`).
+- La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`). Un balayage `.ac` par
+  octave (`oct`) ou linéaire (`lin`) devient un nombre de points par décade, avec un
+  avertissement. Pour `.dc`, seul le premier balayage d'une source est gardé (pas de balayage
+  en température ni logarithmique).
 
 Les positions sont ramenées sur la grille de Psice, et les noms de nœuds sont rendus sûrs pour
 SPICE.
@@ -38,15 +47,20 @@ SPICE.
 Tout ce que Psice ne sait pas reprendre est **signalé par un avertissement** en français, au lieu
 d'être ignoré en silence. Par exemple :
 
-- une directive inconnue (`.param`, `.meas`, `.step`…) : « La directive … est ignorée » ;
+- une directive inconnue (`.meas`, `.step`…) : « La directive … est ignorée » ;
 - plusieurs analyses : seule la première est gardée ;
 - un nombre de cycles sur une source `PULSE` ou `SIN` ;
 - une valeur absente : la valeur par défaut est utilisée ;
+- deux étiquettes différentes sur le même nœud : LTspice n'en fait qu'un nœud, Psice garde le
+  nom de la première ; une étiquette reliée à la masse devient une masse ;
 - le modèle LTspice d'une diode (`1N4148`…) : il est remplacé par le modèle générique de Psice
   le plus proche (signal, redressement, Zener, LED de la couleur indiquée dans le nom du modèle,
   rouge sinon) ;
 - le modèle LTspice d'un transistor (`2N3904`, `BSS123`…) ou d'un ampli-op réel (`LT1055`…) :
   il est remplacé par le modèle générique de Psice ;
+- un ampli-op réel dont le symbole LTspice a son propre brochage (`LT1195`, `LT1784`…) : ses
+  broches ne tombent pas sur les fils, l'avertissement les nomme pour que tu refasses les
+  liaisons ;
 - un symbole que Psice ne connaît pas (MOSFET canal P, interrupteur commandé `sw`…) : il est
   laissé de côté.
 

@@ -7,6 +7,7 @@ import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
+import { PALETTES, applyTheme, useThemeStore } from "../store";
 import { fixtureDoc } from "../store/testFixtures";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { PlotPanel } from "./PlotPanel";
@@ -57,6 +58,9 @@ vi.mock("uplot", () => {
         x: { min: xVals[0] ?? 0, max: xVals[xVals.length - 1] ?? 1 },
       };
       this.over = document.createElement("div");
+      const selectEl = document.createElement("div");
+      selectEl.className = "u-select";
+      this.over.appendChild(selectEl);
       this.over.getBoundingClientRect = () =>
         ({ left: 0, top: 0, width: 400, height: 240, right: 400, bottom: 240 }) as DOMRect;
       host.appendChild(this.over);
@@ -335,5 +339,34 @@ describe("PlotPanel", () => {
     expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
     expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
     expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
+  });
+
+  it("leaves .u-select free of inline styles so CSS theme variables drive theme changes (#269)", async () => {
+    act(() => {
+      applyTheme("dark");
+      useThemeStore.setState({ theme: "dark" });
+      editorState().setSimulation(rcResult);
+    });
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const selectEl = mockInstances[0]!.over.querySelector<HTMLElement>(".u-select");
+    expect(selectEl).not.toBeNull();
+    expect(selectEl!.style.background).toBe("");
+    expect(selectEl!.style.outline).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--psice-band-fill")).toBe(
+      PALETTES.dark.bandFill,
+    );
+    expect(document.documentElement.style.getPropertyValue("--psice-selected")).toBe(
+      PALETTES.dark.selected,
+    );
+
+    act(() => {
+      applyTheme("light");
+      useThemeStore.setState({ theme: "light" });
+    });
+    expect(document.documentElement.style.getPropertyValue("--psice-band-fill")).toBe(
+      PALETTES.light.bandFill,
+    );
   });
 });
