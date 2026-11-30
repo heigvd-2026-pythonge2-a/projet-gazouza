@@ -7,6 +7,7 @@ import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
+import { fixtureDoc } from "../store/testFixtures";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { PlotPanel } from "./PlotPanel";
 
@@ -323,13 +324,9 @@ describe("PlotPanel", () => {
     expect(otherRow).not.toHaveAttribute("data-probed", "true");
 
     act(() => {
-      editorState().clearProbes();
+      editorState().openDocument(fixtureDoc("lowpass_ac"));
       editorState().setSimulation(acResult, { out: ["w2"] });
-      const r1Id = acResult.traces?.find((t) => t.name === "i(R1)")?.component_id ?? "c2";
-      editorState().dropComponent("voltage_source", { x: 0, y: 0 });
-      editorState().dropComponent("resistor", { x: 100, y: 0 });
-      // Ensure simulation stays current for the two dropped components so probeAt finds r1Id.
-      editorState().setSimulation(acResult, { out: ["w2"] });
+      const r1Id = acResult.traces!.find((t) => t.name === "i(R1)")!.component_id!;
       editorState().startProbe();
       editorState().probeAt({ component: r1Id });
     });
