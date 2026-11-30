@@ -33,7 +33,7 @@ from app.models.simulation import (
     TranAnalysis,
 )
 
-DEFAULT_TIMEOUT_SECONDS: float = 300.0
+DEFAULT_TIMEOUT_SECONDS: float = 10.0
 _CANCEL_POLL_INTERVAL_SECONDS: float = 0.05
 MAX_NETLIST_BYTES: int = 1_048_576
 MAX_RAWFILE_BYTES: int = 200 * 1024 * 1024
@@ -1321,47 +1321,6 @@ def _build_ngspice_env(executable: Path) -> dict[str, str]:
     return env
 
 
-def _format_french_thousands(value: float) -> str:
-    """Format an integer/float with narrow no-break spaces for French user messages."""
-    return f"{value:,.0f}".replace(",", "\u202f")
-
-
-def _check_estimated_points_limit(analysis: Analysis, max_points: int) -> str | None:
-    """Reject analyses guaranteed to exceed ``max_points`` before spawning ngspice."""
-    if isinstance(analysis, TranAnalysis):
-        steps = [analysis.max_step] if analysis.max_step is not None else []
-        if analysis.points is not None:
-            steps.append(analysis.stop_time / analysis.points)
-        if not steps:
-            return None
-        effective_step = min(steps)
-        estimated_points = analysis.stop_time / effective_step
-        by_points = analysis.points is not None and (
-            analysis.max_step is None or analysis.stop_time / analysis.points <= analysis.max_step
-        )
-        advice = (
-            "réduis le nombre de points ou la durée"
-            if by_points
-            else "augmente le pas maximal ou réduis la durée"
-        )
-    elif isinstance(analysis, DcAnalysis):
-        estimated_points = abs(analysis.stop - analysis.start) / analysis.step + 1
-        advice = "augmente le pas du balayage"
-    elif isinstance(analysis, AcAnalysis):
-        low, high = sorted((analysis.start_frequency, analysis.stop_frequency))
-        estimated_points = math.log10(high / low) * analysis.points_per_decade + 1
-        advice = "réduis le nombre de points par décade ou la plage de fréquences"
-    else:
-        return None
-
-    if estimated_points > max_points:
-        return (
-            f"La simulation produirait au moins {_format_french_thousands(estimated_points)} "
-            f"points, la limite est {_format_french_thousands(max_points)} : {advice}."
-        )
-    return None
-
-
 def _terminate_process(proc: subprocess.Popen[str]) -> None:
     """Kill a running ngspice subprocess and drain/wait so Windows releases file locks."""
     with contextlib.suppress(OSError):
@@ -1494,15 +1453,6 @@ def run_simulation(
             analysis,
             "SIMULATION_FAILED",
             analysis_error,
-            warnings,
-        )
-
-    points_error = _check_estimated_points_limit(analysis, max_points)
-    if points_error is not None:
-        return _error_result(
-            analysis,
-            "SIMULATION_FAILED",
-            points_error,
             warnings,
         )
 

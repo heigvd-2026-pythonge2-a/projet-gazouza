@@ -532,7 +532,7 @@ def test_successful_run_executes_in_isolated_tempdir_with_create_no_window(
     assert [t.name for t in result.traces] == ["v(in)", "v(out)", "i(V1)", "i(R1)", "i(R2)"]
     assert recorded["cmd"] == [str(fake_exe), "-n", "-b", "circuit.cir", "-r", "output.raw"]
     assert recorded["stdin"] is subprocess.DEVNULL
-    assert DEFAULT_TIMEOUT_SECONDS == 300.0
+    assert DEFAULT_TIMEOUT_SECONDS == 10.0
     assert recorded["timeout"] == pytest.approx(DEFAULT_TIMEOUT_SECONDS, abs=1.0)
     assert recorded["env"]["SPICE_ASCIIRAWFILE"] == "1"
     assert recorded["creationflags"] == 0x08000000
@@ -3447,43 +3447,3 @@ def test_run_simulation_timeout_kills_real_subprocess_with_cancel_event(
     assert result.errors[0].code == "SIMULATION_TIMEOUT"
     assert len(seen_cwds) == 1
     assert not seen_cwds[0].exists()
-
-
-@pytest.mark.parametrize(
-    ("analysis", "expected_advice"),
-    [
-        (TranAnalysis(stop_time=10.0, max_step=1e-6), "augmente le pas maximal"),
-        (TranAnalysis(stop_time=1e-3, points=300_000), "réduis le nombre de points"),
-        (
-            DcAnalysis(source_id="c1", start=0.0, stop=10.0, step=1e-6),
-            "augmente le pas du balayage",
-        ),
-        (
-            AcAnalysis(
-                input_source_id="c1",
-                start_frequency=1.0,
-                stop_frequency=1e9,
-                points_per_decade=100_000,
-            ),
-            "réduis le nombre de points par décade",
-        ),
-    ],
-)
-def test_run_simulation_rejects_oversized_point_estimate_without_ngspice(
-    monkeypatch: pytest.MonkeyPatch,
-    analysis: Analysis,
-    expected_advice: str,
-) -> None:
-    def _fail_locate() -> Path:
-        raise AssertionError("locate_ngspice must not be called when estimated points exceed limit")
-
-    monkeypatch.setattr(runner_module, "locate_ngspice", _fail_locate)
-    netlist = NetlistResult(
-        netlist="* simple\nV1 in 0 DC 5\nR1 in 0 1k\n.end\n",
-        nets={"in": ["w1"], "0": ["w2"]},
-        components={"V1": "c1", "R1": "c2"},
-    )
-    res = run_simulation(netlist, analysis)
-    assert len(res.errors) == 1
-    assert res.errors[0].code == "SIMULATION_FAILED"
-    assert expected_advice in res.errors[0].message
