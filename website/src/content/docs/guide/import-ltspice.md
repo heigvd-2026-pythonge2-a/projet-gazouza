@@ -25,6 +25,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N.
 - Les **fils**, avec leurs connexions : un fil qui touche le milieu d'un autre devient une
   jonction.
+- Les **commentaires** (textes `;` de LTspice), en textes libres sur le schéma, avec leur
+  taille, leur alignement et leur sens (horizontal ou vertical). Leur position est approchée :
+  déplace-les si besoin.
 - La **direction** des étiquettes (port `In`, `Out` ou `BiDir` de LTspice) : entrée, sortie ou
   bidirectionnelle. Elle ne change que le dessin du drapeau.
 - Les **valeurs**, converties au format de Psice. Une valeur écrite avec un paramètre

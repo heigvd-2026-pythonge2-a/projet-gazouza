@@ -17,6 +17,7 @@ from app.models import (
     JunctionEnd,
     OpAnalysis,
     PinEnd,
+    Point,
     Schematic,
     TranAnalysis,
 )
@@ -63,6 +64,42 @@ def test_blank_lines_before_version_are_accepted() -> None:
 
 def test_several_directives_in_one_text() -> None:
     assert read_asc(asc("TEXT 0 0 Left 2 !.op\\n.tran 1m")).directives == [".op", ".tran 1m"]
+
+
+def test_comments_are_read_as_texts() -> None:
+    parsed = read_asc(asc("TEXT 32 -48 VRight 3 ;Entrée\\n10 V", "TEXT 0 0 Left x ;sans taille"))
+    assert [(t.x, t.y, t.alignment, t.size, t.content) for t in parsed.texts] == [
+        (32, -48, "VRight", 3, "Entrée\n10 V"),
+        (0, 0, "Left", 2, "sans taille"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("line", "style"),
+    [
+        ("TEXT 32 -48 Left 2 ;note", {"size": "normal", "align": "left", "rotation": 0}),
+        ("TEXT 32 -48 Right 0 ;note", {"size": "small", "align": "right", "rotation": 0}),
+        ("TEXT 32 -48 Center 3 ;note", {"size": "large", "align": "center", "rotation": 0}),
+        ("TEXT 32 -48 VTop 5 ;note", {"size": "title", "align": "center", "rotation": 90}),
+        ("TEXT 32 -48 VLeft 1 ;note", {"size": "small", "align": "left", "rotation": 90}),
+    ],
+)
+def test_comments_become_free_texts(line: str, style: dict[str, object]) -> None:
+    (text,) = import_asc(asc(line)).schematic.texts
+    assert text.id == "t1"
+    assert text.position == Point(x=2, y=-3)  # LTspice units / 16
+    assert text.content == "note"
+    assert text.model_dump(include=set(style)) == style
+
+
+def test_empty_comments_and_directives_are_not_texts() -> None:
+    result = import_asc(asc("TEXT 0 0 Left 2 ;   ", "TEXT 0 0 Left 2 !.op"))
+    assert result.schematic.texts == []
+
+
+def test_long_comment_is_cut_to_the_text_limit() -> None:
+    (text,) = import_asc(asc("TEXT 0 0 Left 2 ;" + "a" * 3000)).schematic.texts
+    assert len(text.content) == 2000
 
 
 @pytest.mark.parametrize(

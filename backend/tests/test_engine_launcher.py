@@ -42,9 +42,11 @@ def _touch(path: Path, content: str = "") -> Path:
 
 
 @pytest.fixture(autouse=True)
-def _clear_dev_url_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate tests from any host PSICE_DEV_URL setting."""
+def _isolate_launcher_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Isolate tests from host PSICE_DEV_URL and user data directories."""
     monkeypatch.delenv(launcher.DEV_URL_ENV_VAR, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
 
 
 def test_find_free_port_returns_bindable_localhost_port() -> None:
@@ -58,6 +60,149 @@ def test_find_free_port_returns_bindable_localhost_port() -> None:
 def test_find_free_port_rejects_non_loopback_ip_host(bad_host: str) -> None:
     with pytest.raises(ValueError, match="127.0.0.1"):
         launcher.find_free_port(host=bad_host)
+
+
+def test_resolve_default_port_prefers_fixed_port_and_falls_back_when_busy(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    preferred = launcher.find_free_port()
+    assert launcher.resolve_default_port(preferred=preferred) == preferred
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
+        blocker.bind((launcher.LOCALHOST_HOST, preferred))
+        blocker.listen(1)
+        monkeypatch.setattr(launcher, "_is_psice_health_ok", lambda *_a, **_kw: False)
+        with caplog.at_level("WARNING"):
+            fallback = launcher.resolve_default_port(preferred=preferred)
+
+    assert fallback != preferred
+    assert 1 <= fallback <= 65535
+    assert f"Default port {preferred} is unavailable" in caplog.text
+
+    caplog.clear()
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as blocker:
+        blocker.bind((launcher.LOCALHOST_HOST, preferred))
+        blocker.listen(1)
+        monkeypatch.setattr(launcher, "_is_psice_health_ok", lambda *_a, **_kw: True)
+        with caplog.at_level("WARNING"):
+            fallback_psice = launcher.resolve_default_port(preferred=preferred)
+
+    assert fallback_psice != preferred
+    assert f"Default port {preferred} is held by another running Psice instance" in caplog.text
+
+    with pytest.raises(ValueError, match="127.0.0.1"):
+        launcher.resolve_default_port(host="0.0.0.0", preferred=preferred)
+    for bad_port in (0, -1, 65536, True):
+        with pytest.raises(ValueError, match="Port"):
+            launcher.resolve_default_port(preferred=bad_port)  # type: ignore[arg-type]
+
+
+def test_is_psice_health_ok_checks_status_and_payload(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    app = launcher.create_launcher_app(frontend_dist=tmp_path / "missing")
+    with launcher.RunningServer(app) as server:
+        assert launcher._is_psice_health_ok(server.host, server.port) is True
+
+    # Non-200 / invalid JSON / connection errors return False cleanly.
+    class _FakeConn:
+        def __init__(self, status: int, body: bytes) -> None:
+            self.status = status
+            self.body = body
+            self.closed = False
+
+        def request(self, _method: str, _path: str) -> None:
+            return None
+
+        def getresponse(self) -> SimpleNamespace:
+            return SimpleNamespace(status=self.status, read=lambda: self.body)
+
+        def close(self) -> None:
+            self.closed = True
+
+    monkeypatch.setattr(
+        launcher.http.client,
+        "HTTPConnection",
+        lambda *_a, **_kw: _FakeConn(200, b'{"status": "other"}'),
+    )
+    assert launcher._is_psice_health_ok("127.0.0.1", 47521) is False
+
+    monkeypatch.setattr(
+        launcher.http.client,
+        "HTTPConnection",
+        lambda *_a, **_kw: _FakeConn(503, b'{"status": "ok"}'),
+    )
+    assert launcher._is_psice_health_ok("127.0.0.1", 47521) is False
+
+    monkeypatch.setattr(
+        launcher.http.client,
+        "HTTPConnection",
+        lambda *_a, **_kw: _FakeConn(200, b"not-json"),
+    )
+    assert launcher._is_psice_health_ok("127.0.0.1", 47521) is False
+
+    monkeypatch.setattr(
+        launcher.http.client,
+        "HTTPConnection",
+        lambda *_a, **_kw: (_ for _ in ()).throw(OSError("refused")),
+    )
+    assert launcher._is_psice_health_ok("127.0.0.1", 47521) is False
+
+
+def test_resolve_storage_path_across_platforms_and_failures(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Windows with LOCALAPPDATA.
+    local_app_data = tmp_path / "win_local"
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("LOCALAPPDATA", str(local_app_data))
+    win_path = launcher.resolve_storage_path()
+    assert win_path == str(local_app_data / "Psice" / "webview")
+    assert Path(win_path).is_dir()
+
+    # Windows without LOCALAPPDATA falls back to ~/AppData/Local.
+    fake_home = tmp_path / "home"
+    monkeypatch.setenv("LOCALAPPDATA", "   ")
+    monkeypatch.setattr(Path, "home", classmethod(lambda _cls: fake_home))
+    assert launcher.resolve_storage_path() == str(
+        fake_home / "AppData" / "Local" / "Psice" / "webview"
+    )
+
+    # macOS uses ~/Library/Application Support/Psice/webview.
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert launcher.resolve_storage_path() == str(
+        fake_home / "Library" / "Application Support" / "Psice" / "webview"
+    )
+
+    # Linux uses XDG_DATA_HOME or ~/.local/share.
+    xdg = tmp_path / "xdg_custom"
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("XDG_DATA_HOME", str(xdg))
+    assert launcher.resolve_storage_path() == str(xdg / "psice" / "webview")
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    assert launcher.resolve_storage_path() == str(
+        fake_home / ".local" / "share" / "psice" / "webview"
+    )
+
+    # Creation failure returns None cleanly.
+    def fail_mkdir(self: Path, *_args: object, **_kwargs: object) -> None:
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(Path, "mkdir", fail_mkdir)
+    with caplog.at_level("WARNING"):
+        assert launcher.resolve_storage_path() is None
+    assert "Unable to create persistent webview storage directory" in caplog.text
+    monkeypatch.undo()
+
+    # Unwritable directory returns None cleanly.
+    monkeypatch.setattr(launcher.os, "access", lambda *_args: False)
+    with caplog.at_level("WARNING"):
+        assert launcher.resolve_storage_path() is None
+    assert "is not writable" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -840,6 +985,8 @@ def test_build_splash_html_is_offline_animated_and_respects_reduced_motion() -> 
     splash_html = launcher.build_splash_html()
     assert '<html lang="fr">' in splash_html
     assert "Démarrage du simulateur…" in splash_html
+    for author in ("Noé Guenin", "Noémi Voélin", "Damien Bignens", "Antoine Bezençon"):
+        assert author in splash_html
     assert "background: #ffffff;" in splash_html
     assert 'viewBox="420.01 299.80 765.99 349.20"' in splash_html
     for color in ("#0F172A", "#2563EB", "#DC2626", "#FADEDE"):
@@ -996,14 +1143,25 @@ def test_launch_starts_server_creates_window_and_shuts_down(
         func: Callable[[], None] | None = None,
         debug: bool = False,
         icon: str | None = None,
+        private_mode: bool = True,
+        storage_path: str | None = None,
     ) -> None:
-        start_calls.append({"debug": debug, "icon": icon, "has_func": func is not None})
+        start_calls.append(
+            {
+                "debug": debug,
+                "icon": icon,
+                "has_func": func is not None,
+                "private_mode": private_mode,
+                "storage_path": storage_path,
+            }
+        )
         fake_window.events.loaded.fire()
         assert func is not None
         func()
         fake_window.events.closed.fire()
 
     monkeypatch.setattr(launcher, "resolve_app_icon", lambda: r"C:\brand\psice.ico")
+    monkeypatch.setattr(launcher, "resolve_storage_path", lambda: r"C:\Users\test\Psice\webview")
     monkeypatch.setattr(
         launcher,
         "_wait_for_health_endpoint",
@@ -1031,7 +1189,161 @@ def test_launch_starts_server_creates_window_and_shuts_down(
     assert health_calls[0][0] == "http://127.0.0.1:49152/"
     fake_window.load_url.assert_called_once_with("http://127.0.0.1:49152/")
     fake_window.load_html.assert_not_called()
-    assert start_calls == [{"debug": True, "icon": r"C:\brand\psice.ico", "has_func": True}]
+    assert start_calls == [
+        {
+            "debug": True,
+            "icon": r"C:\brand\psice.ico",
+            "has_func": True,
+            "private_mode": False,
+            "storage_path": r"C:\Users\test\Psice\webview",
+        }
+    ]
+
+
+def test_launch_uses_default_port_when_port_is_none(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    started_ports: list[int] = []
+
+    class _FakeServer:
+        def __init__(self, config: uvicorn.Config) -> None:
+            self.config = config
+            self.started = False
+            self.should_exit = False
+            started_ports.append(config.port)
+
+        def run(self) -> None:
+            self.started = True
+            while not self.should_exit:
+                time.sleep(0.01)
+
+    fake_window = _make_fake_window()
+
+    def fake_start(**_kwargs: object) -> None:
+        fake_window.events.closed.fire()
+
+    monkeypatch.setattr(launcher, "resolve_default_port", lambda: 47521)
+    monkeypatch.setattr(launcher.uvicorn, "Server", _FakeServer)
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: fake_window)
+    monkeypatch.setattr(launcher.webview, "start", fake_start)
+
+    launcher.launch(frontend_dist=tmp_path / "missing")
+    assert started_ports == [47521]
+
+
+@pytest.mark.parametrize("is_psice_running", [True, False])
+def test_launch_warns_user_when_default_port_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    is_psice_running: bool,
+) -> None:
+    fallback_port = launcher.find_free_port()
+    banner_called = threading.Event()
+    evaluated_scripts: list[str] = []
+
+    class _FakeServer:
+        def __init__(self, config: uvicorn.Config) -> None:
+            self.config = config
+            self.started = False
+            self.should_exit = False
+
+        def run(self) -> None:
+            self.started = True
+            while not self.should_exit:
+                time.sleep(0.01)
+
+    fake_window = _make_fake_window()
+
+    def fake_evaluate_js(script: str) -> None:
+        evaluated_scripts.append(script)
+        banner_called.set()
+
+    fake_window.evaluate_js = fake_evaluate_js
+
+    def fake_start(**kwargs: object) -> None:
+        func = kwargs.get("func")
+        assert callable(func)
+        fake_window.events.loaded.fire()
+        func()
+        fake_window.events.loaded.fire()
+        assert banner_called.wait(timeout=2.0)
+        fake_window.events.closed.fire()
+
+    monkeypatch.setattr(launcher, "resolve_default_port", lambda: fallback_port)
+    monkeypatch.setattr(launcher, "_is_psice_health_ok", lambda *_a, **_kw: is_psice_running)
+    monkeypatch.setattr(
+        launcher,
+        "_wait_for_health_endpoint",
+        lambda *_a, **_kw: None,
+    )
+    monkeypatch.setattr(launcher.uvicorn, "Server", _FakeServer)
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: fake_window)
+    monkeypatch.setattr(launcher.webview, "start", fake_start)
+
+    launcher.launch(frontend_dist=tmp_path / "missing")
+
+    assert len(evaluated_scripts) == 1
+    assert "psice-port-fallback-banner" in evaluated_scripts[0]
+    if is_psice_running:
+        assert "Une autre instance de Psice" in evaluated_scripts[0]
+    else:
+        assert "un autre programme" in evaluated_scripts[0]
+
+
+def test_launch_retries_ephemeral_port_on_default_port_startup_race(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    started_ports: list[int] = []
+    banner_called = threading.Event()
+
+    class _RaceServer:
+        def __init__(self, config: uvicorn.Config) -> None:
+            self.config = config
+            self.started = False
+            self.should_exit = False
+            started_ports.append(config.port)
+
+        def run(self) -> None:
+            if self.config.port == launcher.DEFAULT_SERVER_PORT:
+                raise SystemExit(1)
+            self.started = True
+            while not self.should_exit:
+                time.sleep(0.01)
+
+    fake_window = _make_fake_window()
+
+    def failing_evaluate_js(_script: str) -> None:
+        banner_called.set()
+        raise RuntimeError("js error")
+
+    fake_window.evaluate_js = failing_evaluate_js
+
+    def fake_start(**kwargs: object) -> None:
+        func = kwargs.get("func")
+        assert callable(func)
+        fake_window.events.loaded.fire()
+        func()
+        fake_window.events.loaded.fire()
+        assert banner_called.wait(timeout=2.0)
+        fake_window.events.closed.fire()
+
+    monkeypatch.setattr(launcher, "resolve_default_port", lambda: launcher.DEFAULT_SERVER_PORT)
+    monkeypatch.setattr(launcher, "_is_psice_health_ok", lambda *_a, **_kw: False)
+    monkeypatch.setattr(launcher, "_wait_for_health_endpoint", lambda *_a, **_kw: None)
+    monkeypatch.setattr(launcher.uvicorn, "Server", _RaceServer)
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: fake_window)
+    monkeypatch.setattr(launcher.webview, "start", fake_start)
+
+    with caplog.at_level("WARNING"):
+        launcher.launch(frontend_dist=tmp_path / "missing")
+
+    assert len(started_ports) == 2
+    assert started_ports[0] == launcher.DEFAULT_SERVER_PORT
+    assert started_ports[1] != launcher.DEFAULT_SERVER_PORT
+    assert "retrying on an ephemeral port" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -1063,13 +1375,21 @@ def test_launch_dev_url_opens_directly_without_starting_backend(
         raise AssertionError("Backend server must not be created or started in --dev-url mode")
 
     monkeypatch.setattr(launcher, "resolve_app_icon", lambda: r"C:\brand\psice.ico")
+    monkeypatch.setattr(launcher, "resolve_storage_path", lambda: r"C:\Users\test\Psice\webview")
     monkeypatch.setattr(launcher, "RunningServer", fail_if_called)
     monkeypatch.setattr(launcher, "create_launcher_app", fail_if_called)
     monkeypatch.setattr(launcher.webview, "create_window", fake_create_window)
     monkeypatch.setattr(
         launcher.webview,
         "start",
-        lambda *, debug=False, icon=None: start_calls.append({"debug": debug, "icon": icon}),
+        lambda *, debug=False, icon=None, private_mode=True, storage_path=None: start_calls.append(
+            {
+                "debug": debug,
+                "icon": icon,
+                "private_mode": private_mode,
+                "storage_path": storage_path,
+            }
+        ),
     )
 
     launcher.launch(dev_url=cli_dev_url, debug=True)
@@ -1078,7 +1398,14 @@ def test_launch_dev_url_opens_directly_without_starting_backend(
     assert created_windows[0]["title"] == "Psice"
     assert created_windows[0]["url"] == expected_url
     assert launcher.on_window_closing in fake_window.events.closing.handlers
-    assert start_calls == [{"debug": True, "icon": r"C:\brand\psice.ico"}]
+    assert start_calls == [
+        {
+            "debug": True,
+            "icon": r"C:\brand\psice.ico",
+            "private_mode": False,
+            "storage_path": r"C:\Users\test\Psice\webview",
+        }
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1167,6 +1494,7 @@ def test_launch_early_close_aborts_startup_without_error(
         func: Callable[[], None] | None = None,
         debug: bool = False,
         icon: str | None = None,
+        **_kwargs: object,
     ) -> None:
         del debug, icon
         fake_window.events.closed.fire()
@@ -1209,6 +1537,7 @@ def test_launch_displays_in_window_error_and_handles_load_html_failure(
         func: Callable[[], None] | None = None,
         debug: bool = False,
         icon: str | None = None,
+        **_kwargs: object,
     ) -> None:
         del debug, icon
         fake_window.events.loaded.fire()
@@ -1241,6 +1570,7 @@ def test_launch_displays_in_window_error_and_handles_load_html_failure(
         func: Callable[[], None] | None = None,
         debug: bool = False,
         icon: str | None = None,
+        **_kwargs: object,
     ) -> None:
         del debug, icon
         broken_window.events.loaded.fire()
@@ -1273,6 +1603,7 @@ def test_launch_displays_in_window_error_for_unexpected_exception(
         func: Callable[[], None] | None = None,
         debug: bool = False,
         icon: str | None = None,
+        **_kwargs: object,
     ) -> None:
         del debug, icon
         fake_window.events.loaded.fire()
@@ -1323,6 +1654,7 @@ def test_launch_real_server_waits_for_loaded_before_load_url_and_closed_during_w
         func: Callable[[], None] | None = None,
         debug: bool = False,
         icon: str | None = None,
+        **_kwargs: object,
     ) -> None:
         del debug, icon
         assert func is not None
@@ -1355,6 +1687,7 @@ def test_launch_real_server_waits_for_loaded_before_load_url_and_closed_during_w
         func: Callable[[], None] | None = None,
         debug: bool = False,
         icon: str | None = None,
+        **_kwargs: object,
     ) -> None:
         del debug, icon
         assert func is not None
@@ -1495,6 +1828,7 @@ def test_main_occupied_port_returns_error_without_traceback(
         func: Callable[[], None] | None = None,
         debug: bool = False,
         icon: str | None = None,
+        **_kwargs: object,
     ) -> None:
         del debug, icon
         fake_window.events.loaded.fire()

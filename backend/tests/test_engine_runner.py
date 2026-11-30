@@ -3,6 +3,10 @@
 import json
 import math
 import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -40,6 +44,35 @@ from app.models.simulation import (
 from app.netlist.library import load_library
 
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "shared" / "fixtures"
+
+
+def _patch_popen_from_run(
+    monkeypatch: pytest.MonkeyPatch,
+    fake_run: Callable[..., SimpleNamespace],
+) -> None:
+    """Adapt a legacy subprocess.run-style mock callable onto subprocess.Popen."""
+
+    class _FakePopen:
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            self.cmd = cmd
+            self.kwargs = kwargs
+            self.returncode = 0
+            self._killed = False
+
+        def communicate(self, timeout: float | None = None) -> tuple[str, str]:
+            if self._killed:
+                return "", ""
+            res = fake_run(self.cmd, **{**self.kwargs, "timeout": timeout})
+            self.returncode = int(res.returncode)
+            return str(res.stdout), str(res.stderr)
+
+        def kill(self) -> None:
+            self._killed = True
+
+        def wait(self, timeout: float | None = None) -> int:  # pragma: no cover - fallback only
+            return self.returncode
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", _FakePopen)
 
 
 def _has_ngspice() -> bool:
@@ -350,7 +383,7 @@ def test_run_simulation_dc_missing_source_returns_diagnostic_without_ngspice(
         raise AssertionError("ngspice must not be located or run when source_id is missing")
 
     monkeypatch.setattr(runner_module, "locate_ngspice", _fail_call)
-    monkeypatch.setattr(runner_module.subprocess, "run", _fail_call)
+    _patch_popen_from_run(monkeypatch, _fail_call)
 
     warning = Diagnostic(code="MILLI_SUFFIX", message="Avertissement test.")
     netlist_result = _divider_netlist().model_copy(update={"warnings": [warning]})
@@ -399,7 +432,7 @@ def test_run_simulation_dc_mocked_voltage_and_current_sweeps(
         (Path(kwargs["cwd"]) / "output.raw").write_text(dc_raw, encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _fake_run)
+    _patch_popen_from_run(monkeypatch, _fake_run)
 
     netlist_v = NetlistResult(
         netlist="* dc diode\nV1 in 0 DC 2\nR1 in out 1k\nD1 out 0 DMOD\n.dc V1 0 2 1\n.end\n",
@@ -438,7 +471,7 @@ def test_run_simulation_dc_mocked_voltage_and_current_sweeps(
         (Path(kwargs["cwd"]) / "output.raw").write_text(current_raw, encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _fake_run_i)
+    _patch_popen_from_run(monkeypatch, _fake_run_i)
     netlist_i = NetlistResult(
         netlist="* dc_i\nI1 0 out DC 1m\nR1 out 0 1k\n.dc I1 0 5m 5m\n.end\n",
         nets={"out": ["w1"], "0": ["w2"]},
@@ -494,7 +527,7 @@ def test_successful_run_executes_in_isolated_tempdir_with_create_no_window(
         (cwd / "output.raw").write_text(_divider_raw(), encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _fake_run)
+    _patch_popen_from_run(monkeypatch, _fake_run)
     monkeypatch.setattr(runner_module.sys, "platform", "win32")
     monkeypatch.setattr(runner_module.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
 
@@ -518,7 +551,8 @@ def test_successful_run_executes_in_isolated_tempdir_with_create_no_window(
     assert [t.name for t in result.traces] == ["v(in)", "v(out)", "i(V1)", "i(R1)", "i(R2)"]
     assert recorded["cmd"] == [str(fake_exe), "-n", "-b", "circuit.cir", "-r", "output.raw"]
     assert recorded["stdin"] is subprocess.DEVNULL
-    assert recorded["timeout"] == DEFAULT_TIMEOUT_SECONDS
+    assert DEFAULT_TIMEOUT_SECONDS == 10.0
+    assert recorded["timeout"] == pytest.approx(DEFAULT_TIMEOUT_SECONDS, abs=1.0)
     assert recorded["env"]["SPICE_ASCIIRAWFILE"] == "1"
     assert recorded["creationflags"] == 0x08000000
     assert recorded["shell"] is False
@@ -540,7 +574,7 @@ def test_non_windows_platform_sets_creationflags_zero(
         (Path(kwargs["cwd"]) / "output.raw").write_text(_divider_raw(), encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _fake_run)
+    _patch_popen_from_run(monkeypatch, _fake_run)
 
     result = run_simulation(_divider_netlist(), OpAnalysis())
     assert result.errors == []
@@ -558,7 +592,7 @@ def test_timeout_returns_french_diagnostic_and_cleans_tempdir(
         seen_cwds.append(Path(kwargs["cwd"]))
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs["timeout"])
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _timeout_run)
+    _patch_popen_from_run(monkeypatch, _timeout_run)
 
     result = run_simulation(_divider_netlist(), OpAnalysis(), timeout=1.5, ngspice_path=fake_exe)
 
@@ -580,7 +614,7 @@ def test_subprocess_oserror_returns_french_diagnostic(
     def _oserror_run(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
         raise OSError("permission denied")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _oserror_run)
+    _patch_popen_from_run(monkeypatch, _oserror_run)
 
     result = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
 
@@ -705,9 +739,8 @@ def test_nonzero_exit_error_diagnostics(
     expected_targets: list[Any],
 ) -> None:
     fake_exe = tmp_path / "ngspice_con.exe"
-    monkeypatch.setattr(
-        runner_module.subprocess,
-        "run",
+    _patch_popen_from_run(
+        monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(returncode=2, stdout=stdout, stderr=stderr),
     )
 
@@ -738,9 +771,8 @@ def test_voltage_source_loop_finds_loop_components_and_handles_disconnected_loop
         nets={"in": ["w1"], "other": ["w2"], "0": ["w3"]},
         components={"V1": "c1", "V2": "c2", "V3": "c3", "R3": "c4"},
     )
-    monkeypatch.setattr(
-        runner_module.subprocess,
-        "run",
+    _patch_popen_from_run(
+        monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(
             returncode=1,
             stdout="v3#branch 0 3 *\nv2#branch 0 5 *\nv1#branch 0 10 *\n",
@@ -772,9 +804,8 @@ def test_voltage_source_loop_finds_loop_components_and_handles_disconnected_loop
         ),
         components={"V1": "c1", "V2": "c2", "V3": "c3", "L1": "c4", "V4": "c5"},
     )
-    monkeypatch.setattr(
-        runner_module.subprocess,
-        "run",
+    _patch_popen_from_run(
+        monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(
             returncode=1,
             stdout="",
@@ -790,9 +821,8 @@ def test_voltage_source_loop_finds_loop_components_and_handles_disconnected_loop
 
     # When loop text occurs without seed check-node branch, include all 2-core loop components
     # (and self-loop V4 stays in the 2-core).
-    monkeypatch.setattr(
-        runner_module.subprocess,
-        "run",
+    _patch_popen_from_run(
+        monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(
             returncode=1,
             stdout="",
@@ -813,9 +843,8 @@ def test_voltage_source_loop_finds_loop_components_and_handles_disconnected_loop
         netlist="* no vl\nR1 in 0 1k\n.op\n.end\n",
         components={"V1": "c1", "R1": "c2"},
     )
-    monkeypatch.setattr(
-        runner_module.subprocess,
-        "run",
+    _patch_popen_from_run(
+        monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(
             returncode=1,
             stdout="v1#branch 0 5 *",
@@ -859,7 +888,7 @@ def test_zero_exit_structural_singular_matrix_returns_diagnostic(
             ),
         )
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _write_raw_with_singular_stderr)
+    _patch_popen_from_run(monkeypatch, _write_raw_with_singular_stderr)
 
     result = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
 
@@ -875,9 +904,8 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
     fake_exe = tmp_path / "ngspice_con.exe"
 
     # Case 1: rawfile missing with zero exit code and no stderr message.
-    monkeypatch.setattr(
-        runner_module.subprocess,
-        "run",
+    _patch_popen_from_run(
+        monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""),
     )
     res_missing = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
@@ -887,9 +915,8 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
     assert "sans produire de fichier" in res_missing.errors[0].message.lower()
 
     # Case 1b: rawfile missing with unrecognized stderr detail -> appends raw summary.
-    monkeypatch.setattr(
-        runner_module.subprocess,
-        "run",
+    _patch_popen_from_run(
+        monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(
             returncode=0, stdout="", stderr="Fatal: internal solver panic"
         ),
@@ -900,9 +927,8 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
     assert "Fatal: internal solver panic" in res_missing_raw_msg.errors[0].message
 
     # Case 2: rawfile missing with zero exit code and stderr syntax diagnostic.
-    monkeypatch.setattr(
-        runner_module.subprocess,
-        "run",
+    _patch_popen_from_run(
+        monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(
             returncode=0, stdout="", stderr="Error: circuit not parsed."
         ),
@@ -918,7 +944,7 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
         (Path(kwargs["cwd"]) / "output.raw").write_text(_divider_raw(), encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _write_raw)
+    _patch_popen_from_run(monkeypatch, _write_raw)
     orig_read_text = Path.read_text
 
     def _failing_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
@@ -939,7 +965,7 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
         (Path(kwargs["cwd"]) / "output.raw").write_text("", encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="Error: timestep too small")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _write_empty_raw_with_stderr)
+    _patch_popen_from_run(monkeypatch, _write_empty_raw_with_stderr)
     res_aborted = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
     assert len(res_aborted.errors) == 1
     assert res_aborted.errors[0].code == "NO_CONVERGENCE"
@@ -951,7 +977,7 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
         (Path(kwargs["cwd"]) / "output.raw").write_text("", encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="Fatal: out of memory")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _write_empty_raw_with_fatal)
+    _patch_popen_from_run(monkeypatch, _write_empty_raw_with_fatal)
     res_fatal = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
     assert len(res_fatal.errors) == 1
     assert res_fatal.errors[0].code == "SIMULATION_FAILED"
@@ -963,7 +989,7 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
         (Path(kwargs["cwd"]) / "output.raw").write_text("Binary:\n", encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _write_bad_raw)
+    _patch_popen_from_run(monkeypatch, _write_bad_raw)
     res_bad_raw = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
     assert len(res_bad_raw.errors) == 1
     assert res_bad_raw.errors[0].code == "SIMULATION_FAILED"
@@ -1544,7 +1570,7 @@ def test_include_and_lib_files_with_control_rejected_before_ngspice(
         raise AssertionError("ngspice must not be located or invoked for .include/.lib netlists")
 
     monkeypatch.setattr(runner_module, "locate_ngspice", _fail_call)
-    monkeypatch.setattr(runner_module.subprocess, "run", _fail_call)
+    _patch_popen_from_run(monkeypatch, _fail_call)
 
     for directive_line in (f".include {included_file}", f".lib {lib_file} SEC"):
         netlist = f"* repro\nV1 in 0 DC 5\nR1 in 0 1k\n{directive_line}\n.op\n.end\n"
@@ -1618,7 +1644,7 @@ def test_prepare_netlist_rejects_unsafe_component_keys_and_post_validates(
         raise AssertionError("ngspice must not be located or invoked for unsafe component names")
 
     monkeypatch.setattr(runner_module, "locate_ngspice", _fail_call)
-    monkeypatch.setattr(runner_module.subprocess, "run", _fail_call)
+    _patch_popen_from_run(monkeypatch, _fail_call)
 
     netlist_result = NetlistResult(
         netlist="* safe body\nV1 in 0 DC 5\nR1 in 0 1k\n.op\n.end\n",
@@ -1950,7 +1976,7 @@ def test_oversized_rawfile_rejected_before_reading(
         (Path(kwargs["cwd"]) / "output.raw").write_bytes(raw_bytes)
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _write_raw)
+    _patch_popen_from_run(monkeypatch, _write_raw)
 
     # Exact boundary succeeds.
     ok_res = run_simulation(
@@ -1984,7 +2010,7 @@ def test_oversized_rawfile_rejected_before_reading(
 
     # stat() OSError is also surfaced cleanly as SIMULATION_FAILED.
     monkeypatch.undo()
-    monkeypatch.setattr(runner_module.subprocess, "run", _write_raw)
+    _patch_popen_from_run(monkeypatch, _write_raw)
     orig_stat = Path.stat
 
     def _failing_stat(self: Path, *args: Any, **kwargs: Any) -> Any:
@@ -2030,7 +2056,7 @@ def test_run_simulation_forwards_max_points_and_validates_limits(
         (Path(kwargs["cwd"]) / "output.raw").write_text(tran_raw_3pts, encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _write_tran_raw)
+    _patch_popen_from_run(monkeypatch, _write_tran_raw)
 
     res_exceeded = run_simulation(
         tran_netlist,
@@ -2265,7 +2291,7 @@ def test_run_simulation_ac_mocked_maps_aliases(
         (cwd / "output.raw").write_text(mock_ac_raw, encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _fake_run)
+    _patch_popen_from_run(monkeypatch, _fake_run)
 
     res = run_simulation(ac_netlist, ac_analysis, ngspice_path=fake_exe)
     assert res.errors == []
@@ -2286,7 +2312,7 @@ def test_run_simulation_ac_mocked_maps_aliases(
             stderr="Warning: singular matrix:  check node __psice_sense_c1\n",
         )
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _singular_sense_node)
+    _patch_popen_from_run(monkeypatch, _singular_sense_node)
     res_singular = run_simulation(ac_netlist, ac_analysis, ngspice_path=fake_exe)
     assert len(res_singular.errors) == 1
     assert res_singular.errors[0].code == "SINGULAR_MATRIX"
@@ -2370,7 +2396,7 @@ def test_run_simulation_rejects_invalid_analysis_bounds_upfront(
         raise AssertionError("ngspice must not be located or run for invalid analysis bounds")
 
     monkeypatch.setattr(runner_module, "locate_ngspice", _fail_call)
-    monkeypatch.setattr(runner_module.subprocess, "run", _fail_call)
+    _patch_popen_from_run(monkeypatch, _fail_call)
 
     warning = Diagnostic(code="MILLI_SUFFIX", message="Avertissement test.")
     netlist_result = NetlistResult(
@@ -2395,7 +2421,7 @@ def test_run_simulation_ac_and_dc_source_not_found_checks_missing_and_non_source
         raise AssertionError("ngspice must not be located or run when source is missing")
 
     monkeypatch.setattr(runner_module, "locate_ngspice", _fail_call)
-    monkeypatch.setattr(runner_module.subprocess, "run", _fail_call)
+    _patch_popen_from_run(monkeypatch, _fail_call)
 
     warning = Diagnostic(code="MILLI_SUFFIX", message="Avertissement test.")
     netlist_result = _divider_netlist().model_copy(update={"warnings": [warning]})
@@ -2435,7 +2461,7 @@ def test_run_simulation_validates_top_level_directives_before_ngspice(
         raise AssertionError("ngspice must not be located or run on directive validation error")
 
     monkeypatch.setattr(runner_module, "locate_ngspice", _fail_call)
-    monkeypatch.setattr(runner_module.subprocess, "run", _fail_call)
+    _patch_popen_from_run(monkeypatch, _fail_call)
 
     # Multiple directives.
     multi_dir = NetlistResult(
@@ -2503,7 +2529,7 @@ def test_run_simulation_injects_missing_directive_when_mocked(
         (cwd / "output.raw").write_text(_divider_raw(), encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _fake_run)
+    _patch_popen_from_run(monkeypatch, _fake_run)
     no_dir = NetlistResult(
         netlist="* no dir\nV1 in 0 DC 10\nR1 in out 1k\nR2 out 0 1k\n.end\n",
         nets=_divider_netlist().nets,
@@ -2722,7 +2748,7 @@ def test_extract_error_summary_filters_ngspice_boilerplate_and_default_param_war
             ),
         )
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _default_param_run)
+    _patch_popen_from_run(monkeypatch, _default_param_run)
     res_warn = run_simulation(
         NetlistResult(
             netlist="* ac\nV1 in 0 DC 0 AC 1\nR1 in 0 1k\n.ac dec 10 10 100k\n.end\n",
@@ -2742,9 +2768,8 @@ def test_extract_error_summary_filters_ngspice_boilerplate_and_default_param_war
     assert "assumes default parameter(s)" in res_warn.errors[0].message.lower()
 
     # Zero exit code with missing rawfile and boilerplate stdout omits boilerplate summary.
-    monkeypatch.setattr(
-        runner_module.subprocess,
-        "run",
+    _patch_popen_from_run(
+        monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(returncode=0, stdout=boilerplate_stdout, stderr=""),
     )
     res_no_raw = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
@@ -2927,7 +2952,7 @@ def test_prepare_netlist_rejects_unsafe_net_keys(
         raise AssertionError("ngspice must not be located or invoked for unsafe net names")
 
     monkeypatch.setattr(runner_module, "locate_ngspice", _fail_call)
-    monkeypatch.setattr(runner_module.subprocess, "run", _fail_call)
+    _patch_popen_from_run(monkeypatch, _fail_call)
 
     netlist_result = NetlistResult(
         netlist="* safe body\nV1 in 0 DC 5\nR1 in 0 1k\n.op\n.end\n",
@@ -3519,3 +3544,110 @@ def test_ngspice_mosfet_switching_transient_includes_substrate_current() -> None
     assert max(abs(val) for val in ig_vals) > 1e-6
     for id_, ig, is_ in zip(id_vals, ig_vals, is_vals, strict=True):
         assert id_ + ig + is_ == pytest.approx(0.0, abs=1e-9)
+
+
+def test_run_simulation_pre_set_cancel_event_skips_ngspice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _fail_locate() -> Path:
+        raise AssertionError("locate_ngspice must not be called when already cancelled")
+
+    monkeypatch.setattr(runner_module, "locate_ngspice", _fail_locate)
+    cancel_event = threading.Event()
+    cancel_event.set()
+    result = run_simulation(_divider_netlist(), OpAnalysis(), cancel_event=cancel_event)
+    assert len(result.errors) == 1
+    assert result.errors[0].code == "SIMULATION_FAILED"
+    assert "annulée" in result.errors[0].message.lower()
+
+
+def test_run_simulation_cancel_event_kills_real_subprocess_and_cleans_tempdir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_popen = subprocess.Popen
+    seen_cwds: list[Path] = []
+    started = threading.Event()
+
+    def _sleeping_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+        seen_cwds.append(Path(kwargs["cwd"]))
+        started.set()
+        # Run a real sleeping Python subprocess ignoring the ngspice CLI args.
+        return real_popen(
+            [sys.executable, "-c", "import time; time.sleep(10)"],
+            cwd=kwargs["cwd"],
+            stdin=kwargs["stdin"],
+            stdout=kwargs["stdout"],
+            stderr=kwargs["stderr"],
+            text=kwargs["text"],
+            encoding=kwargs["encoding"],
+            errors=kwargs["errors"],
+            env=kwargs["env"],
+            creationflags=kwargs["creationflags"],
+            shell=kwargs["shell"],
+        )
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", _sleeping_popen)
+    cancel_event = threading.Event()
+
+    def _trigger_cancel() -> None:
+        assert started.wait(timeout=2.0)
+        time.sleep(0.05)
+        cancel_event.set()
+
+    canceller = threading.Thread(target=_trigger_cancel, daemon=True)
+    canceller.start()
+
+    t0 = time.monotonic()
+    result = run_simulation(
+        _divider_netlist(),
+        OpAnalysis(),
+        timeout=30.0,
+        ngspice_path=Path(sys.executable),
+        cancel_event=cancel_event,
+    )
+    elapsed = time.monotonic() - t0
+    canceller.join(timeout=2.0)
+
+    assert elapsed < 3.0
+    assert len(result.errors) == 1
+    assert result.errors[0].code == "SIMULATION_FAILED"
+    assert "annulée" in result.errors[0].message.lower()
+    assert len(seen_cwds) == 1
+    assert not seen_cwds[0].exists()
+
+
+def test_run_simulation_timeout_kills_real_subprocess_with_cancel_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_popen = subprocess.Popen
+    seen_cwds: list[Path] = []
+
+    def _sleeping_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+        seen_cwds.append(Path(kwargs["cwd"]))
+        return real_popen(
+            [sys.executable, "-c", "import time; time.sleep(10)"],
+            cwd=kwargs["cwd"],
+            stdin=kwargs["stdin"],
+            stdout=kwargs["stdout"],
+            stderr=kwargs["stderr"],
+            text=kwargs["text"],
+            encoding=kwargs["encoding"],
+            errors=kwargs["errors"],
+            env=kwargs["env"],
+            creationflags=kwargs["creationflags"],
+            shell=kwargs["shell"],
+        )
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", _sleeping_popen)
+    cancel_event = threading.Event()
+    result = run_simulation(
+        _divider_netlist(),
+        OpAnalysis(),
+        timeout=0.15,
+        ngspice_path=Path(sys.executable),
+        cancel_event=cancel_event,
+    )
+    assert len(result.errors) == 1
+    assert result.errors[0].code == "SIMULATION_TIMEOUT"
+    assert len(seen_cwds) == 1
+    assert not seen_cwds[0].exists()
