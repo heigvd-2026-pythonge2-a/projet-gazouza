@@ -352,7 +352,26 @@ def test_prepare_netlist_save_tokens_for_diodes_and_current_sources() -> None:
         },
     )
     prepared_mixed = prepare_netlist(mixed_netlist)
-    assert ".save all @r1[i] @c1[i] @d1[id] @i1[c]" in prepared_mixed.splitlines()
+    mixed_save_tokens = [
+        tok
+        for line in prepared_mixed.splitlines()
+        if line.startswith((".save", "+ "))
+        for tok in line.split()[1:]
+    ]
+    assert mixed_save_tokens == [
+        "all",
+        "@r1[i]",
+        "@c1[i]",
+        "@d1[id]",
+        "@i1[c]",
+        "@q1[ic]",
+        "@q1[ib]",
+        "@q1[ie]",
+        "@m1[id]",
+        "@m1[ig]",
+        "@m1[is]",
+        "@m1[ib]",
+    ]
     for ignored_prefix in ("@q1[i]", "@m1[i]", "@x1[i]"):
         assert ignored_prefix not in prepared_mixed
 
@@ -1891,6 +1910,32 @@ def test_ngspice_opamp_and_transistor_do_not_emit_fake_zero_currents() -> None:
     assert traces_by_name["i(Rload)"].values[0] == pytest.approx(-0.005, abs=1e-5)
     for omitted in ("i(X1)", "i(Q1)", "i(M1)"):
         assert omitted not in traces_by_name
+    for pin, expected_id in (
+        ("C", "c9"),
+        ("B", "c9"),
+        ("E", "c9"),
+    ):
+        trace = traces_by_name[f"i(Q1:{pin})"]
+        assert trace.component_id == expected_id
+        assert trace.pin == pin
+    for pin, expected_id in (
+        ("D", "c11"),
+        ("G", "c11"),
+        ("S", "c11"),
+    ):
+        trace = traces_by_name[f"i(M1:{pin})"]
+        assert trace.component_id == expected_id
+        assert trace.pin == pin
+    assert (
+        traces_by_name["i(Q1:C)"].values[0]
+        + traces_by_name["i(Q1:B)"].values[0]
+        + traces_by_name["i(Q1:E)"].values[0]
+    ) == pytest.approx(0.0, abs=1e-9)
+    assert (
+        traces_by_name["i(M1:D)"].values[0]
+        + traces_by_name["i(M1:G)"].values[0]
+        + traces_by_name["i(M1:S)"].values[0]
+    ) == pytest.approx(0.0, abs=1e-9)
 
 
 def test_oversized_netlist_rejected_before_disk_write(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2979,6 +3024,13 @@ def test_prepare_netlist_explicit_save_tokens_dedup_idempotency_and_fallback() -
         "@c1[i]",
         "@d1[id]",
         "@i1[c]",
+        "@q1[ic]",
+        "@q1[ib]",
+        "@q1[ie]",
+        "@m1[id]",
+        "@m1[ig]",
+        "@m1[is]",
+        "@m1[ib]",
     ]
     assert "all" not in save_tokens
     assert "v(0)" not in save_tokens
@@ -3340,6 +3392,158 @@ def test_ngspice_switch_current_in_op_and_tran() -> None:
     assert res_tran.errors == []
     tran_traces = {t.name: t for t in res_tran.traces}
     assert tran_traces["i(S1)"].values[-1] == pytest.approx(5e-9, rel=1e-3)
+
+
+def test_transistor_pin_current_save_tokens_and_ac_exclusion() -> None:
+    netlist = NetlistResult(
+        netlist=(
+            "* bjt and mosfet\n"
+            "V1 vcc 0 5\n"
+            "Rb vcc b 47k\n"
+            "Rc vcc c 1k\n"
+            "Q1 c b 0 Q_NPN_GP\n"
+            "Rg vcc g 10k\n"
+            "Rd vcc d 1k\n"
+            "M1 d g 0 0 M_NMOS_GP\n"
+            ".model Q_NPN_GP NPN(Is=6.7f Bf=200 Vaf=100)\n"
+            ".model M_NMOS_GP NMOS(Level=1 Vto=2 Kp=0.1)\n"
+            ".end\n"
+        ),
+        nets={"vcc": ["w1"], "b": ["w2"], "c": ["w3"], "g": ["w4"], "d": ["w5"], "0": ["w6"]},
+        components={
+            "V1": "v1",
+            "Rb": "rb",
+            "Rc": "rc",
+            "Q1": "q1",
+            "Rg": "rg",
+            "Rd": "rd",
+            "M1": "m1",
+        },
+    )
+    prepared_op = prepare_netlist(netlist, OpAnalysis())
+    for token in (
+        "@q1[ic]",
+        "@q1[ib]",
+        "@q1[ie]",
+        "@m1[id]",
+        "@m1[ig]",
+        "@m1[is]",
+        "@m1[ib]",
+    ):
+        assert token in prepared_op
+
+    prepared_ac = prepare_netlist(
+        netlist,
+        AcAnalysis(input_source_id="v1", start_frequency=10.0, stop_frequency=1000.0),
+    )
+    for token in (
+        "@q1[ic]",
+        "@q1[ib]",
+        "@q1[ie]",
+        "@m1[id]",
+        "@m1[ig]",
+        "@m1[is]",
+        "@m1[ib]",
+    ):
+        assert token not in prepared_ac
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
+def test_ngspice_transistor_pin_currents_in_op_tran_and_dc() -> None:
+    netlist = NetlistResult(
+        netlist=(
+            "* npn and nmos pin currents\n"
+            "V1 vcc 0 DC 5\n"
+            "Rb vcc b 47k\n"
+            "Rc vcc c 1k\n"
+            "Q1 c b 0 Q_NPN_GP\n"
+            "Rg vcc g 10k\n"
+            "Rd vcc d 1k\n"
+            "M1 d g 0 0 M_NMOS_GP\n"
+            ".model Q_NPN_GP NPN(Is=6.7f Bf=200 Vaf=100)\n"
+            ".model M_NMOS_GP NMOS(Level=1 Vto=2 Kp=0.1)\n"
+            ".end\n"
+        ),
+        nets={"vcc": ["w1"], "b": ["w2"], "c": ["w3"], "g": ["w4"], "d": ["w5"], "0": ["w6"]},
+        components={
+            "V1": "v1",
+            "Rb": "rb",
+            "Rc": "rc",
+            "Q1": "q1",
+            "Rg": "rg",
+            "Rd": "rd",
+            "M1": "m1",
+        },
+    )
+    for analysis in (
+        OpAnalysis(),
+        TranAnalysis(stop_time=1e-3),
+        DcAnalysis(source_id="v1", start=0.0, stop=5.0, step=2.5),
+    ):
+        res = run_simulation(netlist, analysis)
+        assert res.errors == []
+        by_name = {t.name: t for t in res.traces}
+        assert "i(M1:B)" not in by_name
+        assert by_name["i(Q1:C)"].values[-1] > 0.0
+        assert by_name["i(Q1:B)"].values[-1] > 0.0
+        assert by_name["i(Q1:E)"].values[-1] < 0.0
+        assert by_name["i(M1:D)"].values[-1] > 0.0
+        assert by_name["i(M1:S)"].values[-1] < 0.0
+        for ic, ib, ie in zip(
+            by_name["i(Q1:C)"].values,
+            by_name["i(Q1:B)"].values,
+            by_name["i(Q1:E)"].values,
+            strict=True,
+        ):
+            assert ic + ib + ie == pytest.approx(0.0, abs=1e-9)
+        for id_, ig, is_ in zip(
+            by_name["i(M1:D)"].values,
+            by_name["i(M1:G)"].values,
+            by_name["i(M1:S)"].values,
+            strict=True,
+        ):
+            assert id_ + ig + is_ == pytest.approx(0.0, abs=1e-9)
+
+    res_ac = run_simulation(
+        netlist,
+        AcAnalysis(input_source_id="v1", start_frequency=10.0, stop_frequency=1000.0),
+    )
+    assert res_ac.errors == []
+    ac_names = {t.name for t in res_ac.traces}
+    assert "i(Q1:C)" not in ac_names
+    assert "i(M1:D)" not in ac_names
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
+def test_ngspice_mosfet_switching_transient_includes_substrate_current() -> None:
+    netlist = NetlistResult(
+        netlist=(
+            "* pulsed nmos with Cbd=20p\n"
+            "V1 vdd 0 10\n"
+            "R1 vdd d 100\n"
+            "Vg g 0 PULSE(0 10 1u 10n 10n 2u 4u)\n"
+            "M1 d g 0 0 M_NMOS_GP\n"
+            ".model M_NMOS_GP NMOS(Level=1 Vto=2 Kp=0.1 Lambda=0.01 "
+            "Rd=1 Rs=0.5 Cgso=50p Cgdo=10p Cbd=20p)\n"
+            ".end\n"
+        ),
+        nets={"vdd": ["w1"], "d": ["w2"], "g": ["w3"], "0": ["w4"]},
+        components={"V1": "v1", "R1": "r1", "Vg": "vg", "M1": "m1"},
+    )
+    res = run_simulation(netlist, TranAnalysis(stop_time=8e-6, max_step=1e-9))
+    assert res.errors == []
+    by_name = {t.name: t for t in res.traces}
+    assert "i(M1:B)" not in by_name
+    id_vals = by_name["i(M1:D)"].values
+    ig_vals = by_name["i(M1:G)"].values
+    is_vals = by_name["i(M1:S)"].values
+    assert len(id_vals) > 1000
+    assert max(id_vals) > 0.05
+    assert max(abs(val) for val in ig_vals) > 1e-6
+    for id_, ig, is_ in zip(id_vals, ig_vals, is_vals, strict=True):
+        assert id_ + ig + is_ == pytest.approx(0.0, abs=1e-9)
 
 
 def test_run_simulation_pre_set_cancel_event_skips_ngspice(

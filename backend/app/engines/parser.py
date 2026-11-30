@@ -326,6 +326,51 @@ def _extract_voltage_net(var_name: str) -> str | None:
     return None
 
 
+_PIN_CURRENT_PARAMS: dict[str, tuple[tuple[str, str], ...]] = {
+    "q": (("ic", "C"), ("ib", "B"), ("ie", "E")),
+    "m": (("id", "D"), ("ig", "G"), ("is", "S")),
+}
+
+_PIN_PARAM_TO_PIN: dict[str, dict[str, str]] = {
+    prefix: dict(pairs) for prefix, pairs in _PIN_CURRENT_PARAMS.items()
+}
+# MOSFET substrate (bulk) is tied to source in the netlist (M* d g s s); extract @m*[ib]
+# internally under "B" and add it to the schematic S pin without emitting a separate B trace.
+_PIN_PARAM_TO_PIN["m"]["ib"] = "B"
+
+
+def _extract_at_pin_current(token: str) -> tuple[str, str] | None:
+    """Extract (lowercase_component_name, pin_name) from '@comp[param]' for Q*/M* devices."""
+    if not token.startswith("@") or not token.endswith("]") or "[" not in token:
+        return None
+    comp, _, param_part = token[1:-1].partition("[")
+    comp = comp.strip()
+    param = param_part.strip()
+    if not comp or not param:
+        return None
+    pin_map = _PIN_PARAM_TO_PIN.get(comp[0])
+    if pin_map is None:
+        return None
+    pin = pin_map.get(param)
+    return (comp, pin) if pin is not None else None
+
+
+def _extract_pin_current_match(var_name: str) -> tuple[str, str, int] | None:
+    """Extract (lowercase_component_name, pin_name, priority) for transistor pin currents."""
+    lowered = var_name.strip().lower()
+    if lowered.startswith("i(") and lowered.endswith(")"):
+        inner = lowered[2:-1].strip()
+        if not inner.startswith("@"):
+            return None
+        extracted = _extract_at_pin_current(inner)
+        return (extracted[0], extracted[1], 3) if extracted is not None else None
+
+    extracted = _extract_at_pin_current(lowered)
+    if extracted is not None:
+        return (extracted[0], extracted[1], 4)
+    return None
+
+
 def _extract_at_current_component(token: str) -> str | None:
     """Extract lowercase component name from an ngspice '@comp[param]' current token."""
     if not token.startswith("@"):
@@ -369,6 +414,26 @@ def _extract_current_match(var_name: str) -> tuple[str, int] | None:
     return None
 
 
+def _sum_mosfet_source_and_bulk(
+    real: list[float],
+    imag: list[float] | None,
+    bulk_pin: tuple[int, list[float], list[float] | None],
+) -> tuple[list[float], list[float] | None]:
+    """Add MOSFET substrate current to source current (real and optional imaginary parts)."""
+    _, bulk_real, bulk_imag = bulk_pin
+    summed_real = (
+        [s + b for s, b in zip(real, bulk_real, strict=True)]
+        if len(bulk_real) == len(real)
+        else real
+    )
+    summed_imag = (
+        [s + b for s, b in zip(imag, bulk_imag, strict=True)]
+        if imag is not None and bulk_imag is not None and len(bulk_imag) == len(imag)
+        else imag
+    )
+    return summed_real, summed_imag
+
+
 def _build_traces(
     plot: RawPlot,
     netlist_result: NetlistResult,
@@ -387,6 +452,7 @@ def _build_traces(
 
     voltage_by_lower: dict[str, tuple[list[float], list[float] | None]] = {}
     current_by_lower: dict[str, tuple[int, list[float], list[float] | None]] = {}
+    pin_currents_by_lower: dict[tuple[str, str], tuple[int, list[float], list[float] | None]] = {}
 
     for var in plot.variables:
         col = plot.columns[var.name]
@@ -403,6 +469,16 @@ def _build_traces(
             existing = current_by_lower.get(resolved_lower)
             if existing is None or priority < existing[0]:
                 current_by_lower[resolved_lower] = (priority, col, imag_col)
+            continue
+
+        pin_match = _extract_pin_current_match(var.name)
+        if pin_match is not None:
+            comp_lower, pin_name, priority = pin_match
+            resolved_lower = alias_to_spice_lower.get(comp_lower, comp_lower)
+            pin_key = (resolved_lower, pin_name)
+            existing_pin = pin_currents_by_lower.get(pin_key)
+            if existing_pin is None or priority < existing_pin[0]:
+                pin_currents_by_lower[pin_key] = (priority, col, imag_col)
 
     traces: list[Trace] = []
 
@@ -433,7 +509,8 @@ def _build_traces(
             )
 
     for spice_name, component_id in netlist_result.components.items():
-        matched = current_by_lower.get(spice_name.lower())
+        comp_lower = spice_name.lower()
+        matched = current_by_lower.get(comp_lower)
         if matched is not None:
             _, real_values, imag_values = matched
             traces.append(
@@ -445,6 +522,36 @@ def _build_traces(
                     component_id=component_id,
                     values=list(real_values),
                     imag=list(imag_values) if include_imag and imag_values is not None else None,
+                )
+            )
+            continue
+
+        pin_specs = _PIN_CURRENT_PARAMS.get(comp_lower[:1])
+        if pin_specs is None:
+            continue
+        is_mosfet = comp_lower.startswith("m")
+        bulk_pin = pin_currents_by_lower.get((comp_lower, "B")) if is_mosfet else None
+        for _, pin_name in pin_specs:
+            matched_pin = pin_currents_by_lower.get((comp_lower, pin_name))
+            if matched_pin is None:
+                continue
+            _, real_values, imag_values = matched_pin
+            merged_real = list(real_values)
+            merged_imag = list(imag_values) if include_imag and imag_values is not None else None
+            if is_mosfet and pin_name == "S" and bulk_pin is not None:
+                merged_real, merged_imag = _sum_mosfet_source_and_bulk(
+                    merged_real, merged_imag, bulk_pin
+                )
+            traces.append(
+                Trace(
+                    name=f"i({spice_name}:{pin_name})",
+                    kind="current",
+                    unit="A",
+                    net=None,
+                    component_id=component_id,
+                    pin=pin_name,
+                    values=merged_real,
+                    imag=merged_imag,
                 )
             )
 
