@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import "./plot.css";
 
 import { useElementSize } from "../layout";
 import { PALETTES, UI, useThemeStore } from "../store";

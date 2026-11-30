@@ -10,9 +10,11 @@ export {
   type XRange,
 } from "./TranChart";
 export {
+  activeProbeNames,
   buildBodePlotData,
   buildPlotData,
   computeCursorReadout,
+  computeVisibleTraceNames,
   computeZoomBounds,
   dbToLinear,
   linearToDb,

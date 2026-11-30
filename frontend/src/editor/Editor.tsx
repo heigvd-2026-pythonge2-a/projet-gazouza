@@ -63,6 +63,7 @@ import { DRAG_TYPE } from "./Palette";
 import { resimulateOperatingPoint } from "./simulationActions";
 import { CanvasColorsContext, COLORS, GRID, MAX_SCALE, MIN_SCALE, UI } from "./theme";
 import { useUnsavedChangesGuard } from "./unsavedGuard";
+import { RecoveryPrompt } from "./RecoveryPrompt";
 import { ValuePopover } from "./ValuePopover";
 import { layerToSvg } from "./svgExport";
 import { registerViewCommands, type ImageOptions } from "./viewCommands";
@@ -1150,6 +1151,7 @@ export function SchematicCanvas() {
         </div>
       )}
       <CloseDialog />
+      <RecoveryPrompt />
     </div>
   );
 }

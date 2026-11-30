@@ -23,11 +23,10 @@ appuie sur <kbd>P</kbd> (ou le bouton **Sonder** de la barre d'outils), puis cli
 
 Un nouveau clic sur le même nœud ou le même composant retire la sonde.
 
-:::caution[Pas encore dans les courbes]
-L'outil sonde existe sur le schéma, mais le panneau **Résultats** ne s'en sert pas encore : pour
-l'instant, il affiche toutes les courbes, et la légende permet d'en masquer. Le lien entre les
-sondes et le graphique est en cours (#105).
-:::
+Dès qu'au moins une sonde est posée sur le schéma, le panneau **Résultats** n'affiche sur le
+graphique que les courbes sondées (pour `.tran`, `.ac` et `.dc`) et met en avant les grandeurs
+sondées dans le tableau du `.op`. La légende reste utilisable à tout moment pour afficher ou
+masquer d'autres courbes, et le bouton **Effacer les sondes** retire toutes les sondes d'un clic.
 
 :::note[Le signe du courant d'une source]
 En SPICE, le courant d'une source qui **fournit** de l'énergie est négatif (`i(V1) < 0` pour
