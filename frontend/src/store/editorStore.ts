@@ -4,6 +4,7 @@
 import { create } from "zustand";
 
 import type { SimulationResult } from "../api/client";
+import { keptProbes, toggleProbe, type Probe, type ProbeTarget } from "./probes";
 import {
   addComponent,
   addText,
@@ -26,12 +27,14 @@ import {
   moveWirePart,
   normalizeContacts,
   orientLabels,
+  straightenWires,
   nudgeFree,
   pasteClip,
   removeHiddenWires,
   renameComponent,
   rotateComponents,
   rotateCw,
+  canTurnDiagonally,
   samePoint,
   segmentsInRect,
   setParam,
@@ -62,7 +65,12 @@ export type Tool =
    */
   | { kind: "paste"; clip: Clip }
   /** Click on the schematic to write a free text there (#123). */
-  | { kind: "text" };
+  | { kind: "text" }
+  /** Click on a wire or a component to probe its voltage or its current (#105). */
+  | { kind: "probe" };
+
+/** Why Shift+R did nothing (#161). */
+export const DIAGONAL_NOTICE = "Seuls les composants à deux broches se tournent de 45°.";
 
 /** Content of a free text just placed, selected in the properties panel to be typed over. */
 export const NEW_TEXT = "Texte";
@@ -138,6 +146,11 @@ interface EditorState {
     doc: EditorDoc;
     nets: Record<string, string[]>;
   } | null;
+  /**
+   * Traces probed with the probe tool (#105), in the order of the clicks, for the results panel.
+   * Kept by a new simulation while their trace is still in its result.
+   */
+  probes: Probe[];
   /** The analysis set in the toolbar, used by the Simulate button and the netlist export. */
   analysis: AnalysisSettings;
   /** A simulation is running (the Simulate button then stops it). */
@@ -148,6 +161,11 @@ interface EditorState {
   showValues: boolean;
   /** What a hovered line of the results panel points at, highlighted on the schematic (#292). */
   reportHighlight: OperatingPointRow["highlight"];
+  /**
+   * The push button held down with the mouse (#43): closed while it is held, without changing the
+   * document (nothing to save or undo). Simulations take it into account (`simulatedDoc`).
+   */
+  pressedButton: string | null;
   /** Current animation on the schematic (only shown while the simulation is up to date). */
   animation: CurrentAnimation;
   /** The document as last saved, opened or created: `doc` differs from it when unsaved. */
@@ -178,10 +196,24 @@ interface EditorState {
   moveSelection: (delta: GridPoint, options?: { merge?: boolean; detach?: boolean }) => void;
   renameComponent: (id: string, name: string) => void;
   setParam: (id: string, param: string, value: string) => void;
+  /** Opens a closed switch, closes an open one (#43): one undo step each time. */
+  toggleSwitch: (id: string) => void;
+  /** Holds a push button down (closed), or lets it go (null). */
+  pressButton: (id: string | null) => void;
   /** Starts the wire tool. */
   startWiring: () => void;
   /** Starts the text tool (T). */
   startText: () => void;
+  /** Starts the probe tool (P, #105). */
+  startProbe: () => void;
+  /**
+   * Click with the probe tool on a wire or a component: adds the probe of its voltage or current,
+   * or removes it if it is already there. When there is nothing to probe (no simulation, the
+   * ground...), says why in `notice`.
+   */
+  probeAt: (target: ProbeTarget) => void;
+  /** Removes every probe. */
+  clearProbes: () => void;
   /**
    * Click with the text tool: adds a text there, selects it and goes back to the select tool (its
    * content is then typed in the properties panel).
@@ -204,8 +236,11 @@ interface EditorState {
   removeLastBend: () => void;
   /** Drops the wire being drawn. */
   cancelDraft: () => void;
-  /** Rotates the selection, or the component or the copy about to be placed. */
-  rotate: () => void;
+  /**
+   * Rotates the selection, or the component or the copy about to be placed, by a quarter turn,
+   * or by 45 degrees (`step` 45, #161): only the components with two pins turn that way.
+   */
+  rotate: (step?: 45 | 90) => void;
   /** Mirrors the selection, or the component or the copy about to be placed. */
   mirror: () => void;
   deleteSelection: () => void;
@@ -265,8 +300,12 @@ interface EditorState {
   setAnimation: (patch: Partial<CurrentAnimation>) => void;
   /** Replaces the document by an empty one (Ctrl+N). The undo history starts over. */
   newDocument: () => void;
-  /** Replaces the document by one read from a file (Ctrl+O). The undo history starts over. */
-  openDocument: (doc: EditorDoc) => void;
+  /**
+   * Replaces the document by one read from a file (Ctrl+O). The undo history starts over.
+   * `unsaved`: it is not the content of a Psice file (an imported LTspice schematic), so it counts
+   * as unsaved until it is saved.
+   */
+  openDocument: (doc: EditorDoc, unsaved?: boolean) => void;
   /** Records that `doc` was saved (Ctrl+S); edits made while it was being written stay unsaved. */
   markSaved: (doc: EditorDoc) => void;
 }
@@ -285,6 +324,33 @@ export interface CurrentAnimation {
 /** Real duration of the playback of a transient simulation at speed 1, in seconds. */
 export const PLAYBACK_SECONDS = 5;
 
+/** Model names of the two states of a switch or a push button (their `state` parameter). */
+export const SWITCH_OPEN = "SW_OPEN";
+export const SWITCH_CLOSED = "SW_CLOSED";
+
+/** True for the components opened and closed with a click (#43). */
+export const isSwitch = (type: string): boolean => type === "switch" || type === "push_button";
+
+/** The other state of a switch (absent or unknown: open, so it closes). */
+export const toggledState = (state: string | undefined): string =>
+  state === SWITCH_CLOSED ? SWITCH_OPEN : SWITCH_CLOSED;
+
+/**
+ * The document as it is simulated: `doc`, with the push button held down closed (#43). The same
+ * document when no button is held.
+ */
+export function simulatedDoc(doc: EditorDoc, pressedButton: string | null): EditorDoc {
+  if (pressedButton === null) return doc;
+  return {
+    ...doc,
+    components: doc.components.map((c) =>
+      c.id === pressedButton && c.type === "push_button"
+        ? { ...c, params: { ...c.params, state: SWITCH_CLOSED } }
+        : c,
+    ),
+  };
+}
+
 /** The last simulation if it was run on the document shown now, else null. */
 export const freshSimulation = (s: Pick<EditorState, "doc" | "simulation">) =>
   s.simulation && s.simulation.doc === s.doc ? s.simulation.result : null;
@@ -302,6 +368,8 @@ function freshDocument(doc: EditorDoc) {
     draft: null,
     // A result of another document would show as stale: forget it.
     simulation: null,
+    probes: [],
+    pressedButton: null,
   };
 }
 
@@ -343,7 +411,8 @@ function turned(doc: EditorDoc, selection: string[]): EditorDoc {
  * (#256), the duplicate wires an edit may leave under others are removed (#259), and the flags of
  * the node labels point away from their wire (#295).
  */
-const tidy = (doc: EditorDoc): EditorDoc => orientLabels(removeHiddenWires(normalizeContacts(doc)));
+const tidy = (doc: EditorDoc): EditorDoc =>
+  orientLabels(removeHiddenWires(normalizeContacts(straightenWires(doc))));
 
 /** Why a wire is not added (see `closesWireLoop`), shown in the status bar (#257). */
 export const WIRE_LOOP_NOTICE = "Fil non ajouté : ces deux points sont déjà reliés par des fils.";
@@ -364,6 +433,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   notice: null,
   showValues: true,
   reportHighlight: null,
+  pressedButton: null,
 
   setTool: (tool) => set({ tool, draft: null, wirePart: null, segments: [], notice: null }),
 
@@ -424,10 +494,31 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setParam: (id, param, value) =>
     set((s) => change(s, setParam(s.doc, id, param, value), `param:${id}:${param}`)),
 
+  toggleSwitch: (id) =>
+    set((s) => {
+      const c = s.doc.components.find((x) => x.id === id);
+      if (!c || !isSwitch(c.type)) return {};
+      return change(s, setParam(s.doc, id, "state", toggledState(c.params.state)));
+    }),
+
+  pressButton: (id) => set({ pressedButton: id }),
+
   startWiring: () =>
     set({ tool: { kind: "wire" }, selection: [], wirePart: null, segments: [], draft: null }),
 
   startText: () => set({ tool: { kind: "text" }, selection: [], wirePart: null, draft: null }),
+
+  startProbe: () =>
+    set({ tool: { kind: "probe" }, selection: [], wirePart: null, segments: [], draft: null }),
+
+  probeAt: (target) =>
+    set((s) => {
+      if (s.tool.kind !== "probe") return {};
+      const next = toggleProbe(s.probes, s.simulation, target);
+      return "error" in next ? { notice: next.error } : { probes: next.probes, notice: null };
+    }),
+
+  clearProbes: () => set({ probes: [] }),
 
   placeText: (position) =>
     set((s) => {
@@ -497,16 +588,26 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       s.draft?.returnToSelect ? { draft: null, tool: { kind: "select" } } : { draft: null },
     ),
 
-  rotate: () =>
-    set((s) =>
-      s.tool.kind === "place"
-        ? { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation) } }
+  rotate: (step = 90) =>
+    set((s) => {
+      if (step === 45) {
+        const diagonal =
+          s.tool.kind === "place"
+            ? [s.tool.type]
+            : s.tool.kind === "select"
+              ? s.doc.components.filter((c) => s.selection.includes(c.id)).map((c) => c.type)
+              : [];
+        if (diagonal.length === 0) return {};
+        if (!diagonal.some(canTurnDiagonally)) return { notice: DIAGONAL_NOTICE };
+      }
+      return s.tool.kind === "place"
+        ? { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation, step) } }
         : s.tool.kind === "paste"
           ? { tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "rotate") } }
           : s.selection.length > 0
-            ? change(s, turned(rotateComponents(s.doc, new Set(s.selection)), s.selection))
-            : {},
-    ),
+            ? change(s, turned(rotateComponents(s.doc, new Set(s.selection), step), s.selection))
+            : {};
+    }),
 
   mirror: () =>
     set((s) =>
@@ -550,6 +651,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setSimulation: (result, nets = {}) =>
     set((s) => ({
       simulation: result ? { result, doc: s.doc, nets } : null,
+      probes: keptProbes(s.probes, result),
       animation: { ...s.animation, on: false },
     })),
 
@@ -567,7 +669,12 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   newDocument: () => set((s) => ({ ...freshDocument(emptyDoc()), analysis: forgetSources(s) })),
 
   // An older file may have pins touching without a wire: connect them, without marking it changed.
-  openDocument: (doc) => set((s) => ({ ...freshDocument(tidy(doc)), analysis: forgetSources(s) })),
+  openDocument: (doc, unsaved = false) =>
+    set((s) => ({
+      ...freshDocument(tidy(doc)),
+      ...(unsaved ? { savedDoc: emptyDoc() } : {}),
+      analysis: forgetSources(s),
+    })),
 
   markSaved: (doc) => set({ savedDoc: doc }),
 

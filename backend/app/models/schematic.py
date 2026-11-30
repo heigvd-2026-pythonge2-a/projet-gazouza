@@ -94,7 +94,12 @@ class Component(BaseModel):
         description="SPICE name shown to the user (e.g. 'R1'). Absent for 'ground' and 'label'.",
     )
     position: Point
-    rotation: Literal[0, 90, 180, 270] = Field(default=0, description="Clockwise, in degrees.")
+    rotation: Literal[0, 45, 90, 135, 180, 225, 270, 315] = Field(
+        default=0,
+        description="Clockwise, in degrees. On a diagonal (45, 135, 225, 315) each pin "
+        "coordinate is rotated exactly, then rounded away from zero, so wires still attach "
+        "to grid points (docs/format-schema.md, section 2).",
+    )
     mirror: bool = Field(
         default=False, description="Horizontal mirror (x -> -x), applied before the rotation."
     )
@@ -123,14 +128,33 @@ class Junction(BaseModel):
     position: Point
 
 
+TextSize = Literal["small", "normal", "large", "title"]
+TextAlign = Literal["left", "center", "right"]
+# Palette names, not hex values: the editor picks the shade for the current theme (#376).
+TextColor = Literal["default", "red", "blue", "green", "gray"]
+
+
 class Text(BaseModel):
-    """Free text on the schematic (title, note...). Decorative only: the netlist ignores it."""
+    """Free text on the schematic (title, note...). Decorative only: the netlist ignores it.
+
+    Every style field has a default: a file without them (or written before #376) opens with
+    plain text, and an older version reading a newer file just drops the style.
+    """
 
     model_config = ConfigDict(extra="ignore")
 
     id: str = Field(description="Stable unique id (e.g. 't1').")
-    position: Point = Field(description="Top-left corner of the text.")
+    position: Point = Field(
+        description="Top-left corner of the text before the rotation, which turns around it."
+    )
     content: str = Field(max_length=2000, description="Text as typed, line breaks included.")
+    size: TextSize = Field(default="normal", description="Font size, chosen by the editor.")
+    bold: bool = False
+    italic: bool = False
+    align: TextAlign = Field(default="left", description="Alignment of the lines in the block.")
+    color: TextColor = "default"
+    frame: bool = Field(default=False, description="Border around the text (no background).")
+    rotation: Literal[0, 90] = Field(default=0, description="Degrees, counter-clockwise.")
 
 
 class Wire(BaseModel):

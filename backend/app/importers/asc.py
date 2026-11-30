@@ -10,10 +10,14 @@ Nothing from the file is ever copied into a netlist as is: the result is a norma
 checked by the netlist module like any schematic drawn in the editor.
 """
 
+import math
 import re
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from app.importers.asc_params import number_text, read_params, substitute
 from app.importers.asc_reader import AscFile, AscFormatError, AscSymbol, AscWire, decode, read_asc
 from app.importers.asc_symbols import (
     GRID,
@@ -22,6 +26,7 @@ from app.importers.asc_symbols import (
     find_symbol,
     parse_orientation,
     place,
+    turned_over,
 )
 from app.models import (
     AcAnalysis,
@@ -34,9 +39,11 @@ from app.models import (
     PinEnd,
     Point,
     Schematic,
+    Text,
     TranAnalysis,
     Wire,
 )
+from app.models.schematic import TextAlign, TextSize
 from app.netlist.connectivity import UnionFind
 from app.netlist.library import get_library
 from app.netlist.values import InvalidValueError, parse_value
@@ -62,6 +69,7 @@ class _Placed:
 
     component: Component
     pins: dict[str, tuple[int, int]]
+    symbol: str = ""  # LTspice symbol name, for the messages
 
 
 def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
@@ -69,16 +77,51 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     asc = read_asc(decode(data) if isinstance(data, bytes) else data)
     result = AscImport(schematic=Schematic(title=title))
 
+    _apply_params(asc, result)
     placed = _components(asc, result)
     placed += _flags(asc, len(placed), result)
     components = [p.component for p in placed]
     junctions, wires = _connect(asc, placed)
+    _check_opamp_pinout(placed, wires, result)
 
     result.schematic = Schematic(
         title=title, components=components, junctions=junctions, wires=wires
     )
+
+    _merge_labels(result.schematic, result)
     result.analysis = _analysis(asc, components, result)
+    result.schematic.texts = _texts(asc)
     return result
+
+
+# --- Parameters ------------------------------------------------------------------------------
+
+
+def _apply_params(asc: AscFile, result: AscImport) -> None:
+    """Write the number of each `{R}` of the values and analyses, from the `.param` of the
+    file (".tran 0 {T*10}" -> ".tran 0 0.01"). A constant like `{1300+160}` needs no `.param`:
+    it is computed too."""
+    params, unresolved = read_params(asc.directives)
+    for item in unresolved:
+        result.warnings.append(
+            f"Le paramètre « {item} » n'a pas pu être calculé : les valeurs qui l'utilisent "
+            "restent à corriger."
+        )
+    for symbol in asc.symbols:
+        for key in ("Value", "Value2"):
+            if key in symbol.attributes:
+                symbol.attributes[key] = substitute(symbol.attributes[key], params)
+    asc.directives = [
+        d if d.split()[0].lower() in (".param", ".params") else substitute(d, params)
+        for d in asc.directives
+    ]
+    if not params:
+        return
+    values = ", ".join(f"{name} = {number_text(value)}" for name, value in params.items())
+    result.warnings.append(
+        f"Psice n'a pas de .param : les paramètres ({values}) sont remplacés par leur valeur "
+        "dans les composants et les analyses."
+    )
 
 
 # --- Components (20b + 20d) -----------------------------------------------------------------
@@ -112,6 +155,8 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             pins[pin] = (symbol.x + ox, symbol.y + oy)
         center_x = sum(x for x, _ in pins.values()) / len(pins)
         center_y = sum(y for _, y in pins.values()) / len(pins)
+        if definition.flipped:  # the pins stay where LTspice puts them, the drawing turns
+            rotation, mirror = turned_over(rotation, mirror)
 
         prefix = PREFIXES[definition.psice_type]
         taken = file_names | {p.component.name for p in placed}
@@ -134,7 +179,7 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             symbol.attributes
         ):
             result.ac_sources.append(component.id)
-        placed.append(_Placed(component, pins))
+        placed.append(_Placed(component, pins, symbol.name))
     return placed
 
 
@@ -149,9 +194,19 @@ def _spice_name(name: str, prefix: str, taken: set[str | None]) -> str:
     return candidate
 
 
+# LTspice port direction (IOPIN) -> direction of a Psice label. Only changes the drawing.
+IOPIN_DIRECTIONS = {"in": "input", "out": "output", "bidir": "bidir"}
+
+
 def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
-    """FLAG 0 -> ground ; any other FLAG -> label with that node name."""
+    """FLAG 0 -> ground ; any other FLAG -> label with that node name, and the direction of the
+    IOPIN at the same point, if any (#234)."""
     placed: list[_Placed] = []
+    directions = {
+        (pin.x, pin.y): IOPIN_DIRECTIONS[pin.direction.lower()]
+        for pin in asc.iopins
+        if pin.direction.lower() in IOPIN_DIRECTIONS
+    }
     names: dict[str, str] = {}  # LTspice name (lower case) -> Psice name
     for flag in asc.flags:
         comp_id = f"c{first + len(placed) + 1}"
@@ -166,9 +221,58 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
                     f"Le nœud « {flag.name} » est renommé « {net} » (lettres, chiffres et _ "
                     "seulement)."
                 )
-            component = Component(id=comp_id, type="label", position=position, params={"net": net})
+            params = {"net": net}
+            if (flag.x, flag.y) in directions:
+                params["direction"] = directions[(flag.x, flag.y)]
+            component = Component(id=comp_id, type="label", position=position, params=params)
         placed.append(_Placed(component, {"1": (flag.x, flag.y)}))
     return placed
+
+
+def _merge_labels(schematic: Schematic, result: AscImport) -> None:
+    """LTspice makes one node of labels that touch (a wire, or the same name), and calls 0 a
+    node that touches the ground. Psice refuses both (LABEL_CONFLICT, LABEL_ON_GROUND): do as
+    LTspice, and say so. LTspice's choice of the name kept is not simple (checked with
+    `LTspice.exe -netlist`): Psice keeps the first label of the file."""
+    groups = UnionFind()
+
+    def key(end: object) -> tuple[object, ...]:
+        if isinstance(end, PinEnd):
+            return ("pin", end.comp, end.pin)
+        assert isinstance(end, JunctionEnd)  # the importer draws only pins and junctions
+        return ("junction", end.junction)
+
+    for wire in schematic.wires:
+        groups.union(key(wire.from_), key(wire.to))
+    labels = [c for c in schematic.components if c.type == "label"]
+    for component in schematic.components:
+        if component.type == "ground":
+            groups.union(("pin", component.id, "1"), "ground")
+        elif component.type == "label":
+            groups.union(("pin", component.id, "1"), ("net", component.params["net"].lower()))
+    nodes: dict[object, list[Component]] = defaultdict(list)
+    for label in labels:
+        nodes[groups.find(("pin", label.id, "1"))].append(label)
+    for root, members in nodes.items():
+        names = list(dict.fromkeys(label.params["net"] for label in members))
+        quoted = ", ".join(f"« {name} »" for name in names)
+        if root == groups.find("ground"):
+            for label in members:
+                label.type, label.params = "ground", {}
+            result.warnings.append(
+                f"Étiquette {quoted} reliée à la masse : LTspice appelle ce nœud 0, elle "
+                "devient une masse."
+                if len(names) == 1
+                else f"Étiquettes {quoted} reliées à la masse : LTspice appelle ce nœud 0, "
+                "elles deviennent des masses."
+            )
+        elif len(names) > 1:
+            for label in members:
+                label.params["net"] = names[0]
+            result.warnings.append(
+                f"Les étiquettes {quoted} sont sur le même nœud : LTspice n'en fait qu'un, "
+                f"Psice garde le nom « {names[0]} »."
+            )
 
 
 def _label_name(name: str, taken: set[str]) -> str:
@@ -189,7 +293,7 @@ def _label_name(name: str, taken: set[str]) -> str:
 FUNCTION = re.compile(r"(?P<kind>\w+)\s*\((?P<args>[^)]*)\)", re.IGNORECASE)
 WAVEFORM_ARGS = {
     "pulse": ("1", "2", "delay", "rise", "fall", "width", "period"),
-    "sin": ("offset", "amplitude", "frequency", "delay", "damping", "phase"),
+    "sin": ("offset", "amplitude", "frequency", "sin_delay", "damping", "phase"),
 }
 
 
@@ -225,6 +329,8 @@ def _values(
             f"{name} : l'ampli-op LTspice « {symbol.name.split(chr(92))[-1]} » est remplacé par "
             "le modèle générique Psice OA_GENERIC."
         )
+    elif definition.psice_type in TRANSISTOR_MODELS:
+        params["model"] = _transistor_model(definition.psice_type, value, name, result)
     elif definition.value_param == "model":
         params["model"] = _diode_model(definition.psice_type, value, name, result)
     elif definition.value_param is not None:
@@ -290,11 +396,33 @@ def _has_ac(attributes: dict[str, str]) -> bool:
     return re.search(r"\bAC\s+\S+", text, re.IGNORECASE) is not None
 
 
-PSICE_DIODE_MODELS = {
-    "diode": {"D_SIGNAL", "D_RECT"},
-    "zener": {"D_Z3V3", "D_Z5V1", "D_Z12"},
-    "led": {"D_LED_RED", "D_LED_GREEN"},
-}
+def _models(psice_type: str) -> set[str]:
+    """The models offered by the library for a type (its `model` choice)."""
+    entry = get_library()[psice_type]
+    return {o.value for p in entry.params if p.name == "model" for o in p.options}
+
+
+# LED colour named in an LTspice model -> Psice model. Red when no colour is recognised.
+LED_COLOURS = {
+    "GREEN": "D_LED_GREEN", "VERT": "D_LED_GREEN",
+    "YELLOW": "D_LED_YELLOW", "JAUNE": "D_LED_YELLOW", "AMBER": "D_LED_YELLOW",
+    "BLUE": "D_LED_BLUE", "BLEU": "D_LED_BLUE",
+    "WHITE": "D_LED_WHITE", "BLANC": "D_LED_WHITE",
+}  # fmt: skip
+
+# Psice has one generic model per transistor type (#140).
+TRANSISTOR_MODELS = {"npn": "Q_NPN_GP", "pnp": "Q_PNP_GP", "nmos": "M_NMOS_GP"}
+
+
+def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: AscImport) -> str:
+    """The generic Psice model, with a warning unless the file already names it."""
+    chosen = TRANSISTOR_MODELS[psice_type]
+    if ltspice_model.upper() != chosen:
+        result.warnings.append(
+            f"{name} : le modèle LTspice « {ltspice_model or '(aucun)'} » est remplacé par le "
+            f"modèle générique Psice {chosen}."
+        )
+    return chosen
 
 
 def _diode_model(psice_type: str, ltspice_model: str, name: str, result: AscImport) -> str:
@@ -303,16 +431,49 @@ def _diode_model(psice_type: str, ltspice_model: str, name: str, result: AscImpo
     if psice_type == "zener":
         chosen = "D_Z3V3" if "3V3" in upper else "D_Z12" if "12" in upper else "D_Z5V1"
     elif psice_type == "led":
-        chosen = "D_LED_GREEN" if "GREEN" in upper or "VERT" in upper else "D_LED_RED"
+        colours = (model for word, model in LED_COLOURS.items() if word in upper)
+        chosen = next(colours, "D_LED_RED")
     else:
         chosen = "D_RECT" if re.search(r"400[1-7]|RECT", upper) else "D_SIGNAL"
-    if upper in PSICE_DIODE_MODELS[psice_type]:  # already a Psice model: keep it, no warning
+    if upper in _models(psice_type):  # already a Psice model: keep it, no warning
         return upper
     result.warnings.append(
         f"{name} : le modèle LTspice « {ltspice_model or '(aucun)'} » est remplacé par le "
         f"modèle Psice {chosen}."
     )
     return chosen
+
+
+# --- Comments -------------------------------------------------------------------------------
+
+# LTspice size index -> Psice size. 2 is LTspice's default (1.5x), the size of a normal text.
+TEXT_SIZES: dict[int, TextSize] = {0: "small", 1: "small", 2: "normal", 3: "large"}
+TEXT_ALIGNS: dict[str, TextAlign] = {"Left": "left", "Right": "right"}  # Center, Top, Bottom
+
+
+def _texts(asc: AscFile) -> list[Text]:
+    """The comments (";" texts) of LTspice, kept as free texts with their size and alignment.
+
+    The position is LTspice's anchor point on the grid: close to where the text was, not exact
+    (LTspice anchors a text by its alignment, Psice by its top-left corner).
+    """
+    texts: list[Text] = []
+    for text in asc.texts:
+        if not text.content.strip():
+            continue
+        vertical = text.alignment.startswith("V")
+        alignment = text.alignment[1:] if vertical else text.alignment
+        texts.append(
+            Text(
+                id=f"t{len(texts) + 1}",
+                position=Point(x=_grid(text.x), y=_grid(text.y)),
+                content=text.content[:2000],
+                size=TEXT_SIZES.get(text.size, "title"),
+                align=TEXT_ALIGNS.get(alignment, "center"),
+                rotation=90 if vertical else 0,
+            )
+        )
+    return texts
 
 
 # --- Connections (20c) ------------------------------------------------------------------------
@@ -326,6 +487,37 @@ def _on_segment(point: tuple[int, int], wire: AscWire) -> bool:
     collinear = (x2 - x1) * (y - y1) == (y2 - y1) * (x - x1)
     inside = min(x1, x2) <= x <= max(x1, x2) and min(y1, y2) <= y <= max(y1, y2)
     return collinear and inside
+
+
+def _touching(
+    points: set[tuple[int, int]], wires: list[AscWire]
+) -> Iterator[tuple[tuple[int, int], AscWire]]:
+    """Every (point, wire) where the point lies strictly inside the wire.
+
+    Comparing each point with each wire takes minutes for a big file (40 000 wires fit in the
+    1 MiB limit). LTspice wires are almost always horizontal or vertical: the points of each
+    row and column are sorted once, and a wire finds its points by bisection.
+    """
+    rows: dict[int, list[int]] = defaultdict(list)
+    columns: dict[int, list[int]] = defaultdict(list)
+    for x, y in points:
+        rows[y].append(x)
+        columns[x].append(y)
+    for line in (*rows.values(), *columns.values()):
+        line.sort()
+    for wire in wires:
+        if wire.y1 == wire.y2:
+            xs, (low, high) = rows.get(wire.y1, []), sorted((wire.x1, wire.x2))
+            for x in xs[bisect_right(xs, low) : bisect_left(xs, high)]:
+                yield (x, wire.y1), wire
+        elif wire.x1 == wire.x2:
+            ys, (low, high) = columns.get(wire.x1, []), sorted((wire.y1, wire.y2))
+            for y in ys[bisect_right(ys, low) : bisect_left(ys, high)]:
+                yield (wire.x1, y), wire
+        else:  # a diagonal wire: rare, checked against every point
+            for point in points:
+                if _on_segment(point, wire):
+                    yield point, wire
 
 
 def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[Wire]]:
@@ -346,10 +538,8 @@ def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[
         for pin, point in item.pins.items():
             groups.union(("pin", item.component.id, pin), point)
             points.add(point)
-    for point in points:  # touching the middle of a wire
-        for wire in asc.wires:
-            if _on_segment(point, wire):
-                groups.union(point, (wire.x1, wire.y1))
+    for point, wire in _touching(points, asc.wires):  # touching the middle of a wire
+        groups.union(point, (wire.x1, wire.y1))
 
     members: dict[object, list[tuple[str, str]]] = defaultdict(list)
     where: dict[object, tuple[int, int]] = {}
@@ -374,6 +564,29 @@ def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[
                     Wire(id=f"w{len(wires) + 1}", from_=end, to=JunctionEnd(junction=junction.id))
                 )
     return junctions, wires
+
+
+def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImport) -> None:
+    """Real op-amps of LTspice do not all have the common outline of REAL_OPAMP (LT1195,
+    LT1784... have their own). Their pins then land beside the wires: say why, instead of
+    leaving only "pin not connected" errors that the student cannot explain."""
+    ends = [end for w in wires for end in (w.from_, w.to) if isinstance(end, PinEnd)]
+    wired = {(end.comp, end.pin) for end in ends}
+    for item in placed:
+        if item.component.type != "opamp_real":
+            continue
+        lone = [pin for pin in item.pins if (item.component.id, pin) not in wired]
+        if lone:
+            pins = (
+                f"la broche {lone[0]} n'est reliée"
+                if len(lone) == 1
+                else f"les broches {', '.join(lone)} ne sont reliées"
+            )
+            result.warnings.append(
+                f"{item.component.name} : {pins} à rien. "
+                f"Le symbole LTspice « {item.symbol} » n'a peut-être pas le brochage habituel "
+                "des amplis-op : vérifie ses liaisons dans Psice."
+            )
 
 
 # --- Directives (20d) -------------------------------------------------------------------------
@@ -413,12 +626,15 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
         elif command == ".ac":
             analysis = _ac(args, result)
         elif command == ".dc":
+            args = _dc_args(args, result)
             source = by_name.get(args[0].lower()) if args else None
             values = _numbers(args[1:4])
             if source is not None and len(values) == 3 and values[2] > 0:
                 analysis = DcAnalysis(
                     source_id=source.id, start=values[0], stop=values[1], step=values[2]
                 )
+        elif command in (".param", ".params"):
+            continue  # already written in the values (_apply_params)
         else:
             result.warnings.append(f"La directive « {directive} » est ignorée.")
             continue
@@ -432,10 +648,46 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
     return found[0] if found else None
 
 
-def _ac(args: list[str], result: AscImport) -> Analysis | None:
-    if len(args) != 4 or args[0].lower() != "dec":
+def _per_decade(sweep: str, points: float, start: float, stop: float) -> int:
+    """LTspice sweep -> points per decade. `oct`: N per octave is N x log2(10) per decade.
+    `lin`: N points in all, spread on a log scale: the same number of points in all."""
+    decades = math.log10(stop / start)
+    if sweep == "oct":
+        return max(1, round(points * math.log2(10)))
+    if sweep == "lin":
+        return max(1, math.ceil((points - 1) / decades))
+    return max(1, round(points))
+
+
+def _dc_args(args: list[str], result: AscImport) -> list[str]:
+    """`.dc [lin] V1 start stop step [V2 ...]` -> the first sweep. Psice sweeps one source,
+    linearly: a sweep it cannot do gives [] (and a warning that says why)."""
+    if args and args[0].lower() == "lin":  # the default sweep of LTspice, written out
+        args = args[1:]
+    if args and args[0].lower() in ("dec", "oct"):
         result.warnings.append(
-            "Seule l'analyse .ac « dec » (points par décade) est prise en charge."
+            "Analyse .dc : seul le balayage linéaire est pris en charge (pas « dec » ni « oct »)."
+        )
+        return []
+    if args and args[0].lower() == "temp":
+        result.warnings.append(
+            "Analyse .dc : le balayage en température n'est pas pris en charge, Psice balaie "
+            "une source."
+        )
+        return []
+    if len(args) > 4:
+        result.warnings.append(
+            f"Analyse .dc : seul le premier balayage ({args[0]}) est gardé, Psice ne balaie "
+            "qu'une source à la fois."
+        )
+    return args[:4]
+
+
+def _ac(args: list[str], result: AscImport) -> Analysis | None:
+    sweep = args[0].lower() if args else ""
+    if len(args) != 4 or sweep not in ("dec", "oct", "lin"):
+        result.warnings.append(
+            "Seules les analyses .ac « dec », « oct » et « lin » sont prises en charge."
         )
         return None
     values = _numbers(args[1:])
@@ -443,10 +695,15 @@ def _ac(args: list[str], result: AscImport) -> Analysis | None:
         return None
     if values[0] < 1 or values[1] <= 0 or values[2] <= values[1]:
         result.warnings.append(
-            "Analyse .ac : il faut au moins 1 point par décade et 0 < fréquence de départ "
-            "< fréquence de fin."
+            "Analyse .ac : il faut au moins 1 point et 0 < fréquence de départ < fréquence de fin."
         )
         return None
+    per_decade = _per_decade(sweep, values[0], values[1], values[2])
+    if sweep != "dec":
+        result.warnings.append(
+            f"Analyse .ac « {sweep} {args[1]} » : Psice compte les points par décade, elle "
+            f"devient {per_decade} points par décade."
+        )
     if not result.ac_sources:
         result.warnings.append("Analyse .ac : aucune source n'a d'amplitude « AC ».")
         return None
@@ -459,7 +716,7 @@ def _ac(args: list[str], result: AscImport) -> Analysis | None:
         )
     return AcAnalysis(
         input_source_id=result.ac_sources[0],
-        points_per_decade=max(1, round(values[0])),
+        points_per_decade=per_decade,
         start_frequency=values[1],
         stop_frequency=values[2],
     )

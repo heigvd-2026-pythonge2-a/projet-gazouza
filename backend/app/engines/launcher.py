@@ -47,10 +47,13 @@ from app.netlist.library import load_library
 logger = logging.getLogger(__name__)
 
 LOCALHOST_HOST = "127.0.0.1"
+DEFAULT_SERVER_PORT = 47521
 ALLOWED_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost")
 _LOCALHOST_URL_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 
 DEV_URL_ENV_VAR = "PSICE_DEV_URL"
+_STORAGE_APP_DIR_NAME = "Psice"
+_STORAGE_WEBVIEW_DIR_NAME = "webview"
 WINDOW_TITLE = "Psice"
 UNSAVED_CHANGES_JS = "Boolean(window.psiceHasUnsavedChanges?.())"
 CLOSE_REQUEST_CHECK_JS = "typeof window.psiceRequestClose === 'function'"
@@ -122,7 +125,8 @@ _LOGO_GLYPH_PATHS: tuple[tuple[str, str, str], ...] = (
 
 _closing_lock = threading.Lock()
 _closing_windows: set[int] = set()
-_pending_async_close_windows: set[int] = set()
+_pending_async_close_windows: dict[int, int] = {}
+_next_close_request_token = 0
 _bypass_close_guard_windows: set[int] = set()
 
 
@@ -133,6 +137,124 @@ def find_free_port(host: str = LOCALHOST_HOST) -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind((host, 0))
         return int(sock.getsockname()[1])
+
+
+_PORT_FALLBACK_PROBE_TIMEOUT_S = 0.3
+
+
+def _is_psice_health_ok(
+    host: str,
+    port: int,
+    *,
+    timeout: float = _PORT_FALLBACK_PROBE_TIMEOUT_S,
+) -> bool:
+    """Return True when ``GET /api/health`` on ``host:port`` identifies a running Psice server."""
+    conn: http.client.HTTPConnection | None = None
+    try:
+        conn = http.client.HTTPConnection(host, port, timeout=timeout)
+        conn.request("GET", "/api/health")
+        response = conn.getresponse()
+        body = response.read()
+        if response.status != 200:
+            return False
+        payload = json.loads(body)
+        return isinstance(payload, dict) and payload.get("status") == "ok"
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def _build_port_fallback_notice(preferred: int, *, is_psice_running: bool) -> str:
+    """Return a French user-facing warning explaining why desktop persistence is disabled."""
+    if is_psice_running:
+        return (
+            f"Une autre instance de Psice utilise déjà le port {preferred}. "
+            "Cette fenêtre démarre sur un port temporaire : les préférences et la récupération "
+            "après plantage ne seront pas conservées."
+        )
+    return (
+        f"Le port {preferred} est occupé par un autre programme. "
+        "Cette fenêtre démarre sur un port temporaire : les préférences et la récupération "
+        "après plantage ne seront pas conservées."
+    )
+
+
+def _resolve_default_port(
+    host: str = LOCALHOST_HOST,
+    preferred: int = DEFAULT_SERVER_PORT,
+) -> tuple[int, str | None]:
+    """Return ``(port, fallback_notice)``, preferring ``preferred`` and probing on collision."""
+    if host != LOCALHOST_HOST:
+        raise ValueError(f"Launcher server must bind only to {LOCALHOST_HOST}, got {host!r}.")
+    if isinstance(preferred, bool) or not (1 <= preferred <= 65535):
+        raise ValueError(f"Port must be between 1 and 65535, got {preferred!r}.")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, preferred))
+            return preferred, None
+        except OSError:
+            is_psice_running = _is_psice_health_ok(host, preferred)
+            if is_psice_running:
+                logger.warning(
+                    "Default port %d is held by another running Psice instance; "
+                    "falling back to an ephemeral port (localStorage will not persist).",
+                    preferred,
+                )
+            else:
+                logger.warning(
+                    "Default port %d is unavailable; falling back to an ephemeral port "
+                    "(localStorage will not persist across launches).",
+                    preferred,
+                )
+            notice = _build_port_fallback_notice(preferred, is_psice_running=is_psice_running)
+            return find_free_port(host), notice
+
+
+def resolve_default_port(host: str = LOCALHOST_HOST, preferred: int = DEFAULT_SERVER_PORT) -> int:
+    """Return ``preferred`` when bindable on localhost, else fall back to an ephemeral port."""
+    port, _ = _resolve_default_port(host=host, preferred=preferred)
+    return port
+
+
+def resolve_storage_path() -> str | None:
+    """Return a writable per-user directory for persistent pywebview storage, or None."""
+    if sys.platform == "win32":
+        local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+        base = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
+        candidate = base / _STORAGE_APP_DIR_NAME / _STORAGE_WEBVIEW_DIR_NAME
+    elif sys.platform == "darwin":
+        candidate = (
+            Path.home()
+            / "Library"
+            / "Application Support"
+            / _STORAGE_APP_DIR_NAME
+            / _STORAGE_WEBVIEW_DIR_NAME
+        )
+    else:
+        xdg_data_home = os.environ.get("XDG_DATA_HOME", "").strip()
+        base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
+        candidate = base / _STORAGE_APP_DIR_NAME.lower() / _STORAGE_WEBVIEW_DIR_NAME
+
+    try:
+        candidate.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        logger.warning(
+            "Unable to create persistent webview storage directory %s; using pywebview default.",
+            candidate,
+            exc_info=True,
+        )
+        return None
+
+    if not os.access(candidate, os.W_OK):
+        logger.warning(
+            "Persistent webview storage directory %s is not writable; using pywebview default.",
+            candidate,
+        )
+        return None
+
+    return str(candidate)
 
 
 def validate_dev_url(raw_url: str) -> str:
@@ -402,6 +524,12 @@ _SPLASH_HTML_TEMPLATE = """<!doctype html>
         color: #475569;
         animation: psice-caption-fade 1.8s ease-in-out infinite;
       }
+      .psice-authors {
+        margin: -0.75rem 0 0;
+        font-size: 0.78rem;
+        color: #64748b;
+        text-align: center;
+      }
       @keyframes psice-pop {
         0% {
           opacity: 0;
@@ -582,6 +710,9 @@ _SPLASH_HTML_TEMPLATE = """<!doctype html>
         />
       </svg>
       <p class="psice-caption">Démarrage du simulateur…</p>
+      <p class="psice-authors">
+        Noé Guenin · Noémi Voélin · Damien Bignens · Antoine Bezençon
+      </p>
     </main>
   </body>
 </html>
@@ -983,18 +1114,24 @@ def _request_page_close(window: Any, *, timeout: float | None = None) -> bool:
     Returns False when the frontend handler is unavailable or failed, so the caller
     can fall back to the native two-button confirmation dialog.
     """
-    if not _has_close_request_handler(window, timeout=timeout):
-        return False
+    global _next_close_request_token
 
     window_key = id(window)
+    if not _has_close_request_handler(window, timeout=timeout):
+        with _closing_lock:
+            _pending_async_close_windows.pop(window_key, None)
+        return False
+
     with _closing_lock:
-        if window_key in _pending_async_close_windows:
-            return True
-        _pending_async_close_windows.add(window_key)
+        _next_close_request_token += 1
+        token = _next_close_request_token
+        _pending_async_close_windows[window_key] = token
 
     def _on_close_decision(decision: Any) -> None:
         with _closing_lock:
-            _pending_async_close_windows.discard(window_key)
+            if _pending_async_close_windows.get(window_key) != token:
+                return
+            _pending_async_close_windows.pop(window_key, None)
         if decision is True:
             _force_close_window(window)
 
@@ -1012,7 +1149,8 @@ def _request_page_close(window: Any, *, timeout: float | None = None) -> bool:
         return True
 
     with _closing_lock:
-        _pending_async_close_windows.discard(window_key)
+        if _pending_async_close_windows.get(window_key) == token:
+            _pending_async_close_windows.pop(window_key, None)
     return False
 
 
@@ -1023,7 +1161,7 @@ def on_window_closing(window: Any) -> bool:
         if window_key in _bypass_close_guard_windows:
             _bypass_close_guard_windows.discard(window_key)
             return True
-        if window_key in _closing_windows or window_key in _pending_async_close_windows:
+        if window_key in _closing_windows:
             return False
         _closing_windows.add(window_key)
 
@@ -1106,6 +1244,49 @@ def _wait_for_health_endpoint(
             time.sleep(HEALTH_POLL_INTERVAL_S)
 
 
+def _build_port_fallback_banner_js(message: str) -> str:
+    """Build safe JS code that displays a dismissible warning banner in the webview."""
+    encoded_message = json.dumps(message)
+    return (
+        "(() => {"
+        "if (document.getElementById('psice-port-fallback-banner')) return;"
+        "const banner = document.createElement('div');"
+        "banner.id = 'psice-port-fallback-banner';"
+        "banner.setAttribute('role', 'alert');"
+        "Object.assign(banner.style, {"
+        "position: 'fixed', bottom: '36px', right: '16px', zIndex: '99999',"
+        "maxWidth: '420px', display: 'flex', alignItems: 'flex-start', gap: '10px',"
+        "padding: '10px 12px', borderRadius: '8px', border: '1px solid #d97706',"
+        "background: '#fffbeb', color: '#92400e', fontSize: '13px', lineHeight: '1.4',"
+        "boxShadow: '0 4px 14px rgba(15, 23, 42, 0.16)',"
+        "fontFamily: '-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif'"
+        "});"
+        "const text = document.createElement('span');"
+        f"text.textContent = {encoded_message};"
+        "text.style.flex = '1';"
+        "const closeBtn = document.createElement('button');"
+        "closeBtn.type = 'button';"
+        "closeBtn.textContent = '×';"
+        "closeBtn.setAttribute('aria-label', 'Fermer l\\u2019avertissement');"
+        "Object.assign(closeBtn.style, {"
+        "border: 'none', background: 'transparent', color: '#92400e',"
+        "fontSize: '18px', lineHeight: '1', cursor: 'pointer', padding: '0 2px'"
+        "});"
+        "closeBtn.addEventListener('click', () => banner.remove());"
+        "banner.append(text, closeBtn);"
+        "document.body?.appendChild(banner);"
+        "})();"
+    )
+
+
+def _display_port_fallback_notice(window: Any, message: str) -> None:
+    """Inject the port fallback warning banner into the loaded window without blocking."""
+    try:
+        window.evaluate_js(_build_port_fallback_banner_js(message))
+    except Exception:
+        logger.debug("Failed to display port fallback notice in window.", exc_info=True)
+
+
 def launch(
     *,
     dev_url: str | None = None,
@@ -1129,12 +1310,26 @@ def launch(
                 "aucun serveur backend n'est démarré dans ce mode "
                 "(lancez `uv run uvicorn app.main:app --reload` sur le port 8000)."
             )
+        storage_path = resolve_storage_path()
         _create_app_window(resolved_dev_url)
-        webview.start(debug=debug, icon=resolve_app_icon())
+        webview.start(
+            debug=debug,
+            icon=resolve_app_icon(),
+            private_mode=False,
+            storage_path=storage_path,
+        )
         return
 
+    storage_path = resolve_storage_path()
     app = create_launcher_app(frontend_dist=frontend_dist)
-    server = RunningServer(app, host=LOCALHOST_HOST, port=port)
+    server_port = resolve_default_port() if port is None else port
+    fallback_notice: str | None = None
+    if port is None and server_port != DEFAULT_SERVER_PORT:
+        fallback_notice = _build_port_fallback_notice(
+            DEFAULT_SERVER_PORT,
+            is_psice_running=_is_psice_health_ok(LOCALHOST_HOST, DEFAULT_SERVER_PORT),
+        )
+    server = RunningServer(app, host=LOCALHOST_HOST, port=server_port)
     try:
         window = _create_app_window(None, html_content=build_splash_html())
     except Exception:
@@ -1146,13 +1341,29 @@ def launch(
     worker_started = threading.Event()
     worker_done = threading.Event()
     splash_loaded_at: float | None = None
+    app_url_requested = False
+    notice_shown = False
     startup_error: Exception | None = None
 
     def _on_loaded() -> None:
-        nonlocal splash_loaded_at
+        nonlocal splash_loaded_at, notice_shown
         if splash_loaded_at is None:
             splash_loaded_at = time.monotonic()
         splash_ready_or_closed.set()
+        if (
+            app_url_requested
+            and fallback_notice is not None
+            and not notice_shown
+            and not closed_event.is_set()
+        ):
+            notice_shown = True
+            notice_text = fallback_notice
+            threading.Thread(
+                target=_display_port_fallback_notice,
+                args=(window, notice_text),
+                name="psice-port-notice",
+                daemon=True,
+            ).start()
 
     def _on_closed() -> None:
         closed_event.set()
@@ -1163,10 +1374,31 @@ def launch(
     window.events.closed += _on_closed
 
     def _startup_worker() -> None:
-        nonlocal startup_error
+        nonlocal server, fallback_notice, app_url_requested, startup_error
         worker_started.set()
         try:
-            server.start()
+            try:
+                server.start()
+            except RuntimeError:
+                # Guard against another process binding DEFAULT_SERVER_PORT
+                # after resolve_default_port().
+                if port is not None or server.port != DEFAULT_SERVER_PORT or closed_event.is_set():
+                    raise
+                is_psice_running = _is_psice_health_ok(LOCALHOST_HOST, DEFAULT_SERVER_PORT)
+                logger.warning(
+                    "Default port %d became unavailable before server startup; "
+                    "retrying on an ephemeral port (localStorage will not persist).",
+                    DEFAULT_SERVER_PORT,
+                )
+                fallback_notice = _build_port_fallback_notice(
+                    DEFAULT_SERVER_PORT,
+                    is_psice_running=is_psice_running,
+                )
+                server = RunningServer(app, host=LOCALHOST_HOST, port=None)
+                if closed_event.is_set():
+                    server.stop()
+                    return
+                server.start()
             _wait_for_health_endpoint(server.url, stop_event=closed_event)
             if not splash_ready_or_closed.wait(SPLASH_READY_TIMEOUT_S):
                 logger.warning(
@@ -1178,6 +1410,7 @@ def launch(
                 if remaining > 0:
                     closed_event.wait(remaining)
             if not closed_event.is_set():
+                app_url_requested = True
                 window.load_url(server.url)
         except Exception as exc:
             if closed_event.is_set():
@@ -1196,7 +1429,13 @@ def launch(
             worker_done.set()
 
     try:
-        webview.start(func=_startup_worker, debug=debug, icon=resolve_app_icon())
+        webview.start(
+            func=_startup_worker,
+            debug=debug,
+            icon=resolve_app_icon(),
+            private_mode=False,
+            storage_path=storage_path,
+        )
     finally:
         closed_event.set()
         splash_ready_or_closed.set()
@@ -1387,7 +1626,8 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Localhost port for the embedded backend server "
-            "(default: ephemeral free port; cannot be combined with --dev-url)."
+            f"(default: {DEFAULT_SERVER_PORT}, falling back to an ephemeral free port if busy; "
+            "cannot be combined with --dev-url)."
         ),
     )
     parser.add_argument(

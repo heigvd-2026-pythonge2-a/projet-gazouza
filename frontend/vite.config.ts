@@ -18,8 +18,18 @@ export default defineConfig({
     environment: "jsdom",
     pool: "vmThreads",
     setupFiles: ["./src/test/setup.ts"],
-    // Used by `pnpm test:coverage` only. No threshold yet: CI reports the rate without failing.
+    // Used by `pnpm test:coverage` only (CI runs it): below a threshold, the command fails.
     coverage: {
+      // A little under the rates measured when they were set, so that a PR fails only if it
+      // lowers the coverage noticeably. The pure logic of src/store/ is held higher. Raise them
+      // when the coverage goes up, never lower them to pass.
+      thresholds: {
+        lines: 91,
+        statements: 89,
+        functions: 90,
+        branches: 81,
+        "src/store/**": { lines: 95, statements: 95, functions: 95, branches: 85 },
+      },
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],
       exclude: [

@@ -1,5 +1,6 @@
 // Every mouse gesture and keyboard shortcut of the editor, shown in the shortcuts panel of the
-// status bar. Texts in French. Keep in sync with the handlers in `Editor.tsx`.
+// status bar. Texts in French. Keep in sync with the handlers: keys in `keyboard.ts`, mouse in
+// `Editor.tsx`.
 
 export interface Shortcut {
   keys: string;
@@ -45,6 +46,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "Ctrl + glisser", action: "Déplacer sans que les fils suivent" },
       { keys: "Flèches", action: "Déplacer la sélection d'un pas" },
       { keys: "R", action: "Tourner" },
+      { keys: "Maj+R", action: "Tourner de 45° (composants à deux broches)" },
       { keys: "M", action: "Miroir" },
       {
         keys: "Glisser un nom ou une valeur",
@@ -101,6 +103,16 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
     ],
   },
   {
+    title: "Sonde",
+    items: [
+      { keys: "P", action: "Sonder (après une simulation)" },
+      { keys: "Clic sur un fil (sonde)", action: "Tracer la tension de son nœud" },
+      { keys: "Clic sur un composant (sonde)", action: "Tracer le courant qui le traverse" },
+      { keys: "Nouveau clic (sonde)", action: "Retirer la sonde" },
+      { keys: "Échap (sonde)", action: "Arrêter de sonder" },
+    ],
+  },
+  {
     title: "Vue",
     items: [
       { keys: "Molette", action: "Zoom" },
@@ -110,6 +122,9 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   },
   {
     title: "Aide",
-    items: [{ keys: "?", action: "Afficher ou masquer cette liste" }],
+    items: [
+      { keys: "?", action: "Afficher ou masquer cette liste" },
+      { keys: "Ctrl+Maj+E", action: "Invoquer l'équipe" },
+    ],
   },
 ];
