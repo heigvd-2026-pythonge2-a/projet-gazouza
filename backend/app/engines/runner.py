@@ -161,7 +161,13 @@ def _non_vl_current_save_tokens(comp_lower: str) -> tuple[str, ...]:
     if comp_lower.startswith("q"):
         return (f"@{comp_lower}[ic]", f"@{comp_lower}[ib]", f"@{comp_lower}[ie]")
     if comp_lower.startswith("m"):
-        return (f"@{comp_lower}[id]", f"@{comp_lower}[ig]", f"@{comp_lower}[is]")
+        # Include [ib] because netlist ties bulk to source (M* d g s s), so schematic S = is + ib.
+        return (
+            f"@{comp_lower}[id]",
+            f"@{comp_lower}[ig]",
+            f"@{comp_lower}[is]",
+            f"@{comp_lower}[ib]",
+        )
     return ()
 
 

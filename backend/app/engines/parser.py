@@ -334,6 +334,9 @@ _PIN_CURRENT_PARAMS: dict[str, tuple[tuple[str, str], ...]] = {
 _PIN_PARAM_TO_PIN: dict[str, dict[str, str]] = {
     prefix: dict(pairs) for prefix, pairs in _PIN_CURRENT_PARAMS.items()
 }
+# MOSFET substrate (bulk) is tied to source in the netlist (M* d g s s); extract @m*[ib]
+# internally under "B" and add it to the schematic S pin without emitting a separate B trace.
+_PIN_PARAM_TO_PIN["m"]["ib"] = "B"
 
 
 def _extract_at_pin_current(token: str) -> tuple[str, str] | None:
@@ -409,6 +412,26 @@ def _extract_current_match(var_name: str) -> tuple[str, int] | None:
         return (comp, 4)
 
     return None
+
+
+def _sum_mosfet_source_and_bulk(
+    real: list[float],
+    imag: list[float] | None,
+    bulk_pin: tuple[int, list[float], list[float] | None],
+) -> tuple[list[float], list[float] | None]:
+    """Add MOSFET substrate current to source current (real and optional imaginary parts)."""
+    _, bulk_real, bulk_imag = bulk_pin
+    summed_real = (
+        [s + b for s, b in zip(real, bulk_real, strict=True)]
+        if len(bulk_real) == len(real)
+        else real
+    )
+    summed_imag = (
+        [s + b for s, b in zip(imag, bulk_imag, strict=True)]
+        if imag is not None and bulk_imag is not None and len(bulk_imag) == len(imag)
+        else imag
+    )
+    return summed_real, summed_imag
 
 
 def _build_traces(
@@ -506,24 +529,31 @@ def _build_traces(
         pin_specs = _PIN_CURRENT_PARAMS.get(comp_lower[:1])
         if pin_specs is None:
             continue
+        is_mosfet = comp_lower.startswith("m")
+        bulk_pin = pin_currents_by_lower.get((comp_lower, "B")) if is_mosfet else None
         for _, pin_name in pin_specs:
             matched_pin = pin_currents_by_lower.get((comp_lower, pin_name))
-            if matched_pin is not None:
-                _, real_values, imag_values = matched_pin
-                traces.append(
-                    Trace(
-                        name=f"i({spice_name}:{pin_name})",
-                        kind="current",
-                        unit="A",
-                        net=None,
-                        component_id=component_id,
-                        pin=pin_name,
-                        values=list(real_values),
-                        imag=(
-                            list(imag_values) if include_imag and imag_values is not None else None
-                        ),
-                    )
+            if matched_pin is None:
+                continue
+            _, real_values, imag_values = matched_pin
+            merged_real = list(real_values)
+            merged_imag = list(imag_values) if include_imag and imag_values is not None else None
+            if is_mosfet and pin_name == "S" and bulk_pin is not None:
+                merged_real, merged_imag = _sum_mosfet_source_and_bulk(
+                    merged_real, merged_imag, bulk_pin
                 )
+            traces.append(
+                Trace(
+                    name=f"i({spice_name}:{pin_name})",
+                    kind="current",
+                    unit="A",
+                    net=None,
+                    component_id=component_id,
+                    pin=pin_name,
+                    values=merged_real,
+                    imag=merged_imag,
+                )
+            )
 
     return traces
 

@@ -800,6 +800,8 @@ def test_extract_pin_current_match_and_build_transistor_pin_traces() -> None:
     assert _extract_pin_current_match("i(@m1[id])") == ("m1", "D", 3)
     assert _extract_pin_current_match("@m1[ig]") == ("m1", "G", 4)
     assert _extract_pin_current_match("i(@m1[is])") == ("m1", "S", 3)
+    assert _extract_pin_current_match("i(@m1[ib])") == ("m1", "B", 3)
+    assert _extract_pin_current_match("@m1[ib]") == ("m1", "B", 4)
     assert _extract_pin_current_match("i(@d1[id])") is None
     assert _extract_pin_current_match("i(@r1[ic])") is None
     assert _extract_pin_current_match("i(@q1[unknown])") is None
@@ -811,7 +813,7 @@ def test_extract_pin_current_match_and_build_transistor_pin_traces() -> None:
 Title: * transistors
 Plotname: Operating Point
 Flags: real
-No. Variables: 8
+No. Variables: 10
 No. Points: 1
 Variables:
 \t0\tv(c)\tvoltage
@@ -822,8 +824,10 @@ Variables:
 \t5\ti(@m1[id])\tcurrent
 \t6\t@m1[ig]\tcurrent
 \t7\ti(@m1[is])\tcurrent
+\t8\t@m1[ib]\tcurrent
+\t9\ti(@m1[ib])\tcurrent
 Values:
-0\t2.5\t99.0\t0.0049\t0.0001\t-0.005\t0.003\t0.0\t-0.003
+0\t2.5\t99.0\t0.0049\t0.0001\t-0.005\t0.003\t0.0\t-0.0025\t99.0\t-0.0005
 """
     netlist_result = NetlistResult(
         netlist="",
@@ -842,6 +846,7 @@ Values:
         "i(M1:G)",
         "i(M1:S)",
     ]
+    assert "i(M1:B)" not in by_name
     assert by_name["v(c)"].pin is None
     assert by_name["i(Q1:C)"].component_id == "q_id"
     assert by_name["i(Q1:C)"].pin == "C"
@@ -852,8 +857,35 @@ Values:
     assert by_name["i(Q1:E)"].values == [-0.005]
     assert by_name["i(M1:D)"].component_id == "m_id"
     assert by_name["i(M1:D)"].pin == "D"
+    assert by_name["i(M1:D)"].values == [0.003]
     assert by_name["i(M1:G)"].pin == "G"
+    assert by_name["i(M1:G)"].values == [0.0]
     assert by_name["i(M1:S)"].pin == "S"
+    assert by_name["i(M1:S)"].values == [pytest.approx(-0.003)]
+
+    # Partial rawfile without @m1[ib]: keep @m1[is] untouched and emit only D, G, S.
+    partial_mos_raw = """\
+Title: * mosfet without ib
+Plotname: Operating Point
+Flags: real
+No. Variables: 3
+No. Points: 1
+Variables:
+\t0\t@m1[id]\tcurrent
+\t1\t@m1[ig]\tcurrent
+\t2\t@m1[is]\tcurrent
+Values:
+0\t0.003\t0.0\t-0.003
+"""
+    partial_mos_result = parse_ngspice_output(
+        partial_mos_raw,
+        NetlistResult(netlist="", nets={"0": ["w1"]}, components={"M1": "m_id"}),
+        OpAnalysis(),
+    )
+    assert partial_mos_result.errors == []
+    partial_by_name = {trace.name: trace for trace in partial_mos_result.traces}
+    assert list(partial_by_name) == ["i(M1:D)", "i(M1:G)", "i(M1:S)"]
+    assert partial_by_name["i(M1:S)"].values == [-0.003]
 
     raw = """\
 Title: * diode_and_isrc
