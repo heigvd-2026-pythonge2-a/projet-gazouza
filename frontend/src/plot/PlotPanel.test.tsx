@@ -301,6 +301,12 @@ describe("PlotPanel", () => {
     expect(linBtn).toHaveAttribute("aria-pressed", "true");
     expect(within(table).getByText(/0[.,]707 V\/V/)).toBeInTheDocument();
 
+    // Currents enabled in linear mode keep unit "A" (mA / µA), never "V/V".
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    await user.click(within(legend).getByLabelText("i(R1)"));
+    const iRow = within(table).getByText("i(R1)").closest("tr")!;
+    expect(within(iRow).getAllByText(/[µm]?A$/).length).toBeGreaterThan(0);
+
     unmount();
     render(<PlotPanel />);
     expect(screen.getByRole("button", { name: "Linéaire (V/V)" })).toHaveAttribute(

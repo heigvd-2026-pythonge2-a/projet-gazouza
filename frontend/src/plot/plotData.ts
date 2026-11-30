@@ -205,13 +205,12 @@ export function buildBodePlotData(
   const xMax = xValues[xValues.length - 1] ?? xMin;
   const xLabel = axisLabelFor(result.axis.name, result.axis.unit);
 
-  const yUnit: PlotUnit = gainUnit === "linear" ? "V/V" : "dB";
-  const yAxisLabel = gainUnit === "linear" ? "Gain (V/V)" : "Gain (dB)";
-
   const gainArrays: (number | null)[][] = [];
   const phaseArrays: (number | null)[][] = [];
   const gainSeries: PlotSeriesMeta[] = [];
   const phaseSeries: PlotSeriesMeta[] = [];
+  let hasVoltage = false;
+  let hasCurrent = false;
 
   traces.forEach((trace, idx) => {
     const color = TRACE_COLORS[idx % TRACE_COLORS.length] ?? "#2563eb";
@@ -219,6 +218,9 @@ export function buildBodePlotData(
     const gains: (number | null)[] = [];
     const phases: (number | null)[] = [];
     let prevPhase: number | null = null;
+
+    if (trace.kind === "current") hasCurrent = true;
+    else hasVoltage = true;
 
     for (const i of indices) {
       const re = trace.values[i] ?? 0;
@@ -253,7 +255,7 @@ export function buildBodePlotData(
       seriesIndex: idx + 1,
       name: trace.name,
       kind: trace.kind,
-      unit: yUnit,
+      unit: gainUnit === "linear" ? (trace.kind === "current" ? "A" : "V/V") : "dB",
       color,
     });
     phaseSeries.push({
@@ -271,14 +273,19 @@ export function buildBodePlotData(
       xUnit: result.axis.unit,
       xLog: true,
       xValues,
-      leftAxis: { scale: yUnit, label: yAxisLabel },
-      rightAxis: null,
+      leftAxis:
+        gainUnit === "linear"
+          ? hasVoltage
+            ? { scale: "V/V", label: "Gain (V/V)" }
+            : null
+          : { scale: "dB", label: "Gain (dB)" },
+      rightAxis: gainUnit === "linear" && hasCurrent ? { scale: "A", label: "Courant (A)" } : null,
       series: gainSeries,
       data: [xValues, ...gainArrays],
       xMin,
       xMax,
-      hasVoltage: true,
-      hasCurrent: false,
+      hasVoltage: gainUnit === "linear" ? hasVoltage : true,
+      hasCurrent: gainUnit === "linear" ? hasCurrent : false,
     },
     phase: {
       xLabel,

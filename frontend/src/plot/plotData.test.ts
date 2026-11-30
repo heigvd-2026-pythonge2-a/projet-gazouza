@@ -132,12 +132,23 @@ describe("buildBodePlotData", () => {
 
     const linearBode = buildBodePlotData(acResult, "linear")!;
     expect(linearBode.gain.leftAxis).toEqual({ scale: "V/V", label: "Gain (V/V)" });
-    expect(linearBode.gain.series[0]!.unit).toBe("V/V");
+    expect(linearBode.gain.rightAxis).toEqual({ scale: "A", label: "Courant (A)" });
+    expect(linearBode.gain.series.find((s) => s.name === "v(out)")!.unit).toBe("V/V");
+    expect(linearBode.gain.series.find((s) => s.name === "i(R1)")!.unit).toBe("A");
 
     const fcIdx = nearestIndex(linearBode.gain.xValues, 1000, true);
-    const readout = computeCursorReadout(linearBode.gain, fcIdx, fcIdx, new Set(["v(out)"]));
-    expect(readout.traces[0]!.v1).toBeCloseTo(Math.SQRT1_2, 2);
-    expect(readout.traces[0]!.unit).toBe("V/V");
+    const readout = computeCursorReadout(
+      linearBode.gain,
+      fcIdx,
+      fcIdx,
+      new Set(["v(out)", "i(R1)"]),
+    );
+    const vOut = readout.traces.find((t) => t.name === "v(out)")!;
+    const iR1 = readout.traces.find((t) => t.name === "i(R1)")!;
+    expect(vOut.v1).toBeCloseTo(Math.SQRT1_2, 2);
+    expect(vOut.unit).toBe("V/V");
+    expect(iR1.unit).toBe("A");
+    expect(iR1.v1).toBeGreaterThan(0);
   });
 });
 
