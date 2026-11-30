@@ -32,26 +32,65 @@ const ANIMATION_CSS = `
 }
 `;
 
-/** The big P of the logo, ending on a circuit terminal (assets/brand/psice-icon-small.svg). */
+// The letters "sice" of the full logo, as outlines (assets/brand/psice-logo.svg).
+const LETTERS = [
+  {
+    transform: "translate(638.99 575) scale(0.146484 -0.146484)",
+    d: "M87 32V247Q217 148 374 148Q584 148 584 272Q584 307 566.0 331.5Q548 356 517.5 375.0Q487 394 445.5 409.0Q404 424 353 443Q290 468 239.5 496.0Q189 524 155.5 559.5Q122 595 105.0 640.0Q88 685 88 745Q88 819 123.0 875.5Q158 932 217.0 970.5Q276 1009 351.0 1028.5Q426 1048 506 1048Q648 1048 760 1005V802Q652 876 512 876Q468 876 432.5 867.0Q397 858 372.0 842.0Q347 826 333.0 803.5Q319 781 319 754Q319 721 333.0 698.0Q347 675 374.5 657.5Q402 640 440.5 625.5Q479 611 529 594Q595 567 647.5 539.0Q700 511 737.0 475.5Q774 440 794.0 393.5Q814 347 814 283Q814 205 778.0 147.0Q742 89 682.0 51.0Q622 13 543.5 -5.5Q465 -24 378 -24Q210 -24 87 32Z",
+  },
+  { transform: "translate(767.99 575) scale(0.146484 -0.146484)", d: "M383 0H151V1024H383Z" },
+  {
+    transform: "translate(845.99 575) scale(0.146484 -0.146484)",
+    d: "M884 47Q761 -24 593 -24Q365 -24 225.0 118.5Q85 261 85 488Q85 741 235.5 894.5Q386 1048 638 1048Q778 1048 885 999V783Q778 863 657 863Q510 863 416.0 763.5Q322 664 322 503Q322 344 410.5 252.0Q499 160 648 160Q773 160 884 249Z",
+  },
+  {
+    transform: "translate(986.99 575) scale(0.146484 -0.146484)",
+    d: "M1018 449H320Q324 307 407.5 230.0Q491 153 637 153Q801 153 938 251V64Q798 -24 568 -24Q342 -24 213.5 115.5Q85 255 85 508Q85 747 226.5 897.5Q368 1048 578 1048Q788 1048 903.0 913.0Q1018 778 1018 538ZM794 613Q793 738 735.0 807.5Q677 877 575 877Q475 877 405.5 804.0Q336 731 320 613Z",
+  },
+];
+
+/** The full "Psice" logo (assets/brand/psice-logo.svg), in the colors of the current theme. */
 function Logo() {
   return (
     <svg
       className="psice-team-logo"
-      viewBox="430 327 170 284"
-      width={30}
+      viewBox="420.01 299.8 765.99 349.2"
+      width={110}
       height={50}
       aria-hidden="true"
       style={{ flex: "none" }}
     >
       <path
-        d="M490.01 557.00V357.80H564.01A62.99 62.99 0 0 1 564.01 483.78H490.01"
+        d="M490.01 557.00V357.80H552.01A62.99 62.99 0 0 1 552.01 483.78H490.01"
         fill="none"
         stroke={COLORS.text}
-        strokeWidth={60}
+        strokeWidth={36}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="490.01" cy="579.00" r="30" fill={COLORS.selected} />
+      <circle cx="490.01" cy="483.78" r="26" fill={COLORS.selected} />
+      <circle
+        cx="490.01"
+        cy="579.00"
+        r="22"
+        fill="none"
+        stroke={COLORS.selected}
+        strokeWidth={16}
+      />
+      <g fill={COLORS.text}>
+        {LETTERS.map((letter) => (
+          <path key={letter.transform} transform={letter.transform} d={letter.d} />
+        ))}
+      </g>
+      <circle
+        cx="807.5"
+        cy="373.5"
+        r="19.55"
+        fill={UI.danger}
+        fillOpacity={0.15}
+        stroke={UI.danger}
+        strokeWidth={6}
+      />
     </svg>
   );
 }
