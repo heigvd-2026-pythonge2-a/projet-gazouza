@@ -15,6 +15,9 @@ where `my_circuit.py` does:
     c.wire(v1["+"], r1["1"])
     c.save("C:/Users/<me>/Documents/filtre.psice.json")
 
+For a big circuit, `c.place(type, {pin: net})` puts parts on a grid and ties each pin to a
+label (or a ground for net "0"): no coordinates, no wires to draw.
+
 `save` checks the schematic with the backend (contract + netlist) and refuses to write a file
 that has errors.
 """
@@ -30,13 +33,14 @@ sys.path.insert(0, str(REPO / "backend"))
 
 from app.models.schematic import Schematic
 from app.models.simulation import OpAnalysis
+from app.netlist.checks import AUTOMATIC_NAME, LABEL_NAME
 from app.netlist.generate import generate_netlist
 from app.netlist.library import get_library
 
 LIBRARY = get_library()
 
 
-def place(x: int, y: int, rotation: int, mirror: bool) -> tuple[int, int]:
+def offset(x: int, y: int, rotation: int, mirror: bool) -> tuple[int, int]:
     """Pin offset at rotation 0 -> offset once placed (mirror first, then clockwise, y down)."""
     if mirror:
         x = -x
@@ -67,17 +71,34 @@ class Part:
     def pin_at(self, pin: str) -> tuple[int, int]:
         """Absolute grid position of a pin."""
         p = next(p for p in LIBRARY[self.data["type"]].pins if p.name == pin)
-        dx, dy = place(p.x, p.y, self.data["rotation"], self.data["mirror"])
+        dx, dy = offset(p.x, p.y, self.data["rotation"], self.data["mirror"])
         pos = self.data["position"]
         return pos["x"] + dx, pos["y"] + dy
 
 
+# Grid used by `Circuit.place`: wide enough for a transistor or an op-amp and its stubs.
+COL_W = 12
+ROW_H = 16
+
+
+def check_net(net: str) -> None:
+    """Raise early on a label name the backend refuses (BAD_LABEL_NAME)."""
+    if not LABEL_NAME.fullmatch(net) or AUTOMATIC_NAME.fullmatch(net):
+        raise ValueError(
+            f"Invalid net name {net!r}: letters, digits and _, starting with a letter, "
+            "and not n1, n2... (reserved for automatic names). Try 'vinv', 'mid'..."
+        )
+
+
 class Circuit:
-    def __init__(self, title: str) -> None:
+    def __init__(self, title: str, columns: int = 8) -> None:
         self.title = title
         self.parts: dict[str, Part] = {}
         self.junctions: dict[str, tuple[int, int]] = {}
         self.wires: list[dict] = []
+        self.columns = columns  # parts per row for `place`
+        self._row = 0
+        self._col = 0
 
     def add(
         self,
@@ -89,15 +110,31 @@ class Circuit:
         name: str | None = None,
         **params: str,
     ) -> Part:
-        """Place a component. Params are strings, as typed in the editor ('4.7k', '10u')."""
+        """Place a component. Params are strings, as typed in the editor ('4.7k', '10u').
+
+        Without `name`, the next free one is used (R1, R2...; X1 for an op-amp, D1 for a LED).
+        """
         if ctype not in LIBRARY:
             raise KeyError(f"Unknown type {ctype!r} (types: {sorted(LIBRARY)})")
+        prefix = LIBRARY[ctype].prefix
+        if prefix is None:
+            name = None
+        elif name is None:
+            name = self._free_name(prefix)
+        elif not name.upper().startswith(prefix) or not LABEL_NAME.fullmatch(name):
+            raise ValueError(
+                f"Invalid name {name!r} for {ctype}: it must start with {prefix} "
+                "(R, C, L, V, I, D for diode/zener/led, Q, M, X for op-amps, S) "
+                "and hold only letters, digits and _."
+            )
+        elif any(p.data.get("name", "").upper() == name.upper() for p in self.parts.values()):
+            raise ValueError(f"Name {name!r} is already used.")
+        if ctype == "label" and "net" in params:
+            check_net(str(params["net"]))
         known = {p.name for p in LIBRARY[ctype].params}
         unknown = set(params) - known
         if unknown:
-            raise KeyError(
-                f"{ctype} has no parameter {sorted(unknown)} (params: {sorted(known)})"
-            )
+            raise KeyError(f"{ctype} has no parameter {sorted(unknown)} (params: {sorted(known)})")
         cid = f"c{len(self.parts) + 1}"
         data = {
             "id": cid,
@@ -116,6 +153,57 @@ class Circuit:
         part = Part(data)
         self.parts[cid] = part
         return part
+
+    def _free_name(self, prefix: str) -> str:
+        used = {p.data.get("name", "").upper() for p in self.parts.values()}
+        n = 1
+        while f"{prefix}{n}" in used:
+            n += 1
+        return f"{prefix}{n}"
+
+    def place(
+        self,
+        ctype: str,
+        nets: dict[str, str],
+        rotation: int = 0,
+        name: str | None = None,
+        **params: str,
+    ) -> Part:
+        """Put a part on the next grid slot and tie each pin to a net by a short stub.
+
+        Net "0" draws a ground, any other name a label: same name = same node, so no wire to
+        route. Parts fill rows of `columns` slots; `new_row()` starts a row (one per block).
+        """
+        if self._col >= self.columns:
+            self.new_row()
+        x, y = 6 + self._col * COL_W, 6 + self._row * ROW_H
+        self._col += 1
+        part = self.add(ctype, x, y, rotation=rotation, name=name, **params)
+        names = [p.name for p in LIBRARY[ctype].pins]
+        missing = set(names) - set(nets)
+        if missing or set(nets) - set(names):
+            raise KeyError(f"{ctype}: give one net per pin (pins: {names}, got: {sorted(nets)})")
+        for pin, net in nets.items():
+            px, py = part.pin_at(pin)
+            dx, dy = px - x, py - y
+            if abs(dx) >= abs(dy):  # stub of 2 units, away from the part's body
+                sx, sy = px + (2 if dx > 0 else -2), py
+            else:
+                sx, sy = px, py + (2 if dy > 0 else -2)
+            if net == "0" and sy < py:
+                # Ground on a top pin: go up, aside, and put the ground beside the part.
+                gnd = self.add("ground", px + 3, py + 1)
+                self.wire(part[pin], gnd["1"], (px, py - 2), (px + 3, py - 2))
+                continue
+            end = self.add("ground", sx, sy) if net == "0" else self.add("label", sx, sy, net=net)
+            self.wire(part[pin], end["1"])
+        return part
+
+    def new_row(self) -> None:
+        """Start a new row of the `place` grid (skipped if the current one is empty)."""
+        if self._col:
+            self._row += 1
+            self._col = 0
 
     def junction(self, x: int, y: int) -> dict:
         """A 'T' point where three wires or more meet away from a pin."""
@@ -149,8 +237,7 @@ class Circuit:
             "title": self.title,
             "components": [p.data for p in self.parts.values()],
             "junctions": [
-                {"id": j, "position": {"x": x, "y": y}}
-                for j, (x, y) in self.junctions.items()
+                {"id": j, "position": {"x": x, "y": y}} for j, (x, y) in self.junctions.items()
             ],
             "wires": self.wires,
             "texts": [],

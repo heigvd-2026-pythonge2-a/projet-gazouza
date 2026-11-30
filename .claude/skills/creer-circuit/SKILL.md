@@ -10,8 +10,11 @@ Ne pas explorer le code : tout ce qu'il faut est ici. Écrire un petit script Py
 
 ## Étapes
 
-1. Concevoir le circuit (valeurs réalistes, une masse, une source) et le placer sur la grille
-   (voir « Placement » ci-dessous).
+1. Concevoir le circuit (valeurs réalistes, une masse, une source) et choisir la méthode :
+   - **plus d'une dizaine de composants : `c.place`** (voir « Gros circuit » ci-dessous). On
+     écrit seulement la netlist (composant → nœud de chaque broche), sans coordonnées ni fils ;
+   - petit circuit à dessiner proprement : `c.add` + `c.wire`, placés à la main (voir
+     « Placement »).
 2. Écrire le script dans le dossier scratchpad de la session (pas dans le dépôt), en partant de
    [`exemple_ampli.py`](exemple_ampli.py) :
 
@@ -50,11 +53,40 @@ Ne pas explorer le code : tout ce qu'il faut est ici. Écrire un petit script Py
    donner son chemin complet à l'utilisateur : il l'ouvre avec le bouton Ouvrir de Psice.
    Proposer l'analyse à lancer (le fichier ne contient pas l'analyse).
 
+## Gros circuit : `c.place`
+
+```python
+c = Circuit("Ampli 2 étages")  # Circuit(titre, columns=8) : composants par rangée
+c.place("voltage_source", {"+": "vcc", "-": "0"}, waveform="dc", dc="12")
+c.place("voltage_source", {"+": "in", "-": "0"}, waveform="sin", amplitude="10m", frequency="1k")
+c.new_row()  # une rangée par bloc fonctionnel, pour un schéma lisible
+c.place("capacitor", {"1": "in", "2": "b1"}, capacitance="10u")
+c.place("npn", {"C": "c1", "B": "b1", "E": "e1"})
+c.place("opamp", {"-": "vinv", "+": "0", "out": "out"})
+...
+c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice.json")
+```
+
+- Une broche par entrée du dictionnaire, toutes obligatoires. Nœud `"0"` = masse, tout autre
+  nom = étiquette (même nom = même nœud). `place` met le composant sur la grille suivante, tire
+  un bout de fil depuis chaque broche et y pose l'étiquette ou la masse.
+- Le schéma obtenu est un « tableau de blocs » relié par étiquettes : juste et lisible, mais
+  pas dessiné comme un schéma de manuel.
+
+## Noms (vérifiés tout de suite par `circuit.py`)
+
+- **Nom de composant** : laisser `name` vide, `circuit.py` prend le suivant libre (`R1`, `R2`…).
+  Si on le donne, il commence par le préfixe SPICE du type : `R` résistance, `C`, `L`, `V`, `I`,
+  `D` pour **diode, zener et led** (pas `LED1`), `Q` npn/pnp, `M` nmos, **`X` pour les
+  ampli-op** (pas `U1`), `S` interrupteur et bouton.
+- **Nom de nœud** (`net` d'une étiquette) : lettres, chiffres et `_`, commence par une lettre,
+  et **jamais `n1`, `n2`…** (réservés aux nœuds automatiques).
+
 ## Ce que fait `circuit.py` pour toi
 
 - `c.add(type, x, y, rotation=0, mirror=False, name=..., **params)` : ids `c1`, `c2`… ; les
-  paramètres absents prennent la valeur par défaut de la bibliothèque ; un type, une broche ou
-  un paramètre inconnu lève une erreur qui liste les valeurs possibles.
+  paramètres absents prennent la valeur par défaut de la bibliothèque ; un type, une broche,
+  un paramètre ou un nom invalide lève une erreur qui dit quoi mettre.
 - `part["broche"]` : une extrémité de fil. `part.pin_at("broche")` : sa position sur la grille.
 - `c.junction(x, y)` : un point en T (trois fils ou plus qui se rejoignent hors d'une broche).
 - `c.wire(a, b, *coudes)` : un fil ; les coudes `(x, y)` ne servent qu'au dessin.
