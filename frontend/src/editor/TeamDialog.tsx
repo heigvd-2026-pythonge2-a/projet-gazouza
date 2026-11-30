@@ -86,9 +86,9 @@ function Logo() {
         cx="807.5"
         cy="373.5"
         r="19.55"
-        fill={UI.danger}
+        fill={COLORS.pin}
         fillOpacity={0.15}
-        stroke={UI.danger}
+        stroke={COLORS.pin}
         strokeWidth={6}
       />
     </svg>
