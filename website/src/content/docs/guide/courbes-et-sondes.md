@@ -80,13 +80,15 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
 
 ## Mesures
 
-Le cahier des charges prévoit des mesures automatiques sur une courbe :
+Sous le graphique (analyses **`.tran`** et **`.dc`**), un tableau calcule automatiquement les
+mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2** :
 
-| Mesure                        | Exemple d'usage                |
-| ----------------------------- | ------------------------------ |
-| Valeur de crête               | Amplitude d'un signal redressé |
-| Valeur moyenne                | Composante continue            |
-| Temps de montée (10 % → 90 %) | Rapidité d'un circuit RC       |
+| Mesure                        | Exemple d'usage / définition                      |
+| ----------------------------- | ------------------------------------------------- |
+| Crête                         | Amplitude maximale (`max(\|y\|)`) d'un signal     |
+| Crête-à-crête                 | Excursion totale (`max − min`)                    |
+| Moyenne                       | Composante continue (moyenne pondérée par le pas) |
+| Temps de montée (10 % → 90 %) | Rapidité d'un circuit RC (`≈ 2,2 RC`, en `.tran`) |
 
 ## Export
 

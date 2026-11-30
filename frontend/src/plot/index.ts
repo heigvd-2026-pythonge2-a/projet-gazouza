@@ -14,6 +14,7 @@ export {
   buildBodePlotData,
   buildPlotData,
   computeCursorReadout,
+  computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
   dbToLinear,
@@ -23,9 +24,11 @@ export {
   type BodePlotData,
   type CursorReadout,
   type CursorTraceDelta,
+  type MeasurementRange,
   type PlotAxisMeta,
   type PlotSeriesMeta,
   type PlotUnit,
+  type TraceMeasurement,
   type TranPlotData,
 } from "./plotData";
 export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";

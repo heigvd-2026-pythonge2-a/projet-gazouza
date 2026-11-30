@@ -403,4 +403,24 @@ describe("PlotPanel", () => {
       PALETTES.light.bandFill,
     );
   });
+
+  it("displays waveform measurements on rc_tran and switches scope to Entre C1 et C2 (#111)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    const measTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+    expect(within(measTable).getByText("Montée (10–90 %)")).toBeInTheDocument();
+    const vOutRow = within(measTable).getByText("v(out)").closest("tr")!;
+    // Rise time ~2.14 ms (~2.2 * RC) and mean ~4.01 V on rc_tran.
+    expect(within(vOutRow).getByText(/2[.,]1\d+ ms/)).toBeInTheDocument();
+    expect(within(vOutRow).getByText(/4[.,]00?\d V/)).toBeInTheDocument();
+
+    const betweenBtn = screen.getByRole("button", { name: "Entre C1 et C2" });
+    expect(betweenBtn).toHaveAttribute("aria-pressed", "false");
+    await user.click(betweenBtn);
+    expect(betweenBtn).toHaveAttribute("aria-pressed", "true");
+    // Between default C1 (~1 ms) and C2 (~3.75 ms), v(out) has already risen above 10%..90%.
+    expect(within(measTable).getByText("v(out)")).toBeInTheDocument();
+  });
 });

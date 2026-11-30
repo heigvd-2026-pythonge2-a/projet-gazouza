@@ -9,6 +9,7 @@ import {
   buildBodePlotData,
   buildPlotData,
   computeCursorReadout,
+  computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
   dbToLinear,
@@ -229,5 +230,77 @@ describe("probe trace visibility helpers (#105)", () => {
       new Set(["i(R1)", "v(in)"]),
     );
     expect([...withToggle]).toEqual(["v(in)", "v(out)"]);
+  });
+});
+
+describe("computeTraceMeasurements (#111)", () => {
+  it("computes peak, peak-to-peak, trapezoidal mean, and ~2.2 RC rise time on rc_tran", () => {
+    const plot = buildPlotData(rcResult)!;
+    const measurements = computeTraceMeasurements(plot, new Set(["v(in)", "v(out)"]));
+    expect(measurements.map((m) => m.name)).toEqual(["v(in)", "v(out)"]);
+
+    const vOut = measurements.find((m) => m.name === "v(out)")!;
+    expect(vOut.min).toBeCloseTo(0, 6);
+    expect(vOut.max).toBeCloseTo(4.966, 2);
+    expect(vOut.peak).toBeCloseTo(4.966, 2);
+    expect(vOut.peakToPeak).toBeCloseTo(4.966, 2);
+    expect(vOut.mean).toBeCloseTo(4.007, 2);
+    // 10% -> 90% of step response up to 5*tau gives ~2.14 ms (~2.2 * RC = 2.2 ms).
+    expect(vOut.riseTime).toBeGreaterThan(0.0021);
+    expect(vOut.riseTime).toBeLessThan(0.00225);
+
+    const vIn = measurements.find((m) => m.name === "v(in)")!;
+    expect(vIn.riseTime).toBeCloseTo(8e-10, 12);
+  });
+
+  it("weights the mean by step width, handles bipolar swings, cursor sub-ranges, and non-time axes", () => {
+    const plot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 1] },
+      traces: [
+        {
+          name: "v(step)",
+          kind: "voltage",
+          unit: "V",
+          net: "step",
+          component_id: null,
+          values: [0, 0, 10, 10],
+          imag: null,
+        },
+        {
+          name: "v(ac)",
+          kind: "voltage",
+          unit: "V",
+          net: "ac",
+          component_id: null,
+          values: [-5, 5, -5, 5],
+          imag: null,
+        },
+      ],
+    })!;
+
+    const all = computeTraceMeasurements(plot, new Set(["v(step)", "v(ac)"]));
+    const step = all[0]!;
+    expect(step.mean).toBeGreaterThan(9.98);
+    expect(step.riseTime).toBeCloseTo(0.0008, 6);
+
+    const ac = all[1]!;
+    expect(ac.peak).toBe(5);
+    expect(ac.peakToPeak).toBe(10);
+
+    // Restricting to [startIndex: 2, endIndex: 3] measures only the plateau [10, 10].
+    const sub = computeTraceMeasurements(plot, new Set(["v(step)"]), {
+      startIndex: 3,
+      endIndex: 2,
+    });
+    expect(sub[0]!.min).toBe(10);
+    expect(sub[0]!.mean).toBe(10);
+    expect(sub[0]!.riseTime).toBeNull();
+
+    // DC sweep omits riseTime since xUnit !== "s".
+    const dcPlot = buildPlotData(dcResult)!;
+    const dcMeas = computeTraceMeasurements(dcPlot, new Set(["v(n2)"]));
+    expect(dcMeas[0]!.riseTime).toBeNull();
+    expect(dcMeas[0]!.max).toBeCloseTo(3.333, 2);
   });
 });
