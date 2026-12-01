@@ -10,16 +10,22 @@ export {
   type XRange,
 } from "./TranChart";
 export {
+  MAX_DEFAULT_TRACES,
   activeProbeNames,
+  buildBodeCsv,
   buildBodePlotData,
+  buildOpCsv,
+  buildPlotCsv,
   buildPlotData,
   computeCursorReadout,
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
   dbToLinear,
+  defaultVisibleTraceNames,
   linearToDb,
   nearestIndex,
+  pruneTraceChoices,
   type BodeGainUnit,
   type BodePlotData,
   type CursorReadout,
@@ -31,4 +37,5 @@ export {
   type TraceMeasurement,
   type TranPlotData,
 } from "./plotData";
+export { saveCsvFile } from "./csvExport";
 export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";

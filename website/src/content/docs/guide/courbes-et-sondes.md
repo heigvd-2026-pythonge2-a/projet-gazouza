@@ -62,14 +62,18 @@ Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 
 Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`.dc`** :
 
-- **Légende interactive** : coche ou décoche chaque tension (`V`) et chaque courant (`A`) pour
-  n'afficher que les signaux utiles. En **`.tran`** et **`.dc`**, les tensions utilisent l'axe
-  gauche et les courants l'axe droit ; en **`.ac`**, les courants sont masqués par défaut pour ne
-  pas tasser la courbe de gain en tension (`dB`), et peuvent être réaffichés depuis la légende.
+- **Légende interactive** : au départ (sans sonde posée), seuls les nœuds nommés par une
+  étiquette (ou, à défaut, les 3 premières tensions) sont cochés ; les autres tensions et les
+  courants restent disponibles dans la légende, et tes choix sont conservés par nom de trace
+  d'une simulation à l'autre tant que la trace existe. En **`.tran`** et **`.dc`**, les tensions
+  utilisent l'axe gauche et les courants l'axe droit ; en **`.ac`**, les courants cochés
+  partagent le même axe gauche que les tensions (en `dB` ou en `V/V`).
 - **Diagramme de Bode (`.ac`)** : deux graphiques liés (**gain en dB ou linéaire en V/V** et
   **phase en degrés**) sur une **échelle de fréquence logarithmique**. Les boutons `dB` /
-  `Linéaire (V/V)` basculent l'unité du gain et des curseurs pendant toute la session ; le zoom et
-  les curseurs restent synchronisés entre les deux graphiques.
+  `Linéaire (V/V)` basculent l'unité du gain et des curseurs pendant toute la session (en mode
+  `dB` comme en mode `V/V`, toutes les grandeurs cochées partagent l'axe gauche ; la lecture
+  directe en `V/V` suppose une source AC d'amplitude 1 V) ; le zoom et les curseurs restent
+  synchronisés entre les deux graphiques.
 - **Balayage DC (`.dc`)** : trace les tensions et courants en fonction de la valeur de la source
   balayée (`V` ou `A`) en abscisse.
 - **Zoom** : glisse horizontalement sur le graphe ou utilise la molette de la souris ;
@@ -92,7 +96,9 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 
 ## Export
 
-- Les **courbes** en CSV, pour les retravailler dans un tableur ou en Python.
+- Les **courbes** en CSV (bouton **Exporter CSV** dans le panneau Résultats) : exporte l'axe
+  des abscisses et les traces actuellement affichées (avec leurs unités, ou le tableau du `.op`)
+  dans un fichier ouvrable directement dans Excel, LibreOffice Calc ou Python.
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.
 
