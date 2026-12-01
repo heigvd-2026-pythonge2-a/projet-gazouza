@@ -42,6 +42,7 @@ quand tu travailles dans ces dossiers. Le reste se lit à la demande :
 | [`shared/fixtures/README.md`](shared/fixtures/README.md) | Circuits de référence et producteur de chaque fichier | `shared/fixtures/`, les tests qui s'en servent |
 | [`docs/plan-damien.md`](docs/plan-damien.md) | Plan du backend par phase, décisions à prendre en équipe | une tâche backend, pour savoir ce qui est déjà prévu |
 | [`.claude/skills/creer-circuit/SKILL.md`](.claude/skills/creer-circuit/SKILL.md) | Générer un fichier `.psice.json` à ouvrir dans l'application : enveloppe du fichier, broches des composants, générateur Python qui vérifie le schéma | une demande de circuit ou de fichier de schéma d'exemple (à suivre sans explorer le code) |
+| [`.claude/skills/ajouter-modele/SKILL.md`](.claude/skills/ajouter-modele/SKILL.md) | Écrire un fichier de modèles (vrai modèle d'un ampli-op, transistor, diode… depuis sa fiche technique) qui s'ajoute à la liste « Modèle » d'un composant | une demande d'ajouter un composant précis, un modèle SPICE ou une datasheet |
 | [`docs/logo.md`](docs/logo.md) | Fichiers, couleurs et animation du logo | une icône, le logo, l'animation de démarrage |
 
 Le site (`website/src/content/docs/`) décrit l'application à l'utilisateur. Quand ta tâche change

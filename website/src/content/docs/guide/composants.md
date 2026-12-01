@@ -164,3 +164,65 @@ alimentations : entre -13,5 V et +13,5 V avec ±15 V.
 | Transistor NPN | Usage général (type 2N3904)            | `C` (collecteur), `B` (base), `E` (émetteur) |
 | Transistor PNP | Usage général (type 2N3906)            | `C`, `B`, `E`                                |
 | MOSFET canal N | Usage général (type 2N7000, seuil 2 V) | `D` (drain), `G` (grille), `S` (source)      |
+
+## Ajouter un modèle depuis une fiche technique
+
+Les modèles livrés sont génériques. Pour simuler **le vrai composant** de ton montage (un
+ampli-op NJM4565 ou TL072, un transistor BC547, une diode 1N5819…), tu peux ajouter son modèle
+à la liste **Modèle** d'un composant qui a déjà une liste : diode, Zener, LED, ampli-op idéal ou
+réel, NPN, PNP, MOSFET. Le symbole et les broches restent les mêmes ; seul le modèle SPICE change.
+
+Un modèle s'ajoute avec un petit **fichier de modèles** (`.json`) :
+
+```json
+{
+  "type": "npn",
+  "models": [
+    {
+      "value": "BC547B",
+      "label": "BC547B (usage général)",
+      "text": ".model BC547B NPN(Is=1.8f Bf=400 Vaf=60 ...)",
+      "source": "lien vers le modèle SPICE du fabricant"
+    }
+  ]
+}
+```
+
+- `type` : le composant qui reçoit le modèle (`diode`, `zener`, `led`, `opamp`, `opamp_real`,
+  `npn`, `pnp`, `nmos`) ;
+- `value` : le nom du modèle, qui commence par une lettre (`D1N5819`, pas `1N5819`) et qui
+  n'est pas déjà pris ;
+- `label` : le texte affiché dans la liste (80 caractères au plus) ;
+- `text` : le modèle SPICE, une ligne `.model` ou un bloc `.subckt` … `.ends`, en caractères
+  ASCII seulement ;
+- `source` (facultatif) : d'où vient le modèle, pour pouvoir le vérifier.
+
+Un fichier peut contenir plusieurs modèles pour le même composant.
+
+### Le faire écrire par Claude
+
+Tu n'as pas besoin de connaître SPICE : donne à Claude la fiche technique (PDF ou lien) ou
+simplement le nom du composant (« ajoute le NJM4565 »). Dans Claude Code, le skill
+`ajouter-modele` du dépôt sait écrire ce fichier : il part du modèle publié par le fabricant,
+remet les broches dans l'ordre de Psice et vérifie le fichier.
+
+### L'installer
+
+1. Copie le fichier dans le dossier `%APPDATA%\Psice\models\` (crée-le s'il n'existe pas ;
+   colle ce chemin dans la barre d'adresse de l'Explorateur).
+2. Redémarre Psice : le modèle apparaît dans la liste **Modèle** du composant, dans le panneau
+   Propriétés.
+
+Pour vérifier un fichier avant de l'installer, dans le dossier `backend/` du dépôt :
+`uv run python scripts/check_models.py mon-modele.json`. La commande dit ce qui ne va pas, à
+recopier tel quel à Claude.
+
+:::caution[Ce qui est refusé]
+Pour ta sécurité, un modèle ne peut pas lire de fichier (`.include`, `.lib`) ni utiliser
+d'élément que le moteur refuse (sources `B`, modèles XSPICE `A`). Il doit aussi remplacer un
+modèle de la même forme : un ampli-op réel attend un `.subckt` à 5 broches dans l'ordre
+`+`, `-`, `out`, `V+`, `V-` ; un NPN attend un `.model … NPN`. Un fichier refusé est ignoré au
+démarrage (le reste de Psice fonctionne normalement) et le modèle n'apparaît pas dans la liste.
+Un schéma qui utilise un modèle absent (fichier supprimé, autre ordinateur) donne une erreur à
+la simulation : le fichier de modèles doit voyager avec le schéma.
+:::
