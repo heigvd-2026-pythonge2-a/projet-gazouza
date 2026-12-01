@@ -64,6 +64,12 @@ passage de la souris sur le schéma ne fasse rien clignoter. La sélection les g
 tu peux ainsi lire plusieurs composants sans tenir la souris dessus. L'image exportée ne
 contient que les valeurs de la case cochée, quels que soient le survol et la sélection.
 
+Chaque flèche et sa valeur se placent à l'endroit qui touche le moins de choses (un nom, un
+fil, un autre composant, une autre valeur) : une flèche de courant peut se trouver sur l'une ou
+l'autre patte du composant, et une tension de chaque côté. Sans obstacle, elles restent à leur
+place habituelle, et survoler ou sélectionner un composant ne déplace pas celles qui sont déjà
+affichées.
+
 Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 
 ## Lire une courbe
