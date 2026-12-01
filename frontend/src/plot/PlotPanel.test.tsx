@@ -14,6 +14,9 @@ import { PlotPanel } from "./PlotPanel";
 
 interface MockOpts {
   scales?: { x?: { time?: boolean; distr?: number; log?: number } };
+  axes?: Array<{
+    values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
+  }>;
   series?: unknown[];
   hooks?: { setScale?: Array<(u: unknown, key: string) => void> };
 }
@@ -402,5 +405,31 @@ describe("PlotPanel", () => {
     expect(document.documentElement.style.getPropertyValue("--psice-band-fill")).toBe(
       PALETTES.light.bandFill,
     );
+  });
+
+  it("omits dashes on unlabeled minor log ticks in Bode axes (#412)", async () => {
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const [gainChart, phaseChart] = mockInstances;
+
+    const gainXValues = gainChart!.opts.axes?.[0]?.values;
+    const phaseXValues = phaseChart!.opts.axes?.[0]?.values;
+    expect(gainXValues).toBeTypeOf("function");
+    expect(phaseXValues).toBeTypeOf("function");
+
+    const gainXTicks = gainXValues!(gainChart, [10, null, undefined, 100]);
+    expect(gainXTicks).toEqual(["10 Hz", "", "", "100 Hz"]);
+    expect(gainXTicks).not.toContain("—");
+
+    const phaseXTicks = phaseXValues!(phaseChart, [10, null, undefined, Number.NaN, 100]);
+    expect(phaseXTicks).toEqual(["10 Hz", "", "", "", "100 Hz"]);
+    expect(phaseXTicks).not.toContain("—");
+
+    const gainYTicks = gainChart!.opts.axes?.[1]?.values?.(gainChart, [0, null, undefined, -3]);
+    expect(gainYTicks).toEqual(["0 dB", "", "", "-3 dB"]);
+    const phaseYTicks = phaseChart!.opts.axes?.[1]?.values?.(phaseChart, [0, null, undefined, -45]);
+    expect(phaseYTicks).toEqual(["0°", "", "", "-45°"]);
   });
 });
