@@ -322,11 +322,14 @@ export interface CurrentAnimation {
   electrons: boolean;
   /** Transient analysis: time runs (else it is paused). */
   playing: boolean;
-  /** Transient analysis: playback speed, 1 = the whole simulation in `PLAYBACK_SECONDS`. */
+  /** Transient analysis: playback speed, 1 = the usual pace (see `playbackSeconds`). */
   speed: number;
 }
 
-/** Real duration of the playback of a transient simulation at speed 1, in seconds. */
+/**
+ * Real duration of the playback of a transient simulation at speed 1, in seconds, when the circuit
+ * has no sine source to set the pace (see `playbackSeconds`).
+ */
 export const PLAYBACK_SECONDS = 5;
 
 /** Model names of the two states of a switch or a push button (their `state` parameter). */

@@ -11,7 +11,11 @@ import {
   flowNetwork,
   flowPlan,
   maxCurrent,
+  MAX_PLAYBACK_SECONDS,
+  MIN_PLAYBACK_SECONDS,
   peakFlows,
+  playbackSeconds,
+  sineFrequency,
   solveFlows,
   timeSpan,
   type FlowEdge,
@@ -251,5 +255,50 @@ describe("the dots of a half-wave rectifier (#341)", () => {
     expect(speeds.every((v) => v !== null)).toBe(true);
     expect(Math.min(...(speeds as number[]))).toBeLessThan(MIN_DOT_SPEED / 10);
     expect(Math.max(...(speeds as number[]))).toBeGreaterThan(MAX_DOT_SPEED / 2);
+  });
+});
+
+describe("duration of the playback (#342)", () => {
+  /** A document with a source of this type, waveform and frequency. */
+  function withSource(type: string, waveform: string, frequency?: string, id = "s") {
+    const doc = addComponent(emptyDoc(), {
+      type,
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      mirror: false,
+    }).doc;
+    const c = doc.components[0] as PlacedComponent;
+    const params = { ...c.params, waveform, ...(frequency === undefined ? {} : { frequency }) };
+    return { ...doc, components: [{ ...c, id, params }] };
+  }
+
+  it("takes the frequency of a sine source, the lowest one when there are several", () => {
+    expect(sineFrequency(withSource("voltage_source", "sin", "50"))).toBe(50);
+    expect(sineFrequency(withSource("current_source", "sin", "2k"))).toBe(2000);
+    const two = withSource("voltage_source", "sin", "1k");
+    const other = withSource("voltage_source", "sin", "10", "s2").components[0]!;
+    expect(sineFrequency({ ...two, components: [...two.components, other] })).toBe(10);
+  });
+
+  it("has none without a sine source, or with an unreadable or zero frequency", () => {
+    expect(sineFrequency(emptyDoc())).toBeNull();
+    expect(sineFrequency(withSource("voltage_source", "pulse"))).toBeNull();
+    expect(sineFrequency(withSource("voltage_source", "sin", "abc"))).toBeNull();
+    expect(sineFrequency(withSource("voltage_source", "sin", "0"))).toBeNull();
+  });
+
+  it("lasts one second per period at speed 1, kept between the two limits", () => {
+    const doc = withSource("voltage_source", "sin", "1k");
+    // 5 periods in 5 ms.
+    expect(playbackSeconds(doc, [0, 0.005], 5)).toBeCloseTo(5);
+    expect(playbackSeconds(doc, [0, 0.012], 5)).toBeCloseTo(12);
+    // A single period is too short to follow, thousands too long.
+    expect(playbackSeconds(doc, [0, 0.001], 5)).toBe(MIN_PLAYBACK_SECONDS);
+    expect(playbackSeconds(doc, [0, 10], 5)).toBe(MAX_PLAYBACK_SECONDS);
+  });
+
+  it("is the usual duration without a sine source, or for an empty time span", () => {
+    expect(playbackSeconds(withSource("voltage_source", "pulse"), [0, 0.01], 5)).toBe(5);
+    expect(playbackSeconds(withSource("voltage_source", "sin", "1k"), [0, 0], 5)).toBe(5);
   });
 });
