@@ -12,7 +12,10 @@
 param(
     [switch]$SkipFrontendBuild,
     [switch]$SkipZip,
-    [switch]$Verify
+    [switch]$Verify,
+    # Version shown in the app: a release tag ("v0.4.0") or a version ("0.4.0"). Left out, the
+    # build carries the version of frontend/package.json with "-dev" (not a release).
+    [string]$Version = $env:PSICE_VERSION
 )
 
 Set-StrictMode -Version Latest
@@ -127,6 +130,15 @@ if (-not (Test-Path -LiteralPath $ngspiceBin -PathType Leaf)) {
 }
 
 if (-not $SkipFrontendBuild) {
+    if ($Version) {
+        # Read by vite.config.ts; a value that is not a version is ignored there (a -dev build).
+        $env:PSICE_VERSION = $Version.Trim()
+        Write-Host "==> Version: $($env:PSICE_VERSION)" -ForegroundColor Cyan
+    }
+    else {
+        Remove-Item Env:\PSICE_VERSION -ErrorAction SilentlyContinue
+        Write-Host "==> Version: from package.json, marked -dev (no tag given)" -ForegroundColor Cyan
+    }
     Push-Location $FrontendDir
     try {
         if (-not (Test-Path -LiteralPath (Join-Path $FrontendDir "node_modules") -PathType Container)) {
