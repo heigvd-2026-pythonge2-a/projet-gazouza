@@ -285,7 +285,7 @@
               }
             ],
             "title": "Name",
-            "description": "SPICE name shown to the user (e.g. 'R1'). Absent for 'ground' and 'label'."
+            "description": "Name shown to the user (e.g. 'R1', 'U1'). It starts with the SPICE prefix of its type, except for a subcircuit (prefix 'X', op-amp): 'U1' is written 'XU1' in the netlist (#417). Absent for 'ground' and 'label'."
           },
           "position": {
             "$ref": "#/components/schemas/Point"
@@ -651,7 +651,7 @@
               }
             ],
             "title": "Prefix",
-            "description": "SPICE prefix ('R', 'C'...), first letter of `Component.name`. None for 'ground' and 'label', which have no name."
+            "description": "SPICE prefix ('R', 'C'...), first letter of `Component.name`, except for subcircuits ('X', op-amps): their name is free ('U1') and the netlist writes 'X' + name when it does not start with X (#417). None for 'ground' and 'label', which have no name."
           },
           "pins": {
             "items": {
@@ -720,7 +720,7 @@
             },
             "type": "object",
             "title": "Components",
-            "description": "SPICE element name (e.g. 'R1') -> component id in the schematic."
+            "description": "Element name in the netlist (e.g. 'R1', 'XU1' for an op-amp named 'U1') -> component id in the schematic."
           },
           "errors": {
             "items": {

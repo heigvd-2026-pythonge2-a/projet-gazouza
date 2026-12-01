@@ -13,12 +13,17 @@ import "./plot.css";
 
 import { useElementSize } from "../layout";
 import { PALETTES, UI, useThemeStore } from "../store";
+import { saveCsvFile } from "./csvExport";
 import {
   CURSOR_COLORS,
+  buildPlotCsv,
   computeCursorReadout,
+  computeTraceMeasurements,
   computeZoomBounds,
   nearestIndex,
   type CursorReadout,
+  type MeasurementRange,
+  type TraceMeasurement,
   type TranPlotData,
 } from "./plotData";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_TABLE_CELL } from "./plotStyles";
@@ -47,6 +52,8 @@ export function PlotToolbar({
   onModeChange,
   onResetZoom,
   onToggleCursors,
+  onExportCsv,
+  exportCsvDisabled = false,
   resetTitle = "Revenir à la vue complète",
   extraControls,
 }: {
@@ -55,6 +62,8 @@ export function PlotToolbar({
   onModeChange: (mode: InteractionMode) => void;
   onResetZoom: () => void;
   onToggleCursors: () => void;
+  onExportCsv?: () => void;
+  exportCsvDisabled?: boolean;
   resetTitle?: string;
   extraControls?: ReactNode;
 }) {
@@ -107,6 +116,25 @@ export function PlotToolbar({
       <button type="button" style={PLOT_BTN} onClick={onResetZoom} title={resetTitle}>
         Réinitialiser le zoom
       </button>
+      {onExportCsv && (
+        <button
+          type="button"
+          style={{
+            ...PLOT_BTN,
+            opacity: exportCsvDisabled ? 0.5 : 1,
+            cursor: exportCsvDisabled ? "not-allowed" : "pointer",
+          }}
+          disabled={exportCsvDisabled}
+          onClick={onExportCsv}
+          title={
+            exportCsvDisabled
+              ? "Affiche au moins une courbe pour exporter en CSV"
+              : "Exporter les courbes affichées au format CSV"
+          }
+        >
+          Exporter CSV
+        </button>
+      )}
       {extraControls}
       <button
         type="button"
@@ -185,6 +213,126 @@ export function CursorReadoutTable({
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function MeasurementsTable({
+  measurements,
+  showRiseTime,
+  scope,
+  canUseCursors,
+  onScopeChange,
+}: {
+  measurements: readonly TraceMeasurement[];
+  showRiseTime: boolean;
+  scope: "all" | "cursors";
+  canUseCursors: boolean;
+  onScopeChange: (scope: "all" | "cursors") => void;
+}) {
+  if (measurements.length === 0) return null;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          fontSize: 12,
+        }}
+      >
+        <span style={{ fontWeight: 600, color: UI.muted }}>Mesures</span>
+        <div role="group" aria-label="Plage de mesure" style={{ display: "inline-flex", gap: 4 }}>
+          <button
+            type="button"
+            style={scope === "all" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={scope === "all"}
+            onClick={() => onScopeChange("all")}
+          >
+            Toute la courbe
+          </button>
+          <button
+            type="button"
+            style={{
+              ...(scope === "cursors" ? PLOT_ACTIVE_BTN : PLOT_BTN),
+              opacity: canUseCursors ? 1 : 0.5,
+              cursor: canUseCursors ? "pointer" : "not-allowed",
+            }}
+            aria-pressed={scope === "cursors"}
+            disabled={!canUseCursors}
+            onClick={() => onScopeChange("cursors")}
+            title={
+              canUseCursors
+                ? "Calculer les mesures entre les curseurs C1 et C2"
+                : "Affiche et sépare C1 et C2 pour mesurer entre les curseurs"
+            }
+          >
+            Entre C1 et C2
+          </button>
+        </div>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table
+          aria-label="Mesures sur les courbes"
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 12,
+            background: UI.panel,
+            border: `1px solid ${UI.border}`,
+            borderRadius: 6,
+          }}
+        >
+          <thead>
+            <tr style={{ color: UI.muted }}>
+              <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Signal</th>
+              <th style={PLOT_TABLE_CELL}>Crête</th>
+              <th style={PLOT_TABLE_CELL}>Crête-à-crête</th>
+              <th style={PLOT_TABLE_CELL}>Moyenne</th>
+              {showRiseTime && <th style={PLOT_TABLE_CELL}>Montée (10–90 %)</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {measurements.map((m) => (
+              <tr key={m.name}>
+                <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
+                  <span
+                    style={{
+                      display: "inline-block",
+                      width: 8,
+                      height: 8,
+                      borderRadius: "50%",
+                      background: m.color,
+                      marginRight: 6,
+                    }}
+                  />
+                  {m.name}
+                </td>
+                <td
+                  style={PLOT_TABLE_CELL}
+                  title={
+                    m.min !== null && m.max !== null
+                      ? `Min : ${formatSI(m.min, m.unit)} — Max : ${formatSI(m.max, m.unit)}`
+                      : undefined
+                  }
+                >
+                  {m.peak !== null ? formatSI(m.peak, m.unit) : "—"}
+                </td>
+                <td style={PLOT_TABLE_CELL}>
+                  {m.peakToPeak !== null ? formatSI(m.peakToPeak, m.unit) : "—"}
+                </td>
+                <td style={PLOT_TABLE_CELL}>{m.mean !== null ? formatSI(m.mean, m.unit) : "—"}</td>
+                {showRiseTime && (
+                  <td style={PLOT_TABLE_CELL}>
+                    {m.riseTime !== null ? formatSI(m.riseTime, "s") : "—"}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -311,6 +459,7 @@ export function TranChart({
   const [localMode, setLocalMode] = useState<InteractionMode>("zoom");
   const [localC1, setLocalC1] = useState(defaultC1);
   const [localC2, setLocalC2] = useState(defaultC2);
+  const [measureScope, setMeasureScope] = useState<"all" | "cursors">("all");
 
   const showCursors = controlledCursors ? controlledCursors.showCursors : localShowCursors;
   const mode = controlledCursors ? controlledCursors.mode : localMode;
@@ -654,6 +803,17 @@ export function TranChart({
     () => computeCursorReadout(plotData, c1Index, c2Index, visibleNames),
     [plotData, c1Index, c2Index, visibleNames],
   );
+  const canUseCursors = showCursors && c1Index !== c2Index;
+  const effectiveMeasureScope = canUseCursors ? measureScope : "all";
+  const measureRange = useMemo<MeasurementRange | undefined>(
+    () =>
+      effectiveMeasureScope === "cursors" ? { startIndex: c1Index, endIndex: c2Index } : undefined,
+    [effectiveMeasureScope, c1Index, c2Index],
+  );
+  const measurements = useMemo(
+    () => computeTraceMeasurements(plotData, visibleNames, measureRange),
+    [plotData, visibleNames, measureRange],
+  );
 
   const resetZoom = () => {
     uplotRef.current?.setScale("x", { min: plotData.xMin, max: plotData.xMax });
@@ -706,6 +866,10 @@ export function TranChart({
           showCursors={showCursors}
           onModeChange={setLocalMode}
           onResetZoom={resetZoom}
+          exportCsvDisabled={!plotData.series.some((s) => visibleNames.has(s.name))}
+          onExportCsv={() =>
+            void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
+          }
           onToggleCursors={() =>
             setLocalShowCursors((prev) => {
               if (prev) setLocalMode("zoom");
@@ -778,6 +942,16 @@ export function TranChart({
 
       {showReadout && showCursors && (
         <CursorReadoutTable xLabel={plotData.xLabel} xUnit={plotData.xUnit} readout={readout} />
+      )}
+
+      {showReadout && (
+        <MeasurementsTable
+          measurements={measurements}
+          showRiseTime={plotData.xUnit === "s"}
+          scope={effectiveMeasureScope}
+          canUseCursors={canUseCursors}
+          onScopeChange={setMeasureScope}
+        />
       )}
     </div>
   );

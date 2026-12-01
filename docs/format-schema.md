@@ -103,7 +103,7 @@ un générateur Python qui vérifie le schéma avec le backend et écrit l'envel
 | --- | --- |
 | `id` | Identifiant interne, unique et stable, généré par l'éditeur (`c1`, `c2`…). Jamais affiché. |
 | `type` | Un type de la bibliothèque (`resistor`, `capacitor`, `voltage_source`, `ground`, `label`…). |
-| `name` | Nom SPICE affiché, unique, qui **commence par le préfixe** du type (`R1`, `Rcharge`). **Absent** pour `ground` et `label`. |
+| `name` | Nom affiché, unique, qui **commence par le préfixe** du type (`R1`, `Rcharge`), sauf pour un **sous-circuit** (préfixe `X`, les amplis-op) : nom libre, `U1` comme dans LTspice, écrit `XU1` dans la netlist (#417). **Absent** pour `ground` et `label`. |
 | `position` | En unités de grille (entiers). L'axe y va vers le bas. |
 | `rotation` | `0`, `90`, `180` ou `270`, sens horaire ; en diagonale `45`, `135`, `225` ou `315` (voir ci-dessous). |
 | `mirror` | `true` ou `false`. |
@@ -291,6 +291,46 @@ Un fichier JSON par type, par exemple `library/resistor.json`. Elle est servie �
 La réponse de `GET /api/library` ne contient que `type`, `label`, `prefix`, `pins` et `params`
 (`LibraryComponent`) : `spice`, `waveforms` et `models` restent dans le backend.
 
+### Fichiers de modèles (#416)
+
+Un **fichier de modèles** ajoute des choix à la liste `model` d'un type qui en a déjà une
+(`diode`, `zener`, `led`, `opamp`, `opamp_real`, `npn`, `pnp`, `nmos`), sans nouveau type ni
+nouveau symbole. Il est en général écrit par Claude à partir d'une fiche technique (skill
+`.claude/skills/ajouter-modele/`).
+
+```json
+{
+  "type": "opamp_real",
+  "models": [
+    {
+      "value": "NJM4565",
+      "label": "NJM4565 (JRC)",
+      "text": ".subckt NJM4565 inp inn out vp vn\n...\n.ends NJM4565",
+      "source": "https://… (modèle du fabricant)"
+    }
+  ]
+}
+```
+
+- Deux dossiers sont lus au démarrage (`app.netlist.library.get_library`) :
+  - `backend/app/netlist/library/models/` : livrés avec l'application. Un fichier invalide
+    empêche le démarrage, comme un fichier de la bibliothèque ;
+  - `%APPDATA%\Psice\models\` (ou `PSICE_MODELS_DIR`, vide = aucun) : ceux de l'utilisateur, sans
+    rebuild. Un fichier invalide est **ignoré en entier** et noté dans le journal ; les autres
+    sont ajoutés.
+- Chaque modèle passe les règles de `models` ci-dessus (`check_model`), plus celles du moteur
+  (éléments et types de `.model` de la liste blanche de `app/engines/runner.py`). Son nom
+  (`value`, qui commence par une lettre) ne doit être pris par aucun modèle de la bibliothèque.
+- Il doit avoir **la même forme** que le modèle par défaut du type : même type SPICE pour un
+  `.model` (`NPN`, `D`, `NMOS`…), même nombre de broches pour un `.subckt` (5 pour l'ampli-op
+  réel, dans l'ordre `+ - out V+ V-`).
+- `label` : 80 caractères au plus. `source` : facultatif, d'où vient le modèle.
+- Le contrat ne change pas : le nouveau choix apparaît dans `options` de `GET /api/library`, et
+  l'éditeur l'affiche comme les autres. Un schéma qui utilise un modèle absent reçoit
+  `BAD_VALUE`.
+- Vérifier un fichier : `uv run python scripts/check_models.py <fichier>` (dans `backend/`).
+- `scripts/export_library.py` et les tests ignorent le dossier de l'utilisateur.
+
 ### Noms des broches
 
 | Composants | Broches |
@@ -396,6 +436,13 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
    fixtures de `main` commencent par `* divider_op` / `* rc_tran` : à la migration, on leur donne
    un `title` et on met à jour leur `netlist.cir` en conséquence.
 5. **Écrire une ligne par composant** (sauf masses et étiquettes), en remplissant le modèle `spice`.
+   `{name}` est le **nom SPICE** : le `name` du composant, précédé de `X` pour un sous-circuit
+   (préfixe `X`) dont le nom ne commence pas déjà par `X`, **sans tenir compte de la casse**
+   (`U1` → `XU1`, `X1` et `x1` restent tels quels, #417). Comme SPICE ignore la casse, les noms
+   sont comparés en majuscules : `U1` et `u1` donnent le même élément (`XU1` / `Xu1`), tout comme
+   `U1` et `XU1` (`DUPLICATE_NAME`).
+   `NetlistResult.components` relie ce nom SPICE à l'id du composant : c'est par lui que les
+   résultats de ngspice (`xu1`) retrouvent le composant, quel que soit son nom affiché.
 6. **Écrire les modèles** (`models`) dont le nom apparaît sur ces lignes, une seule fois chacun.
 7. **Écrire la ligne d'analyse**, puis `.end`.
 
@@ -441,8 +488,8 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `PIN_NOT_CONNECTED` | erreur | « La broche 2 de R1 n'est reliée à rien. » | la broche |
 | `MISSING_NAME` | erreur | « Un composant « Résistance » n'a pas de nom. » | le composant |
 | `DUPLICATE_ID` | erreur | « Deux éléments ont le même identifiant c2. » (composants, jonctions et fils partagent les mêmes ids) | les éléments |
-| `DUPLICATE_NAME` | erreur | « Plusieurs composants s'appellent R1. » (masses et étiquettes non concernées) | les composants |
-| `BAD_PREFIX` | erreur | « C1 n'est pas un nom valide pour « Résistance » : il doit commencer par R et ne contenir que des lettres, des chiffres et _. » | le composant |
+| `DUPLICATE_NAME` | erreur | « Plusieurs composants s'appellent R1. » (masses et étiquettes non concernées). Deux noms différents qui donnent le même nom SPICE (`U1` et `XU1`) : « U1 et XU1 donnent le même nom XU1 dans la netlist : renomme l'un des deux. » | les composants |
+| `BAD_PREFIX` | erreur | « C1 n'est pas un nom valide pour « Résistance » : il doit commencer par R et ne contenir que des lettres, des chiffres et _. » Pour un ampli-op (nom libre) : « 1U n'est pas un nom valide pour « Ampli-op idéal » : il doit commencer par une lettre et ne contenir que des lettres, des chiffres et _ (par ex. U1). » | le composant |
 | `BAD_VALUE` | erreur | « R1 : « 1kk » n'est pas une valeur valide pour « Résistance ». » (pour un choix : « … n'est pas un choix possible. ») | le composant |
 | `MISSING_PARAM` | erreur | « R1 : « Résistance » n'est pas renseigné. » | le composant |
 | `UNKNOWN_TYPE` | erreur | « Le type « triode » n'existe pas dans la bibliothèque. » | le composant |
