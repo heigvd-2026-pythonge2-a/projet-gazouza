@@ -313,9 +313,17 @@ class ModelFile(BaseModel):
 def model_shape(text: str) -> tuple[str, str | int]:
     """What a model text can replace: ('model', its SPICE type) or ('subckt', its pin count).
 
-    A diode model replaces a diode model, a 5-pin subcircuit a 5-pin subcircuit.
+    A diode model replaces a diode model, a 5-pin subcircuit a 5-pin subcircuit. The first line
+    is read with its '+' continuations: some manufacturers write the pins of a long `.subckt`
+    on several lines.
     """
-    first = text.strip().split("\n")[0].split()
+    lines = [line.strip() for line in text.strip().split("\n")]
+    header = lines[0]
+    for line in lines[1:]:
+        if not line.startswith("+"):
+            break
+        header += " " + line[1:]
+    first = header.split()
     if first[0].lower() == ".model":
         rest = " ".join(first[2:]).lower().lstrip("(")
         match = MODEL_TYPE.match(rest)

@@ -129,6 +129,10 @@ def test_an_unknown_model_is_still_refused() -> None:
         (".subckt A 1 2 3\n.ends", ("subckt", 3)),
         (".subckt A 1 2 3 4 5 params: Gain=10\n.ends", ("subckt", 5)),
         (".subckt A 1 2 Gain=10\n.ends", ("subckt", 2)),
+        # Pins continued on '+' lines, as some manufacturers write them (review of #429).
+        (".subckt A 1 2 3\n+ 4 5\nR1 1 2 1k\n.ends", ("subckt", 5)),
+        (".subckt A 1 2\n+ 3 4 5 params: Gain=10\n+ Rout=75\n.ends", ("subckt", 5)),
+        (".model Q1\n+ NPN(Bf=100)", ("model", "npn")),
     ],
 )
 def test_model_shape(text: str, shape: tuple) -> None:
@@ -401,3 +405,19 @@ def test_an_added_transistor_model_simulates(monkeypatch: pytest.MonkeyPatch) ->
     )  # fmt: skip
     # Ib = (5 - 0.65) / 430k ≈ 10 µA, Ic = Bf * Ib ≈ 4 mA: Vc ≈ 5 - 4 = 1 V, well below 5 V.
     assert 0.3 < output(circuit) < 2.0
+
+
+def test_an_opamp_with_its_pins_on_two_lines_is_accepted() -> None:
+    text = OPAMP_TEXT.replace(" inp inn out vp vn\n", " inp inn out\n+ vp vn\n")
+    assert text != OPAMP_TEXT
+    library = add(model_file("opamp_real", model("OA_TEST", text)))
+    assert "OA_TEST" in options(library, "opamp_real")
+
+
+def test_the_engine_rules_are_those_of_the_runner() -> None:
+    # library.py repeats the allow-lists of app/engines/runner.py (Antoine) to refuse a model
+    # file when it is loaded: both must stay the same (review of #429).
+    from app.engines import runner
+
+    assert set(library_module.ENGINE_ELEMENTS) == set(runner._ALLOWED_ELEMENT_PREFIXES)
+    assert library_module.ENGINE_MODEL_TYPES == runner._ALLOWED_MODEL_TYPES
