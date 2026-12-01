@@ -5,8 +5,10 @@ import "./plot.css";
 
 import { useElementSize } from "../layout";
 import { PALETTES, UI, useThemeStore } from "../store";
+import { saveCsvFile } from "./csvExport";
 import {
   CURSOR_COLORS,
+  buildPlotCsv,
   computeCursorReadout,
   computeTraceMeasurements,
   computeZoomBounds,
@@ -35,6 +37,8 @@ export function PlotToolbar({
   onModeChange,
   onResetZoom,
   onToggleCursors,
+  onExportCsv,
+  exportCsvDisabled = false,
   resetTitle = "Revenir à la vue complète",
   extraControls,
   exportControls,
@@ -44,6 +48,8 @@ export function PlotToolbar({
   onModeChange: (mode: InteractionMode) => void;
   onResetZoom: () => void;
   onToggleCursors: () => void;
+  onExportCsv?: () => void;
+  exportCsvDisabled?: boolean;
   resetTitle?: string;
   extraControls?: ReactNode;
   exportControls?: ReactNode;
@@ -97,6 +103,25 @@ export function PlotToolbar({
       <button type="button" style={PLOT_BTN} onClick={onResetZoom} title={resetTitle}>
         Réinitialiser le zoom
       </button>
+      {onExportCsv && (
+        <button
+          type="button"
+          style={{
+            ...PLOT_BTN,
+            opacity: exportCsvDisabled ? 0.5 : 1,
+            cursor: exportCsvDisabled ? "not-allowed" : "pointer",
+          }}
+          disabled={exportCsvDisabled}
+          onClick={onExportCsv}
+          title={
+            exportCsvDisabled
+              ? "Affiche au moins une courbe pour exporter en CSV"
+              : "Exporter les courbes affichées au format CSV"
+          }
+        >
+          Exporter CSV
+        </button>
+      )}
       {extraControls}
       <button
         type="button"
@@ -785,6 +810,10 @@ export function TranChart({
           showCursors={showCursors}
           onModeChange={setLocalMode}
           onResetZoom={resetZoom}
+          exportCsvDisabled={!plotData.series.some((s) => visibleNames.has(s.name))}
+          onExportCsv={() =>
+            void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
+          }
           onToggleCursors={() =>
             setLocalShowCursors((prev) => {
               if (prev) setLocalMode("zoom");

@@ -631,3 +631,81 @@ export function computeTraceMeasurements(
       };
     });
 }
+
+function csvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+function formatCsvNumber(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+}
+
+/**
+ * Build RFC 4180 CSV content for `.tran` or `.dc` plot data, including only `visibleNames`.
+ * Returns `null` when no visible series or sample exists.
+ */
+export function buildPlotCsv(
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+): string | null {
+  const visible = plotData.series.filter((s) => visibleNames.has(s.name));
+  if (visible.length === 0 || plotData.xValues.length === 0) return null;
+
+  const header = [
+    csvCell(plotData.xLabel),
+    ...visible.map((s) => csvCell(`${s.name} (${s.unit})`)),
+  ].join(",");
+
+  const rows = plotData.xValues.map((x, idx) =>
+    [
+      formatCsvNumber(x),
+      ...visible.map((s) => formatCsvNumber(plotData.data[s.seriesIndex]?.[idx])),
+    ].join(","),
+  );
+  return [header, ...rows].join("\n");
+}
+
+/**
+ * Build RFC 4180 CSV content for `.ac` Bode plots (frequency + Gain and Phase columns per visible
+ * trace). Returns `null` when no visible series or frequency sample exists.
+ */
+export function buildBodeCsv(bode: BodePlotData, visibleNames: ReadonlySet<string>): string | null {
+  const phaseByName = new Map(bode.phase.series.map((s) => [s.name, s]));
+  const pairs = bode.gain.series
+    .filter((g) => visibleNames.has(g.name))
+    .map((g) => ({ gain: g, phase: phaseByName.get(g.name) }));
+  if (pairs.length === 0 || bode.gain.xValues.length === 0) return null;
+
+  const headerCells = [csvCell(bode.gain.xLabel)];
+  for (const { gain, phase } of pairs) {
+    headerCells.push(csvCell(`${gain.name} Gain (${gain.unit})`));
+    if (phase) headerCells.push(csvCell(`${phase.name} Phase (${phase.unit})`));
+  }
+
+  const rows = bode.gain.xValues.map((freq, rowIdx) => {
+    const cells = [formatCsvNumber(freq)];
+    for (const { gain, phase } of pairs) {
+      cells.push(formatCsvNumber(bode.gain.data[gain.seriesIndex]?.[rowIdx]));
+      if (phase) cells.push(formatCsvNumber(bode.phase.data[phase.seriesIndex]?.[rowIdx]));
+    }
+    return cells.join(",");
+  });
+
+  return [headerCells.join(","), ...rows].join("\n");
+}
+
+/**
+ * Build RFC 4180 CSV content for an operating point (`.op`) result table.
+ */
+export function buildOpCsv(result: SimulationResult): string | null {
+  const traces = result.traces ?? [];
+  if (traces.length === 0) return null;
+  const header = "Grandeur,Valeur,Unité";
+  const rows = traces.map((t) =>
+    [csvCell(t.name), formatCsvNumber(t.values[0]), csvCell(t.unit)].join(","),
+  );
+  return [header, ...rows].join("\n");
+}
