@@ -79,13 +79,14 @@ afficher cette liste à tout moment.
 
 ## Sonde
 
-| Geste                         | Action                            |
-| ----------------------------- | --------------------------------- |
-| <kbd>P</kbd>                  | Sonder (après une simulation)     |
-| Clic sur un fil (sonde)       | Tracer la tension de son nœud     |
-| Clic sur un composant (sonde) | Tracer le courant qui le traverse |
-| Nouveau clic (sonde)          | Retirer la sonde                  |
-| <kbd>Échap</kbd> (sonde)      | Arrêter de sonder                 |
+| Geste                                          | Action                                            |
+| ---------------------------------------------- | ------------------------------------------------- |
+| <kbd>P</kbd>                                   | Sonder (après une simulation)                     |
+| Clic sur un fil (sonde)                        | Tracer la tension de son nœud                     |
+| Clic sur un composant (sonde)                  | Tracer le courant qui le traverse                 |
+| Nouveau clic (sonde)                           | Retirer la sonde                                  |
+| <kbd>Ctrl</kbd> + clic sur deux points (sonde) | Tracer leur différence (point `+` puis point `−`) |
+| <kbd>Échap</kbd> (sonde)                       | Arrêter de sonder                                 |
 
 ## Vue
 

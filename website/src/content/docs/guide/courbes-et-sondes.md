@@ -23,6 +23,20 @@ appuie sur <kbd>P</kbd> (ou le bouton **Sonder** de la barre d'outils), puis cli
 
 Un nouveau clic sur le même nœud ou le même composant retire la sonde.
 
+Chaque sonde est marquée sur le schéma avec le nom de sa courbe : un point sur le fil cliqué pour
+une tension, un anneau sur la première broche du composant pour un courant (le sens où il est
+compté positif).
+
+### La différence de deux sondes
+
+Pour la tension aux bornes d'un dipôle (ou la différence de deux courants), garde <kbd>Ctrl</kbd>
+enfoncé et clique sur les deux points l'un après l'autre : le premier clic donne le point `+`, le
+second le point `−`, et Psice trace `v(a) - v(b)`. Les deux points portent le même nom sur le
+schéma, précédé de `+` et `−`. On ne soustrait que deux grandeurs du même genre (deux tensions
+ou deux courants), et seulement en transitoire (`.tran`) et en balayage DC (`.dc`) : en `.ac`,
+la barre d'état explique pourquoi. Un clic simple sur l'un des deux points retire la différence,
+et un clic simple avant le second point abandonne le premier.
+
 Dès qu'au moins une sonde est posée sur le schéma, le panneau **Résultats** n'affiche sur le
 graphique que les courbes sondées (pour `.tran`, `.ac` et `.dc`) et met en avant les grandeurs
 sondées dans le tableau du `.op`. La légende reste utilisable à tout moment pour afficher ou

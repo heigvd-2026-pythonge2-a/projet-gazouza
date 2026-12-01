@@ -25,6 +25,7 @@ import {
   voltageArrows,
   resolveCaptionDrop,
   pinPosition,
+  probeMarks,
   rectFrom,
   samePoint,
   simulatedDoc,
@@ -59,6 +60,7 @@ import { useFileDrop } from "./fileDrop";
 import { useKeyboardShortcuts } from "./keyboard";
 import { CurrentLayer } from "./CurrentLayer";
 import { LedGlow } from "./LedGlow";
+import { ProbeMarks } from "./ProbeMarks";
 import { focusInspector } from "./inspectorFocus";
 import { ComponentHighlight, NodeHighlight } from "./NodeHighlight";
 import { DRAG_TYPE } from "./Palette";
@@ -241,6 +243,7 @@ export function SchematicCanvas() {
   const toggleSelected = useEditorStore((s) => s.toggleSelected);
   const toggleSwitch = useEditorStore((s) => s.toggleSwitch);
   const probeAt = useEditorStore((s) => s.probeAt);
+  const probes = useEditorStore((s) => s.probes);
   const pressButton = useEditorStore((s) => s.pressButton);
   const pressedButton = useEditorStore((s) => s.pressedButton);
   const moveSelection = useEditorStore((s) => s.moveSelection);
@@ -324,6 +327,12 @@ export function SchematicCanvas() {
     : partTarget && wirePart
       ? moveWirePart(storeDoc, wirePart, partTarget.target, partTarget.grab)
       : storeDoc;
+  // The probes on the schematic (#167), following what is dragged.
+  const probePlus = tool.kind === "probe" ? (tool.plus ?? null) : null;
+  const shownProbeMarks = useMemo(
+    () => probeMarks(doc, probes, probePlus),
+    [doc, probes, probePlus],
+  );
   // While dragging, the free pins are those left once dropped: a pin landing on a wire is cut in
   // as the drop would do, and what touches is connected (see `unconnectedPins`).
   const freePins = useMemo(() => {
@@ -974,7 +983,7 @@ export function SchematicCanvas() {
                 tool.kind === "select"
                   ? selectItem
                   : tool.kind === "probe"
-                    ? (id) => probeAt({ wire: id })
+                    ? (id, e) => probeAt({ wire: id }, e.evt.ctrlKey || e.evt.metaKey)
                     : undefined
               }
               onWirePress={tool.kind === "select" ? startWirePartPress : undefined}
@@ -1002,7 +1011,7 @@ export function SchematicCanvas() {
                 draggable={tool.kind === "select"}
                 onSelect={(e) =>
                   tool.kind === "probe"
-                    ? probeAt({ component: c.id })
+                    ? probeAt({ component: c.id }, e.evt.ctrlKey || e.evt.metaKey)
                     : tool.kind === "select" && isSwitch(c.type) && !e.evt.shiftKey
                       ? pressSwitch(c)
                       : selectItem(c.id, e)
@@ -1044,6 +1053,7 @@ export function SchematicCanvas() {
                 }
               />
             ))}
+            {!exporting && <ProbeMarks marks={shownProbeMarks} />}
             {doc.texts.map((t) => (
               <FreeText
                 key={t.id}
