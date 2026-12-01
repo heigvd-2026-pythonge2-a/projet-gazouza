@@ -7,31 +7,50 @@ editor (`app.models.LibraryComponent`: pins, parameters) plus the SPICE template
 every file when it is loaded, so a broken library never starts. Adding a component needs no
 code. Loading happens once; the netlist functions then receive the library as an argument and
 stay pure.
+
+Model files (#416) add choices to the 'model' list of an existing type (a real op-amp, a
+transistor...), usually written by Claude from a datasheet: the bundled ones in
+`library/models/`, and the user's in `%APPDATA%\\Psice\\models\\`, read at start-up without
+rebuilding the application, like the `lib` folder of LTspice.
 """
 
 import json
+import logging
+import os
 import re
 from functools import cache
 from pathlib import Path
 
-from pydantic import Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from app.models.library import LibraryComponent, ParamDef, ParamOption, PinDef
 
 __all__ = [
     "LIBRARY_DIR",
+    "MODELS_DIR_ENV",
     "PLACEHOLDER",
     "SPICE_NUMBER",
     "check_model",
     "ComponentType",
+    "ModelEntry",
+    "ModelFile",
     "ParamDef",
     "ParamOption",
     "PinDef",
+    "add_models",
     "get_library",
     "load_library",
+    "load_model_files",
+    "user_models_dir",
 ]
 
+logger = logging.getLogger(__name__)
+
 LIBRARY_DIR = Path(__file__).parent / "library"
+# Sub-folder of a library directory with its bundled model files.
+MODELS_SUBDIR = "models"
+# Overrides the user's model folder; set to "" to read none (tests, fixture export).
+MODELS_DIR_ENV = "PSICE_MODELS_DIR"
 
 # Matches the placeholders of a template: "{name} {pin:1} {resistance}" -> name, pin:1, resistance
 PLACEHOLDER = re.compile(r"\{([^{}]+)\}")
@@ -207,7 +226,11 @@ class ComponentType(LibraryComponent):
 
 
 def load_library(directory: Path = LIBRARY_DIR) -> dict[str, ComponentType]:
-    """Read and validate every `*.json` file of the library, keyed by type."""
+    """Read and validate every `*.json` file of the library, keyed by type.
+
+    The model files of its `models/` sub-folder, if any, are part of it: one broken file stops
+    the loading, like a broken component file.
+    """
     library: dict[str, ComponentType] = {}
     models: dict[str, tuple[str, str]] = {}  # model name (lower case) -> (file, text)
     for path in sorted(directory.glob("*.json")):
@@ -221,10 +244,180 @@ def load_library(directory: Path = LIBRARY_DIR) -> dict[str, ComponentType]:
             if other[1] != text.strip():
                 raise ValueError(f"{path.name}: model {name!r} is also defined in {other[0]}")
         library[component_type.type] = component_type
+    load_model_files(library, directory / MODELS_SUBDIR, strict=True)
     return library
+
+
+def user_models_dir() -> Path | None:
+    """The user's model folder: `%APPDATA%\\Psice\\models`, or `PSICE_MODELS_DIR` if set.
+
+    None when there is none (`PSICE_MODELS_DIR` empty, or no `APPDATA` outside Windows).
+    """
+    override = os.environ.get(MODELS_DIR_ENV)
+    if override is not None:
+        return Path(override) if override.strip() else None
+    app_data = os.environ.get("APPDATA", "").strip()
+    return Path(app_data) / "Psice" / "models" if app_data else None
 
 
 @cache
 def get_library() -> dict[str, ComponentType]:
-    """The bundled library, read once and then reused."""
-    return load_library()
+    """The library, read once and then reused: the bundled one plus the user's model files.
+
+    A broken user file is left out and logged: it must not stop the application.
+    """
+    library = load_library()
+    user_dir = user_models_dir()
+    if user_dir is not None:
+        for problem in load_model_files(library, user_dir, strict=False):
+            logger.warning("Model file ignored: %s", problem)
+    return library
+
+
+# ---------------------------------------------------------------------------------------------
+# Model files (#416)
+# ---------------------------------------------------------------------------------------------
+
+# What the engine accepts inside a netlist (app/engines/runner.py, owned by Antoine): checked
+# here too so that a model file is refused when it is loaded, with a clear reason, and not at
+# the first simulation. Keep both lists in step.
+ENGINE_ELEMENTS = frozenset("rclvidqmjefghswx")
+ENGINE_MODEL_TYPES = frozenset(
+    {"r", "c", "l", "d", "npn", "pnp", "nmos", "pmos", "njf", "pjf", "sw", "csw"}
+)
+MODEL_TYPE = re.compile(r"[a-z0-9_]+")
+# Largest model file read: a manufacturer's op-amp macro-model is a few kB.
+MAX_MODEL_FILE_BYTES = 256 * 1024
+
+
+class ModelEntry(BaseModel):
+    """One model of a model file: a new choice in the 'model' list of its type."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: str = Field(description="Model name, stored in `params` (e.g. 'NJM4565').")
+    label: str = Field(min_length=1, max_length=80, description="Shown in the list, in French.")
+    text: str = Field(description="The '.model' line or '.subckt' ... '.ends' block.")
+    source: str = Field(default="", description="Where the model comes from (link, page).")
+
+
+class ModelFile(BaseModel):
+    """A model file: models added to one component type of the library."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: str = Field(description="Component type the models are added to (e.g. 'npn').")
+    models: list[ModelEntry] = Field(min_length=1)
+
+
+def model_shape(text: str) -> tuple[str, str | int]:
+    """What a model text can replace: ('model', its SPICE type) or ('subckt', its pin count).
+
+    A diode model replaces a diode model, a 5-pin subcircuit a 5-pin subcircuit.
+    """
+    first = text.strip().split("\n")[0].split()
+    if first[0].lower() == ".model":
+        rest = " ".join(first[2:]).lower().lstrip("(")
+        match = MODEL_TYPE.match(rest)
+        return ("model", match.group(0) if match else "")
+    pins = 0
+    for token in first[2:]:
+        if "=" in token or token.lower() == "params:":
+            break
+        pins += 1
+    return ("subckt", pins)
+
+
+def check_engine_rules(where: str, text: str) -> None:
+    """Refuse what the engine would refuse: other elements (B, A...) or model types."""
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if not line or line[0] in "*+.":
+            if line.lower().startswith(".model"):
+                kind = model_shape(line)[1]
+                if kind not in ENGINE_MODEL_TYPES:
+                    raise ValueError(f"{where}: model type {kind!r} is not allowed")
+            continue
+        if line[0].lower() not in ENGINE_ELEMENTS:
+            raise ValueError(f"{where}: element {line.split()[0]!r} is not allowed")
+
+
+def add_models(
+    library: dict[str, ComponentType], model_file: ModelFile, where: str
+) -> dict[str, ComponentType]:
+    """A copy of `library` where the models of `model_file` are choices of their type.
+
+    Raises ValueError, with `where` (the file name) in the message, if one model is refused:
+    then nothing of the file is added.
+    """
+    target = library.get(model_file.type)
+    if target is None:
+        raise ValueError(f"{where}: unknown component type {model_file.type!r}")
+    choice = next((p for p in target.params if p.name == "model" and p.kind == "choice"), None)
+    if choice is None:
+        raise ValueError(f"{where}: type {model_file.type!r} has no 'model' list")
+    expected = model_shape(target.models[choice.default])
+
+    taken = {name.lower() for component in library.values() for name in component.models}
+    data = target.model_dump()
+    model_param = next(p for p in data["params"] if p["name"] == "model")
+    for entry in model_file.models:
+        name = f"{where}: model {entry.value!r}"
+        if entry.value.lower() in taken:
+            raise ValueError(f"{name}: this name is already used, choose another one")
+        try:
+            check_model(model_file.type, entry.value, entry.text)
+        except ValueError as error:
+            raise ValueError(f"{where}: {error}") from error
+        check_engine_rules(name, entry.text)
+        shape = model_shape(entry.text)
+        if shape != expected:
+            raise ValueError(f"{name}: {describe(shape)} cannot replace {describe(expected)}")
+        taken.add(entry.value.lower())
+        model_param["options"].append({"value": entry.value, "label": entry.label})
+        data["models"][entry.value] = entry.text.strip()
+    try:
+        extended = ComponentType.model_validate(data)
+    except ValidationError as error:
+        raise ValueError(f"{where}: {error}") from error
+    return {**library, model_file.type: extended}
+
+
+def describe(shape: tuple[str, str | int]) -> str:
+    kind, detail = shape
+    return f"a '.model' of type {detail}" if kind == "model" else f"a .subckt with {detail} pins"
+
+
+def read_model_file(path: Path) -> ModelFile:
+    """Read one model file. Raises ValueError (the file name in the message) if it is broken."""
+    try:
+        if path.stat().st_size > MAX_MODEL_FILE_BYTES:
+            raise ValueError(f"larger than {MAX_MODEL_FILE_BYTES // 1024} kB")
+        return ModelFile.model_validate(json.loads(path.read_text("utf-8")))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as error:
+        raise ValueError(f"{path.name}: {error}") from error
+    except ValueError as error:
+        raise ValueError(f"{path.name}: {error}") from error
+
+
+def load_model_files(
+    library: dict[str, ComponentType], directory: Path, *, strict: bool
+) -> list[str]:
+    """Add the models of every `*.json` file of `directory` to `library` (in place).
+
+    Strict (bundled files): the first broken file raises ValueError. Not strict (the user's
+    files): a broken file is left out entirely and its problem returned; the others are added.
+    """
+    problems: list[str] = []
+    if not directory.is_dir():
+        return problems
+    for path in sorted(directory.glob("*.json")):
+        try:
+            updated = add_models(library, read_model_file(path), path.name)
+        except ValueError as error:
+            if strict:
+                raise
+            problems.append(str(error))
+            continue
+        library.update(updated)
+    return problems

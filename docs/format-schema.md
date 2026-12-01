@@ -291,6 +291,46 @@ Un fichier JSON par type, par exemple `library/resistor.json`. Elle est servie �
 La réponse de `GET /api/library` ne contient que `type`, `label`, `prefix`, `pins` et `params`
 (`LibraryComponent`) : `spice`, `waveforms` et `models` restent dans le backend.
 
+### Fichiers de modèles (#416)
+
+Un **fichier de modèles** ajoute des choix à la liste `model` d'un type qui en a déjà une
+(`diode`, `zener`, `led`, `opamp`, `opamp_real`, `npn`, `pnp`, `nmos`), sans nouveau type ni
+nouveau symbole. Il est en général écrit par Claude à partir d'une fiche technique (skill
+`.claude/skills/ajouter-modele/`).
+
+```json
+{
+  "type": "opamp_real",
+  "models": [
+    {
+      "value": "NJM4565",
+      "label": "NJM4565 (JRC)",
+      "text": ".subckt NJM4565 inp inn out vp vn\n...\n.ends NJM4565",
+      "source": "https://… (modèle du fabricant)"
+    }
+  ]
+}
+```
+
+- Deux dossiers sont lus au démarrage (`app.netlist.library.get_library`) :
+  - `backend/app/netlist/library/models/` : livrés avec l'application. Un fichier invalide
+    empêche le démarrage, comme un fichier de la bibliothèque ;
+  - `%APPDATA%\Psice\models\` (ou `PSICE_MODELS_DIR`, vide = aucun) : ceux de l'utilisateur, sans
+    rebuild. Un fichier invalide est **ignoré en entier** et noté dans le journal ; les autres
+    sont ajoutés.
+- Chaque modèle passe les règles de `models` ci-dessus (`check_model`), plus celles du moteur
+  (éléments et types de `.model` de la liste blanche de `app/engines/runner.py`). Son nom
+  (`value`, qui commence par une lettre) ne doit être pris par aucun modèle de la bibliothèque.
+- Il doit avoir **la même forme** que le modèle par défaut du type : même type SPICE pour un
+  `.model` (`NPN`, `D`, `NMOS`…), même nombre de broches pour un `.subckt` (5 pour l'ampli-op
+  réel, dans l'ordre `+ - out V+ V-`).
+- `label` : 80 caractères au plus. `source` : facultatif, d'où vient le modèle.
+- Le contrat ne change pas : le nouveau choix apparaît dans `options` de `GET /api/library`, et
+  l'éditeur l'affiche comme les autres. Un schéma qui utilise un modèle absent reçoit
+  `BAD_VALUE`.
+- Vérifier un fichier : `uv run python scripts/check_models.py <fichier>` (dans `backend/`).
+- `scripts/export_library.py` et les tests ignorent le dossier de l'utilisateur.
+
 ### Noms des broches
 
 | Composants | Broches |
