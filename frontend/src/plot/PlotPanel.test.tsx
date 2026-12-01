@@ -18,13 +18,18 @@ interface MockOpts {
     values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
   }>;
   series?: unknown[];
-  hooks?: { setScale?: Array<(u: unknown, key: string) => void> };
+  hooks?: {
+    setScale?: Array<(u: unknown, key: string) => void>;
+    draw?: Array<(u: unknown) => void>;
+  };
 }
 
 const mockInstances: Array<{
   opts: MockOpts;
   data: unknown;
   over: HTMLDivElement;
+  ctx: Record<string, unknown>;
+  bbox: { left: number; top: number; width: number; height: number };
   axes: Array<{ show?: boolean }>;
   scales: Record<string, { min: number; max: number }>;
   setScale: ReturnType<typeof vi.fn>;
@@ -39,6 +44,8 @@ vi.mock("uplot", () => {
     opts: MockOpts;
     data: number[][];
     over: HTMLDivElement;
+    ctx: Record<string, unknown> = {};
+    bbox = { left: 0, top: 0, width: 400, height: 240 };
     axes: Array<{ show?: boolean }>;
     scales: Record<string, { min: number; max: number }>;
     setScale = vi.fn((key: string, limits: { min: number; max: number }) => {
@@ -561,6 +568,83 @@ describe("PlotPanel", () => {
     expect(within(vOutRowSub).getByText(/4[.,]876 V/)).toBeInTheDocument();
     expect(within(vOutRowSub).getByText(/2[.,]128 V/)).toBeInTheDocument();
     expect(within(vOutRowSub).getByText(/4[.,]266 V/)).toBeInTheDocument();
+  });
+
+  it("sets left textAlign before drawing C1 and C2 cursor badges inside their rectangles (#421)", async () => {
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+
+    const fillRectCalls: Array<{ x: number; y: number; w: number; h: number; fillStyle: unknown }> =
+      [];
+    const fillTextCalls: Array<{
+      text: string;
+      x: number;
+      y: number;
+      textAlign: string;
+      textBaseline: string;
+    }> = [];
+    const savedStates: Array<{ textAlign: string; textBaseline: string }> = [];
+
+    // Simulate uPlot leaving textAlign="right" after drawing left y-axis labels.
+    const ctx = {
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      fillStyle: "",
+      textAlign: "right",
+      textBaseline: "top",
+      save() {
+        savedStates.push({ textAlign: this.textAlign, textBaseline: this.textBaseline });
+      },
+      restore() {
+        const prev = savedStates.pop();
+        if (prev) {
+          this.textAlign = prev.textAlign;
+          this.textBaseline = prev.textBaseline;
+        }
+      },
+      setLineDash: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      measureText: (text: string) => ({ width: text.length * 6 }),
+      fillRect(x: number, y: number, w: number, h: number) {
+        fillRectCalls.push({ x, y, w, h, fillStyle: this.fillStyle });
+      },
+      fillText(text: string, x: number, y: number) {
+        fillTextCalls.push({
+          text,
+          x,
+          y,
+          textAlign: this.textAlign,
+          textBaseline: this.textBaseline,
+        });
+      },
+      arc: vi.fn(),
+      fill: vi.fn(),
+    };
+
+    chart.ctx = ctx;
+    for (const hook of chart.opts.hooks?.draw ?? []) {
+      hook(chart);
+    }
+
+    expect(fillTextCalls).toHaveLength(2);
+    expect(fillRectCalls).toHaveLength(2);
+    for (const [idx, label] of ["C1", "C2"].entries()) {
+      const textCall = fillTextCalls[idx]!;
+      const rectCall = fillRectCalls[idx]!;
+      expect(textCall.text).toBe(label);
+      expect(textCall.textAlign).toBe("left");
+      expect(textCall.textBaseline).toBe("middle");
+      expect(textCall.x).toBeGreaterThanOrEqual(rectCall.x);
+      expect(textCall.x + label.length * 6).toBeLessThanOrEqual(rectCall.x + rectCall.w);
+    }
+    expect(ctx.textAlign).toBe("right");
   });
 
   it("exports visible curves to CSV and disables export when no trace is visible (#113)", async () => {
