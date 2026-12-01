@@ -19,7 +19,7 @@ Si c'est nécessaire, arrête-toi et signale-le à l'humain (il en parlera au pr
 |---|---|
 | `frontend/src/editor/`, `frontend/src/store/` | Noé Guenin |
 | `frontend/src/plot/` | Noémi Voélin |
-| `backend/app/models/`, `netlist/`, `importers/`, `api/` | Damien Bignens |
+| `backend/app/models/`, `netlist/`, `importers/`, `api/`, `mcp/` | Damien Bignens |
 | `backend/app/engines/`, `backend/vendor/ngspice/`, `launcher.py`, `build.ps1` | Antoine Bezençon |
 | `shared/fixtures/` | Tous (chaque fichier a un producteur, voir `shared/fixtures/README.md`) |
 | `website/` | Noé Guenin |
@@ -166,6 +166,7 @@ uv run uvicorn app.main:app --reload          # lancer l'API (port 8000)
 uv run pytest                                 # tests
 uv run ruff check --fix . ; uv run ruff format .   # lint + formatage
 uv run python scripts/export_openapi.py       # régénérer shared/openapi.json
+uv run python -m app.mcp                      # serveur MCP pour les assistants IA (stdio)
 
 # Frontend (dans frontend/)
 pnpm install
