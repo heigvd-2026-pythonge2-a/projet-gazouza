@@ -497,12 +497,20 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   moveSelection: (delta, { merge = false, detach = false } = {}) =>
     set((s) => {
       const ids = new Set(s.selection);
-      let doc = freeMove(s.doc, ids, delta, { detach });
+      const key = `move:${s.selection.join(",")}`;
+      // Arrow keys held down: the document before the first step, so that a pin only passed over
+      // on the way is not kept connected and pulled into a long wire (#462).
+      const since = merge
+        ? s.history.lastKey === key
+          ? (s.history.past[s.history.past.length - 1] ?? s.doc)
+          : s.doc
+        : undefined;
+      let doc = freeMove(s.doc, ids, delta, { detach, since });
       // Arrow keys step through the wires: connecting each one passed over would be a trap.
       if (doc !== s.doc && !merge) {
         doc = connectPinsOnWires(connectPinsOnWires(doc, { comps: ids }), { wires: ids });
       }
-      return change(s, doc, merge ? `move:${s.selection.join(",")}` : null);
+      return change(s, doc, merge ? key : null);
     }),
 
   // Typing in a field changes the document on every key: one undo step per field edited.
