@@ -261,7 +261,7 @@ interface EditorState {
    * sections of wires (segments) whose two ends do; "touching" (Shift) adds what touches it and
    * removes what touches it and was already selected (#93).
    */
-  selectInRect: (r: GridRect, mode: "inside" | "touching") => void;
+  selectInRect: (r: GridRect, mode: "inside" | "touching", toggle?: boolean) => void;
   /** Selects one bend or segment of a wire (clears the other selection). */
   selectWirePart: (part: WirePart | null) => void;
   /**
@@ -713,19 +713,20 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   markSaved: (doc) => set({ savedDoc: doc }),
 
-  selectInRect: (r, mode) =>
+  selectInRect: (r, mode, toggle = false) =>
     set((s) => {
-      if (mode === "inside") {
+      const picked = mode === "inside" ? itemsInRect(s.doc, r) : itemsTouchingRect(s.doc, r);
+      if (!toggle) {
         return {
-          selection: itemsInRect(s.doc, r),
-          segments: segmentsInRect(s.doc, r),
+          selection: picked,
+          // Sections of wires only go with a rectangle that holds them (#121).
+          segments: mode === "inside" ? segmentsInRect(s.doc, r) : [],
           wirePart: null,
           history: seal(s.history),
         };
       }
-      const touched = itemsTouchingRect(s.doc, r);
-      const kept = s.selection.filter((id) => !touched.includes(id));
-      const added = touched.filter((id) => !s.selection.includes(id));
+      const kept = s.selection.filter((id) => !picked.includes(id));
+      const added = picked.filter((id) => !s.selection.includes(id));
       return { selection: [...kept, ...added], wirePart: null, history: seal(s.history) };
     }),
 

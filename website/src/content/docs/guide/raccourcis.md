@@ -21,8 +21,9 @@ afficher cette liste à tout moment.
 | ------------------------------------- | -------------------------------------------------------------------------- |
 | Clic                                  | Sélectionner                                                               |
 | <kbd>Maj</kbd> + clic                 | Ajouter ou retirer de la sélection                                         |
-| Glisser dans le vide                  | Sélectionner ce qui est entièrement dans la zone (tronçons de fil compris) |
-| <kbd>Maj</kbd> + glisser dans le vide | Ajouter ce qui touche la zone, retirer ce qui était déjà sélectionné       |
+| Glisser de haut en bas dans le vide   | Sélectionner ce qui est entièrement dans la zone (tronçons de fil compris) |
+| Glisser de bas en haut dans le vide   | Sélectionner tout ce qui touche la zone (rectangle vert en pointillés)     |
+| <kbd>Maj</kbd> + glisser dans le vide | Ajouter ce que la zone prend, retirer ce qui était déjà sélectionné        |
 | <kbd>Ctrl+A</kbd>                     | Tout sélectionner                                                          |
 | <kbd>Échap</kbd>                      | Vider la sélection                                                         |
 

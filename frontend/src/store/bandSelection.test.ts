@@ -143,7 +143,7 @@ describe("what touches the rectangle (#93)", () => {
     const [a, b] = doc.components;
     store().openDocument(doc);
     store().select([a!.id]);
-    store().selectInRect(rectFrom(p(-1, 0), p(5, 0)), "touching");
+    store().selectInRect(rectFrom(p(-1, 0), p(5, 0)), "touching", true);
     expect(store().selection).toEqual([b!.id]);
   });
 });
