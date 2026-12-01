@@ -2077,7 +2077,7 @@ def test_run_simulation_allows_over_200k_points_by_default(
         (Path(kwargs["cwd"]) / "output.raw").write_text(tran_raw_over_200k, encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(runner_module.subprocess, "run", _write_raw)
+    _patch_popen_from_run(monkeypatch, _write_raw)
 
     res_default = run_simulation(
         tran_netlist,

@@ -1,6 +1,7 @@
 """Pure SPICE3 ASCII rawfile parser and SimulationResult trace mapper."""
 
 import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -26,6 +27,7 @@ class RawParseError(ValueError):
 
 
 MAX_RESULT_POINTS: int = 200_000
+_LINE_RE = re.compile(r"[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]+")
 
 
 def _validate_max_points(max_points: int | None) -> None:
@@ -143,10 +145,10 @@ def _append_variable_line(variables: list[RawVariable], stripped_line: str) -> N
 
 
 def _parse_header_and_variables(
-    lines: list[str],
+    raw_text: str,
     max_points: int | None = None,
 ) -> tuple[dict[str, str], tuple[str, ...], int, int, tuple[RawVariable, ...], int]:
-    """Parse header metadata and variable declarations, returning the index of Value lines."""
+    """Parse header metadata and variable declarations, returning the offset of Value lines."""
     metadata: dict[str, str] = {"title": "", "date": "", "plotname": ""}
     flags: tuple[str, ...] = ()
     num_vars: int | None = None
@@ -154,7 +156,8 @@ def _parse_header_and_variables(
     variables: list[RawVariable] = []
     in_variables = False
 
-    for line_idx, raw_line in enumerate(lines):
+    for line_match in _LINE_RE.finditer(raw_text):
+        raw_line = line_match.group(0)
         stripped = raw_line.strip()
         if not stripped:
             continue
@@ -179,7 +182,7 @@ def _parse_header_and_variables(
                     f"Expected {num_vars} variables in 'Variables:', found {len(variables)}.",
                     user_message="Le nombre de variables ngspice ne correspond pas à l'en-tête.",
                 )
-            return metadata, flags, num_vars, num_points, tuple(variables), line_idx + 1
+            return metadata, flags, num_vars, num_points, tuple(variables), line_match.end()
 
         if in_variables:
             _append_variable_line(variables, stripped)
@@ -255,9 +258,8 @@ def parse_raw_ascii(raw_text: str, max_points: int | None = None) -> RawPlot:
             user_message="La simulation ngspice n'a produit aucune donnée.",
         )
 
-    lines = raw_text.splitlines()
     metadata, flags, num_vars, num_points, variables, values_start = _parse_header_and_variables(
-        lines,
+        raw_text,
         max_points=max_points,
     )
 
@@ -268,48 +270,49 @@ def parse_raw_ascii(raw_text: str, max_points: int | None = None) -> RawPlot:
         )
 
     expected_tokens = num_points * (1 + num_vars)
-    # Each whitespace-separated token needs >= 1 char plus >= 1 separator on a line,
-    # so a line of length L holds at most (L + 1) // 2 tokens. Reject impossible
-    # crafted No. Points headers before splitting/allocating token lists.
-    max_possible_tokens = sum((len(line) + 1) // 2 for line in lines[values_start:])
-    if expected_tokens > max_possible_tokens:
-        raise RawParseError(
-            f"Rawfile declares {num_points} points ({expected_tokens} expected tokens in "
-            f"'Values:'), exceeding upper bound {max_possible_tokens} from remaining text.",
-            user_message="Les données numériques produites par ngspice sont incomplètes.",
-        )
-
-    tokens: list[str] = []
-    for line in lines[values_start:]:
-        tokens.extend(line.split())
-
-    if len(tokens) != expected_tokens:
-        raise RawParseError(
-            f"Expected {expected_tokens} tokens in 'Values:' for {num_points} points and "
-            f"{num_vars} variables, got {len(tokens)}.",
-            user_message="Les données numériques produites par ngspice sont incomplètes.",
-        )
-
     is_complex = "complex" in flags
     series: list[list[float]] = [[] for _ in range(num_vars)]
     imag_series: list[list[float]] = [[] for _ in range(num_vars)] if is_complex else []
-    stride = 1 + num_vars
-    for point_idx in range(num_points):
-        base = point_idx * stride
-        point_token = tokens[base]
-        if not _is_ascii_uint(point_token) or int(point_token) != point_idx:
-            raise RawParseError(
-                f"Expected point index {point_idx} in 'Values:', got {point_token!r}.",
-                user_message="Les points de mesure ngspice sont corrompus ou désordonnés.",
-            )
-        for var_idx in range(num_vars):
-            val_token = tokens[base + 1 + var_idx]
-            if is_complex:
-                real_val, imag_val = _parse_complex_token(val_token)
-                series[var_idx].append(real_val)
-                imag_series[var_idx].append(imag_val)
+
+    point_idx = 0
+    slot = 0
+    token_count = 0
+    for line_match in _LINE_RE.finditer(raw_text, values_start):
+        for token in line_match.group(0).split():
+            token_count += 1
+            if point_idx >= num_points:
+                raise RawParseError(
+                    f"Expected {expected_tokens} tokens in 'Values:' for {num_points} points and "
+                    f"{num_vars} variables, got at least {token_count}.",
+                    user_message="Les données numériques produites par ngspice sont incomplètes.",
+                )
+            if slot == 0:
+                if not _is_ascii_uint(token) or int(token) != point_idx:
+                    raise RawParseError(
+                        f"Expected point index {point_idx} in 'Values:', got {token!r}.",
+                        user_message="Les points de mesure ngspice sont corrompus ou désordonnés.",
+                    )
+                slot = 1
             else:
-                series[var_idx].append(_parse_float(val_token))
+                var_idx = slot - 1
+                if is_complex:
+                    real_val, imag_val = _parse_complex_token(token)
+                    series[var_idx].append(real_val)
+                    imag_series[var_idx].append(imag_val)
+                else:
+                    series[var_idx].append(_parse_float(token))
+                if slot == num_vars:
+                    point_idx += 1
+                    slot = 0
+                else:
+                    slot += 1
+
+    if token_count != expected_tokens:
+        raise RawParseError(
+            f"Expected {expected_tokens} tokens in 'Values:' for {num_points} points and "
+            f"{num_vars} variables, got {token_count}.",
+            user_message="Les données numériques produites par ngspice sont incomplètes.",
+        )
 
     columns: dict[str, list[float]] = {}
     imag_columns: dict[str, list[float]] = {}

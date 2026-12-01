@@ -675,6 +675,22 @@ def test_parse_raw_ascii_rejects_crafted_huge_points_without_max_points() -> Non
         parse_raw_ascii(crafted_with_values)
     assert "incomplètes" in exc_info.value.user_message
 
+    extra_tokens_raw = (
+        "Title: * extra_tokens\n"
+        "Plotname: Operating Point\n"
+        "Flags: real\n"
+        "No. Variables: 1\n"
+        "No. Points: 1\n"
+        "Variables:\n"
+        "\t0\tv(out)\tvoltage\n"
+        "Values:\n"
+        "0\t5.0\n"
+        "1\t6.0\n"
+    )
+    with pytest.raises(RawParseError, match="Expected 2 tokens") as extra_exc:
+        parse_raw_ascii(extra_tokens_raw)
+    assert "incomplètes" in extra_exc.value.user_message
+
 
 @pytest.mark.parametrize("bad_max_points", [0, -1, -100, False, True])
 def test_parse_raw_ascii_and_output_reject_invalid_max_points(bad_max_points: int) -> None:
