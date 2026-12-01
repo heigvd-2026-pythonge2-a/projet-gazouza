@@ -37,6 +37,8 @@ export const CAPTION_MAX_DISTANCE = 3;
 const SEARCH_RADIUS = 4;
 /** Below this, two boxes that only touch do not collide. */
 const EPS = 1e-6;
+/** Width of a wire when its overlap with a text is measured. */
+const WIRE_WIDTH = 0.15;
 
 /** A text of a component, as drawn. */
 export interface Caption {
@@ -142,7 +144,7 @@ function segmentCrosses(p: GridPoint, q: GridPoint, r: GridRect): boolean {
 }
 
 /** What a text must not cover: symbols, wires, free texts and the texts already placed. */
-class Obstacles {
+export class Obstacles {
   private boxes: GridRect[] = [];
   private segments: [GridPoint, GridPoint][] = [];
 
@@ -168,6 +170,42 @@ class Obstacles {
       this.boxes.some((b) => overlaps(b, r)) ||
       this.segments.some(([p, q]) => segmentCrosses(p, q, r))
     );
+  }
+
+  /**
+   * How much of `r` is covered, in grid units squared: the surface shared with each box, and a
+   * wire crossing it counts as a strip `WIRE_WIDTH` wide. Used to pick the place that touches
+   * the least when none is free (#379). `skip` is a box not counted (the symbol of the component
+   * the value belongs to), and `wires: false` leaves the wires out (an arrow lies along them).
+   */
+  overlapArea(
+    r: GridRect,
+    { skip, wires = true }: { skip?: GridRect; wires?: boolean } = {},
+  ): number {
+    let area = 0;
+    for (const b of this.boxes) {
+      if (
+        skip &&
+        b.min.x === skip.min.x &&
+        b.min.y === skip.min.y &&
+        b.max.x === skip.max.x &&
+        b.max.y === skip.max.y
+      ) {
+        continue;
+      }
+      const w = Math.min(b.max.x, r.max.x) - Math.max(b.min.x, r.min.x);
+      const h = Math.min(b.max.y, r.max.y) - Math.max(b.min.y, r.min.y);
+      if (w > EPS && h > EPS) area += w * h;
+    }
+    for (const [p, q] of wires ? this.segments : []) {
+      if (!segmentCrosses(p, q, r)) continue;
+      const length = Math.hypot(
+        Math.min(Math.max(p.x, q.x), r.max.x) - Math.max(Math.min(p.x, q.x), r.min.x),
+        Math.min(Math.max(p.y, q.y), r.max.y) - Math.max(Math.min(p.y, q.y), r.min.y),
+      );
+      area += Math.max(length, 0) * WIRE_WIDTH;
+    }
+    return area;
   }
 }
 

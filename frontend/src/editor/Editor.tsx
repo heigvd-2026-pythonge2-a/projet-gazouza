@@ -20,6 +20,7 @@ import {
   nodeIndex,
   currentArrows,
   focusedValues,
+  valueObstacles,
   operatingPointLabels,
   voltageArrows,
   resolveCaptionDrop,
@@ -264,15 +265,19 @@ export function SchematicCanvas() {
     if (reportHighlight && "component" in reportHighlight && !exporting) {
       detail.add(reportHighlight.component);
     }
+    // The arrows keep clear of what is on the schematic, of the node voltages and of each other
+    // (#379): the currents and the transistors' voltages first, so hovering moves none of them.
+    const obstacles = valueObstacles(storeDoc, valueLabels);
     return [
-      ...currentArrows(storeDoc, simulation),
-      ...voltageArrows(storeDoc, simulation, nets, detail),
+      ...currentArrows(storeDoc, simulation, obstacles),
+      ...voltageArrows(storeDoc, simulation, nets, detail, obstacles),
     ];
   }, [
     showValues,
     simulation,
     nets,
     storeDoc,
+    valueLabels,
     selection,
     hoveredComponent,
     reportHighlight,

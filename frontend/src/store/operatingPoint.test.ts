@@ -2,12 +2,23 @@ import { describe, expect, it } from "vitest";
 
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import type { SimulationResult } from "../api/client";
-import { addComponent, emptyDoc, pinPosition, type EditorDoc, type GridPoint } from "./document";
+import {
+  addComponent,
+  addText,
+  emptyDoc,
+  pinPosition,
+  textBounds,
+  type EditorDoc,
+  type GridPoint,
+  type GridRect,
+} from "./document";
 import {
   currentArrows,
   focusedValues,
   pinPotentials,
   terminalVoltageRows,
+  valueObstacles,
+  valueTextRect,
   voltageArrows,
   voltageName,
 } from "./operatingPoint";
@@ -239,5 +250,126 @@ describe("focusedValues (#378)", () => {
       arrows: [],
       labels: [],
     });
+  });
+});
+
+describe("placing the arrows where they touch the least (#379)", () => {
+  /** A lone vertical resistor R1 (at the origin), 5 V across it and 2 mA through it. */
+  function resistor() {
+    let doc = addComponent(emptyDoc(), {
+      type: "resistor",
+      position: p(0, 0),
+      rotation: 0,
+      mirror: false,
+    }).doc;
+    const r = doc.components[0]!;
+    doc = {
+      ...doc,
+      wires: [
+        { id: "wa", from: { comp: r.id, pin: "1" }, to: away(pinPosition(r, "1")), points: [] },
+        { id: "wb", from: { comp: r.id, pin: "2" }, to: away(pinPosition(r, "2")), points: [] },
+      ],
+    };
+    const result = opResult({ a: 5, b: 0 }, { [r.id]: 0.002 });
+    return { doc, id: r.id, result, nets: { a: ["wa"], b: ["wb"] } as Record<string, string[]> };
+  }
+
+  const overlap = (a: GridRect, b: GridRect) =>
+    a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y;
+
+  /** A free text covering a box, as an obstacle. */
+  const cover = (doc: EditorDoc, box: GridRect): EditorDoc =>
+    addText(
+      doc,
+      { x: box.min.x, y: box.min.y },
+      "M".repeat(Math.ceil((box.max.x - box.min.x) / 0.65)),
+    ).doc;
+
+  it("keeps the usual place when nothing is in the way", () => {
+    const { doc, result } = resistor();
+    const obstacles = valueObstacles(doc, []);
+    expect(currentArrows(doc, result, obstacles)).toEqual(currentArrows(doc, result));
+  });
+
+  it("moves a current away from a free text lying on its value", () => {
+    const { doc, result } = resistor();
+    const [usual] = currentArrows(doc, result);
+    const blocked = cover(doc, valueTextRect(usual!.label));
+    const [moved] = currentArrows(blocked, result, valueObstacles(blocked, []));
+    expect(moved!.label.position).not.toEqual(usual!.label.position);
+    // It reads the same, and still points the way the current flows.
+    expect(moved!.label.text).toBe(usual!.label.text);
+    expect(overlap(valueTextRect(moved!.label), textBounds(blocked.texts[0]!))).toBe(false);
+    const flows = (a: { from: GridPoint; to: GridPoint }) => ({
+      x: Math.sign(a.to.x - a.from.x),
+      y: Math.sign(a.to.y - a.from.y),
+    });
+    // The first pin is at the top: a positive current goes down, wherever the arrow is.
+    expect(flows(moved!)).toEqual({ x: 0, y: 1 });
+  });
+
+  it("puts a voltage on the other side when its usual side is taken", () => {
+    const { doc, id, result, nets } = resistor();
+    const detail = new Set([id]);
+    const [usual] = voltageArrows(doc, result, nets, detail);
+    const blocked = cover(doc, valueTextRect(usual!.label));
+    const [moved] = voltageArrows(blocked, result, nets, detail, valueObstacles(blocked, []));
+    expect(Math.sign(moved!.from.x - 0)).toBe(-Math.sign(usual!.from.x - 0));
+  });
+
+  it("does not move the values already placed when a detail is added", () => {
+    const { doc, id, result, nets } = resistor();
+    const obstacles = () => valueObstacles(doc, []);
+    const currents = currentArrows(doc, result, obstacles());
+    const before = voltageArrows(doc, result, nets, new Set(), obstacles());
+    const after = voltageArrows(doc, result, nets, new Set([id]), obstacles());
+    expect(currentArrows(doc, result, obstacles())).toEqual(currents);
+    // The transistor-free schematic has no main voltage: only the detail is new.
+    expect(before).toEqual([]);
+    expect(after).toHaveLength(1);
+    // The voltage keeps clear of the current's value.
+    expect(overlap(valueTextRect(after[0]!.label), valueTextRect(currents[0]!.label))).toBe(false);
+  });
+
+  it("keeps the values of two neighbouring resistors from overlapping", () => {
+    const doc = fixtureDoc("divider_op");
+    const result = fixtureResult("divider_op");
+    const labels = operatingPointLabels(doc, result, netlist.nets);
+    const obstacles = valueObstacles(doc, labels);
+    const texts = [...labels, ...currentArrows(doc, result, obstacles).map((a) => a.label)].map(
+      valueTextRect,
+    );
+    for (let i = 0; i < texts.length; i++) {
+      for (let j = i + 1; j < texts.length; j++) {
+        expect(overlap(texts[i]!, texts[j]!)).toBe(false);
+      }
+    }
+  });
+
+  it("keeps a transistor's arrow in place and moves its text to the other end", () => {
+    let doc = addComponent(emptyDoc(), {
+      type: "npn",
+      position: p(0, 0),
+      rotation: 0,
+      mirror: false,
+    }).doc;
+    const q = doc.components[0]!;
+    doc = {
+      ...doc,
+      wires: [
+        { id: "wc", from: { comp: q.id, pin: "C" }, to: away(pinPosition(q, "C")), points: [] },
+        { id: "wb", from: { comp: q.id, pin: "B" }, to: p(-5, 0), points: [] },
+        { id: "we", from: { comp: q.id, pin: "E" }, to: away(pinPosition(q, "E")), points: [] },
+      ],
+    };
+    const nets = { c: ["wc"], b: ["wb"], e: ["we"] };
+    const result = opResult({ c: 5, b: 0.7, e: 0 });
+    const [usual] = voltageArrows(doc, result, nets);
+    const blocked = cover(doc, valueTextRect(usual!.label));
+    const [moved] = voltageArrows(blocked, result, nets, new Set(), valueObstacles(blocked, []));
+    expect(moved!.from).toEqual(usual!.from);
+    expect(moved!.to).toEqual(usual!.to);
+    expect(moved!.label.position.y).toBeGreaterThan(usual!.label.position.y);
+    expect(moved!.label.text).toBe(usual!.label.text);
   });
 });
