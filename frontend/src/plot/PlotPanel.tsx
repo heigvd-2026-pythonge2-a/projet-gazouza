@@ -340,17 +340,19 @@ export function PlotPanel() {
   const clearProbes = useEditorStore((s) => s.clearProbes);
   const [userChoices, setUserChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
 
-  // Preserve manual trace visibility choices across re-simulations while those traces still exist;
-  // forget traces removed from the circuit and reset when clearing/opening a document.
+  // Preserve manual trace visibility choices across re-simulations while those traces still exist
+  // (keeping them across failed simulations with no traces, like `keptProbes`); reset only when
+  // clearing/opening a document (`simulation === null`).
   useEffect(
     () =>
       useEditorStore.subscribe((state, prevState) => {
         if (state.simulation === prevState.simulation) return;
-        const nextTraces = state.simulation?.result.traces;
-        if (!nextTraces) {
+        if (state.simulation === null) {
           setUserChoices(new Map());
           return;
         }
+        const nextTraces = state.simulation.result.traces ?? [];
+        if (nextTraces.length === 0) return;
         const available = new Set(nextTraces.map((t) => t.name));
         setUserChoices((prev) => pruneTraceChoices(prev, available));
       }),

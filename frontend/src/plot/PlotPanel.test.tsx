@@ -429,6 +429,57 @@ describe("PlotPanel", () => {
     expect(within(legend).getByLabelText("i(R2)")).not.toBeChecked();
   });
 
+  it("preserves user choices when a simulation returns empty traces and resets when simulation becomes null (#330)", async () => {
+    const user = userEvent.setup();
+    const mkTrace = (name: string, kind: "voltage" | "current") => ({
+      name,
+      kind,
+      unit: (kind === "voltage" ? "V" : "A") as "V" | "A",
+      net: kind === "voltage" ? name.slice(2, -1) : null,
+      component_id: kind === "current" ? "c1" : null,
+      values: [1, 2],
+      imag: null,
+    });
+    const baseSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001] },
+      traces: [
+        mkTrace("v(n1)", "voltage"),
+        mkTrace("v(n2)", "voltage"),
+        mkTrace("i(R1)", "current"),
+      ],
+    };
+
+    act(() => editorState().setSimulation(baseSim));
+    render(<PlotPanel />);
+
+    let legend = screen.getByRole("group", { name: "Traces affichées" });
+    await user.click(within(legend).getByLabelText("v(n1)"));
+    await user.click(within(legend).getByLabelText("i(R1)"));
+    expect(within(legend).getByLabelText("v(n1)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+
+    // Failed simulation returning empty traces must keep userChoices intact.
+    act(() =>
+      editorState().setSimulation({
+        ...baseSim,
+        traces: [],
+        errors: [{ code: "SIMULATION_FAILED", message: "Convergence impossible" }],
+      }),
+    );
+    act(() => editorState().setSimulation(baseSim));
+    legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(n1)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+
+    // Clearing the simulation (e.g. opening/creating a document) resets userChoices to defaults.
+    act(() => editorState().setSimulation(null));
+    act(() => editorState().setSimulation(baseSim));
+    legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(n1)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+  });
+
   it("leaves .u-select free of inline styles so CSS theme variables drive theme changes (#269)", async () => {
     act(() => {
       applyTheme("dark");
