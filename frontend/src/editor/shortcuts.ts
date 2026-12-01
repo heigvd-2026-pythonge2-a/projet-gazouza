@@ -28,12 +28,16 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "Clic", action: "Sélectionner" },
       { keys: "Maj + clic", action: "Ajouter ou retirer de la sélection" },
       {
-        keys: "Glisser dans le vide",
+        keys: "Glisser de haut en bas dans le vide",
         action: "Sélectionner ce qui est entièrement dans la zone (tronçons de fil compris)",
       },
       {
+        keys: "Glisser de bas en haut dans le vide",
+        action: "Sélectionner tout ce qui touche la zone (rectangle vert en pointillés)",
+      },
+      {
         keys: "Maj + glisser dans le vide",
-        action: "Ajouter ce qui touche la zone, retirer ce qui était déjà sélectionné",
+        action: "Ajouter ce que la zone prend, retirer ce qui était déjà sélectionné",
       },
       { keys: "Ctrl+A", action: "Tout sélectionner" },
       { keys: "Échap", action: "Vider la sélection" },

@@ -582,24 +582,30 @@ export function SchematicCanvas() {
   };
 
   /**
-   * Left press in the void with the select tool: dragging draws a selection rectangle, which
-   * selects what is entirely inside it, sections of wires included. With Shift, it toggles what
-   * touches it instead (see `selectInRect`). A click without moving clears the selection (not
-   * with Shift). Escape while drawing drops the rectangle.
+   * Left press in the void with the select tool: dragging draws a selection rectangle. Dragged
+   * downwards, it selects what is entirely inside it, sections of wires included; dragged
+   * upwards, everything that touches it (#446), as in most CAD software. With Shift, what it
+   * picks is added to the selection, or removed from it if it was already there (see
+   * `selectInRect`). A click without moving clears the selection (not with Shift). Escape while
+   * drawing drops the rectangle.
    */
   const startBand = (e: MouseEvent) => {
     endPress.current?.();
     const start = pointerAt(e);
     if (!start) return;
-    const touching = e.shiftKey;
+    const toggle = e.shiftKey;
     const from = { x: e.clientX, y: e.clientY };
     let rect: GridRect | null = null;
+    // Where the pointer is above the starting point (the y axis points down), the rectangle
+    // takes what it touches; its look says so while it is drawn.
+    let touching = false;
 
     const onMove = (ev: MouseEvent) => {
       if (!rect && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) <= BAND_THRESHOLD) return;
       const p = pointerAt(ev);
       if (!p) return;
       rect = rectFrom(start, p);
+      touching = p.y < start.y;
       setBand({ rect, touching });
     };
     const onUp = (ev: MouseEvent) => {
@@ -607,10 +613,10 @@ export function SchematicCanvas() {
       stop();
       const s = useEditorStore.getState();
       if (!rect) {
-        if (!touching) s.select([]);
+        if (!toggle) s.select([]);
         return;
       }
-      s.selectInRect(rect, touching ? "touching" : "inside");
+      s.selectInRect(rect, touching ? "touching" : "inside", toggle);
     };
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape") return;
