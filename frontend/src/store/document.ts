@@ -95,14 +95,57 @@ export interface EditorJunction {
   position: GridPoint;
 }
 
-/** Free text on the schematic (#123): decorative, ignored by the netlist. */
-export interface EditorText {
+export type TextSize = "small" | "normal" | "large" | "title";
+export type TextAlign = "left" | "center" | "right";
+/** A name of the palette, not a hex value: the theme picks the shade (#375). */
+export type TextColor = "default" | "red" | "blue" | "green" | "gray";
+
+/** The ways a free text can be set (#375). */
+export interface TextStyle {
+  size: TextSize;
+  bold: boolean;
+  italic: boolean;
+  align: TextAlign;
+  color: TextColor;
+  /** A border round the text, no background. */
+  frame: boolean;
+  /** Degrees, counter-clockwise. */
+  rotation: 0 | 90;
+}
+
+/** What a text without a field looks like: an old file, or a text just placed. */
+export const TEXT_STYLE_DEFAULTS: TextStyle = {
+  size: "normal",
+  bold: false,
+  italic: false,
+  align: "left",
+  color: "default",
+  frame: false,
+  rotation: 0,
+};
+
+/**
+ * Free text on the schematic (#123): decorative, ignored by the netlist. A style field left out
+ * has its default (`TEXT_STYLE_DEFAULTS`), so a file without them opens as plain text.
+ */
+export interface EditorText extends Partial<TextStyle> {
   id: string;
   /** Top-left corner of the text, on the grid. */
   position: GridPoint;
   /** Text as typed, line breaks included. */
   content: string;
 }
+
+/** The style of a text, defaults filled in. */
+export const textStyle = (t: EditorText): TextStyle => ({
+  size: t.size ?? TEXT_STYLE_DEFAULTS.size,
+  bold: t.bold ?? TEXT_STYLE_DEFAULTS.bold,
+  italic: t.italic ?? TEXT_STYLE_DEFAULTS.italic,
+  align: t.align ?? TEXT_STYLE_DEFAULTS.align,
+  color: t.color ?? TEXT_STYLE_DEFAULTS.color,
+  frame: t.frame ?? TEXT_STYLE_DEFAULTS.frame,
+  rotation: t.rotation ?? TEXT_STYLE_DEFAULTS.rotation,
+});
 
 export interface EditorDoc {
   components: PlacedComponent[];
@@ -126,6 +169,15 @@ export const isEmptyDoc = (doc: EditorDoc): boolean =>
 export const TEXT_FONT_SIZE = 0.7;
 export const TEXT_LINE_HEIGHT = 0.9;
 const TEXT_CHAR_WIDTH = 0.4;
+/** Font size of each size of text, in grid units (`TEXT_FONT_SIZE` is the "normal" one). */
+export const TEXT_SIZES: Record<TextSize, number> = {
+  small: 0.55,
+  normal: TEXT_FONT_SIZE,
+  large: 0.95,
+  title: 1.3,
+};
+/** Bold letters are wider by about this much. */
+const BOLD_WIDTH = 1.08;
 /** Margin of the box shown around a selected free text, in grid units. */
 export const TEXT_PAD = 0.2;
 
@@ -151,12 +203,15 @@ export const TEXT_MAX_LENGTH = 2000;
  */
 export function textBounds(t: EditorText): GridRect {
   const lines = t.content.split("\n");
-  const longest = Math.max(TEXT_CHAR_WIDTH, ...lines.map(lineWidth));
+  // The estimates are for the normal size; the others, and bold, scale them.
+  const scale = TEXT_SIZES[t.size ?? "normal"] / TEXT_FONT_SIZE;
+  const longest =
+    Math.max(TEXT_CHAR_WIDTH, ...lines.map(lineWidth)) * scale * (t.bold ? BOLD_WIDTH : 1);
   return {
     min: { ...t.position },
     max: {
       x: t.position.x + longest,
-      y: t.position.y + lines.length * TEXT_LINE_HEIGHT,
+      y: t.position.y + lines.length * TEXT_LINE_HEIGHT * scale,
     },
   };
 }
@@ -636,6 +691,24 @@ export function addText(
   const id = nextIndexed("t", allIds(doc));
   const text: EditorText = { id, position: { ...position }, content };
   return { doc: { ...doc, texts: [...doc.texts, text] }, id };
+}
+
+/**
+ * Sets some style fields of a free text (#375). A field set back to its default is left out of
+ * the text, so the file stays as small as before. Returns `doc` itself when nothing changes.
+ */
+export function setTextStyle(doc: EditorDoc, id: string, patch: Partial<TextStyle>): EditorDoc {
+  const text = doc.texts.find((t) => t.id === id);
+  if (!text) return doc;
+  const next: EditorText = { ...text, ...patch };
+  for (const key of Object.keys(TEXT_STYLE_DEFAULTS) as (keyof TextStyle)[]) {
+    if (next[key] === TEXT_STYLE_DEFAULTS[key]) delete next[key];
+  }
+  const same = (Object.keys(TEXT_STYLE_DEFAULTS) as (keyof TextStyle)[]).every(
+    (key) => (next[key] ?? TEXT_STYLE_DEFAULTS[key]) === textStyle(text)[key],
+  );
+  if (same) return doc;
+  return { ...doc, texts: doc.texts.map((t) => (t.id === id ? next : t)) };
 }
 
 /** Changes the content of a free text (cut to `TEXT_MAX_LENGTH`). */
@@ -1912,10 +1985,11 @@ export function pasteClip(
     to: end(w.to),
     points: w.points.map((p) => shift(p, offset)),
   }));
+  // The style travels with the text (#375).
   const texts = clip.texts.map((t) => ({
+    ...t,
     id: fresh(t.id, "t"),
     position: shift(t.position, offset),
-    content: t.content,
   }));
 
   return {

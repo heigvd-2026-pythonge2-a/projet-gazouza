@@ -82,6 +82,51 @@ describe("Inspector", () => {
     expect(editorState().doc.texts[0]!.content).toBe("Entrée\n10 V");
   });
 
+  it("sets the size, style, alignment, colour and frame of a text, one undo step each (#375)", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      editorState().startText();
+      editorState().placeText({ x: 0, y: 0 });
+    });
+    render(<Inspector />);
+    const text = () => editorState().doc.texts[0]!;
+
+    await user.selectOptions(screen.getByLabelText("Taille"), "title");
+    expect(text().size).toBe("title");
+    await user.click(screen.getByRole("button", { name: "Gras" }));
+    await user.click(screen.getByRole("button", { name: "Italique" }));
+    expect(screen.getByRole("button", { name: "Gras" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Centre" }));
+    await user.click(screen.getByRole("button", { name: "Rouge" }));
+    await user.click(screen.getByLabelText("Cadre autour du texte"));
+    expect(text()).toMatchObject({
+      size: "title",
+      bold: true,
+      italic: true,
+      align: "center",
+      color: "red",
+      frame: true,
+    });
+
+    // Each change is a step of its own.
+    act(() => editorState().undo());
+    expect(text().frame).toBeUndefined();
+    expect(text().color).toBe("red");
+    act(() => editorState().undo());
+    expect(text().color).toBeUndefined();
+    act(() => editorState().undo());
+    expect(text().align).toBeUndefined();
+
+    // Pressing a button again sets it back, and the text is plain again.
+    await user.click(screen.getByRole("button", { name: "Par défaut" }));
+    await user.click(screen.getByRole("button", { name: "Gauche" }));
+    await user.click(screen.getByRole("button", { name: "Gras" }));
+    await user.click(screen.getByRole("button", { name: "Italique" }));
+    await user.selectOptions(screen.getByLabelText("Taille"), "normal");
+    expect(text().bold).toBeUndefined();
+    expect(text().size).toBeUndefined();
+  });
+
   it("Escape takes back what was typed, Enter keeps it; both leave the field", async () => {
     const user = userEvent.setup();
     dropComponent("resistor");

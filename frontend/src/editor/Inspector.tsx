@@ -16,6 +16,7 @@ import {
 } from "../store";
 import { FIELD_ATTR, INSPECTOR_ID, NAME_FIELD, VALUE_FIELD_ATTR } from "./inspectorFocus";
 import { COLORS, UI } from "./theme";
+import { TextStyleControls } from "./TextStyleControls";
 
 /** Colour of a warning (a value that works, but probably not as meant). */
 const WARNING = UI.warning;
@@ -263,6 +264,7 @@ function TextProperties({ text }: { text: EditorText }) {
           background: "#ffffff",
         }}
       />
+      <TextStyleControls text={text} />
       <p style={{ fontSize: 12, color: UI.muted, lineHeight: 1.5 }}>
         Texte décoratif : il n'a aucun effet sur la simulation.
         <br />
