@@ -659,6 +659,54 @@ export function nextIndexed(prefix: string, existing: Iterable<string>): string 
   return `${prefix}${max + 1}`;
 }
 
+/** Prefix of the subcircuits (op-amps): their name is free, `U1` as in LTspice (#417). */
+const SUBCIRCUIT_PREFIX = "X";
+
+/**
+ * The element name in the netlist: an op-amp called `U1` is `XU1`, one called `X1` stays `X1`.
+ * Same rule as the backend (`spice_name`, docs/format-schema.md).
+ */
+export function spiceName(name: string, prefix: string | null): string {
+  return prefix === SUBCIRCUIT_PREFIX && !name.toUpperCase().startsWith(SUBCIRCUIT_PREFIX)
+    ? SUBCIRCUIT_PREFIX + name
+    : name;
+}
+
+/** The prefix of a component type, or null when the type is unknown or has no name. */
+function prefixOf(type: string): string | null {
+  try {
+    return getDef(type).prefix;
+  } catch {
+    return null;
+  }
+}
+
+/** Netlist names of the named components (upper case: SPICE ignores case), except `exceptId`. */
+function netlistNames(doc: EditorDoc, exceptId?: string): Set<string> {
+  const names = new Set<string>();
+  for (const c of doc.components) {
+    if (c.id !== exceptId && c.name) names.add(spiceName(c.name, prefixOf(c.type)).toUpperCase());
+  }
+  return names;
+}
+
+/**
+ * Next free name for a component whose type has `prefix`: R1, R2… and U1, U2… for an op-amp.
+ * `names` are the names already used and `taken` their netlist names: `U1` is not free next to
+ * an op-amp called `XU1`.
+ */
+function nextComponentName(
+  prefix: string,
+  names: Iterable<string>,
+  taken: ReadonlySet<string>,
+): string {
+  const letter = prefix === SUBCIRCUIT_PREFIX ? "U" : prefix;
+  let name = nextIndexed(letter, names);
+  let n = Number(name.slice(letter.length));
+  while (taken.has(spiceName(name, prefix).toUpperCase())) name = `${letter}${++n}`;
+  return name;
+}
+
 const allIds = (doc: EditorDoc): string[] => [
   ...doc.components.map((c) => c.id),
   ...doc.wires.map((w) => w.id),
@@ -685,7 +733,9 @@ export function addComponent(doc: EditorDoc, p: Placement): { doc: EditorDoc; id
   const names = doc.components.flatMap((c) => (c.name ? [c.name] : []));
   const params = Object.fromEntries(def.params.map((param) => [param.name, param.default]));
   const component: PlacedComponent = { id, params, ...p, position: { ...p.position } };
-  if (def.prefix !== null) component.name = nextIndexed(def.prefix, names);
+  if (def.prefix !== null) {
+    component.name = nextComponentName(def.prefix, names, netlistNames(doc));
+  }
   return { doc: { ...doc, components: [...doc.components, component] }, id };
 }
 
@@ -1337,6 +1387,138 @@ export function removeHiddenWires(doc: EditorDoc): EditorDoc {
 }
 
 /**
+ * The stretch two horizontal (or two vertical) segments share, when it has a length: null if
+ * they only touch or cross at a point, are not aligned, or are diagonal.
+ */
+function sharedStretch(
+  a1: GridPoint,
+  a2: GridPoint,
+  b1: GridPoint,
+  b2: GridPoint,
+): [GridPoint, GridPoint] | null {
+  const horizontal = a1.y === a2.y && b1.y === b2.y && a1.y === b1.y;
+  const vertical = a1.x === a2.x && b1.x === b2.x && a1.x === b1.x;
+  if (!horizontal && !vertical) return null;
+  const axis = horizontal ? "x" : "y";
+  const lo = Math.max(Math.min(a1[axis], a2[axis]), Math.min(b1[axis], b2[axis]));
+  const hi = Math.min(Math.max(a1[axis], a2[axis]), Math.max(b1[axis], b2[axis]));
+  if (hi <= lo) return null;
+  return horizontal
+    ? [
+        { x: lo, y: a1.y },
+        { x: hi, y: a1.y },
+      ]
+    : [
+        { x: a1.x, y: lo },
+        { x: a1.x, y: hi },
+      ];
+}
+
+/** The first two wires that run over each other on a length, and the stretch they share. */
+function firstOverlap(
+  doc: EditorDoc,
+): { a: string; b: string; ends: [GridPoint, GridPoint] } | null {
+  const paths = doc.wires.map((w) => wirePath(doc, w));
+  for (let i = 0; i < paths.length; i++) {
+    const pa = paths[i] as GridPoint[];
+    for (let j = i + 1; j < paths.length; j++) {
+      const pb = paths[j] as GridPoint[];
+      for (let k = 0; k + 1 < pa.length; k++) {
+        for (let m = 0; m + 1 < pb.length; m++) {
+          const ends = sharedStretch(
+            pa[k] as GridPoint,
+            pa[k + 1] as GridPoint,
+            pb[m] as GridPoint,
+            pb[m + 1] as GridPoint,
+          );
+          if (ends) {
+            return { a: (doc.wires[i] as EditorWire).id, b: (doc.wires[j] as EditorWire).id, ends };
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Merges wires that run over each other on a length (#418), as LTspice files often draw them: the
+ * shared stretch is kept once, and the wires are cut at both ends of it, so they meet at a
+ * junction where they part. They already touch, so they are on the same node: the circuit does
+ * not change, only the drawing. Wires that cross at one point are left alone. Returns `doc`
+ * itself when no two wires overlap; applying it twice changes nothing more.
+ */
+export function mergeOverlappingWires(doc: EditorDoc): EditorDoc {
+  let out = doc;
+  // Each round removes one stretch; the bound only guards against a case not foreseen.
+  for (let round = 0; round < 1000; round++) {
+    const found = firstOverlap(out);
+    if (!found) return out;
+    const next = mergeStretch(out, found.a, found.b, found.ends);
+    if (!next) return out;
+    out = next;
+  }
+  return out;
+}
+
+/** Cuts both wires at the ends of the shared stretch and drops the copy of it in the second. */
+function mergeStretch(
+  doc: EditorDoc,
+  aId: string,
+  bId: string,
+  ends: readonly [GridPoint, GridPoint],
+): EditorDoc | null {
+  let out = doc;
+  const created: string[] = [];
+  const pieces = { [aId]: [aId], [bId]: [bId] } as Record<string, string[]>;
+  for (const id of [aId, bId]) {
+    for (const cut of ends) {
+      const holder = (pieces[id] as string[]).find((pieceId) => {
+        const w = out.wires.find((x) => x.id === pieceId);
+        if (!w) return false;
+        const path = wirePath(out, w);
+        const inside =
+          !samePoint(cut, path[0] as GridPoint) &&
+          !samePoint(cut, path[path.length - 1] as GridPoint);
+        return (
+          inside &&
+          path.some((q, i) => i + 1 < path.length && onSegment(cut, q, path[i + 1] as GridPoint))
+        );
+      });
+      if (!holder) continue;
+      const before = new Set(out.wires.map((w) => w.id));
+      const split = splitWire(out, holder, cut);
+      out = split.doc;
+      created.push(split.junction);
+      for (const w of out.wires) if (!before.has(w.id)) (pieces[id] as string[]).push(w.id);
+    }
+  }
+  // The piece of the second wire that is exactly the shared stretch is the copy to drop.
+  const exact = (pieceId: string) => {
+    const w = out.wires.find((x) => x.id === pieceId);
+    if (!w) return false;
+    const path = wirePath(out, w);
+    return (
+      path.length === 2 &&
+      ((samePoint(path[0] as GridPoint, ends[0]) && samePoint(path[1] as GridPoint, ends[1])) ||
+        (samePoint(path[0] as GridPoint, ends[1]) && samePoint(path[1] as GridPoint, ends[0])))
+    );
+  };
+  const copy = (pieces[bId] as string[]).find(exact);
+  // Both wires have such a piece; if it cannot be found, leave the wires as they were.
+  if (!copy || !(pieces[aId] as string[]).some(exact)) return null;
+  const dropped = out.wires.find((w) => w.id === copy) as EditorWire;
+  const joined = {
+    ...out,
+    wires: out.wires.filter((w) => w.id !== copy),
+  };
+  const touched = new Set([...created, ...junctionsOf([dropped])]);
+  // Junctions at the same point become one; those left with fewer than three wires go.
+  const attached = normalizeContacts(joined);
+  return cleanJunctions(attached, touched);
+}
+
+/**
  * True if wire `wireId` joins two points that other wires already join: it only closes a loop
  * made of wires, which connects nothing new (#257). A wire between two pins of the same component
  * is not one of them: the component is then shorted (#262), which changes the circuit.
@@ -1533,18 +1715,31 @@ export function setParam(doc: EditorDoc, id: string, param: string, value: strin
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-/** Problem with the SPICE name of `c` (whose type has `prefix`), or null if it is fine. */
+/**
+ * Problem with the name of `c` (whose type has `prefix`), or null if it is fine. The name starts
+ * with the prefix of its type, except for a subcircuit (op-amp): `U1` is free, the netlist
+ * writes `XU1` (#417).
+ */
 export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string): string | null {
   const name = c.name ?? "";
   if (name === "") return "Le nom est obligatoire.";
-  if (!name.toUpperCase().startsWith(prefix.toUpperCase()))
+  if (prefix !== SUBCIRCUIT_PREFIX && !name.toUpperCase().startsWith(prefix.toUpperCase()))
     return `Le nom doit commencer par « ${prefix} ».`;
-  if (!IDENTIFIER.test(name)) return "Lettres, chiffres et _ seulement.";
-  // SPICE ignores case: R1 and r1 are the same element.
-  const taken = doc.components.some(
-    (other) => other.id !== c.id && other.name?.toUpperCase() === name.toUpperCase(),
+  if (!IDENTIFIER.test(name)) {
+    return prefix === SUBCIRCUIT_PREFIX
+      ? "Une lettre puis des lettres, chiffres ou _ (par ex. U1)."
+      : "Lettres, chiffres et _ seulement.";
+  }
+  // SPICE ignores case (R1 and r1 are the same element) and an op-amp gets an X in the netlist
+  // (U1 and XU1 are the same element).
+  const asked = spiceName(name, prefix).toUpperCase();
+  const other = doc.components.find(
+    (o) => o.id !== c.id && o.name && spiceName(o.name, prefixOf(o.type)).toUpperCase() === asked,
   );
-  return taken ? `Un autre composant s'appelle déjà ${name}.` : null;
+  if (!other?.name) return null;
+  if (other.name.toUpperCase() === name.toUpperCase())
+    return `Un autre composant s'appelle déjà ${name}.`;
+  return `${name} et ${other.name} donnent le même nom ${spiceName(other.name, prefixOf(other.type))} dans la netlist : renomme l'un des deux.`;
 }
 
 /** Problem with a label's node name, or null if it is fine (docs/format-schema.md). */
@@ -1964,6 +2159,7 @@ export function pasteClip(
 ): { doc: EditorDoc; ids: string[] } {
   const taken = allIds(doc);
   const names = doc.components.flatMap((c) => (c.name ? [c.name] : []));
+  const netlistTaken = netlistNames(doc);
   const newId = new Map<string, string>();
   const fresh = (oldId: string, prefix: string) => {
     const id = nextIndexed(prefix, taken);
@@ -1980,8 +2176,9 @@ export function pasteClip(
     };
     const prefix = getDef(c.type).prefix;
     if (prefix !== null) {
-      copy.name = nextIndexed(prefix, names);
+      copy.name = nextComponentName(prefix, names, netlistTaken);
       names.push(copy.name);
+      netlistTaken.add(spiceName(copy.name, prefix).toUpperCase());
     }
     return copy;
   });

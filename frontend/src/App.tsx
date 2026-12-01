@@ -46,6 +46,15 @@ const FOLDING: CSSProperties = { opacity: 0.35, transition: "opacity 0.1s" };
 
 const BORDER = `1px solid ${UI.border}`;
 
+/** One line of the toolbar: a narrow window wraps its groups instead of hiding buttons. */
+const ROW: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  flexWrap: "wrap",
+  gap: 6,
+  padding: "6px 10px",
+};
+
 const TOOL_BUTTON: CSSProperties = {
   padding: "4px 10px",
   border: BORDER,
@@ -224,73 +233,78 @@ export default function App() {
       {/* No header bar (#209): the window title names the app. An unreachable backend is
           reported by LibraryGate at startup, then by each simulation that fails. */}
       <div
-        role="toolbar"
         style={{
           display: "flex",
-          alignItems: "center",
-          // A narrow window wraps the groups onto a second line instead of hiding buttons.
-          flexWrap: "wrap",
-          gap: 6,
+          flexDirection: "column",
           flex: "none",
-          padding: "6px 10px",
           borderBottom: BORDER,
         }}
       >
-        <PanelErrorBoundary panel="la barre d'outils" onRescue={saveRescueCopy} compact>
-          <EditorToolbar />
-        </PanelErrorBoundary>
-        <PanelErrorBoundary panel="la simulation" compact>
-          <SimulationControls />
-        </PanelErrorBoundary>
-        <AnimateButton style={TOOL_BUTTON} />
-        <button
-          type="button"
-          aria-pressed={layout.resultsVisible}
-          title={
-            layout.resultsVisible
-              ? "Masquer le panneau des résultats"
-              : "Afficher le panneau des résultats"
-          }
-          style={{ ...TOOL_BUTTON, marginLeft: "auto", ...(layout.resultsVisible ? PRESSED : {}) }}
-          onClick={() => {
-            if (maximized === "results") setFullScreen(null);
-            update({ resultsVisible: !layout.resultsVisible });
-          }}
-        >
-          Résultats
-        </button>
-        <button
-          type="button"
-          aria-pressed={layout.inspectorVisible}
-          title={
-            layout.inspectorVisible
-              ? "Masquer le panneau des propriétés"
-              : "Afficher le panneau des propriétés"
-          }
-          style={{ ...TOOL_BUTTON, ...(layout.inspectorVisible ? PRESSED : {}) }}
-          onClick={() => update({ inspectorVisible: !layout.inspectorVisible })}
-        >
-          Propriétés
-        </button>
-        <button
-          type="button"
-          title={right ? "Placer les résultats sous le schéma" : "Placer les résultats à droite"}
-          style={TOOL_BUTTON}
-          onClick={() => update({ resultsPosition: right ? "bottom" : "right" })}
-        >
-          Résultats : {right ? "à droite" : "en bas"}
-        </button>
-        <button
-          type="button"
-          title="Revenir à la disposition et aux tailles par défaut"
-          style={TOOL_BUTTON}
-          onClick={() => {
-            setLayout(DEFAULT_LAYOUT);
-            setFullScreen(null);
-          }}
-        >
-          Réinitialiser la disposition
-        </button>
+        {/* Line 1: the editing tools, then the panels (properties, results, layout). */}
+        <div role="toolbar" aria-label="Outils" style={ROW}>
+          <PanelErrorBoundary panel="la barre d'outils" onRescue={saveRescueCopy} compact>
+            <EditorToolbar />
+          </PanelErrorBoundary>
+          <button
+            type="button"
+            aria-pressed={layout.resultsVisible}
+            title={
+              layout.resultsVisible
+                ? "Masquer le panneau des résultats"
+                : "Afficher le panneau des résultats"
+            }
+            style={{
+              ...TOOL_BUTTON,
+              marginLeft: "auto",
+              ...(layout.resultsVisible ? PRESSED : {}),
+            }}
+            onClick={() => {
+              if (maximized === "results") setFullScreen(null);
+              update({ resultsVisible: !layout.resultsVisible });
+            }}
+          >
+            Résultats
+          </button>
+          <button
+            type="button"
+            aria-pressed={layout.inspectorVisible}
+            title={
+              layout.inspectorVisible
+                ? "Masquer le panneau des propriétés"
+                : "Afficher le panneau des propriétés"
+            }
+            style={{ ...TOOL_BUTTON, ...(layout.inspectorVisible ? PRESSED : {}) }}
+            onClick={() => update({ inspectorVisible: !layout.inspectorVisible })}
+          >
+            Propriétés
+          </button>
+          <button
+            type="button"
+            title={right ? "Placer les résultats sous le schéma" : "Placer les résultats à droite"}
+            style={TOOL_BUTTON}
+            onClick={() => update({ resultsPosition: right ? "bottom" : "right" })}
+          >
+            Résultats : {right ? "à droite" : "en bas"}
+          </button>
+          <button
+            type="button"
+            title="Revenir à la disposition et aux tailles par défaut"
+            style={TOOL_BUTTON}
+            onClick={() => {
+              setLayout(DEFAULT_LAYOUT);
+              setFullScreen(null);
+            }}
+          >
+            Réinitialiser la disposition
+          </button>
+        </div>
+        {/* Line 2: everything about the simulation. */}
+        <div role="toolbar" aria-label="Simulation" style={{ ...ROW, paddingTop: 0 }}>
+          <PanelErrorBoundary panel="la simulation" compact>
+            <SimulationControls />
+          </PanelErrorBoundary>
+          <AnimateButton style={TOOL_BUTTON} />
+        </div>
       </div>
 
       <div ref={rowRef} style={{ display: "flex", flex: 1, minHeight: 0 }}>
