@@ -12,7 +12,7 @@ Ce dossier contient la distribution minimale de **ngspice 47 (Windows 64 bits)**
 
 ## Contenu minimal embarqué
 
-Seuls les fichiers nécessaires à l'exécution console en mode batch (`-b`) ont été conservés, pour un total de **13 fichiers** (**14 138 006 octets**, soit environ **13,48 MiB** / **14,14 Mo**) :
+Seuls les fichiers nécessaires à l'exécution console en mode batch (`-b`) ont été conservés, pour un total de **13 fichiers** (**14 138 421 octets**, soit environ **13,48 MiB** / **14,14 Mo**) :
 
 | Chemin relatif | Taille (octets) | Rôle |
 |---|---:|---|
@@ -20,7 +20,7 @@ Seuls les fichiers nécessaires à l'exécution console en mode batch (`-b`) ont
 | `bin/libomp140.x86_64.dll` | 698 784 | Runtime OpenMP lié par `ngspice_con.exe` |
 | `bin/samplerate.dll` | 1 592 320 | Bibliothèque requise par la table d'import PE de `ngspice_con.exe` |
 | `bin/sndfile.dll` | 2 603 520 | Bibliothèque requise par la table d'import PE de `ngspice_con.exe` |
-| `share/ngspice/scripts/spinit` | 1 124 | Script d'initialisation (`set filetype=binary`, chargement des code-models) |
+| `share/ngspice/scripts/spinit` | 1 539 | Script d'initialisation (`set filetype=binary`, `num_threads` par défaut à `1`, ajustable via `-D num_threads`, chargement de `spice2poly.cm` uniquement) |
 | `lib/ngspice/analog.cm` | 314 880 | Code-model XSPICE analogique |
 | `lib/ngspice/digital.cm` | 335 872 | Code-model XSPICE numérique |
 | `lib/ngspice/spice2poly.cm` | 107 520 | Code-model XSPICE `POLY(...)` (utile aux sous-circuits d'amplis-op) |
