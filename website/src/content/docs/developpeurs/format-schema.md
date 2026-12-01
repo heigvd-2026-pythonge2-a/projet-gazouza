@@ -94,6 +94,32 @@ jamais de « fil sur fil ».
 Texte décoratif (titre, note…) : `position` est son coin haut gauche, `content` le texte tapé
 (retours à la ligne compris, 2000 caractères au plus). La netlist l'ignore complètement.
 
+Mise en forme : tous ces champs sont facultatifs, et un champ absent prend sa valeur par défaut
+(un ancien fichier s'ouvre donc tel quel).
+
+| Champ            | Valeurs                                                             | Par défaut  |
+| ---------------- | ------------------------------------------------------------------- | ----------- |
+| `size`           | `"small"`, `"normal"`, `"large"`, `"title"`                         | `"normal"`  |
+| `bold`, `italic` | `true` / `false`                                                    | `false`     |
+| `align`          | `"left"`, `"center"`, `"right"` (alignement des lignes entre elles) | `"left"`    |
+| `color`          | `"default"`, `"red"`, `"blue"`, `"green"`, `"gray"`                 | `"default"` |
+| `frame`          | `true` : une bordure autour du texte, sans fond                     | `false`     |
+| `rotation`       | `0` ou `90` (degrés, sens antihoraire, autour de `position`)        | `0`         |
+
+La couleur est un **nom** de la palette, pas un code hexadécimal : l'éditeur choisit la nuance
+selon le thème clair ou sombre.
+
+```json
+{
+  "id": "t2",
+  "position": { "x": 0, "y": -8 },
+  "content": "Filtre RC",
+  "size": "title",
+  "bold": true,
+  "frame": true
+}
+```
+
 ## Bibliothèque
 
 Chaque type de composant est décrit **une seule fois**, dans
