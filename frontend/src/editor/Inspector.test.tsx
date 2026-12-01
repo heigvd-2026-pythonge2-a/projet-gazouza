@@ -99,6 +99,10 @@ describe("Inspector", () => {
     await user.click(screen.getByRole("button", { name: "Centre" }));
     await user.click(screen.getByRole("button", { name: "Rouge" }));
     await user.click(screen.getByLabelText("Cadre autour du texte"));
+    await user.click(screen.getByLabelText("Texte vertical (tourné de 90°)"));
+    expect(text().rotation).toBe(90);
+    act(() => editorState().undo());
+    expect(text().rotation).toBeUndefined();
     expect(text()).toMatchObject({
       size: "title",
       bold: true,

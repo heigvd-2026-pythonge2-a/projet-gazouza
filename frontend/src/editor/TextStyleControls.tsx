@@ -50,13 +50,14 @@ const buttonStyle = (pressed: boolean): CSSProperties => ({
 });
 
 /**
- * Size, bold, italic, alignment, colour and frame of the selected free text (#375). Each click is
+ * Size, bold, italic, alignment, colour, frame and rotation of the selected free text (#375). Each click is
  * one step to undo; a text left at its defaults has no style fields in the file.
  */
 export function TextStyleControls({ text }: { text: EditorText }) {
   const setTextStyle = useEditorStore((s) => s.setTextStyle);
   const sizeId = useId();
   const frameId = useId();
+  const verticalId = useId();
   const style = textStyle(text);
 
   return (
@@ -164,6 +165,19 @@ export function TextStyleControls({ text }: { text: EditorText }) {
           onChange={(e) => setTextStyle(text.id, { frame: e.target.checked })}
         />
         Cadre autour du texte
+      </label>
+
+      <label
+        htmlFor={verticalId}
+        style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, margin: "4px 0" }}
+      >
+        <input
+          id={verticalId}
+          type="checkbox"
+          checked={style.rotation === 90}
+          onChange={(e) => setTextStyle(text.id, { rotation: e.target.checked ? 90 : 0 })}
+        />
+        Texte vertical (tourné de 90°)
       </label>
     </>
   );

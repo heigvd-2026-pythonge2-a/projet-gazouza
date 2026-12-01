@@ -17,6 +17,7 @@ import {
   setTextContent,
   setTextStyle,
   textBounds,
+  turnClip,
   textStyle,
 } from "./document";
 import { NEW_TEXT, clipAnchor, useEditorStore } from "./editorStore";
@@ -293,5 +294,36 @@ describe("style of a free text (#375)", () => {
     const pasted = pasteClip(styled, clip, { x: 3, y: 3 });
     const copy = pasted.doc.texts.find((t) => t.id !== id)!;
     expect(copy).toMatchObject({ bold: true, color: "green" });
+  });
+});
+
+describe("turned free text (#375)", () => {
+  it("goes up from its corner when turned by 90°, with the same area", () => {
+    const { doc, id } = docWithText();
+    const flat = textBounds(doc.texts[0]!);
+    const turned = textBounds(setTextStyle(doc, id, { rotation: 90 }).texts[0]!);
+    const w = flat.max.x - flat.min.x;
+    const h = flat.max.y - flat.min.y;
+    // The corner stays where it is: the text's width now runs up, its height to the right.
+    expect(turned.max).toEqual({ x: flat.min.x + h, y: flat.min.y });
+    expect(turned.min).toEqual({ x: flat.min.x, y: flat.min.y - w });
+  });
+
+  it("keeps a whole-grid position when the selection it belongs to is turned", () => {
+    const { doc, id } = docWithText();
+    const turned = setTextStyle(doc, id, { rotation: 90, size: "large" });
+    let clip = copyItems(turned, new Set([id]));
+    for (let i = 0; i < 4; i++) {
+      clip = turnClip(clip, { x: 0, y: 0 }, "rotate");
+      const p = clip.texts[0]!.position;
+      expect(Number.isInteger(p.x) && Number.isInteger(p.y)).toBe(true);
+    }
+  });
+
+  it("is saved and opened with its rotation", () => {
+    const { doc, id } = docWithText();
+    const turned = setTextStyle(doc, id, { rotation: 90, bold: true });
+    expect(parseDoc(serializeDoc(turned))).toEqual(turned);
+    expect(setTextStyle(turned, id, { rotation: 0 }).texts[0]?.rotation).toBeUndefined();
   });
 });
