@@ -8,6 +8,7 @@
 
 import {
   isDiagonalRotation,
+  TEXT_PAD,
   textBounds,
   toWorld,
   toWorldExact,
@@ -148,7 +149,14 @@ class Obstacles {
 
   constructor(doc: EditorDoc) {
     for (const c of doc.components) this.boxes.push(symbolRect(c));
-    for (const t of doc.texts) this.boxes.push(textBounds(t));
+    for (const t of doc.texts) {
+      // The box a selected text shows, margin included: nothing may land on it.
+      const { min, max } = textBounds(t);
+      this.boxes.push({
+        min: { x: min.x - TEXT_PAD, y: min.y - TEXT_PAD },
+        max: { x: max.x + TEXT_PAD, y: max.y + TEXT_PAD },
+      });
+    }
     for (const w of doc.wires) {
       const path = wirePath(doc, w);
       for (let i = 0; i + 1 < path.length; i++) {

@@ -126,6 +126,22 @@ export const isEmptyDoc = (doc: EditorDoc): boolean =>
 export const TEXT_FONT_SIZE = 0.7;
 export const TEXT_LINE_HEIGHT = 0.9;
 const TEXT_CHAR_WIDTH = 0.4;
+/** Margin of the box shown around a selected free text, in grid units. */
+export const TEXT_PAD = 0.2;
+
+/**
+ * Estimated width of one letter of a free text, in grid units. Lowercase letters and digits
+ * keep the default; capitals and a few wide signs are wider and would stick out of the box.
+ */
+function charWidth(ch: string): number {
+  if ("mwMW@%".includes(ch)) return 0.65;
+  if (ch >= "A" && ch <= "Z") return 0.5;
+  return TEXT_CHAR_WIDTH;
+}
+
+/** Estimated width of a line of a free text, in grid units. */
+const lineWidth = (line: string): number =>
+  line.length === 0 ? TEXT_CHAR_WIDTH : [...line].reduce((w, ch) => w + charWidth(ch), 0);
 /** Longest content of a free text (the contract's limit). */
 export const TEXT_MAX_LENGTH = 2000;
 
@@ -135,11 +151,11 @@ export const TEXT_MAX_LENGTH = 2000;
  */
 export function textBounds(t: EditorText): GridRect {
   const lines = t.content.split("\n");
-  const longest = Math.max(1, ...lines.map((l) => l.length));
+  const longest = Math.max(TEXT_CHAR_WIDTH, ...lines.map(lineWidth));
   return {
     min: { ...t.position },
     max: {
-      x: t.position.x + longest * TEXT_CHAR_WIDTH,
+      x: t.position.x + longest,
       y: t.position.y + lines.length * TEXT_LINE_HEIGHT,
     },
   };
@@ -581,6 +597,54 @@ export function nextIndexed(prefix: string, existing: Iterable<string>): string 
   return `${prefix}${max + 1}`;
 }
 
+/** Prefix of the subcircuits (op-amps): their name is free, `U1` as in LTspice (#417). */
+const SUBCIRCUIT_PREFIX = "X";
+
+/**
+ * The element name in the netlist: an op-amp called `U1` is `XU1`, one called `X1` stays `X1`.
+ * Same rule as the backend (`spice_name`, docs/format-schema.md).
+ */
+export function spiceName(name: string, prefix: string | null): string {
+  return prefix === SUBCIRCUIT_PREFIX && !name.toUpperCase().startsWith(SUBCIRCUIT_PREFIX)
+    ? SUBCIRCUIT_PREFIX + name
+    : name;
+}
+
+/** The prefix of a component type, or null when the type is unknown or has no name. */
+function prefixOf(type: string): string | null {
+  try {
+    return getDef(type).prefix;
+  } catch {
+    return null;
+  }
+}
+
+/** Netlist names of the named components (upper case: SPICE ignores case), except `exceptId`. */
+function netlistNames(doc: EditorDoc, exceptId?: string): Set<string> {
+  const names = new Set<string>();
+  for (const c of doc.components) {
+    if (c.id !== exceptId && c.name) names.add(spiceName(c.name, prefixOf(c.type)).toUpperCase());
+  }
+  return names;
+}
+
+/**
+ * Next free name for a component whose type has `prefix`: R1, R2… and U1, U2… for an op-amp.
+ * `names` are the names already used and `taken` their netlist names: `U1` is not free next to
+ * an op-amp called `XU1`.
+ */
+function nextComponentName(
+  prefix: string,
+  names: Iterable<string>,
+  taken: ReadonlySet<string>,
+): string {
+  const letter = prefix === SUBCIRCUIT_PREFIX ? "U" : prefix;
+  let name = nextIndexed(letter, names);
+  let n = Number(name.slice(letter.length));
+  while (taken.has(spiceName(name, prefix).toUpperCase())) name = `${letter}${++n}`;
+  return name;
+}
+
 const allIds = (doc: EditorDoc): string[] => [
   ...doc.components.map((c) => c.id),
   ...doc.wires.map((w) => w.id),
@@ -607,7 +671,9 @@ export function addComponent(doc: EditorDoc, p: Placement): { doc: EditorDoc; id
   const names = doc.components.flatMap((c) => (c.name ? [c.name] : []));
   const params = Object.fromEntries(def.params.map((param) => [param.name, param.default]));
   const component: PlacedComponent = { id, params, ...p, position: { ...p.position } };
-  if (def.prefix !== null) component.name = nextIndexed(def.prefix, names);
+  if (def.prefix !== null) {
+    component.name = nextComponentName(def.prefix, names, netlistNames(doc));
+  }
   return { doc: { ...doc, components: [...doc.components, component] }, id };
 }
 
@@ -1437,18 +1503,31 @@ export function setParam(doc: EditorDoc, id: string, param: string, value: strin
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-/** Problem with the SPICE name of `c` (whose type has `prefix`), or null if it is fine. */
+/**
+ * Problem with the name of `c` (whose type has `prefix`), or null if it is fine. The name starts
+ * with the prefix of its type, except for a subcircuit (op-amp): `U1` is free, the netlist
+ * writes `XU1` (#417).
+ */
 export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string): string | null {
   const name = c.name ?? "";
   if (name === "") return "Le nom est obligatoire.";
-  if (!name.toUpperCase().startsWith(prefix.toUpperCase()))
+  if (prefix !== SUBCIRCUIT_PREFIX && !name.toUpperCase().startsWith(prefix.toUpperCase()))
     return `Le nom doit commencer par « ${prefix} ».`;
-  if (!IDENTIFIER.test(name)) return "Lettres, chiffres et _ seulement.";
-  // SPICE ignores case: R1 and r1 are the same element.
-  const taken = doc.components.some(
-    (other) => other.id !== c.id && other.name?.toUpperCase() === name.toUpperCase(),
+  if (!IDENTIFIER.test(name)) {
+    return prefix === SUBCIRCUIT_PREFIX
+      ? "Une lettre puis des lettres, chiffres ou _ (par ex. U1)."
+      : "Lettres, chiffres et _ seulement.";
+  }
+  // SPICE ignores case (R1 and r1 are the same element) and an op-amp gets an X in the netlist
+  // (U1 and XU1 are the same element).
+  const asked = spiceName(name, prefix).toUpperCase();
+  const other = doc.components.find(
+    (o) => o.id !== c.id && o.name && spiceName(o.name, prefixOf(o.type)).toUpperCase() === asked,
   );
-  return taken ? `Un autre composant s'appelle déjà ${name}.` : null;
+  if (!other?.name) return null;
+  if (other.name.toUpperCase() === name.toUpperCase())
+    return `Un autre composant s'appelle déjà ${name}.`;
+  return `${name} et ${other.name} donnent le même nom ${spiceName(other.name, prefixOf(other.type))} dans la netlist : renomme l'un des deux.`;
 }
 
 /** Problem with a label's node name, or null if it is fine (docs/format-schema.md). */
@@ -1860,6 +1939,7 @@ export function pasteClip(
 ): { doc: EditorDoc; ids: string[] } {
   const taken = allIds(doc);
   const names = doc.components.flatMap((c) => (c.name ? [c.name] : []));
+  const netlistTaken = netlistNames(doc);
   const newId = new Map<string, string>();
   const fresh = (oldId: string, prefix: string) => {
     const id = nextIndexed(prefix, taken);
@@ -1876,8 +1956,9 @@ export function pasteClip(
     };
     const prefix = getDef(c.type).prefix;
     if (prefix !== null) {
-      copy.name = nextIndexed(prefix, names);
+      copy.name = nextComponentName(prefix, names, netlistTaken);
       names.push(copy.name);
+      netlistTaken.add(spiceName(copy.name, prefix).toUpperCase());
     }
     return copy;
   });

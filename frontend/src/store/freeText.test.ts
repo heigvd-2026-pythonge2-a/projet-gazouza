@@ -66,6 +66,15 @@ describe("document operations", () => {
     expect(shorter.max.x).toBeLessThan(box.max.x);
   });
 
+  it("makes the box wider for capitals and wide letters", () => {
+    const width = (content: string) =>
+      textBounds({ id: "t1", position: { x: 0, y: 0 }, content }).max.x;
+    expect(width("ABCD")).toBeGreaterThan(width("abcd"));
+    expect(width("WWWW")).toBeGreaterThan(width("ABCD"));
+    // An empty text keeps the size of one letter.
+    expect(width("")).toBe(width("a"));
+  });
+
   it("moves, copies, pastes and deletes texts like the other items", () => {
     const { doc, id } = docWithText();
     const moved = moveItems(doc, new Set([id]), { x: 1, y: 2 });

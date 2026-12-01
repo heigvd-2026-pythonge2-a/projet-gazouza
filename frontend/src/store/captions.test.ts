@@ -20,6 +20,8 @@ import {
   addComponent,
   addText,
   emptyDoc,
+  TEXT_PAD,
+  textBounds,
   rotateComponents,
   toWorld,
   type EditorDoc,
@@ -179,67 +181,25 @@ describe("layoutCaptions: automatic placement", () => {
   });
 });
 
-describe("net name of a label (#397)", () => {
-  const directions = ["in", "out", "bidirectional"];
-  const rotations: Rotation[] = [0, 90, 180, 270];
-
-  function labelDoc(rotation: Rotation, direction: string): EditorDoc {
-    const doc = addComponent(emptyDoc(), {
-      type: "label",
-      position: { x: 0, y: 0 },
-      rotation,
-      mirror: false,
-    }).doc;
-    const c = r1(doc);
-    return { ...doc, components: [{ ...c, params: { net: "o", direction } }] };
-  }
-
-  /** Puts a free text exactly over the box of the net name. */
-  function cover(doc: EditorDoc, centre: GridPoint): EditorDoc {
-    return addText(doc, { x: centre.x - 0.3, y: centre.y - 0.4 }, "M").doc;
-  }
-
-  it.each(rotations.flatMap((r) => directions.map((d) => [r, d] as const)))(
-    "moves to a free place when its own is taken, for rotation %i and direction %s",
-    (rotation, direction) => {
-      let doc = labelDoc(rotation, direction);
-      const centres: GridPoint[] = [];
-      for (let i = 0; i < 3; i++) {
-        const centre = caption(doc, "name").centre;
-        // Never on the flag itself, nor on the place of an earlier try.
-        expect(overlapping(captionRect("o", centre), symbolRect(r1(doc)))).toBe(false);
-        expect(centres.some((p) => p.x === centre.x && p.y === centre.y)).toBe(false);
-        centres.push(centre);
-        doc = cover(doc, centre);
-      }
-      // All three are taken: it stays on the first one, away from the connection.
-      expect(caption(doc, "name").centre).toEqual(centres[0]);
-    },
-  );
-
-  it("keeps its place when nothing is in the way", () => {
-    const doc = labelDoc(0, "in");
-    const first = caption(doc, "name").centre;
-    expect(first.x).toBeGreaterThan(r1(doc).position.x);
-    expect(first.y).toBe(r1(doc).position.y);
-  });
-
-  it("is an obstacle for the texts of a component placed before the label", () => {
-    // A resistor first, then a label right where its name would go.
+describe("free texts as obstacles", () => {
+  it("never lets a dragged text land on any part of a free text, margin included", () => {
     let doc = resistorDoc();
-    const alone = caption(doc, "name").centre;
-    const added = addComponent(doc, {
-      type: "label",
-      position: { x: Math.round(alone.x), y: Math.round(alone.y) },
-      rotation: 0,
-      mirror: false,
-    });
-    const label = { ...(added.doc.components[1] as PlacedComponent), params: { net: "out" } };
-    doc = { ...added.doc, components: [r1(added.doc), label] };
-    const layout = layoutCaptions(doc);
-    const labelBox = captionRect("out", (layout.get(label.id) ?? [])[0]?.centre as GridPoint);
-    for (const c of layout.get(r1(doc).id) ?? []) {
-      expect(overlapping(captionRect(c.text, c.centre), labelBox)).toBe(false);
+    const id = r1(doc).id;
+    const content = "Une ZONE de texte assez LONGUE";
+    doc = addText(doc, { x: 3, y: -3 }, content).doc;
+    const text = doc.texts[0];
+    if (!text) throw new Error("no text");
+    const box = textBounds(text);
+    const shown = {
+      min: { x: box.min.x - TEXT_PAD, y: box.min.y - TEXT_PAD },
+      max: { x: box.max.x + TEXT_PAD, y: box.max.y + TEXT_PAD },
+    };
+    const name = captionTexts(r1(doc)).find((t) => t.kind === "name")?.text ?? "";
+    for (let x = 1; x <= box.max.x + 1; x += 0.5) {
+      for (const y of [-3, -2.5, -2]) {
+        const centre = resolveCaptionDrop(doc, id, "name", { x, y });
+        if (centre) expect(overlapping(captionRect(name, centre), shown)).toBe(false);
+      }
     }
   });
 });

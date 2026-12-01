@@ -8,7 +8,7 @@ from app.models import (
     OpAnalysis,
     TranAnalysis,
 )
-from app.netlist.library import PLACEHOLDER, ComponentType
+from app.netlist.library import PLACEHOLDER, ComponentType, spice_name
 from app.netlist.values import format_value
 
 
@@ -35,7 +35,7 @@ def component_line(
     values = dict(params)
     if ctype.waveforms:
         values["waveform"] = fill(ctype.waveforms[params["waveform"]], params)
-    values["name"] = comp.name
+    values["name"] = spice_name(comp.name, ctype.prefix)  # "U1" -> "XU1" (#417)
     values.update({f"pin:{pin.name}": pin_node[(comp.id, pin.name)] for pin in ctype.pins})
     line = fill(ctype.spice, values)
     return f"{line} AC 1" if ac_input else line

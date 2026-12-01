@@ -75,12 +75,19 @@ const BUTTON_ZOOM_STEP = 1.25;
 /** Radius of the ring drawn around a pin connected to nothing, in grid units. */
 const UNCONNECTED_RADIUS = 0.4;
 const NO_PINS: ReadonlySet<string> = new Set();
-/** Cursor of the probe tool (#105): a probe whose tip, bottom left, is the hot spot. */
+/**
+ * Cursor of the probe tool (#105): a probe whose tip, bottom left, is the hot spot. Drawn at
+ * 32 px with a white halo under the dark outline, so it reads on the light and the dark canvas.
+ */
+const PROBE_BODY = "M14 3l7 7-7.5 7.5-7-7z";
+const PROBE_TIP = "M9.5 14.5L1.5 22.5";
 const PROBE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
-    '<path d="M14 3l7 7-7.5 7.5-7-7z" fill="#f59e0b" stroke="#1f2937" stroke-width="1.5"/>' +
-    '<path d="M9.5 14.5L1.5 22.5" stroke="#1f2937" stroke-width="2"/></svg>',
-)}") 1 23, crosshair`;
+  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" stroke-linejoin="round" stroke-linecap="round">' +
+    `<path d="${PROBE_BODY}" fill="none" stroke="#ffffff" stroke-width="4.5"/>` +
+    `<path d="${PROBE_TIP}" stroke="#ffffff" stroke-width="5"/>` +
+    `<path d="${PROBE_BODY}" fill="#f59e0b" stroke="#1f2937" stroke-width="1.5"/>` +
+    `<path d="${PROBE_TIP}" stroke="#1f2937" stroke-width="2"/></svg>`,
+)}") 2 30, crosshair`;
 /** A right press that moves more than this (screen pixels) pans the view instead of clicking. */
 const DRAG_THRESHOLD = 4;
 /** A left press in the void that moves more than this (screen pixels) draws a selection box. */
