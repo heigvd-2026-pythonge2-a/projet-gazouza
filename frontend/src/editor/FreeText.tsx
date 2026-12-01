@@ -4,6 +4,7 @@ import { Group, Rect, Text } from "react-konva";
 import {
   TEXT_FONT_SIZE,
   TEXT_LINE_HEIGHT,
+  TEXT_PAD as PAD,
   textBounds,
   type EditorText,
   type GridPoint,
@@ -12,8 +13,6 @@ import { GRID, useCanvasColors } from "./theme";
 
 /** Shown instead of an empty text, so it can still be seen and selected. */
 const EMPTY = "(texte vide)";
-/** Margin of the selection box and of the clickable area around the text, in grid units. */
-const PAD = 0.2;
 
 interface FreeTextProps {
   text: EditorText;
