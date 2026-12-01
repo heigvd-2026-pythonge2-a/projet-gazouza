@@ -403,4 +403,29 @@ describe("PlotPanel", () => {
       PALETTES.light.bandFill,
     );
   });
+
+  it("displays waveform measurements on rc_tran and switches scope to Entre C1 et C2 (#111)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    const measTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+    expect(within(measTable).getByText("Montée (10–90 %)")).toBeInTheDocument();
+    const vOutRow = within(measTable).getByText("v(out)").closest("tr")!;
+    // Rise time ~2.14 ms (~2.2 * RC) and mean ~4.01 V on rc_tran.
+    expect(within(vOutRow).getByText(/2[.,]1\d+ ms/)).toBeInTheDocument();
+    expect(within(vOutRow).getByText(/4[.,]00?\d V/)).toBeInTheDocument();
+
+    const betweenBtn = screen.getByRole("button", { name: "Entre C1 et C2" });
+    expect(betweenBtn).toHaveAttribute("aria-pressed", "false");
+    await user.click(betweenBtn);
+    expect(betweenBtn).toHaveAttribute("aria-pressed", "true");
+    // Between default C1 (~0.8 ms) and C2 (~3.7 ms), v(out) spans ~2.75 V..4.88 V (peak 4.876 V,
+    // peak-to-peak 2.128 V, mean 4.266 V).
+    const vOutRowSub = within(measTable).getByText("v(out)").closest("tr")!;
+    expect(within(vOutRowSub).queryByText(/4[.,]00?\d V/)).not.toBeInTheDocument();
+    expect(within(vOutRowSub).getByText(/4[.,]876 V/)).toBeInTheDocument();
+    expect(within(vOutRowSub).getByText(/2[.,]128 V/)).toBeInTheDocument();
+    expect(within(vOutRowSub).getByText(/4[.,]266 V/)).toBeInTheDocument();
+  });
 });

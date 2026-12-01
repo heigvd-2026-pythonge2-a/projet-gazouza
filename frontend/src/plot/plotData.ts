@@ -448,3 +448,133 @@ export function computeVisibleTraceNames(
   }
   return visible;
 }
+
+export interface MeasurementRange {
+  startIndex: number;
+  endIndex: number;
+}
+
+export interface TraceMeasurement {
+  name: string;
+  unit: PlotUnit;
+  color: string;
+  min: number | null;
+  max: number | null;
+  /** Maximum magnitude `max(|min|, |max|)`. */
+  peak: number | null;
+  /** Peak-to-peak excursion `max - min`. */
+  peakToPeak: number | null;
+  /** Step-weighted trapezoidal mean over the selected X span. */
+  mean: number | null;
+  /** 10% -> 90% rise time in `xUnit` (defined when `xUnit === "s"`). */
+  riseTime: number | null;
+}
+
+function computeRiseTime(
+  pts: readonly { x: number; y: number }[],
+  min: number,
+  max: number,
+): number | null {
+  const span = max - min;
+  if (span <= 0 || pts.length < 2) return null;
+  const y10 = min + 0.1 * span;
+  const y90 = min + 0.9 * span;
+
+  const lerpX = (a: { x: number; y: number }, b: { x: number; y: number }, targetY: number) =>
+    a.y === b.y ? a.x : a.x + ((targetY - a.y) / (b.y - a.y)) * (b.x - a.x);
+
+  let t10: number | null = null;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    if (a.y <= y10 && b.y > y10) {
+      t10 = lerpX(a, b, y10);
+    } else if (b.y < y10) {
+      t10 = null;
+    }
+    if (t10 !== null && a.y < y90 && b.y >= y90) {
+      const t90 = lerpX(a, b, y90);
+      return t90 >= t10 ? t90 - t10 : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Compute scalar waveform measurements (`min`, `max`, `peak`, `peakToPeak`, trapezoidal `mean`,
+ * and 10% -> 90% `riseTime`) for all currently visible traces over the whole curve or `range`.
+ */
+export function computeTraceMeasurements(
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+  range?: MeasurementRange,
+): TraceMeasurement[] {
+  const last = plotData.xValues.length - 1;
+  if (last < 0) return [];
+  const lo = range ? Math.min(Math.max(0, Math.min(range.startIndex, range.endIndex)), last) : 0;
+  const hi = range ? Math.min(Math.max(0, Math.max(range.startIndex, range.endIndex)), last) : last;
+
+  return plotData.series
+    .filter((s) => visibleNames.has(s.name))
+    .map((s) => {
+      const yArr = plotData.data[s.seriesIndex];
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let i = lo; i <= hi; i++) {
+        const x = plotData.xValues[i];
+        const y = yArr?.[i];
+        if (
+          typeof x === "number" &&
+          Number.isFinite(x) &&
+          typeof y === "number" &&
+          Number.isFinite(y)
+        ) {
+          pts.push({ x, y });
+        }
+      }
+      if (pts.length === 0) {
+        return {
+          name: s.name,
+          unit: s.unit,
+          color: s.color,
+          min: null,
+          max: null,
+          peak: null,
+          peakToPeak: null,
+          mean: null,
+          riseTime: null,
+        };
+      }
+
+      let min = pts[0]!.y;
+      let max = pts[0]!.y;
+      for (const p of pts) {
+        if (p.y < min) min = p.y;
+        if (p.y > max) max = p.y;
+      }
+
+      const span = pts[pts.length - 1]!.x - pts[0]!.x;
+      let mean: number;
+      if (span > 0) {
+        let area = 0;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const dx = pts[i + 1]!.x - pts[i]!.x;
+          area += ((pts[i]!.y + pts[i + 1]!.y) / 2) * dx;
+        }
+        mean = area / span;
+      } else {
+        mean = pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
+      }
+
+      return {
+        name: s.name,
+        unit: s.unit,
+        color: s.color,
+        min,
+        max,
+        peak: Math.max(Math.abs(min), Math.abs(max)),
+        peakToPeak: max - min,
+        mean,
+        riseTime: plotData.xUnit === "s" ? computeRiseTime(pts, min, max) : null,
+      };
+    });
+}
