@@ -420,7 +420,12 @@ describe("PlotPanel", () => {
     expect(betweenBtn).toHaveAttribute("aria-pressed", "false");
     await user.click(betweenBtn);
     expect(betweenBtn).toHaveAttribute("aria-pressed", "true");
-    // Between default C1 (~1 ms) and C2 (~3.75 ms), v(out) has already risen above 10%..90%.
-    expect(within(measTable).getByText("v(out)")).toBeInTheDocument();
+    // Between default C1 (~0.8 ms) and C2 (~3.7 ms), v(out) spans ~2.75 V..4.88 V (peak 4.876 V,
+    // peak-to-peak 2.128 V, mean 4.266 V).
+    const vOutRowSub = within(measTable).getByText("v(out)").closest("tr")!;
+    expect(within(vOutRowSub).queryByText(/4[.,]00?\d V/)).not.toBeInTheDocument();
+    expect(within(vOutRowSub).getByText(/4[.,]876 V/)).toBeInTheDocument();
+    expect(within(vOutRowSub).getByText(/2[.,]128 V/)).toBeInTheDocument();
+    expect(within(vOutRowSub).getByText(/4[.,]266 V/)).toBeInTheDocument();
   });
 });

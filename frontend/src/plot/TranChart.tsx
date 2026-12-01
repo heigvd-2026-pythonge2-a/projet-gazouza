@@ -12,6 +12,7 @@ import {
   computeZoomBounds,
   nearestIndex,
   type CursorReadout,
+  type MeasurementRange,
   type TraceMeasurement,
   type TranPlotData,
 } from "./plotData";
@@ -734,16 +735,14 @@ export function TranChart({
   );
   const canUseCursors = showCursors && c1Index !== c2Index;
   const effectiveMeasureScope = canUseCursors ? measureScope : "all";
-  const measurements = useMemo(
+  const measureRange = useMemo<MeasurementRange | undefined>(
     () =>
-      computeTraceMeasurements(
-        plotData,
-        visibleNames,
-        effectiveMeasureScope === "cursors"
-          ? { startIndex: c1Index, endIndex: c2Index }
-          : undefined,
-      ),
-    [plotData, visibleNames, effectiveMeasureScope, c1Index, c2Index],
+      effectiveMeasureScope === "cursors" ? { startIndex: c1Index, endIndex: c2Index } : undefined,
+    [effectiveMeasureScope, c1Index, c2Index],
+  );
+  const measurements = useMemo(
+    () => computeTraceMeasurements(plotData, visibleNames, measureRange),
+    [plotData, visibleNames, measureRange],
   );
 
   const resetZoom = () => {
