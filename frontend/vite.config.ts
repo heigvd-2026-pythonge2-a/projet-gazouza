@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-import { resolveVersion } from "./src/appVersion";
+import { resolveVersion } from "./src/appVersion.ts";
 
 // The version shown in the app: the git tag of a release (PSICE_VERSION, see build.ps1), else the
 // version of package.json with "-dev" (#363).
