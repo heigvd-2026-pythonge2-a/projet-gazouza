@@ -81,6 +81,16 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
 - **Curseurs** : deux curseurs verticaux (`C1` et `C2`) déplaçables directement à la souris (ou
   via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
   (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
+  - **Positionnement exact au clavier** : saisis une valeur dans le champ à côté de _Placer C1_ ou
+    _Placer C2_ puis appuie sur **Entrée** (la virgule décimale et les suffixes SPICE sont
+    acceptés) :
+    - une abscisse (`5ms`, `4,5ms`, `2.5u`, `1kHz` ou un nombre sans unité) place le curseur
+      exactement à cet instant ou à cette fréquence, en interpolant la valeur des courbes entre deux
+      points de simulation ;
+    - un niveau (`5V`, `10mA`, `-3dB`, `0,707 V/V`, `-45°`) place le curseur au prochain passage par
+      ce niveau sur la trace choisie dans le menu **sur : …**. Appuie de nouveau sur **Entrée**
+      pour avancer au passage suivant, ou sur **Maj+Entrée** pour revenir au passage précédent ; le
+      sélecteur **Tout / Montant / Descendant** filtre le sens des fronts cherchés.
 
 ## Mesures
 

@@ -20,12 +20,23 @@ export {
   computeZoomBounds,
   dbToLinear,
   defaultVisibleTraceNames,
+  findCrossing,
+  interpolateAt,
   linearToDb,
   nearestIndex,
+  parseCursorInput,
   pruneTraceChoices,
+  resolveCursorJump,
   type BodeGainUnit,
   type BodePlotData,
+  type CrossingDirection,
+  type CrossingEdge,
+  type CrossingResult,
+  type CursorInputContext,
+  type CursorInputResult,
+  type CursorJumpResult,
   type CursorReadout,
+  type CursorTargetSeries,
   type CursorTraceDelta,
   type MeasurementRange,
   type PlotAxisMeta,
@@ -35,3 +46,4 @@ export {
   type TranPlotData,
 } from "./plotData";
 export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
+export { type CursorJumpControls } from "./useCursorNavigation";
