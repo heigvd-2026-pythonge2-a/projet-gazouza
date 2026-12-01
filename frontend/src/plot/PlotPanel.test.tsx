@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
@@ -9,7 +9,9 @@ import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import { PALETTES, applyTheme, useThemeStore } from "../store";
 import { fixtureDoc } from "../store/testFixtures";
+import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
+import { PLOT_EXPORT_BACKGROUND_KEY, PLOT_EXPORT_FORMAT_KEY } from "./imageExport";
 import { PlotPanel } from "./PlotPanel";
 
 interface MockOpts {
@@ -103,10 +105,13 @@ const dcResult = dcResultJson as SimulationResult;
 beforeEach(() => {
   mockInstances.length = 0;
   window.sessionStorage.clear();
+  window.localStorage.removeItem(PLOT_EXPORT_FORMAT_KEY);
+  window.localStorage.removeItem(PLOT_EXPORT_BACKGROUND_KEY);
   resetEditorStore();
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -532,5 +537,126 @@ describe("PlotPanel", () => {
     expect(within(vOutRowSub).getByText(/4[.,]876 V/)).toBeInTheDocument();
     expect(within(vOutRowSub).getByText(/2[.,]128 V/)).toBeInTheDocument();
     expect(within(vOutRowSub).getByText(/4[.,]266 V/)).toBeInTheDocument();
+  });
+
+  it("opens image export popover for .tran/.dc, persists PNG/SVG & background choices, and exports (#422)", async () => {
+    const user = userEvent.setup();
+    installFakeCanvas();
+    const writtenBlobs: Blob[] = [];
+    const showSaveFilePicker = vi.fn(async () => ({
+      createWritable: async () => ({
+        write: async (blob: Blob) => {
+          writtenBlobs.push(blob);
+        },
+        close: async () => {},
+      }),
+    }));
+    vi.stubGlobal("showSaveFilePicker", showSaveFilePicker);
+
+    act(() => editorState().setSimulation(rcResult));
+    const { unmount } = render(<PlotPanel />);
+
+    const exportBtn = screen.getByRole("button", { name: "Exporter image" });
+    await user.click(exportBtn);
+    expect(exportBtn).toHaveAttribute("aria-expanded", "true");
+
+    const dialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
+    expect(within(dialog).getByRole("radio", { name: /PNG/ })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /Fond blanc/ })).toBeChecked();
+    expect(within(dialog).queryByText("Graphiques à exporter")).not.toBeInTheDocument();
+
+    // Switch to SVG + Transparent and verify persistence
+    await user.click(within(dialog).getByRole("radio", { name: /SVG/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /Transparent/ }));
+    expect(window.localStorage.getItem(PLOT_EXPORT_FORMAT_KEY)).toBe("svg");
+    expect(window.localStorage.getItem(PLOT_EXPORT_BACKGROUND_KEY)).toBe("transparent");
+
+    // Escape closes without exporting
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Exporter les courbes en image" })).toBeNull();
+    expect(showSaveFilePicker).not.toHaveBeenCalled();
+
+    // Remount on .dc and verify persisted options are restored, then trigger export
+    unmount();
+    act(() => {
+      useThemeStore.setState({ theme: "dark", chosen: true });
+      editorState().setSimulation(dcResult);
+    });
+    render(<PlotPanel />);
+
+    await user.click(screen.getByRole("button", { name: "Exporter image" }));
+    const dcDialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
+    expect(within(dcDialog).getByRole("radio", { name: /SVG/ })).toBeChecked();
+    expect(within(dcDialog).getByRole("radio", { name: /Transparent/ })).toBeChecked();
+
+    await user.click(within(dcDialog).getByRole("button", { name: "Exporter…" }));
+    expect(screen.queryByRole("dialog", { name: "Exporter les courbes en image" })).toBeNull();
+    await waitFor(() => expect(showSaveFilePicker).toHaveBeenCalledOnce());
+    expect(showSaveFilePicker).toHaveBeenCalledWith(
+      expect.objectContaining({ suggestedName: "courbes.svg" }),
+    );
+    const exportedText = await writtenBlobs[0]!.text();
+    expect(exportedText).toContain("V1 (V)");
+    expect(exportedText).toContain(PALETTES.light.text);
+    expect(exportedText).not.toContain('data-role="background"');
+  });
+
+  it("offers chart checkboxes on Bode (.ac), disables export when none checked, and exports selected charts (#422)", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:bode");
+    URL.revokeObjectURL = vi.fn();
+    onTestFinished(() => {
+      delete (URL as { createObjectURL?: unknown }).createObjectURL;
+      delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const origBlob = globalThis.Blob;
+    const createdSvgs: string[] = [];
+    vi.stubGlobal(
+      "Blob",
+      class extends origBlob {
+        constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
+          super(parts, options);
+          if (options?.type === "image/svg+xml" && parts) {
+            createdSvgs.push(parts.map((p) => String(p)).join(""));
+          }
+        }
+      },
+    );
+
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Exporter image" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
+    await user.click(within(dialog).getByRole("radio", { name: /SVG/ }));
+
+    const gainBox = within(dialog).getByRole("checkbox", { name: "Gain (dB)" });
+    const phaseBox = within(dialog).getByRole("checkbox", { name: "Phase (°)" });
+    expect(gainBox).toBeChecked();
+    expect(phaseBox).toBeChecked();
+
+    const confirmBtn = within(dialog).getByRole("button", { name: "Exporter…" });
+    expect(confirmBtn).toBeEnabled();
+
+    // Unchecking both disables export
+    await user.click(gainBox);
+    await user.click(phaseBox);
+    expect(confirmBtn).toBeDisabled();
+    expect(within(dialog).getByText("Sélectionnez au moins un graphique.")).toBeInTheDocument();
+
+    // Re-check Phase only and export
+    await user.click(phaseBox);
+    expect(confirmBtn).toBeEnabled();
+    await user.click(confirmBtn);
+
+    expect(clickSpy).toHaveBeenCalledOnce();
+    const anchor = clickSpy.mock.contexts[0] as HTMLAnchorElement;
+    expect(anchor.download).toBe("bode.svg");
+    expect(createdSvgs).toHaveLength(1);
+    expect(createdSvgs[0]).toContain('data-chart-id="phase"');
+    expect(createdSvgs[0]).not.toContain('data-chart-id="gain"');
   });
 });

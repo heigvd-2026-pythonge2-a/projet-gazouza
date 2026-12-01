@@ -35,3 +35,23 @@ export {
   type TranPlotData,
 } from "./plotData";
 export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
+export { PlotExportButton } from "./PlotExportButton";
+export {
+  PLOT_EXPORT_BACKGROUND_KEY,
+  PLOT_EXPORT_FORMAT_KEY,
+  buildPlotExportLayout,
+  buildPlotSvg,
+  exportPlotImage,
+  loadPlotExportBackground,
+  loadPlotExportFormat,
+  renderPlotPng,
+  savePlotBlob,
+  savePlotExportBackground,
+  savePlotExportFormat,
+  type ExportChartSpec,
+  type PlotExportLayout,
+  type PlotExportOptions,
+  type PlotImageBackground,
+  type PlotImageFormat,
+  type PlotPickerType,
+} from "./imageExport";

@@ -96,6 +96,17 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 
 ## Export
 
+- Les **courbes en image** (bouton **Exporter image** dans la barre d'outils des analyses
+  `.tran`, `.ac` et `.dc`) :
+  - Format **PNG** ou **SVG** (vectoriel, net à toutes les tailles) et **Fond blanc** ou
+    **Transparent** ; tes deux derniers choix sont conservés pour les exports suivants.
+  - L'image reprend fidèlement l'affichage courant (traces cochées, plage zoomée, axes et titres,
+    légende, et curseurs `C1`/`C2` avec leurs valeurs s'ils sont affichés) dans les couleurs du
+    **thème clair**, quel que soit le thème actif de l'application, pour rester lisible à
+    l'impression.
+  - Lorsqu'il y a **plusieurs graphiques** (par exemple le **Gain** et la **Phase** d'un diagramme
+    de Bode), tu peux cocher ceux à inclure : ils sont réunis dans une seule image, l'un sous
+    l'autre, avec leurs axes X alignés.
 - Les **courbes** en CSV, pour les retravailler dans un tableur ou en Python.
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.
