@@ -125,6 +125,39 @@ describe("tidyImportedLayout", () => {
     }
   });
 
+  it("tidies a big schematic: the filter five times, side by side", () => {
+    const copy = (i: number) => {
+      const id = (s: string) => `${s}_${i}`;
+      const end = (e: { comp?: string; pin?: string; junction?: string }) =>
+        e.comp !== undefined
+          ? { comp: id(e.comp), pin: e.pin }
+          : { junction: id(e.junction ?? "") };
+      const shift = (p: GridPoint) => ({ x: p.x + 120 * i, y: p.y });
+      return {
+        components: bessel.components.map((c) => ({
+          ...c,
+          id: id(c.id),
+          name: c.name ? id(c.name) : c.name,
+          position: shift(c.position),
+          params: "net" in c.params ? { ...c.params, net: id(c.params.net as string) } : c.params,
+        })),
+        junctions: bessel.junctions.map((j) => ({ id: id(j.id), position: shift(j.position) })),
+        wires: bessel.wires.map((w) => ({ id: id(w.id), from: end(w.from), to: end(w.to) })),
+      };
+    };
+    const parts = [0, 1, 2, 3, 4].map(copy);
+    const doc = readDoc({
+      components: parts.flatMap((p) => p.components),
+      junctions: parts.flatMap((p) => p.junctions),
+      wires: parts.flatMap((p) => p.wires.map((w) => ({ ...w, points: [] }))),
+      texts: [],
+    });
+    const after = tidyImportedLayout(doc);
+    expect(after.wires.filter((w) => pathBlocked(after, wirePath(after, w)))).toEqual([]);
+    expect(connections(after)).toBe(connections(doc));
+    expectNoSharedWire(after);
+  });
+
   it("leaves a schematic whose wires are already clear as it is", () => {
     const doc = fixtureDoc("rc_tran");
     expect(tidyImportedLayout(doc)).toBe(doc);

@@ -13,17 +13,16 @@
 // The pins of each net stay the same: if they did not, the imported document is kept as it was.
 
 import {
-  componentBox,
   componentsOverlap,
   docIds,
-  endPosition,
+  componentBox,
   nextIndexed,
   normalizeContacts,
   outward,
   samePoint,
   simplifyPath,
   splitWire,
-  wirePath,
+  pinPosition,
   type EditorDoc,
   type EditorWire,
   type GridPoint,
@@ -43,8 +42,10 @@ const BEND_COST = 3;
 const SIDE_COST = 6;
 /** Extra cost of joining a pin that already has a wire, rather than the middle of a wire. */
 const PIN_TARGET_COST = 2;
-/** Free space kept around the schematic, where a route may go. */
-const MARGIN = 4;
+/** Free space kept around the pins of a net, where its routes may go. */
+const MARGIN = 6;
+/** Above this many explored states, a route is given up (the net is then left as it was). */
+const MAX_EXPANSIONS = 50_000;
 /** How far a node label is lifted aside from the line it sits on, in grid steps. */
 const LIFT = 2;
 
@@ -86,18 +87,90 @@ function netsOf(doc: EditorDoc): Net[] {
     net.wires.add(w.id);
     for (const end of [w.from, w.to]) if ("junction" in end) net.junctions.add(end.junction);
   }
+  const wired = new Set(
+    doc.wires.flatMap((w) =>
+      [w.from, w.to].flatMap((e) => ("comp" in e ? [pinKey(e.comp, e.pin)] : [])),
+    ),
+  );
   for (const c of doc.components) {
     for (const pin of getDef(c.type).pins) {
-      const k = pinKey(c.id, pin.name);
-      if (
-        doc.wires.some((w) =>
-          [w.from, w.to].some((e) => "comp" in e && pinKey(e.comp, e.pin) === k),
-        )
-      )
-        netOf(k).pins.push({ comp: c.id, pin: pin.name });
+      if (wired.has(pinKey(c.id, pin.name)))
+        netOf(pinKey(c.id, pin.name)).pins.push({ comp: c.id, pin: pin.name });
     }
   }
   return [...byRoot.values()].filter((n) => n.pins.length >= 2);
+}
+
+/** Components and junctions of a document by id, built once per document. */
+const indexCache = new WeakMap<
+  EditorDoc,
+  { comps: Map<string, PlacedComponent>; junctions: Map<string, GridPoint> }
+>();
+
+function indexOf(doc: EditorDoc) {
+  let index = indexCache.get(doc);
+  if (!index) {
+    index = {
+      comps: new Map(doc.components.map((c) => [c.id, c])),
+      junctions: new Map(doc.junctions.map((j) => [j.id, j.position])),
+    };
+    indexCache.set(doc, index);
+  }
+  return index;
+}
+
+/** Full path of a wire, like `wirePath`, without searching the lists of the document. */
+function pathOf(doc: EditorDoc, w: EditorWire): GridPoint[] {
+  const { comps, junctions } = indexOf(doc);
+  const at = (end: WireEnd): GridPoint =>
+    "comp" in end
+      ? pinPosition(comps.get(end.comp) as PlacedComponent, end.pin)
+      : "junction" in end
+        ? (junctions.get(end.junction) as GridPoint)
+        : end;
+  return [at(w.from), ...w.points, at(w.to)];
+}
+
+interface Area {
+  min: GridPoint;
+  max: GridPoint;
+}
+
+const boxCache = new WeakMap<PlacedComponent, Area>();
+const boxOf = (c: PlacedComponent): Area => {
+  const cached = boxCache.get(c);
+  if (cached) return cached;
+  const box = componentBox(c);
+  boxCache.set(c, box);
+  return box;
+};
+
+const meets = (a: Area, b: Area) =>
+  a.min.x <= b.max.x && b.min.x <= a.max.x && a.min.y <= b.max.y && b.min.y <= a.max.y;
+
+/**
+ * The part of `doc` around `area`: the components and the wires that reach into it (and the
+ * components and junctions those wires are attached to). Enough to route inside the area.
+ */
+function nearby(doc: EditorDoc, area: Area): EditorDoc {
+  const wires = doc.wires.filter((w) => {
+    const path = pathOf(doc, w);
+    const xs = path.map((p) => p.x);
+    const ys = path.map((p) => p.y);
+    const box = {
+      min: { x: Math.min(...xs), y: Math.min(...ys) },
+      max: { x: Math.max(...xs), y: Math.max(...ys) },
+    };
+    return meets(box, area);
+  });
+  const attached = new Set(
+    wires.flatMap((w) => [w.from, w.to].flatMap((e) => ("comp" in e ? [e.comp] : []))),
+  );
+  return {
+    ...doc,
+    components: doc.components.filter((c) => attached.has(c.id) || meets(boxOf(c), area)),
+    wires,
+  };
 }
 
 const blockedCache = new WeakMap<EditorDoc, Set<string>>();
@@ -144,7 +217,7 @@ function occupancy(doc: EditorDoc, ids: (id: string) => boolean): Map<string, "h
   const out = new Map<string, "h" | "v" | "n">();
   for (const w of doc.wires) {
     if (!ids(w.id)) continue;
-    for (const [k, kind] of pathPoints(simplifyPath(wirePath(doc, w)))) {
+    for (const [k, kind] of pathPoints(simplifyPath(pathOf(doc, w)))) {
       const had = out.get(k);
       out.set(k, had === undefined || had === kind ? kind : "n");
     }
@@ -153,17 +226,21 @@ function occupancy(doc: EditorDoc, ids: (id: string) => boolean): Map<string, "h
 }
 
 /** True if a wire of `net` crosses a symbol, or runs on another net's wire or node. */
-function isTangled(doc: EditorDoc, net: Net, others: Map<string, "h" | "v" | "n">): boolean {
+function isTangled(
+  doc: EditorDoc,
+  net: Net,
+  others: (k: string) => "h" | "v" | "n" | undefined,
+): boolean {
   const blocked = blockedPoints(doc);
   for (const w of doc.wires) {
     if (!net.wires.has(w.id)) continue;
-    const path = simplifyPath(wirePath(doc, w));
+    const path = simplifyPath(pathOf(doc, w));
     const points = pathPoints(path);
     if (points.size === 0) return true;
     const ends = [path[0], path[path.length - 1]].map((p) => key(p as GridPoint));
     for (const [k, kind] of points) {
       if (!ends.includes(k) && blocked.has(k)) return true;
-      const other = others.get(k);
+      const other = others(k);
       if (other !== undefined && (other === "n" || kind === "n" || other === kind)) return true;
     }
   }
@@ -174,11 +251,11 @@ function isTangled(doc: EditorDoc, net: Net, others: Map<string, "h" | "v" | "n"
 function terminals(doc: EditorDoc, net: Net): Terminal[] {
   return net.pins.map(({ comp, pin }) => {
     const end: WireEnd = { comp, pin };
-    const c = doc.components.find((x) => x.id === comp) as PlacedComponent;
+    const c = indexOf(doc).comps.get(comp) as PlacedComponent;
     return {
       comp,
       pin,
-      at: endPosition(doc, end),
+      at: pinPosition(c, pin),
       out: outward(doc, end),
       label: c.type === "label",
     };
@@ -284,7 +361,8 @@ function route(
   const best = new Map<string, number>();
   const heap = new Heap<State>();
   heap.push(0, { p: start, dir: -1, cost: 0, prev: null });
-  while (heap.size > 0) {
+  let expansions = 0;
+  while (heap.size > 0 && expansions++ < MAX_EXPANSIONS) {
     const s = heap.pop() as State;
     if (s.dir !== -1 && targets.has(key(s.p))) {
       const path: GridPoint[] = [];
@@ -326,7 +404,7 @@ function treeTargets(doc: EditorDoc, wires: ReadonlySet<string>, pins: readonly 
   const targets = new Map<string, Target>();
   for (const w of doc.wires) {
     if (!wires.has(w.id)) continue;
-    const path = simplifyPath(wirePath(doc, w));
+    const path = simplifyPath(pathOf(doc, w));
     for (const k of pathPoints(path).keys()) targets.set(k, { kind: "wire", wire: w.id });
   }
   for (const t of pins) {
@@ -347,51 +425,46 @@ function redrawNet(doc: EditorDoc, net: Net): EditorDoc | null {
     wires: doc.wires.filter((w) => !net.wires.has(w.id)),
     junctions: doc.junctions.filter((j) => !net.junctions.has(j.id)),
   };
-  const others = occupancy(out, () => true);
+  // Search area: around the pins of the net, so that a big schematic stays quick. Only what
+  // reaches into it counts.
+  const pins = terminals(out, net);
+  const xs = pins.map((t) => t.at.x);
+  const ys = pins.map((t) => t.at.y);
+  const area = {
+    min: { x: Math.min(...xs) - MARGIN, y: Math.min(...ys) - MARGIN },
+    max: { x: Math.max(...xs) + MARGIN, y: Math.max(...ys) + MARGIN },
+  };
+  let local = nearby(out, area);
+  const others = occupancy(local, () => true);
+  /** Moves a component (a label or a ground of the net) in the document and in its part. */
+  const move = (id: string, position: GridPoint) => {
+    const moved = (doc: EditorDoc): EditorDoc => ({
+      ...doc,
+      components: doc.components.map((c) => (c.id === id ? { ...c, position } : c)),
+    });
+    out = moved(out);
+    local = moved(local);
+  };
 
   // Lift the labels sitting in the line of the net.
   let all = terminals(out, net);
   for (const t of all.filter((x) => x.label)) {
-    const label = out.components.find((c) => c.id === t.comp) as PlacedComponent;
+    const label = indexOf(out).comps.get(t.comp) as PlacedComponent;
     const to = liftedLabel(
-      out,
+      local,
       label,
       all.filter((x) => x !== t),
       others,
     );
-    if (!to) continue;
-    out = {
-      ...out,
-      components: out.components.map((c) => (c.id === label.id ? { ...c, position: to } : c)),
-    };
+    if (to) move(label.id, to);
   }
   // A ground on a single pin goes just under the way out of that pin.
-  const ground = groundUnderPin(out, all, others);
-  if (ground) {
-    out = {
-      ...out,
-      components: out.components.map((c) =>
-        c.id === ground.id ? { ...c, position: ground.at } : c,
-      ),
-    };
-  }
+  const ground = groundUnderPin(local, all, others);
+  if (ground) move(ground.id, ground.at);
   all = terminals(out, net);
 
   // Grow the tree: the two closest pins first, then the pin closest to the tree; labels last.
-  const blocked = blockedPoints(out);
-  const box = out.components.map((c) => componentBox(c));
-  const xs = [
-    ...box.flatMap((b) => [b.min.x, b.max.x]),
-    ...[...others.keys()].map((k) => Number(k.split(",")[0])),
-  ];
-  const ys = [
-    ...box.flatMap((b) => [b.min.y, b.max.y]),
-    ...[...others.keys()].map((k) => Number(k.split(",")[1])),
-  ];
-  const area = {
-    min: { x: Math.floor(Math.min(...xs)) - MARGIN, y: Math.floor(Math.min(...ys)) - MARGIN },
-    max: { x: Math.ceil(Math.max(...xs)) + MARGIN, y: Math.ceil(Math.max(...ys)) + MARGIN },
-  };
+  const blocked = blockedPoints(local);
   const distance = (a: GridPoint, b: GridPoint) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   const parts = all.filter((t) => !t.label);
   const seeds = parts.length > 0 ? parts : all;
@@ -476,8 +549,18 @@ function connections(doc: EditorDoc): string {
 export function tidyImportedLayout(doc: EditorDoc): EditorDoc {
   const nets = netsOf(doc);
   const all = occupancy(doc, () => true);
+  // Where the wires of each net lie, once: what the other nets have at a point is read from it.
+  const byPoint = new Map<string, { net: Net; kind: "h" | "v" | "n" }[]>();
+  for (const net of nets) {
+    for (const [k, kind] of occupancy(doc, (id) => net.wires.has(id)))
+      byPoint.set(k, [...(byPoint.get(k) ?? []), { net, kind }]);
+  }
   const tangled = nets.filter((net) => {
-    const others = occupancy(doc, (id) => !net.wires.has(id));
+    const others = (k: string) => {
+      const kinds = (byPoint.get(k) ?? []).filter((o) => o.net !== net).map((o) => o.kind);
+      if (kinds.length === 0) return undefined;
+      return kinds.every((kind) => kind === kinds[0]) ? kinds[0] : "n";
+    };
     const labelInLine = terminals(doc, net).some(
       (t) =>
         t.label &&
@@ -503,13 +586,8 @@ export function tidyImportedLayout(doc: EditorDoc): EditorDoc {
 
   let out = doc;
   for (const net of tangled) {
-    // The ids may have changed in an earlier net: find this one again by one of its pins.
-    const pin = net.pins[0] as { comp: string; pin: string };
-    const current = netsOf(out).find((n) =>
-      n.pins.some((p) => p.comp === pin.comp && p.pin === pin.pin),
-    );
-    if (!current) continue;
-    const redrawn = redrawNet(out, current);
+    // Drawing a net again changes only its own wires and junctions: the others keep their ids.
+    const redrawn = redrawNet(out, net);
     if (redrawn) out = redrawn;
   }
   return connections(out) === connections(doc) ? out : doc;
