@@ -127,8 +127,11 @@ describe("PlotPanel", () => {
     render(<PlotPanel />);
 
     const legend = screen.getByRole("group", { name: "Traces affichées" });
-    for (const name of ["v(in)", "v(out)", "i(V1)", "i(R1)", "i(C1)"]) {
+    for (const name of ["v(in)", "v(out)"]) {
       expect(within(legend).getByLabelText(name)).toBeChecked();
+    }
+    for (const name of ["i(V1)", "i(R1)", "i(C1)"]) {
+      expect(within(legend).getByLabelText(name)).not.toBeChecked();
     }
 
     await waitFor(() => expect(mockInstances).toHaveLength(1));
@@ -140,6 +143,8 @@ describe("PlotPanel", () => {
     expect(within(table).getByText("Temps (s)")).toBeInTheDocument();
     expect(within(table).getByText("v(out)")).toBeInTheDocument();
 
+    await user.click(within(legend).getByLabelText("i(R1)"));
+    expect(within(table).getByText("i(R1)")).toBeInTheDocument();
     await user.click(within(legend).getByLabelText("i(R1)"));
     expect(within(table).queryByText("i(R1)")).not.toBeInTheDocument();
     expect(chart.setSeries).toHaveBeenCalled();
@@ -378,6 +383,106 @@ describe("PlotPanel", () => {
     expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
   });
 
+  it("limits initial visible traces on larger circuits and preserves user choices on re-run (#330)", async () => {
+    const user = userEvent.setup();
+    const mkTrace = (name: string, kind: "voltage" | "current") => ({
+      name,
+      kind,
+      unit: (kind === "voltage" ? "V" : "A") as "V" | "A",
+      net: kind === "voltage" ? name.slice(2, -1) : null,
+      component_id: kind === "current" ? "c1" : null,
+      values: [1, 2],
+      imag: null,
+    });
+    const largeSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001] },
+      traces: [
+        mkTrace("v(n1)", "voltage"),
+        mkTrace("v(n2)", "voltage"),
+        mkTrace("v(n3)", "voltage"),
+        mkTrace("v(n4)", "voltage"),
+        mkTrace("i(R1)", "current"),
+      ],
+    };
+
+    act(() => editorState().setSimulation(largeSim));
+    render(<PlotPanel />);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(n1)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(n2)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(n3)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(n4)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+
+    await user.click(within(legend).getByLabelText("v(n1)"));
+    await user.click(within(legend).getByLabelText("i(R1)"));
+
+    // Re-running with an added trace keeps the user's existing choices intact.
+    const rerunSim: SimulationResult = {
+      ...largeSim,
+      traces: [...largeSim.traces!, mkTrace("i(R2)", "current")],
+    };
+    act(() => editorState().setSimulation(rerunSim));
+
+    expect(within(legend).getByLabelText("v(n1)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(n2)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(R2)")).not.toBeChecked();
+  });
+
+  it("preserves user choices when a simulation returns empty traces and resets when simulation becomes null (#330)", async () => {
+    const user = userEvent.setup();
+    const mkTrace = (name: string, kind: "voltage" | "current") => ({
+      name,
+      kind,
+      unit: (kind === "voltage" ? "V" : "A") as "V" | "A",
+      net: kind === "voltage" ? name.slice(2, -1) : null,
+      component_id: kind === "current" ? "c1" : null,
+      values: [1, 2],
+      imag: null,
+    });
+    const baseSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001] },
+      traces: [
+        mkTrace("v(n1)", "voltage"),
+        mkTrace("v(n2)", "voltage"),
+        mkTrace("i(R1)", "current"),
+      ],
+    };
+
+    act(() => editorState().setSimulation(baseSim));
+    render(<PlotPanel />);
+
+    let legend = screen.getByRole("group", { name: "Traces affichées" });
+    await user.click(within(legend).getByLabelText("v(n1)"));
+    await user.click(within(legend).getByLabelText("i(R1)"));
+    expect(within(legend).getByLabelText("v(n1)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+
+    // Failed simulation returning empty traces must keep userChoices intact.
+    act(() =>
+      editorState().setSimulation({
+        ...baseSim,
+        traces: [],
+        errors: [{ code: "SIMULATION_FAILED", message: "Convergence impossible" }],
+      }),
+    );
+    act(() => editorState().setSimulation(baseSim));
+    legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(n1)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+
+    // Clearing the simulation (e.g. opening/creating a document) resets userChoices to defaults.
+    act(() => editorState().setSimulation(null));
+    act(() => editorState().setSimulation(baseSim));
+    legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(n1)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+  });
+
   it("leaves .u-select free of inline styles so CSS theme variables drive theme changes (#269)", async () => {
     act(() => {
       applyTheme("dark");
@@ -431,5 +536,118 @@ describe("PlotPanel", () => {
     expect(gainYTicks).toEqual(["0 dB", "", "", "-3 dB"]);
     const phaseYTicks = phaseChart!.opts.axes?.[1]?.values?.(phaseChart, [0, null, undefined, -45]);
     expect(phaseYTicks).toEqual(["0°", "", "", "-45°"]);
+  });
+
+  it("displays waveform measurements on rc_tran and switches scope to Entre C1 et C2 (#111)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    const measTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+    expect(within(measTable).getByText("Montée (10–90 %)")).toBeInTheDocument();
+    const vOutRow = within(measTable).getByText("v(out)").closest("tr")!;
+    // Rise time ~2.14 ms (~2.2 * RC) and mean ~4.01 V on rc_tran.
+    expect(within(vOutRow).getByText(/2[.,]1\d+ ms/)).toBeInTheDocument();
+    expect(within(vOutRow).getByText(/4[.,]00?\d V/)).toBeInTheDocument();
+
+    const betweenBtn = screen.getByRole("button", { name: "Entre C1 et C2" });
+    expect(betweenBtn).toHaveAttribute("aria-pressed", "false");
+    await user.click(betweenBtn);
+    expect(betweenBtn).toHaveAttribute("aria-pressed", "true");
+    // Between default C1 (~0.8 ms) and C2 (~3.7 ms), v(out) spans ~2.75 V..4.88 V (peak 4.876 V,
+    // peak-to-peak 2.128 V, mean 4.266 V).
+    const vOutRowSub = within(measTable).getByText("v(out)").closest("tr")!;
+    expect(within(vOutRowSub).queryByText(/4[.,]00?\d V/)).not.toBeInTheDocument();
+    expect(within(vOutRowSub).getByText(/4[.,]876 V/)).toBeInTheDocument();
+    expect(within(vOutRowSub).getByText(/2[.,]128 V/)).toBeInTheDocument();
+    expect(within(vOutRowSub).getByText(/4[.,]266 V/)).toBeInTheDocument();
+  });
+
+  it("exports visible curves to CSV and disables export when no trace is visible (#113)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(rcResult));
+      render(<PlotPanel />);
+
+      const legend = screen.getByRole("group", { name: "Traces affichées" });
+      for (const name of ["i(V1)", "i(R1)", "i(C1)"]) {
+        const box = within(legend).getByLabelText(name) as HTMLInputElement;
+        if (box.checked) await user.click(box);
+      }
+
+      const exportBtn = screen.getByRole("button", { name: "Exporter CSV" });
+      expect(exportBtn).toBeEnabled();
+      await user.click(exportBtn);
+
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(savedBlob).not.toBeNull();
+      const bytes = new Uint8Array(await savedBlob!.arrayBuffer());
+      expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const text = await savedBlob!.text();
+      expect(text.startsWith("Temps (s),v(in) (V),v(out) (V)\n")).toBe(true);
+
+      for (const name of ["v(in)", "v(out)"]) {
+        const box = within(legend).getByLabelText(name) as HTMLInputElement;
+        if (box.checked) await user.click(box);
+      }
+      expect(exportBtn).toBeDisabled();
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("exports .op table and .ac Bode curves to CSV via Exporter CSV buttons (#113)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(opResult));
+      const { rerender } = render(<PlotPanel />);
+
+      const opExportBtn = screen.getByRole("button", { name: "Exporter CSV" });
+      await user.click(opExportBtn);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      const opText = await savedBlob!.text();
+      expect(opText.startsWith("Grandeur,Valeur,Unité\n")).toBe(true);
+      expect(opText).toContain("v(in),10,V");
+
+      act(() => {
+        editorState().openDocument(fixtureDoc("lowpass_ac"));
+        editorState().setSimulation(acResult);
+      });
+      rerender(<PlotPanel />);
+
+      const acExportBtn = screen.getByRole("button", { name: "Exporter CSV" });
+      await user.click(acExportBtn);
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+      const acText = await savedBlob!.text();
+      expect(
+        acText.startsWith(
+          "Fréquence (Hz),v(in) Gain (dB),v(in) Phase (°),v(out) Gain (dB),v(out) Phase (°)\n",
+        ),
+      ).toBe(true);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
   });
 });

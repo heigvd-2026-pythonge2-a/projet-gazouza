@@ -414,6 +414,10 @@ export function computeZoomBounds(
   return { min, max };
 }
 
+export const MAX_DEFAULT_TRACES = 3;
+
+const AUTO_NODE_VOLTAGE_RE = /^v\(n\d+\)$/i;
+
 /**
  * Return the subset of `probedTraces` present in `series`.
  */
@@ -427,24 +431,281 @@ export function activeProbeNames(
 }
 
 /**
- * Compute visible trace names from schematic probes, analysis mode, and user legend toggles.
- * When at least one active probe exists, only probed traces are visible by default; otherwise,
- * `.ac` Bode plots hide currents by default while `.tran`/`.dc` show all traces.
- * `toggledNames` acts as a symmetric toggle (XOR) over that baseline.
+ * Select a clean initial subset of traces when no probe is active:
+ * hide currents by default across all analyses, and keep user-labeled voltage nodes
+ * (or up to `MAX_DEFAULT_TRACES` voltages if no node has an explicit label).
+ */
+export function defaultVisibleTraceNames(
+  series: readonly PlotSeriesMeta[],
+  labeledTraces?: ReadonlySet<string>,
+): Set<string> {
+  const voltages = series.filter((s) => s.kind === "voltage");
+  if (voltages.length === 0) {
+    return new Set(series.slice(0, MAX_DEFAULT_TRACES).map((s) => s.name));
+  }
+  const labeled = voltages.filter(
+    (s) => labeledTraces?.has(s.name) || !AUTO_NODE_VOLTAGE_RE.test(s.name),
+  );
+  const picked = labeled.length > 0 ? labeled : voltages.slice(0, MAX_DEFAULT_TRACES);
+  return new Set(picked.map((s) => s.name));
+}
+
+/**
+ * Keep only manual visibility overrides for traces that still exist in `availableNames`.
+ */
+export function pruneTraceChoices(
+  choices: ReadonlyMap<string, boolean>,
+  availableNames: ReadonlySet<string>,
+): Map<string, boolean> {
+  const next = new Map<string, boolean>();
+  for (const [name, visible] of choices) {
+    if (availableNames.has(name)) next.set(name, visible);
+  }
+  return next;
+}
+
+/**
+ * Compute visible trace names from schematic probes, default filtering, and user legend choices.
+ * When at least one active probe exists, only probed traces are visible by default (flippable via
+ * `probeToggles`). Otherwise, `defaultVisibleTraceNames` sets the baseline and `userChoices`
+ * overrides individual traces while they remain present across re-simulations.
  */
 export function computeVisibleTraceNames(
   series: readonly PlotSeriesMeta[],
   activeProbes: ReadonlySet<string>,
-  isBode: boolean,
-  toggledNames: ReadonlySet<string> = new Set(),
+  options: {
+    labeledTraces?: ReadonlySet<string>;
+    userChoices?: ReadonlyMap<string, boolean>;
+    probeToggles?: ReadonlySet<string>;
+  } = {},
 ): Set<string> {
-  const hasProbes = activeProbes.size > 0;
+  const { labeledTraces, userChoices, probeToggles } = options;
+  if (activeProbes.size > 0) {
+    const visible = new Set<string>();
+    for (const s of series) {
+      const baseline = activeProbes.has(s.name);
+      if (baseline !== Boolean(probeToggles?.has(s.name))) {
+        visible.add(s.name);
+      }
+    }
+    return visible;
+  }
+
+  const defaults = defaultVisibleTraceNames(series, labeledTraces);
   const visible = new Set<string>();
   for (const s of series) {
-    const baseline = hasProbes ? activeProbes.has(s.name) : !(isBode && s.kind === "current");
-    if (baseline !== toggledNames.has(s.name)) {
+    const manual = userChoices?.get(s.name);
+    if (manual !== undefined ? manual : defaults.has(s.name)) {
       visible.add(s.name);
     }
   }
   return visible;
+}
+
+export interface MeasurementRange {
+  startIndex: number;
+  endIndex: number;
+}
+
+export interface TraceMeasurement {
+  name: string;
+  unit: PlotUnit;
+  color: string;
+  min: number | null;
+  max: number | null;
+  /** Maximum magnitude `max(|min|, |max|)`. */
+  peak: number | null;
+  /** Peak-to-peak excursion `max - min`. */
+  peakToPeak: number | null;
+  /** Step-weighted trapezoidal mean over the selected X span. */
+  mean: number | null;
+  /** 10% -> 90% rise time in `xUnit` (defined when `xUnit === "s"`). */
+  riseTime: number | null;
+}
+
+function computeRiseTime(
+  pts: readonly { x: number; y: number }[],
+  min: number,
+  max: number,
+): number | null {
+  const span = max - min;
+  if (span <= 0 || pts.length < 2) return null;
+  const y10 = min + 0.1 * span;
+  const y90 = min + 0.9 * span;
+
+  const lerpX = (a: { x: number; y: number }, b: { x: number; y: number }, targetY: number) =>
+    a.y === b.y ? a.x : a.x + ((targetY - a.y) / (b.y - a.y)) * (b.x - a.x);
+
+  let t10: number | null = null;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    if (a.y <= y10 && b.y > y10) {
+      t10 = lerpX(a, b, y10);
+    } else if (b.y < y10) {
+      t10 = null;
+    }
+    if (t10 !== null && a.y < y90 && b.y >= y90) {
+      const t90 = lerpX(a, b, y90);
+      return t90 >= t10 ? t90 - t10 : null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Compute scalar waveform measurements (`min`, `max`, `peak`, `peakToPeak`, trapezoidal `mean`,
+ * and 10% -> 90% `riseTime`) for all currently visible traces over the whole curve or `range`.
+ */
+export function computeTraceMeasurements(
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+  range?: MeasurementRange,
+): TraceMeasurement[] {
+  const last = plotData.xValues.length - 1;
+  if (last < 0) return [];
+  const lo = range ? Math.min(Math.max(0, Math.min(range.startIndex, range.endIndex)), last) : 0;
+  const hi = range ? Math.min(Math.max(0, Math.max(range.startIndex, range.endIndex)), last) : last;
+
+  return plotData.series
+    .filter((s) => visibleNames.has(s.name))
+    .map((s) => {
+      const yArr = plotData.data[s.seriesIndex];
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let i = lo; i <= hi; i++) {
+        const x = plotData.xValues[i];
+        const y = yArr?.[i];
+        if (
+          typeof x === "number" &&
+          Number.isFinite(x) &&
+          typeof y === "number" &&
+          Number.isFinite(y)
+        ) {
+          pts.push({ x, y });
+        }
+      }
+      if (pts.length === 0) {
+        return {
+          name: s.name,
+          unit: s.unit,
+          color: s.color,
+          min: null,
+          max: null,
+          peak: null,
+          peakToPeak: null,
+          mean: null,
+          riseTime: null,
+        };
+      }
+
+      let min = pts[0]!.y;
+      let max = pts[0]!.y;
+      for (const p of pts) {
+        if (p.y < min) min = p.y;
+        if (p.y > max) max = p.y;
+      }
+
+      const span = pts[pts.length - 1]!.x - pts[0]!.x;
+      let mean: number;
+      if (span > 0) {
+        let area = 0;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const dx = pts[i + 1]!.x - pts[i]!.x;
+          area += ((pts[i]!.y + pts[i + 1]!.y) / 2) * dx;
+        }
+        mean = area / span;
+      } else {
+        mean = pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
+      }
+
+      return {
+        name: s.name,
+        unit: s.unit,
+        color: s.color,
+        min,
+        max,
+        peak: Math.max(Math.abs(min), Math.abs(max)),
+        peakToPeak: max - min,
+        mean,
+        riseTime: plotData.xUnit === "s" ? computeRiseTime(pts, min, max) : null,
+      };
+    });
+}
+
+function csvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+function formatCsvNumber(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+}
+
+/**
+ * Build RFC 4180 CSV content for `.tran` or `.dc` plot data, including only `visibleNames`.
+ * Returns `null` when no visible series or sample exists.
+ */
+export function buildPlotCsv(
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+): string | null {
+  const visible = plotData.series.filter((s) => visibleNames.has(s.name));
+  if (visible.length === 0 || plotData.xValues.length === 0) return null;
+
+  const header = [
+    csvCell(plotData.xLabel),
+    ...visible.map((s) => csvCell(`${s.name} (${s.unit})`)),
+  ].join(",");
+
+  const rows = plotData.xValues.map((x, idx) =>
+    [
+      formatCsvNumber(x),
+      ...visible.map((s) => formatCsvNumber(plotData.data[s.seriesIndex]?.[idx])),
+    ].join(","),
+  );
+  return [header, ...rows].join("\n");
+}
+
+/**
+ * Build RFC 4180 CSV content for `.ac` Bode plots (frequency + Gain and Phase columns per visible
+ * trace). Returns `null` when no visible series or frequency sample exists.
+ */
+export function buildBodeCsv(bode: BodePlotData, visibleNames: ReadonlySet<string>): string | null {
+  const phaseByName = new Map(bode.phase.series.map((s) => [s.name, s]));
+  const pairs = bode.gain.series
+    .filter((g) => visibleNames.has(g.name))
+    .map((g) => ({ gain: g, phase: phaseByName.get(g.name) }));
+  if (pairs.length === 0 || bode.gain.xValues.length === 0) return null;
+
+  const headerCells = [csvCell(bode.gain.xLabel)];
+  for (const { gain, phase } of pairs) {
+    headerCells.push(csvCell(`${gain.name} Gain (${gain.unit})`));
+    if (phase) headerCells.push(csvCell(`${phase.name} Phase (${phase.unit})`));
+  }
+
+  const rows = bode.gain.xValues.map((freq, rowIdx) => {
+    const cells = [formatCsvNumber(freq)];
+    for (const { gain, phase } of pairs) {
+      cells.push(formatCsvNumber(bode.gain.data[gain.seriesIndex]?.[rowIdx]));
+      if (phase) cells.push(formatCsvNumber(bode.phase.data[phase.seriesIndex]?.[rowIdx]));
+    }
+    return cells.join(",");
+  });
+
+  return [headerCells.join(","), ...rows].join("\n");
+}
+
+/**
+ * Build RFC 4180 CSV content for an operating point (`.op`) result table.
+ */
+export function buildOpCsv(result: SimulationResult): string | null {
+  const traces = result.traces ?? [];
+  if (traces.length === 0) return null;
+  const header = "Grandeur,Valeur,Unité";
+  const rows = traces.map((t) =>
+    [csvCell(t.name), formatCsvNumber(t.values[0]), csvCell(t.unit)].join(","),
+  );
+  return [header, ...rows].join("\n");
 }

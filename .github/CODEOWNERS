@@ -7,11 +7,12 @@
 /frontend/src/store/         @Guenin04
 /frontend/src/plot/          @VOELINNOEMI
 
-# Backend: library, netlist, importers, API and the API contract
+# Backend: library, netlist, importers, API, the API contract and the MCP server
 /backend/app/models/         @Bignensdamien
 /backend/app/netlist/        @Bignensdamien
 /backend/app/importers/      @Bignensdamien
 /backend/app/api/            @Bignensdamien
+/backend/app/mcp/            @Bignensdamien
 
 # Simulation engine and packaging
 /backend/app/engines/        @AntoineBezencon

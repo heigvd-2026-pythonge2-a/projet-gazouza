@@ -66,6 +66,7 @@ export default defineConfig({
             { label: "Format de schéma", slug: "developpeurs/format-schema" },
             { label: "API du backend", slug: "developpeurs/api" },
             { label: "Circuits de référence", slug: "developpeurs/circuits-de-reference" },
+            { label: "Serveur MCP (IA)", slug: "developpeurs/serveur-mcp" },
           ],
         },
         {
