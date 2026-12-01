@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 
-import { version } from "../../package.json";
+import { version } from "../version";
 import { REPOSITORY_URL, TEAM } from "./team";
 import { COLORS, UI } from "./theme";
 
