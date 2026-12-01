@@ -260,6 +260,18 @@ def user_models_dir() -> Path | None:
     return Path(app_data) / "Psice" / "models" if app_data else None
 
 
+# Prefix of the subcircuits (op-amps): their name is free, like 'U1' in LTspice (#417).
+SUBCIRCUIT_PREFIX = "X"
+
+
+def spice_name(name: str, prefix: str | None) -> str:
+    """The element name in the netlist: the component's name, with 'X' in front for a
+    subcircuit whose name does not start with X ('U1' -> 'XU1', 'X1' -> 'X1')."""
+    if prefix == SUBCIRCUIT_PREFIX and not name.upper().startswith(SUBCIRCUIT_PREFIX):
+        return SUBCIRCUIT_PREFIX + name
+    return name
+
+
 @cache
 def get_library() -> dict[str, ComponentType]:
     """The library, read once and then reused: the bundled one plus the user's model files.

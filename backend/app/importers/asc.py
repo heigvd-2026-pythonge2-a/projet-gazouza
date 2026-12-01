@@ -45,7 +45,7 @@ from app.models import (
 )
 from app.models.schematic import TextAlign, TextSize
 from app.netlist.connectivity import UnionFind
-from app.netlist.library import get_library
+from app.netlist.library import SUBCIRCUIT_PREFIX, get_library, spice_name
 from app.netlist.values import InvalidValueError, parse_value
 
 __all__ = ["AscFormatError", "AscImport", "import_asc"]
@@ -159,17 +159,27 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             rotation, mirror = turned_over(rotation, mirror)
 
         prefix = PREFIXES[definition.psice_type]
-        taken = file_names | {p.component.name for p in placed}
-        spice_name = _spice_name(name, prefix, taken)
-        if spice_name != name:
-            result.warnings.append(
-                f"{name} est renommé {spice_name} : en SPICE, le nom de ce composant doit "
-                f"commencer par {prefix}."
-            )
+        placed_names = {p.component.name for p in placed}
+        if prefix == SUBCIRCUIT_PREFIX:
+            # An op-amp keeps its name (#417): it only has to differ, in the netlist, from the
+            # parts placed before it (the first one keeps its name).
+            new_name = _spice_name(name, prefix, placed_names)
+            if new_name != name:
+                result.warnings.append(
+                    f"{name} est renommé {new_name} : un autre composant porte déjà ce nom "
+                    "dans la netlist."
+                )
+        else:
+            new_name = _spice_name(name, prefix, file_names | placed_names)
+            if new_name != name:
+                result.warnings.append(
+                    f"{name} est renommé {new_name} : en SPICE, le nom de ce composant doit "
+                    f"commencer par {prefix}."
+                )
         component = Component(
             id=f"c{len(placed) + 1}",
             type=definition.psice_type,
-            name=spice_name,
+            name=new_name,
             position=Point(x=_grid(center_x), y=_grid(center_y)),
             rotation=rotation,
             mirror=mirror,
@@ -184,10 +194,21 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
 
 
 def _spice_name(name: str, prefix: str, taken: set[str | None]) -> str:
-    """'U1' for an op-amp -> 'XU1' (subcircuits start with X), unique among the names."""
+    """'D1' for a LED stays, 'Load' for a resistor -> 'RLoad', unique among the names.
+
+    An op-amp keeps its name ('U1'): the netlist adds the X of the subcircuits itself (#417).
+    It only changes if it would give the netlist name of another part ('U1' next to 'XU1').
+    """
+    upper = {t.upper() for t in taken if t}
+    if prefix == SUBCIRCUIT_PREFIX:
+        # Netlist names already used: a name as it is, and an op-amp name with its X.
+        used = upper | {spice_name(t, SUBCIRCUIT_PREFIX) for t in upper}
+        candidate, number = name, 2
+        while candidate.upper() in used or spice_name(candidate.upper(), prefix) in used:
+            candidate, number = f"{name}_{number}", number + 1
+        return candidate
     if name.upper().startswith(prefix):
         return name
-    upper = {t.upper() for t in taken if t}
     candidate, number = f"{prefix}{name}", 2
     while candidate.upper() in upper:
         candidate, number = f"{prefix}{name}_{number}", number + 1

@@ -29,7 +29,7 @@ from app.models import (
     WireTarget,
 )
 from app.netlist.connectivity import Nodes, touches
-from app.netlist.library import ComponentType
+from app.netlist.library import SUBCIRCUIT_PREFIX, ComponentType, spice_name
 from app.netlist.timestep import tran_step_warnings
 from app.netlist.values import InvalidValueError, as_mega, has_milli_suffix, parse_value
 from app.netlist.writer import tran_max_step
@@ -148,6 +148,15 @@ def _check_name(report: Report, comp: Component, ctype: ComponentType) -> None:
     target = ComponentTarget(comp=comp.id)
     if not comp.name:
         report.error("MISSING_NAME", f"Un composant « {ctype.label} » n'a pas de nom.", target)
+    elif ctype.prefix == SUBCIRCUIT_PREFIX:
+        # An op-amp can be called U1, as in LTspice: the netlist writes XU1 (#417).
+        if not LABEL_NAME.fullmatch(comp.name):
+            report.error(
+                "BAD_PREFIX",
+                f"{comp.name} n'est pas un nom valide pour « {ctype.label} » : il doit commencer "
+                "par une lettre et ne contenir que des lettres, des chiffres et _ (par ex. U1).",
+                target,
+            )
     elif not comp.name.upper().startswith(ctype.prefix) or not LABEL_NAME.fullmatch(comp.name):
         report.error(
             "BAD_PREFIX",
@@ -205,18 +214,26 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
 def _check_duplicate_names(
     report: Report, schematic: Schematic, library: dict[str, ComponentType]
 ) -> None:
+    # Grouped by name in the netlist, where SPICE ignores case: an op-amp "U1" and another
+    # "XU1" would both be the element XU1 (#417).
     by_name: dict[str, list[Component]] = {}
     for comp in schematic.components:
         ctype = library.get(comp.type)
         if comp.name and ctype is not None and ctype.prefix is not None:
-            by_name.setdefault(comp.name.upper(), []).append(comp)  # SPICE ignores case
+            by_name.setdefault(spice_name(comp.name, ctype.prefix).upper(), []).append(comp)
     for same in by_name.values():
-        if len(same) > 1:
-            report.error(
-                "DUPLICATE_NAME",
-                f"Plusieurs composants s'appellent {same[0].name}.",
-                *(ComponentTarget(comp=c.id) for c in same),
+        if len(same) < 2:
+            continue
+        shown = sorted({c.name or "" for c in same})
+        if len({name.upper() for name in shown}) == 1:
+            message = f"Plusieurs composants s'appellent {same[0].name}."
+        else:
+            spice = spice_name(same[0].name or "", SUBCIRCUIT_PREFIX)
+            message = (
+                f"{' et '.join(shown)} donnent le même nom {spice} dans la netlist : "
+                "renomme l'un des deux."
             )
+        report.error("DUPLICATE_NAME", message, *(ComponentTarget(comp=c.id) for c in same))
 
 
 def _check_wires(

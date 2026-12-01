@@ -30,7 +30,10 @@ de code. Les symboles suivent la norme **CEI 60617**.
 | MOSFET canal N    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
 
 Le **préfixe** est la première lettre du nom du composant (`R1`, `Rcharge`). Tu peux renommer
-un composant, mais son nom doit garder ce préfixe et rester unique.
+un composant, mais son nom doit garder ce préfixe et rester unique. Seule exception, les
+**amplis-op** : leur nom est libre, `U1` comme dans LTspice et les livres. Psice ajoute le `X`
+que SPICE exige dans la netlist (`U1` y devient `XU1`) ; `U1` et `XU1` ne peuvent donc pas
+exister dans le même schéma.
 
 ### Masse
 
