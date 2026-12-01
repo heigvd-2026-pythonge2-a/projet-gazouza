@@ -613,6 +613,86 @@ def test_parse_raw_ascii_enforces_max_points_immediately_after_header() -> None:
     assert result.warnings == [warning]
 
 
+def test_parse_raw_ascii_and_output_allow_over_200k_points_by_default() -> None:
+    num_points = MAX_RESULT_POINTS + 5
+    rows = "\n".join(f"{idx}\t{idx * 1e-6:.6e}\t5.0" for idx in range(num_points))
+    raw_over_200k = (
+        "Title: * high_density_tran\n"
+        "Plotname: Transient Analysis\n"
+        "Flags: real\n"
+        "No. Variables: 2\n"
+        f"No. Points: {num_points}\n"
+        "Variables:\n"
+        "\t0\ttime\ttime\n"
+        "\t1\tv(out)\tvoltage\n"
+        "Values:\n"
+        f"{rows}\n"
+    )
+
+    plot = parse_raw_ascii(raw_over_200k)
+    assert plot.num_points == num_points
+    assert len(plot.columns["time"]) == num_points
+    assert len(plot.columns["v(out)"]) == num_points
+
+    netlist = NetlistResult(
+        netlist="* high_density\nV1 out 0 DC 5\n.tran 1u 200m\n.end\n",
+        nets={"out": ["w1"], "0": ["w2"]},
+        components={"V1": "c1"},
+    )
+    result = parse_ngspice_output(raw_over_200k, netlist, TranAnalysis(stop_time=0.200005))
+    assert result.errors == []
+    assert result.axis is not None
+    assert len(result.axis.values) == num_points
+    assert len(result.traces) == 1
+    assert result.traces[0].name == "v(out)"
+    assert len(result.traces[0].values) == num_points
+
+    # Explicit max_points still enforces the cap when provided.
+    with pytest.raises(RawParseError, match="exceeding maximum") as exc_info:
+        parse_raw_ascii(raw_over_200k, max_points=MAX_RESULT_POINTS)
+    assert f"{num_points} > {MAX_RESULT_POINTS}" in exc_info.value.user_message
+
+
+def test_parse_raw_ascii_rejects_crafted_huge_points_without_max_points() -> None:
+    crafted_no_values = (
+        "Title: * dos\n"
+        "Plotname: Transient Analysis\n"
+        "Flags: real\n"
+        "No. Variables: 2\n"
+        "No. Points: 999999999\n"
+    )
+    with pytest.raises(RawParseError, match="Missing 'Values:'"):
+        parse_raw_ascii(crafted_no_values)
+
+    crafted_with_values = (
+        f"{crafted_no_values}"
+        "Variables:\n"
+        "\t0\ttime\ttime\n"
+        "\t1\tv(out)\tvoltage\n"
+        "Values:\n"
+        "0\t0.0\t0.0\n"
+    )
+    with pytest.raises(RawParseError, match="999999999") as exc_info:
+        parse_raw_ascii(crafted_with_values)
+    assert "incomplètes" in exc_info.value.user_message
+
+    extra_tokens_raw = (
+        "Title: * extra_tokens\n"
+        "Plotname: Operating Point\n"
+        "Flags: real\n"
+        "No. Variables: 1\n"
+        "No. Points: 1\n"
+        "Variables:\n"
+        "\t0\tv(out)\tvoltage\n"
+        "Values:\n"
+        "0\t5.0\n"
+        "1\t6.0\n"
+    )
+    with pytest.raises(RawParseError, match="Expected 2 tokens") as extra_exc:
+        parse_raw_ascii(extra_tokens_raw)
+    assert "incomplètes" in extra_exc.value.user_message
+
+
 @pytest.mark.parametrize("bad_max_points", [0, -1, -100, False, True])
 def test_parse_raw_ascii_and_output_reject_invalid_max_points(bad_max_points: int) -> None:
     with pytest.raises(RawParseError, match="positive integer"):
