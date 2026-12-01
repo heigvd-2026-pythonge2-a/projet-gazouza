@@ -1335,6 +1335,33 @@ export interface MoveOptions {
    * free in place (where the pins were), and direct pin-to-pin connections are broken.
    */
   detach?: boolean;
+  /**
+   * The document at the start of the gesture (arrow keys held down, #462): a pin-to-pin contact
+   * made since then was only passed over on the way, so it is dropped instead of being pulled
+   * into a long wire. Contacts already there at the start are kept (#124).
+   */
+  since?: EditorDoc;
+}
+
+/** Wires joining pins `a` and `b` directly, either way round. */
+const joins = (w: EditorWire, a: WireEnd, b: WireEnd): boolean =>
+  (sameEnd(w.from, a) && sameEnd(w.to, b)) || (sameEnd(w.from, b) && sameEnd(w.to, a));
+
+/**
+ * Whether `w` is a contact between a pin of a component of `ids` and a pin of a component that
+ * stays: a wire of zero length from pin to pin (see `contactWires`, `normalizeContacts`).
+ */
+function isContact(doc: EditorDoc, w: EditorWire, ids: ReadonlySet<string>): boolean {
+  if (!("comp" in w.from) || !("comp" in w.to)) return false;
+  return ids.has(w.from.comp) !== ids.has(w.to.comp) && w.points.length === 0 && isPoint(doc, w);
+}
+
+/** The contacts of `ids` that `since` had no wire for: they were made on the way (#462). */
+function dropPassedContacts(doc: EditorDoc, ids: ReadonlySet<string>, since: EditorDoc): EditorDoc {
+  const passed = (w: EditorWire) =>
+    isContact(doc, w, ids) && !since.wires.some((old) => joins(old, w.from, w.to));
+  const wires = doc.wires.filter((w) => !passed(w));
+  return wires.length === doc.wires.length ? doc : { ...doc, wires };
 }
 
 /** Wire ends attached to components of `ids` become free ends where the pins are. */
@@ -1355,13 +1382,13 @@ function detachFrom(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
  * component (not in `ids`) at the same point: once the component moves, this wire follows it like
  * the others, so a direct pin-to-pin connection is kept (#124).
  */
-function contactWires(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
+function contactWires(doc: EditorDoc, ids: ReadonlySet<string>, since?: EditorDoc): EditorDoc {
   const taken = allIds(doc);
   const wires: EditorWire[] = [];
-  const joined = (a: WireEnd, b: WireEnd) =>
-    doc.wires.some(
-      (w) => (sameEnd(w.from, a) && sameEnd(w.to, b)) || (sameEnd(w.from, b) && sameEnd(w.to, a)),
-    );
+  const joined = (a: WireEnd, b: WireEnd) => doc.wires.some((w) => joins(w, a, b));
+  // Pins that touched only on the way (#462) are not kept together.
+  const passed = (a: WireEnd, b: WireEnd) =>
+    since !== undefined && !since.wires.some((w) => joins(w, a, b));
   for (const c of doc.components) {
     if (!ids.has(c.id)) continue;
     for (const pin of getDef(c.type).pins) {
@@ -1372,7 +1399,7 @@ function contactWires(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
           if (!samePoint(toWorld(otherPin, other), p)) continue;
           const from = { comp: c.id, pin: pin.name };
           const to = { comp: other.id, pin: otherPin.name };
-          if (joined(from, to)) continue;
+          if (joined(from, to) || passed(from, to)) continue;
           const id = nextIndexed("w", taken);
           taken.push(id);
           wires.push({ id, from, to, points: [] });
@@ -1388,16 +1415,19 @@ function contactWires(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
  * takes its bends and free ends along. Wires attached to moved items on both sides are translated
  * whole; the others are re-aligned (see `realignWire`) so they stay connected and orthogonal,
  * unless `options.detach` leaves them where they are. A pin touching a pin of a component that
- * does not move gets a wire to it, so the connection is kept (none is left if they touch again).
+ * does not move gets a wire to it, so the connection is kept (none is left if they touch again),
+ * unless they only touched since `options.since` (#462).
  */
 export function moveItems(
   doc: EditorDoc,
   ids: ReadonlySet<string>,
   delta: GridPoint,
-  { detach = false }: MoveOptions = {},
+  { detach = false, since }: MoveOptions = {},
 ): EditorDoc {
   if ((delta.x === 0 && delta.y === 0) || ids.size === 0) return doc;
-  return moveWithWires(detach ? detachFrom(doc, ids) : contactWires(doc, ids), ids, delta);
+  if (detach) return moveWithWires(detachFrom(doc, ids), ids, delta);
+  const kept = since ? dropPassedContacts(doc, ids, since) : doc;
+  return moveWithWires(contactWires(kept, ids, since), ids, delta);
 }
 
 function moveWithWires(doc: EditorDoc, ids: ReadonlySet<string>, delta: GridPoint): EditorDoc {

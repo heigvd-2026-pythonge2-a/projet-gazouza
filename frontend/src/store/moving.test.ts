@@ -91,6 +91,51 @@ describe("direct pin-to-pin connections (#124)", () => {
   });
 });
 
+describe("pins passed over with the arrow keys (#462)", () => {
+  /** Two vertical resistors, apart: the second one's pin 1 at (3,2), the first one's pin 2 at (0,2). */
+  function apart() {
+    const a = put(emptyDoc(), "resistor", p(0, 0));
+    const b = put(a.doc, "resistor", p(3, 4));
+    store().openDocument(b.doc);
+    store().select([b.id]);
+    return { a: a.id, b: b.id };
+  }
+  const step = (delta: GridPoint, times: number) => {
+    for (let i = 0; i < times; i++) store().moveSelection(delta, { merge: true });
+  };
+
+  it("does not pull a long wire to a pin only passed over", () => {
+    apart();
+    step(p(-1, 0), 3); // pin 1 of the second resistor on pin 2 of the first one
+    expect(store().doc.wires).toHaveLength(1);
+    step(p(0, 1), 2);
+    expect(store().doc.wires).toEqual([]);
+    step(p(-1, 0), 1);
+    expect(store().doc.wires).toEqual([]);
+  });
+
+  it("connects the pins where the keys leave them, and keeps a contact made before (#124)", () => {
+    const { a, b } = apart();
+    step(p(-1, 0), 3);
+    expect(store().doc.wires).toEqual([
+      { id: "w1", from: { comp: a, pin: "2" }, to: { comp: b, pin: "1" }, points: [] },
+    ]);
+    // A new sequence of arrow keys: the contact was there when it started, it is kept.
+    store().select([a]);
+    store().select([b]);
+    step(p(0, 1), 2);
+    expect(store().doc.wires).toHaveLength(1);
+    expect(unconnectedPins(store().doc).filter((u) => u.position.y === 2)).toEqual([]);
+  });
+
+  it("still pulls a wire with the mouse from a contact left by the keys", () => {
+    apart();
+    step(p(-1, 0), 3);
+    store().moveSelection(p(0, 2));
+    expect(store().doc.wires).toHaveLength(1);
+  });
+});
+
 describe("moving without the wires (#91)", () => {
   it("leaves the wires in place, with free ends where the pins were", () => {
     let doc = put(emptyDoc(), "resistor", p(0, 0)).doc;
