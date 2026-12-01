@@ -316,12 +316,14 @@ export function TranChart({
     onXRangeChange,
     onCursorChange: controlledCursors?.onCursorChange,
   });
+  const xRangeRef = useRef(xRange);
   useEffect(() => {
     stateRef.current = { plotData, visibleNames, showCursors, mode, c1Index, c2Index };
     callbacksRef.current = {
       onXRangeChange,
       onCursorChange: controlledCursors?.onCursorChange,
     };
+    xRangeRef.current = xRange;
   });
 
   useEffect(() => {
@@ -440,10 +442,11 @@ export function TranChart({
       const instance = new UPlot(opts, plotData.data, host);
       uplotRef.current = instance;
 
-      if (xRange) {
+      const initialRange = xRangeRef.current;
+      if (initialRange) {
         syncingScaleRef.current = true;
         try {
-          instance.setScale("x", xRange);
+          instance.setScale("x", initialRange);
         } finally {
           syncingScaleRef.current = false;
         }

@@ -6,14 +6,21 @@ import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import {
   activeProbeNames,
+  addChartGroup,
   buildBodePlotData,
   buildPlotData,
   computeCursorReadout,
   computeVisibleTraceNames,
   computeZoomBounds,
+  createInitialChartGroups,
   dbToLinear,
   linearToDb,
+  moveTraceToChart,
   nearestIndex,
+  reconcileChartGroups,
+  removeChartGroup,
+  slicePlotDataForGroup,
+  splitChartGroups,
 } from "./plotData";
 
 const rcResult = rcTranResult as SimulationResult;
@@ -229,5 +236,103 @@ describe("probe trace visibility helpers (#105)", () => {
       new Set(["i(R1)", "v(in)"]),
     );
     expect([...withToggle]).toEqual(["v(in)", "v(out)"]);
+  });
+});
+describe("multi-chart group helpers (#420)", () => {
+  it("creates, adds, moves, removes, and reconciles chart groups cleanly", () => {
+    const plot = buildPlotData(rcResult)!;
+    const initial = createInitialChartGroups(plot.series);
+    expect(initial).toEqual([
+      { id: 1, traceNames: ["v(in)", "v(out)", "i(V1)", "i(R1)", "i(C1)"] },
+    ]);
+
+    const withSecond = addChartGroup(initial);
+    expect(withSecond).toHaveLength(2);
+    expect(withSecond[1]).toEqual({ id: 2, traceNames: [] });
+
+    const moved = moveTraceToChart(withSecond, "i(R1)", 2);
+    expect(moved[0]!.traceNames).toEqual(["v(in)", "v(out)", "i(V1)", "i(C1)"]);
+    expect(moved[1]!.traceNames).toEqual(["i(R1)"]);
+
+    // Idempotent when moving to the same chart or unknown target.
+    expect(moveTraceToChart(moved, "i(R1)", 2)[1]!.traceNames).toEqual(["i(R1)"]);
+    expect(moveTraceToChart(moved, "i(R1)", 999)).toEqual(moved);
+
+    // Adding a third chart after removing chart 2 produces a fresh unique id.
+    const withThird = addChartGroup(moved);
+    expect(withThird.map((g) => g.id)).toEqual([1, 2, 3]);
+    const afterRemove2 = removeChartGroup(withThird, 2);
+    expect(afterRemove2.map((g) => g.id)).toEqual([1, 3]);
+    expect(afterRemove2[0]!.traceNames).toContain("i(R1)");
+    expect(addChartGroup(afterRemove2).map((g) => g.id)).toEqual([1, 3, 4]);
+
+    // Never removes the last remaining chart.
+    expect(removeChartGroup(initial, 1)).toEqual(initial);
+
+    // Reconcile drops vanished traces, deduplicates, adds new traces to Chart 1, preserves empty secondary chart.
+    const subsetSeries = [
+      ...plot.series.filter((s) => s.name !== "i(C1)"),
+      { ...plot.series[0]!, name: "v(new)", seriesIndex: 99 },
+    ];
+    const dirtyGroups = [
+      { id: 1, traceNames: ["v(in)", "i(C1)"] },
+      { id: 2, traceNames: ["v(in)", "i(R1)"] },
+      { id: 3, traceNames: [] },
+    ];
+    const reconciled = reconcileChartGroups(dirtyGroups, subsetSeries);
+    expect(reconciled).toEqual([
+      { id: 1, traceNames: ["v(in)", "v(out)", "i(V1)", "v(new)"] },
+      { id: 2, traceNames: ["i(R1)"] },
+      { id: 3, traceNames: [] },
+    ]);
+    expect(reconcileChartGroups([], plot.series)).toEqual(initial);
+  });
+
+  it("splits mixed V/A series into two charts and single-unit series into one chart per trace", () => {
+    const tranPlot = buildPlotData(rcResult)!;
+    expect(splitChartGroups(tranPlot.series)).toEqual([
+      { id: 1, traceNames: ["v(in)", "v(out)"] },
+      { id: 2, traceNames: ["i(V1)", "i(R1)", "i(C1)"] },
+    ]);
+
+    const voltageOnly = tranPlot.series.filter((s) => s.unit === "V");
+    expect(splitChartGroups(voltageOnly)).toEqual([
+      { id: 1, traceNames: ["v(in)"] },
+      { id: 2, traceNames: ["v(out)"] },
+    ]);
+
+    expect(splitChartGroups([voltageOnly[0]!])).toEqual([{ id: 1, traceNames: ["v(in)"] }]);
+  });
+
+  it("slices TranPlotData per group while preserving colors, axis metadata, and aligned data", () => {
+    const plot = buildPlotData(rcResult)!;
+    expect(slicePlotDataForGroup(plot, [])).toBeNull();
+    expect(slicePlotDataForGroup(plot, ["nonexistent"])).toBeNull();
+    expect(
+      slicePlotDataForGroup(
+        plot,
+        plot.series.map((s) => s.name),
+      ),
+    ).toBe(plot);
+
+    const currentSlice = slicePlotDataForGroup(plot, ["i(R1)"])!;
+    expect(currentSlice.leftAxis).toBeNull();
+    expect(currentSlice.rightAxis).toEqual({ scale: "A", label: "Courant (A)" });
+    expect(currentSlice.hasVoltage).toBe(false);
+    expect(currentSlice.hasCurrent).toBe(true);
+    expect(currentSlice.series).toEqual([
+      {
+        ...plot.series.find((s) => s.name === "i(R1)")!,
+        seriesIndex: 1,
+      },
+    ]);
+    expect(currentSlice.data).toHaveLength(2);
+    expect(currentSlice.data[1]).toBe(plot.data[4]);
+
+    const voltageSlice = slicePlotDataForGroup(plot, ["v(out)"])!;
+    expect(voltageSlice.leftAxis).toEqual({ scale: "V", label: "Tension (V)" });
+    expect(voltageSlice.rightAxis).toBeNull();
+    expect(voltageSlice.series[0]!.seriesIndex).toBe(1);
+    expect(voltageSlice.series[0]!.color).toBe(plot.series[1]!.color);
   });
 });

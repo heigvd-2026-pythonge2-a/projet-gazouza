@@ -448,3 +448,158 @@ export function computeVisibleTraceNames(
   }
   return visible;
 }
+export interface PlotChartGroup {
+  id: number;
+  traceNames: string[];
+}
+
+/**
+ * Create the initial single-chart assignment containing all series in order.
+ */
+export function createInitialChartGroups(series: readonly PlotSeriesMeta[]): PlotChartGroup[] {
+  return [{ id: 1, traceNames: series.map((s) => s.name) }];
+}
+
+/**
+ * Reconcile chart assignments against current simulation `series`:
+ * - drops trace names that no longer exist,
+ * - ensures each trace is assigned to at most one chart (first wins),
+ * - assigns any newly arrived traces to the first chart,
+ * - preserves empty secondary charts added by the user.
+ */
+export function reconcileChartGroups(
+  groups: readonly PlotChartGroup[],
+  series: readonly PlotSeriesMeta[],
+): PlotChartGroup[] {
+  if (groups.length === 0) {
+    return createInitialChartGroups(series);
+  }
+  const available = new Set(series.map((s) => s.name));
+  const assigned = new Set<string>();
+
+  const next: PlotChartGroup[] = groups.map((g) => {
+    const kept: string[] = [];
+    for (const name of g.traceNames) {
+      if (available.has(name) && !assigned.has(name)) {
+        assigned.add(name);
+        kept.push(name);
+      }
+    }
+    return { id: g.id, traceNames: kept };
+  });
+
+  const missing = series.filter((s) => !assigned.has(s.name)).map((s) => s.name);
+  if (missing.length > 0 && next[0]) {
+    next[0] = { ...next[0], traceNames: [...next[0].traceNames, ...missing] };
+  }
+  return next;
+}
+
+/**
+ * Append a new empty chart group with a unique positive numeric ID.
+ */
+export function addChartGroup(groups: readonly PlotChartGroup[]): PlotChartGroup[] {
+  const nextId = groups.reduce((max, g) => Math.max(max, g.id), 0) + 1;
+  return [...groups, { id: nextId, traceNames: [] }];
+}
+
+/**
+ * Remove a chart group and move any of its traces back to the remaining primary chart.
+ * Never removes the last remaining chart.
+ */
+export function removeChartGroup(
+  groups: readonly PlotChartGroup[],
+  groupId: number,
+): PlotChartGroup[] {
+  if (groups.length <= 1) return [...groups];
+  const target = groups.find((g) => g.id === groupId);
+  if (!target) return [...groups];
+
+  const remaining = groups.filter((g) => g.id !== groupId);
+  const primary = remaining[0];
+  if (!primary) return [...groups];
+
+  const primarySet = new Set(primary.traceNames);
+  const returned = target.traceNames.filter((name) => !primarySet.has(name));
+  if (returned.length > 0) {
+    remaining[0] = { ...primary, traceNames: [...primary.traceNames, ...returned] };
+  }
+  return remaining;
+}
+
+/**
+ * Move `traceName` exclusively into `targetGroupId`.
+ */
+export function moveTraceToChart(
+  groups: readonly PlotChartGroup[],
+  traceName: string,
+  targetGroupId: number,
+): PlotChartGroup[] {
+  if (!groups.some((g) => g.id === targetGroupId)) {
+    return [...groups];
+  }
+  return groups.map((g) => {
+    if (g.id === targetGroupId) {
+      return g.traceNames.includes(traceName)
+        ? g
+        : { ...g, traceNames: [...g.traceNames, traceName] };
+    }
+    if (!g.traceNames.includes(traceName)) return g;
+    return { ...g, traceNames: g.traceNames.filter((name) => name !== traceName) };
+  });
+}
+
+/**
+ * Split series into separate charts: voltages (V) vs currents (A) when both exist,
+ * or one trace per chart when all series share the same unit.
+ */
+export function splitChartGroups(series: readonly PlotSeriesMeta[]): PlotChartGroup[] {
+  if (series.length <= 1) {
+    return createInitialChartGroups(series);
+  }
+  const voltages = series.filter((s) => s.unit === "V").map((s) => s.name);
+  const currents = series.filter((s) => s.unit === "A").map((s) => s.name);
+  const others = series.filter((s) => s.unit !== "V" && s.unit !== "A").map((s) => s.name);
+
+  if (voltages.length > 0 && currents.length > 0) {
+    const groups: PlotChartGroup[] = [
+      { id: 1, traceNames: voltages },
+      { id: 2, traceNames: currents },
+    ];
+    if (others.length > 0) {
+      groups.push({ id: 3, traceNames: others });
+    }
+    return groups;
+  }
+
+  return series.map((s, idx) => ({ id: idx + 1, traceNames: [s.name] }));
+}
+
+/**
+ * Build a `TranPlotData` subset containing only `traceNames`, preserving colors, X axis,
+ * and deriving left (V) / right (A) axis metadata for the remaining series.
+ * Returns `null` when no series in `plotData` match `traceNames`.
+ */
+export function slicePlotDataForGroup(
+  plotData: TranPlotData,
+  traceNames: readonly string[],
+): TranPlotData | null {
+  if (traceNames.length === 0) return null;
+  const nameSet = new Set(traceNames);
+  const matched = plotData.series.filter((s) => nameSet.has(s.name));
+  if (matched.length === 0) return null;
+  if (matched.length === plotData.series.length) return plotData;
+
+  const hasVoltage = matched.some((s) => s.unit === "V");
+  const hasCurrent = matched.some((s) => s.unit === "A");
+
+  return {
+    ...plotData,
+    leftAxis: hasVoltage ? (plotData.leftAxis ?? { scale: "V", label: "Tension (V)" }) : null,
+    rightAxis: hasCurrent ? (plotData.rightAxis ?? { scale: "A", label: "Courant (A)" }) : null,
+    series: matched.map((s, idx) => ({ ...s, seriesIndex: idx + 1 })),
+    data: [plotData.xValues, ...matched.map((s) => plotData.data[s.seriesIndex]!)],
+    hasVoltage,
+    hasCurrent,
+  };
+}

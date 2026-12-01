@@ -3,14 +3,21 @@ import { useMemo, useState } from "react";
 import type { SimulationResult } from "../api/client";
 import { COLORS, UI, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
-import { TranChart } from "./TranChart";
+import { MultiTranChart } from "./MultiTranChart";
 import {
   activeProbeNames,
+  addChartGroup,
   buildBodePlotData,
   buildPlotData,
-  type BodeGainUnit,
   computeVisibleTraceNames,
+  createInitialChartGroups,
+  moveTraceToChart,
+  reconcileChartGroups,
+  removeChartGroup,
+  splitChartGroups,
+  type BodeGainUnit,
   type BodePlotData,
+  type PlotChartGroup,
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
@@ -269,6 +276,14 @@ function CurveSection({
     [series, probedNames, bodeData, toggledNames],
   );
 
+  const [rawChartGroups, setRawChartGroups] = useState<PlotChartGroup[]>(() =>
+    createInitialChartGroups(series),
+  );
+  const chartGroups = useMemo(
+    () => reconcileChartGroups(rawChartGroups, series),
+    [rawChartGroups, series],
+  );
+
   const toggleTrace = (name: string) => {
     setToggled((prev) => {
       const next = new Set(prev.forKey === probesKey ? prev.names : []);
@@ -276,6 +291,24 @@ function CurveSection({
       else next.add(name);
       return { forKey: probesKey, names: next };
     });
+  };
+
+  const handleAddChart = () => {
+    setRawChartGroups((prev) => addChartGroup(reconcileChartGroups(prev, series)));
+  };
+
+  const handleRemoveChart = (groupId: number) => {
+    setRawChartGroups((prev) => removeChartGroup(reconcileChartGroups(prev, series), groupId));
+  };
+
+  const handleMoveTrace = (traceName: string, targetGroupId: number) => {
+    setRawChartGroups((prev) =>
+      moveTraceToChart(reconcileChartGroups(prev, series), traceName, targetGroupId),
+    );
+  };
+
+  const handleSplitCharts = () => {
+    setRawChartGroups(splitChartGroups(series));
   };
 
   return (
@@ -296,10 +329,15 @@ function CurveSection({
           onGainUnitChange={onGainUnitChange}
         />
       ) : plotData ? (
-        <TranChart
+        <MultiTranChart
           key={`${plotData.xValues.length}:${plotData.xMin}:${plotData.xMax}`}
           plotData={plotData}
           visibleNames={visibleNames}
+          groups={chartGroups}
+          onAddChart={handleAddChart}
+          onRemoveChart={handleRemoveChart}
+          onMoveTrace={handleMoveTrace}
+          onSplitCharts={handleSplitCharts}
         />
       ) : null}
     </>
