@@ -74,6 +74,9 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
   balayée (`V` ou `A`) en abscisse.
 - **Zoom** : glisse horizontalement sur le graphe ou utilise la molette de la souris ;
   double-clique (ou clique sur _Réinitialiser le zoom_) pour revenir à la vue complète.
+- **Hauteur du graphique** : glisse la poignée sous un graphique (ou sous chaque volet d'un
+  diagramme de Bode) pour l'étirer ou le rétrécir ; les graduations des axes s'adaptent sans
+  perdre le zoom ni les curseurs (double-clic sur la poignée pour revenir à la hauteur par défaut).
 - **Curseurs** : deux curseurs verticaux (`C1` et `C2`) déplaçables directement à la souris (ou
   via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
   (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
