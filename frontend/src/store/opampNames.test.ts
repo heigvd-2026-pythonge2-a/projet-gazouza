@@ -91,7 +91,7 @@ describe("nameProblem for an op-amp", () => {
     doc = renameComponent(doc, doc.components[first]!.id, "XU1");
     const c = doc.components[second]!;
     expect(nameProblem(doc, { ...c, name: "U1" }, "X")).toBe(
-      "XU1 donne le même nom XU1 dans la netlist : renomme l'un des deux.",
+      "U1 et XU1 donnent le même nom XU1 dans la netlist : renomme l'un des deux.",
     );
     expect(nameProblem(doc, { ...c, name: "U2" }, "X")).toBeNull();
   });

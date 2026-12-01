@@ -1511,7 +1511,7 @@ export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string):
   if (!other?.name) return null;
   if (other.name.toUpperCase() === name.toUpperCase())
     return `Un autre composant s'appelle déjà ${name}.`;
-  return `${other.name} donne le même nom ${spiceName(other.name, prefixOf(other.type))} dans la netlist : renomme l'un des deux.`;
+  return `${name} et ${other.name} donnent le même nom ${spiceName(other.name, prefixOf(other.type))} dans la netlist : renomme l'un des deux.`;
 }
 
 /** Problem with a label's node name, or null if it is fine (docs/format-schema.md). */
