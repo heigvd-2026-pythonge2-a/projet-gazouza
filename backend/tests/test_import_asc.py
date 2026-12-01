@@ -688,20 +688,36 @@ def test_real_step_response_simulates() -> None:
     assert out[-1] == pytest.approx(1, abs=0.05)
 
 
-def test_opamp_names_get_the_x_prefix() -> None:
-    # LTspice calls op-amps U1, U2; in SPICE a subcircuit name starts with X.
+def test_opamp_names_are_kept() -> None:
+    # LTspice calls op-amps U1, U2: Psice keeps these names, the netlist writes XU1 (#417).
     result = import_asc((LTSPICE_DIR / "simu_indicielle_ideale.asc").read_bytes())
     names = [c.name for c in result.schematic.components if c.type == "opamp"]
-    assert names == ["XU1", "XU2"]
-    assert any("U1 est renommé XU1" in w for w in result.warnings)
+    assert names == ["U1", "U2"]
+    assert not any("renommé" in w for w in result.warnings)
 
 
 def test_renamed_component_stays_unique() -> None:
     opamp = r"SYMBOL OpAmps\opamp 0 0 R0"
     lines = ["SYMBOL res 0 0 R0", "SYMATTR InstName RXU1", opamp, "SYMATTR InstName U1",
-             opamp, "SYMATTR InstName XU1", opamp, "SYMATTR InstName U1"]  # fmt: skip
-    names = [c.name for c in import_asc(asc(*lines)).schematic.components]
-    assert names == ["RXU1", "XU1_2", "XU1", "XU1_3"]  # never the name of another one
+             opamp, "SYMATTR InstName XU1", opamp, "SYMATTR InstName U1",
+             "SYMBOL res 0 0 R0", "SYMATTR InstName U1"]  # fmt: skip
+    result = import_asc(asc(*lines))
+    names = [c.name for c in result.schematic.components]
+    # XU1 would be the netlist name of U1, and the second U1 that of the first: renamed. The
+    # resistor U1 becomes RU1 (a resistor's name starts with R).
+    assert names == ["RXU1", "U1", "XU1_2", "U1_3", "RU1"]  # U1_2 would be XU1_2 too
+    assert "XU1 est renommé XU1_2 : un autre composant porte déjà ce nom dans la netlist." in (
+        result.warnings
+    )
+
+
+def test_opamp_name_only_clashes_with_netlist_names() -> None:
+    # The op-amp XR1 stays XR1 in the netlist, the resistor R1 stays R1: no clash, no rename.
+    lines = ["SYMBOL res 0 0 R0", "SYMATTR InstName R1",
+             r"SYMBOL OpAmps\opamp 0 0 R0", "SYMATTR InstName XR1"]  # fmt: skip
+    result = import_asc(asc(*lines))
+    assert [c.name for c in result.schematic.components] == ["R1", "XR1"]
+    assert not any("renommé" in w for w in result.warnings)
 
 
 def test_real_opamp_with_another_pinout_is_explained() -> None:
@@ -711,7 +727,7 @@ def test_real_opamp_with_another_pinout_is_explained() -> None:
              "FLAG -32 16 in", "FLAG -32 -16 fb", "FLAG 32 0 out"]  # fmt: skip
     result = import_asc(asc(*lines))
     (warning,) = [w for w in result.warnings if "brochage" in w]
-    assert warning.startswith("XU1 : les broches +, -, out, V+, V- ne sont reliées à rien.")
+    assert warning.startswith("U1 : les broches +, -, out, V+, V- ne sont reliées à rien.")
     assert r"« OpAmps\LT1195 »" in warning
 
 
@@ -721,7 +737,7 @@ def test_real_opamp_with_one_pin_beside_its_wire() -> None:
     lines = [r"SYMBOL OpAmps\LT1207 0 0 R0", "SYMATTR InstName U1"]
     lines += [f"FLAG {x} {y} n{i}" for i, (x, y) in enumerate(pins)] + ["FLAG -16 96 vee"]
     (warning,) = [w for w in import_asc(asc(*lines)).warnings if "brochage" in w]
-    assert warning.startswith("XU1 : la broche V- n'est reliée à rien.")
+    assert warning.startswith("U1 : la broche V- n'est reliée à rien.")
 
 
 def test_real_opamp_wired_on_every_pin_has_no_pinout_warning() -> None:

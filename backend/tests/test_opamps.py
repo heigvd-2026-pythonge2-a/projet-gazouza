@@ -117,3 +117,84 @@ def test_real_opamp_saturates_near_its_rails(vin: float, sign: int) -> None:
 @pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
 def test_ideal_opamp_has_no_limit() -> None:
     assert output(inverting("opamp", 5)) == pytest.approx(-50, rel=1e-3)
+
+
+# --- Free names: U1 as in LTspice (#417) ----------------------------------------------------
+
+
+def named(opamp_type: str, *names: str) -> Schematic:
+    """The inverting amplifier, its op-amp called `names[0]`; more op-amps for the others."""
+    circuit = inverting(opamp_type, 0.5)
+    circuit.components[3].name = names[0]
+    for i, name in enumerate(names[1:]):
+        extra = circuit.components[3].model_copy(update={"id": f"x{i + 2}", "name": name})
+        circuit.components.append(extra)
+    return circuit
+
+
+@pytest.mark.parametrize(
+    ("name", "element"),
+    [("U1", "XU1"), ("Uampli", "XUampli"), ("X1", "X1"), ("XU1", "XU1"), ("x2", "x2")],
+)
+def test_an_opamp_name_is_free(name: str, element: str) -> None:
+    result = generate_netlist(named("opamp", name), OpAnalysis())
+    assert result.errors == []
+    assert f"\n{element} 0 n2 out OA_IDEAL\n" in result.netlist
+    assert result.components[element] == "x1"  # the results find the op-amp again
+
+
+def test_two_names_for_one_element_are_refused() -> None:
+    circuit = named("opamp", "U1", "XU1")
+    errors = generate_netlist(circuit, OpAnalysis()).errors
+    duplicate = next(e for e in errors if e.code == "DUPLICATE_NAME")
+    assert duplicate.message == (
+        "U1 et XU1 donnent le même nom XU1 dans la netlist : renomme l'un des deux."
+    )
+    assert {t.comp for t in duplicate.targets} == {"x1", "x2"}
+
+
+def test_same_name_twice_keeps_its_message() -> None:
+    errors = generate_netlist(named("opamp", "U1", "u1"), OpAnalysis()).errors
+    assert "Plusieurs composants s'appellent U1." in [e.message for e in errors]
+
+
+@pytest.mark.parametrize("name", ["1U", "U-1", "U 1", "_U1"])
+def test_an_opamp_name_still_has_rules(name: str) -> None:
+    errors = generate_netlist(named("opamp", name), OpAnalysis()).errors
+    (error,) = [e for e in errors if e.code == "BAD_PREFIX"]
+    assert "commencer par une lettre" in error.message and "U1" in error.message
+
+
+def test_other_types_keep_their_prefix() -> None:
+    circuit = inverting("opamp", 0.5)
+    circuit.components[1].name = "U9"  # a resistor
+    errors = generate_netlist(circuit, OpAnalysis()).errors
+    assert any(e.code == "BAD_PREFIX" and "commencer par R" in e.message for e in errors)
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+@pytest.mark.parametrize("opamp_type", ["opamp", "opamp_real"])
+def test_an_opamp_called_u1_simulates(opamp_type: str) -> None:
+    circuit = inverting(opamp_type, 0.1, "10k")
+    circuit.components[3].name = "U1"
+    assert output(circuit) == pytest.approx(-1.0, rel=1e-3)
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+@pytest.mark.parametrize("opamp_type", ["opamp", "opamp_real"])
+def test_u1_gives_the_same_traces_as_x1(opamp_type: str) -> None:
+    # The engine finds the parts through NetlistResult.components ('XU1' -> 'x1'): naming the
+    # op-amp U1 must not change a trace, its link to a component nor a value.
+    def traces(name: str) -> list[tuple]:
+        circuit = inverting(opamp_type, 0.1, "10k")
+        circuit.components[3].name = name
+        result = run_simulation(generate_netlist(circuit, OpAnalysis()), OpAnalysis())
+        assert result.errors == []
+        return sorted(
+            (t.name, t.kind, t.net, t.component_id, t.pin, round(t.values[0], 9))
+            for t in result.traces
+        )
+
+    assert traces("U1") == traces("X1")
