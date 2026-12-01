@@ -15,6 +15,11 @@ export interface ThemePalette {
   selected: string;
   pin: string;
   text: string;
+  /** Colours a free text can take besides the default one (#375), readable on this background. */
+  textRed: string;
+  textBlue: string;
+  textGreen: string;
+  textGray: string;
   /** Labels of the operating point on the schematic. */
   voltageLabel: string;
   currentLabel: string;
@@ -74,6 +79,10 @@ export const PALETTES: Record<ThemeName, ThemePalette> = {
     selected: "#2563eb",
     pin: "#dc2626",
     text: "#374151",
+    textRed: "#b91c1c",
+    textBlue: "#1d4ed8",
+    textGreen: "#15803d",
+    textGray: "#6b7280",
     voltageLabel: "#7c3aed",
     currentLabel: "#b45309",
     freePinFill: "rgba(220, 38, 38, 0.15)",
@@ -118,6 +127,10 @@ export const PALETTES: Record<ThemeName, ThemePalette> = {
     selected: "#60a5fa",
     pin: "#f87171",
     text: "#cbd5e1",
+    textRed: "#f87171",
+    textBlue: "#60a5fa",
+    textGreen: "#4ade80",
+    textGray: "#94a3b8",
     voltageLabel: "#c4b5fd",
     currentLabel: "#fbbf24",
     freePinFill: "rgba(248, 113, 113, 0.25)",
@@ -180,6 +193,10 @@ export const COLORS = {
   selected: v("selected"),
   pin: v("pin"),
   text: v("text"),
+  textRed: v("textRed"),
+  textBlue: v("textBlue"),
+  textGreen: v("textGreen"),
+  textGray: v("textGray"),
   highlight: v("highlight"),
   labelFill: v("labelFill"),
   labelStroke: v("labelStroke"),
