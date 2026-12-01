@@ -262,6 +262,8 @@ def user_models_dir() -> Path | None:
 
 # Prefix of the subcircuits (op-amps): their name is free, like 'U1' in LTspice (#417).
 SUBCIRCUIT_PREFIX = "X"
+# A name SPICE reads as one word: a letter, then letters, digits or "_" (net labels, op-amps).
+LABEL_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 
 
 def spice_name(name: str, prefix: str | None) -> str:

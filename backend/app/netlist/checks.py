@@ -29,12 +29,11 @@ from app.models import (
     WireTarget,
 )
 from app.netlist.connectivity import Nodes, touches
-from app.netlist.library import SUBCIRCUIT_PREFIX, ComponentType, spice_name
+from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, ComponentType, spice_name
 from app.netlist.timestep import tran_step_warnings
 from app.netlist.values import InvalidValueError, as_mega, has_milli_suffix, parse_value
 from app.netlist.writer import tran_max_step
 
-LABEL_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
 SOURCE_TYPES = ("voltage_source", "current_source")
 MAX_SHOWN = 30  # characters of a typed value quoted in a message

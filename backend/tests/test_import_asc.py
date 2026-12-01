@@ -711,6 +711,15 @@ def test_renamed_component_stays_unique() -> None:
     )
 
 
+def test_opamp_name_only_clashes_with_netlist_names() -> None:
+    # The op-amp XR1 stays XR1 in the netlist, the resistor R1 stays R1: no clash, no rename.
+    lines = ["SYMBOL res 0 0 R0", "SYMATTR InstName R1",
+             r"SYMBOL OpAmps\opamp 0 0 R0", "SYMATTR InstName XR1"]  # fmt: skip
+    result = import_asc(asc(*lines))
+    assert [c.name for c in result.schematic.components] == ["R1", "XR1"]
+    assert not any("renommé" in w for w in result.warnings)
+
+
 def test_real_opamp_with_another_pinout_is_explained() -> None:
     # LT1195 has its own outline: In+ at (-32, 16), In- at (-32, -16), OUT at (32, 0)... Its
     # wires end beside the pins of the common outline, which then touch nothing.

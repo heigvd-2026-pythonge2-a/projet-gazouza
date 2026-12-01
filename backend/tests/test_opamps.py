@@ -179,3 +179,22 @@ def test_an_opamp_called_u1_simulates(opamp_type: str) -> None:
     circuit = inverting(opamp_type, 0.1, "10k")
     circuit.components[3].name = "U1"
     assert output(circuit) == pytest.approx(-1.0, rel=1e-3)
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+@pytest.mark.parametrize("opamp_type", ["opamp", "opamp_real"])
+def test_u1_gives_the_same_traces_as_x1(opamp_type: str) -> None:
+    # The engine finds the parts through NetlistResult.components ('XU1' -> 'x1'): naming the
+    # op-amp U1 must not change a trace, its link to a component nor a value.
+    def traces(name: str) -> list[tuple]:
+        circuit = inverting(opamp_type, 0.1, "10k")
+        circuit.components[3].name = name
+        result = run_simulation(generate_netlist(circuit, OpAnalysis()), OpAnalysis())
+        assert result.errors == []
+        return sorted(
+            (t.name, t.kind, t.net, t.component_id, t.pin, round(t.values[0], 9))
+            for t in result.traces
+        )
+
+    assert traces("U1") == traces("X1")
