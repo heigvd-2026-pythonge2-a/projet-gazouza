@@ -82,6 +82,18 @@ describe("Inspector", () => {
     expect(editorState().doc.texts[0]!.content).toBe("Entrée\n10 V");
   });
 
+  it("draws the text field with the theme colours, not a fixed white", () => {
+    act(() => {
+      editorState().startText();
+      editorState().placeText({ x: 0, y: 0 });
+    });
+    render(<Inspector />);
+    const field = screen.getByLabelText("Contenu");
+    expect(field.style.background).toContain("var(");
+    expect(field.style.border).toContain("var(");
+    expect(field.style.background).not.toMatch(/#fff/i);
+  });
+
   it("Escape takes back what was typed, Enter keeps it; both leave the field", async () => {
     const user = userEvent.setup();
     dropComponent("resistor");
