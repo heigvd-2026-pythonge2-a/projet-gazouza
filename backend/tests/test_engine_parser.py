@@ -1,6 +1,7 @@
 """Pure unit tests for the ngspice SPICE3 ASCII rawfile parser and trace mapper."""
 
 import json
+import struct
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -19,6 +20,7 @@ from app.engines.parser import (
     map_plot_to_simulation_result,
     parse_ngspice_output,
     parse_raw_ascii,
+    parse_raw_binary,
 )
 from app.models.netlist import ComponentTarget, Diagnostic, NetlistResult, WireTarget
 from app.models.simulation import (
@@ -1423,3 +1425,281 @@ def test_zero_point_eof_in_variables_raises_no_points_message() -> None:
     assert len(res.errors) == 1
     assert res.errors[0].code == "SIMULATION_FAILED"
     assert res.errors[0].message == "La simulation ngspice n'a produit aucun point."
+
+
+def _build_binary_raw(
+    *,
+    title: str,
+    plotname: str,
+    flags: str,
+    variables: list[tuple[str, str]],
+    points: list[list[float]],
+    newline: str = "\n",
+) -> bytes:
+    header_lines = [
+        f"Title: {title}",
+        "Date: Tue Dec 01 12:00:00 2026",
+        f"Plotname: {plotname}",
+        f"Flags: {flags}",
+        f"No. Variables: {len(variables)}",
+        f"No. Points: {len(points)}",
+        "Variables:",
+    ]
+    for idx, (name, var_type) in enumerate(variables):
+        header_lines.append(f"\t{idx}\t{name}\t{var_type}")
+    header_lines.append("Binary:")
+    header = (newline.join(header_lines) + newline).encode("utf-8")
+    flat_values = [val for pt in points for val in pt]
+    payload = struct.pack(f"<{len(flat_values)}d", *flat_values)
+    return header + payload
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_parse_raw_binary_op_tran_dc_real_and_model_dump_json(newline: str) -> None:
+    # .op
+    op_bytes = _build_binary_raw(
+        title="* divider_op",
+        plotname="Operating Point",
+        flags="real",
+        variables=[
+            ("v(in)", "voltage"),
+            ("v(out)", "voltage"),
+            ("i(v1)", "current"),
+            ("i(@r1[i])", "current"),
+            ("i(@r2[i])", "current"),
+        ],
+        points=[[10.0, 5.0, -0.005, 0.005, 0.005]],
+        newline=newline,
+    )
+    op_res = parse_ngspice_output(op_bytes, _divider_netlist(), OpAnalysis())
+    assert op_res.errors == []
+    assert op_res.axis is None
+    assert [t.name for t in op_res.traces] == ["v(in)", "v(out)", "i(V1)", "i(R1)", "i(R2)"]
+    assert [t.values[0] for t in op_res.traces] == [10.0, 5.0, -0.005, 0.005, 0.005]
+    assert SimulationResult.model_validate_json(op_res.model_dump_json()) == op_res
+
+    # .tran
+    tran_bytes = _build_binary_raw(
+        title="* rc_tran",
+        plotname="Transient Analysis",
+        flags="real",
+        variables=[
+            ("time", "time"),
+            ("v(in)", "voltage"),
+            ("v(out)", "voltage"),
+            ("i(v1)", "current"),
+            ("i(@r1[i])", "current"),
+            ("i(@c1[i])", "current"),
+        ],
+        points=[
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [1e-3, 5.0, 3.160603, -1.839397e-3, 1.839397e-3, 1.839397e-3],
+            [5e-3, 5.0, 4.96631, -3.369e-5, 3.369e-5, 3.369e-5],
+        ],
+        newline=newline,
+    )
+    tran_res = parse_ngspice_output(tran_bytes, _rc_netlist(), TranAnalysis(stop_time=0.005))
+    assert tran_res.errors == []
+    assert tran_res.axis is not None
+    assert tran_res.axis.name == "time"
+    assert tran_res.axis.values == pytest.approx([0.0, 1e-3, 5e-3])
+    assert tran_res.traces[1].values == pytest.approx([0.0, 3.160603, 4.96631])
+    assert SimulationResult.model_validate_json(tran_res.model_dump_json()) == tran_res
+
+    # .dc
+    dc_bytes = _build_binary_raw(
+        title="* divider_dc",
+        plotname="DC transfer characteristic",
+        flags="real",
+        variables=[
+            ("v(v-sweep)", "voltage"),
+            ("v(in)", "voltage"),
+            ("v(out)", "voltage"),
+            ("i(v1)", "current"),
+        ],
+        points=[
+            [0.0, 0.0, 0.0, 0.0],
+            [5.0, 5.0, 2.5, -0.0025],
+            [10.0, 10.0, 5.0, -0.005],
+        ],
+        newline=newline,
+    )
+    dc_res = parse_ngspice_output(
+        dc_bytes,
+        _divider_netlist(),
+        DcAnalysis(source_id="c1", start=0.0, stop=10.0, step=5.0),
+    )
+    assert dc_res.errors == []
+    assert dc_res.axis is not None
+    assert dc_res.axis.name == "V1"
+    assert dc_res.axis.unit == "V"
+    assert dc_res.axis.values == [0.0, 5.0, 10.0]
+    assert dc_res.traces[1].values == [0.0, 2.5, 5.0]
+    assert SimulationResult.model_validate_json(dc_res.model_dump_json()) == dc_res
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_parse_raw_binary_ac_complex_and_model_dump_json(newline: str) -> None:
+    ac_bytes = _build_binary_raw(
+        title="* rc_ac",
+        plotname="AC Analysis",
+        flags="complex",
+        variables=[
+            ("frequency", "frequency"),
+            ("v(in)", "voltage"),
+            ("v(out)", "voltage"),
+            ("i(v1)", "current"),
+        ],
+        points=[
+            [10.0, 0.0, 1.0, 0.0, 0.996, -0.062, -1e-4, -6e-5],
+            [1000.0, 0.0, 1.0, 0.0, 0.025, -0.155, -9e-4, -1e-4],
+        ],
+        newline=newline,
+    )
+    plot = parse_raw_binary(ac_bytes)
+    assert plot.num_points == 2
+    assert plot.columns["frequency"] == [10.0, 1000.0]
+    assert plot.imag_columns["frequency"] == [0.0, 0.0]
+    assert plot.columns["v(out)"] == pytest.approx([0.996, 0.025])
+    assert plot.imag_columns["v(out)"] == pytest.approx([-0.062, -0.155])
+
+    ac_res = parse_ngspice_output(
+        ac_bytes,
+        _rc_netlist(),
+        AcAnalysis(
+            input_source_id="c1",
+            start_frequency=10.0,
+            stop_frequency=1000.0,
+            points_per_decade=10,
+        ),
+    )
+    assert ac_res.errors == []
+    assert ac_res.axis is not None
+    assert ac_res.axis.name == "frequency"
+    assert ac_res.axis.unit == "Hz"
+    assert ac_res.axis.values == [10.0, 1000.0]
+    traces = {t.name: t for t in ac_res.traces}
+    assert traces["v(out)"].values == pytest.approx([0.996, 0.025])
+    assert traces["v(out)"].imag == pytest.approx([-0.062, -0.155])
+    assert SimulationResult.model_validate_json(ac_res.model_dump_json()) == ac_res
+
+
+def test_parse_raw_binary_enforces_max_points_before_payload() -> None:
+    crafted_huge = (
+        b"Title: * dos\n"
+        b"Plotname: Transient Analysis\n"
+        b"Flags: real\n"
+        b"No. Variables: 2\n"
+        b"No. Points: 999999999\n"
+        b"Variables:\n"
+        b"\t0\ttime\ttime\n"
+        b"\t1\tv(out)\tvoltage\n"
+        b"Binary:\n"
+        b"\x00" * 16
+    )
+    with pytest.raises(RawParseError, match="999999999") as exc_info:
+        parse_raw_binary(crafted_huge, max_points=100)
+    assert "999999999 > 100" in exc_info.value.user_message
+
+
+@pytest.mark.parametrize(
+    ("bad_bytes", "match"),
+    [
+        (b"", "empty"),
+        (b"   \r\n\t ", "empty"),
+        (
+            b"Title: * no_bin\nPlotname: Operating Point\nFlags: real\n"
+            b"No. Variables: 1\nNo. Points: 1\nVariables:\n\t0\tv(in)\tvoltage\n",
+            "Missing 'Binary:'",
+        ),
+        (
+            b"Title: * zero_eof\nPlotname: Operating Point\nFlags: real\n"
+            b"No. Variables: 1\nNo. Points: 0\nVariables:\n\t0\tv(in)\tvoltage\n",
+            "0 points",
+        ),
+        (
+            b"Title: * zero_bin\nPlotname: Operating Point\nFlags: real\n"
+            b"No. Variables: 1\nNo. Points: 0\nVariables:\n\t0\tv(in)\tvoltage\nBinary:\n",
+            "0 points",
+        ),
+        (
+            b"Title: * truncated\nPlotname: Operating Point\nFlags: real\n"
+            b"No. Variables: 2\nNo. Points: 1\nVariables:\n"
+            b"\t0\tv(in)\tvoltage\n\t1\tv(out)\tvoltage\nBinary:\n" + struct.pack("<d", 1.0),
+            "Expected 16 bytes",
+        ),
+        (
+            b"Title: * extra\nPlotname: Operating Point\nFlags: real\n"
+            b"No. Variables: 1\nNo. Points: 1\nVariables:\n"
+            b"\t0\tv(in)\tvoltage\nBinary:\n" + struct.pack("<2d", 1.0, 2.0),
+            "Expected 8 bytes",
+        ),
+        (
+            b"Title: * nan\nPlotname: Operating Point\nFlags: real\n"
+            b"No. Variables: 1\nNo. Points: 1\nVariables:\n"
+            b"\t0\tv(in)\tvoltage\nBinary:\n" + struct.pack("<d", float("nan")),
+            "Non-finite",
+        ),
+        (
+            b"Title: * inf\nPlotname: Operating Point\nFlags: real\n"
+            b"No. Variables: 1\nNo. Points: 1\nVariables:\n"
+            b"\t0\tv(in)\tvoltage\nBinary:\n" + struct.pack("<d", float("inf")),
+            "Non-finite",
+        ),
+        (
+            b"Title: * const\nPlotname: constants\nFlags: real\n"
+            b"No. Variables: 1\nNo. Points: 1\nVariables:\n"
+            b"\t0\tboltz\tconstant\nBinary:\n" + struct.pack("<d", 1.38e-23),
+            "constants",
+        ),
+        (
+            DIVIDER_OP_RAW.encode("utf-8"),
+            "ASCII rawfile format is not supported",
+        ),
+    ],
+)
+def test_parse_raw_binary_malformed_cases(bad_bytes: bytes, match: str) -> None:
+    with pytest.raises(RawParseError, match=match):
+        parse_raw_binary(bad_bytes)
+
+
+@pytest.mark.parametrize("bad_max_points", [0, -1, False, True])
+def test_parse_raw_binary_rejects_invalid_max_points(bad_max_points: int) -> None:
+    valid_bytes = _build_binary_raw(
+        title="* op",
+        plotname="Operating Point",
+        flags="real",
+        variables=[("v(in)", "voltage")],
+        points=[[5.0]],
+    )
+    with pytest.raises(RawParseError, match="positive integer"):
+        parse_raw_binary(valid_bytes, max_points=bad_max_points)
+
+
+def test_parse_ngspice_output_auto_dispatches_bytes_and_str() -> None:
+    # str -> ASCII
+    res_str = parse_ngspice_output(DIVIDER_OP_RAW, _divider_netlist(), OpAnalysis())
+    assert res_str.errors == []
+
+    # bytes with Values: -> ASCII
+    res_ascii_bytes = parse_ngspice_output(
+        DIVIDER_OP_RAW.encode("utf-8"), _divider_netlist(), OpAnalysis()
+    )
+    assert res_ascii_bytes == res_str
+
+    # bytes with Binary: -> binary
+    bin_bytes = _build_binary_raw(
+        title="* divider_op",
+        plotname="Operating Point",
+        flags="real",
+        variables=[
+            ("v(in)", "voltage"),
+            ("v(out)", "voltage"),
+            ("i(v1)", "current"),
+            ("i(@r1[i])", "current"),
+            ("i(@r2[i])", "current"),
+        ],
+        points=[[10.0, 5.0, -0.005, 0.005, 0.005]],
+    )
+    res_bin_bytes = parse_ngspice_output(bin_bytes, _divider_netlist(), OpAnalysis())
+    assert res_bin_bytes == res_str

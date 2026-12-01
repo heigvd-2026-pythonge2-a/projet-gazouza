@@ -729,12 +729,14 @@ def _prepare_netlist_for_execution(
     *,
     _raw_lines: list[str] | None = None,
     _blocks: list[_SpiceBlock] | None = None,
+    _already_validated: bool = False,
 ) -> tuple[str, dict[str, str], dict[str, str]]:
     """Prepare a netlist and return (prepared_text, current_aliases, node_aliases)."""
     if not netlist_result.netlist.strip():
         raise ValueError("Cannot prepare an empty netlist.")
 
-    _validate_netlist_and_components_safety(netlist_result)
+    if not _already_validated:
+        _validate_netlist_and_components_safety(netlist_result)
 
     if _raw_lines is None or _blocks is None:
         normalized = netlist_result.netlist.replace("\r\n", "\n").replace("\r", "\n")
@@ -1325,7 +1327,8 @@ def _find_spice_scripts_dir(executable: Path) -> Path | None:
 
 def _build_ngspice_env(executable: Path) -> dict[str, str]:
     """Build subprocess environment variables for batch ngspice execution."""
-    env = {**os.environ, "SPICE_ASCIIRAWFILE": "1"}
+    env = dict(os.environ)
+    env.pop("SPICE_ASCIIRAWFILE", None)
     if not env.get("SPICE_SCRIPTS"):
         scripts_dir = _find_spice_scripts_dir(executable)
         if scripts_dir is not None:
@@ -1536,6 +1539,7 @@ def run_simulation(
             analysis=analysis,
             _raw_lines=raw_lines,
             _blocks=blocks,
+            _already_validated=True,
         )
     except UnsafeNetlistError as exc:
         return _error_result(
@@ -1677,7 +1681,7 @@ def run_simulation(
             )
 
         try:
-            raw_text = raw_path.read_text(encoding="utf-8", errors="replace")
+            raw_bytes = raw_path.read_bytes()
         except OSError as exc:
             return _error_result(
                 analysis,
@@ -1687,7 +1691,7 @@ def run_simulation(
             )
 
     parsed = parse_ngspice_output(
-        raw_text,
+        raw_bytes,
         netlist_result,
         analysis,
         max_points=max_points,

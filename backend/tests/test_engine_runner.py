@@ -553,7 +553,7 @@ def test_successful_run_executes_in_isolated_tempdir_with_create_no_window(
     assert recorded["stdin"] is subprocess.DEVNULL
     assert DEFAULT_TIMEOUT_SECONDS == 3600.0
     assert recorded["timeout"] == pytest.approx(DEFAULT_TIMEOUT_SECONDS, abs=1.0)
-    assert recorded["env"]["SPICE_ASCIIRAWFILE"] == "1"
+    assert "SPICE_ASCIIRAWFILE" not in recorded["env"]
     assert recorded["creationflags"] == 0x08000000
     assert recorded["shell"] is False
     assert ".save v(in) v(out) i(v1) @r1[i] @r2[i]" in recorded["circuit_text"]
@@ -939,20 +939,20 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
     assert res_missing_diag.errors[0].targets == []
     assert "netlist spice" in res_missing_diag.errors[0].message.lower()
 
-    # Case 3: rawfile unreadable (OSError on read_text).
+    # Case 3: rawfile unreadable (OSError on read_bytes).
     def _write_raw(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
         (Path(kwargs["cwd"]) / "output.raw").write_text(_divider_raw(), encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     _patch_popen_from_run(monkeypatch, _write_raw)
-    orig_read_text = Path.read_text
+    orig_read_bytes = Path.read_bytes
 
-    def _failing_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+    def _failing_read_bytes(self: Path) -> bytes:
         if self.name == "output.raw":
             raise OSError("disk error")
-        return orig_read_text(self, *args, **kwargs)
+        return orig_read_bytes(self)
 
-    monkeypatch.setattr(Path, "read_text", _failing_read_text)
+    monkeypatch.setattr(Path, "read_bytes", _failing_read_bytes)
     res_unreadable = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
     assert len(res_unreadable.errors) == 1
     assert res_unreadable.errors[0].code == "SIMULATION_FAILED"
@@ -994,7 +994,7 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
     assert len(res_bad_raw.errors) == 1
     assert res_bad_raw.errors[0].code == "SIMULATION_FAILED"
     assert res_bad_raw.errors[0].targets == []
-    assert "binaire" in res_bad_raw.errors[0].message.lower()
+    assert "variables" in res_bad_raw.errors[0].message.lower()
 
 
 @pytest.mark.ngspice
@@ -1054,6 +1054,39 @@ def test_ngspice_golden_rc_tran() -> None:
     assert validated == result
 
 
+def _assert_simulation_result_approx(
+    actual: SimulationResult,
+    expected: SimulationResult,
+    *,
+    rel: float = 1e-12,
+    abs: float = 1e-15,
+) -> None:
+    """Compare two SimulationResults with exact metadata and tight float tolerance."""
+    assert actual.analysis == expected.analysis
+    assert actual.errors == expected.errors
+    assert actual.warnings == expected.warnings
+    if expected.axis is None:
+        assert actual.axis is None
+    else:
+        assert actual.axis is not None
+        assert actual.axis.name == expected.axis.name
+        assert actual.axis.unit == expected.axis.unit
+        assert actual.axis.values == pytest.approx(expected.axis.values, rel=rel, abs=abs)
+    assert len(actual.traces) == len(expected.traces)
+    for act_trace, exp_trace in zip(actual.traces, expected.traces, strict=True):
+        assert act_trace.name == exp_trace.name
+        assert act_trace.kind == exp_trace.kind
+        assert act_trace.unit == exp_trace.unit
+        assert act_trace.net == exp_trace.net
+        assert act_trace.component_id == exp_trace.component_id
+        assert act_trace.pin == exp_trace.pin
+        assert act_trace.values == pytest.approx(exp_trace.values, rel=rel, abs=abs)
+        if exp_trace.imag is None:
+            assert act_trace.imag is None
+        else:
+            assert act_trace.imag == pytest.approx(exp_trace.imag, rel=rel, abs=abs)
+
+
 @pytest.mark.ngspice
 @pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
 def test_ngspice_golden_loaded_divider_dc() -> None:
@@ -1071,7 +1104,7 @@ def test_ngspice_golden_loaded_divider_dc() -> None:
     result = run_simulation(netlist_result, analysis)
 
     assert result.errors == []
-    assert result == expected
+    _assert_simulation_result_approx(result, expected)
     assert result.axis is not None
     assert result.axis.name == "V1"
     assert result.axis.unit == "V"
@@ -1170,7 +1203,7 @@ def test_ngspice_golden_lowpass_ac() -> None:
     result = run_simulation(netlist_result, analysis)
 
     assert result.errors == []
-    assert result == expected
+    _assert_simulation_result_approx(result, expected)
     assert result.analysis == "ac"
     assert result.axis is not None
     assert result.axis.name == "frequency"
@@ -2161,8 +2194,14 @@ def test_build_ngspice_env_sets_spice_scripts_when_spinit_exists(
     (bin_scripts / "spinit").write_text("* spinit\n", encoding="utf-8")
 
     env_bin = runner_module._build_ngspice_env(bin_exe)
-    assert env_bin["SPICE_ASCIIRAWFILE"] == "1"
+    assert "SPICE_ASCIIRAWFILE" not in env_bin
     assert env_bin["SPICE_SCRIPTS"] == str(bin_scripts.resolve())
+
+    # Inherited SPICE_ASCIIRAWFILE=1 is stripped so ngspice uses binary rawfiles.
+    monkeypatch.setenv("SPICE_ASCIIRAWFILE", "1")
+    env_stripped = runner_module._build_ngspice_env(bin_exe)
+    assert "SPICE_ASCIIRAWFILE" not in env_stripped
+    monkeypatch.delenv("SPICE_ASCIIRAWFILE", raising=False)
 
     # Root layout (vendor/ngspice/ngspice_con.exe)
     vendor_flat_root = tmp_path / "vendor_flat"
@@ -3245,9 +3284,14 @@ def test_ngspice_explicit_save_excludes_subckt_and_sense_nodes_and_supports_100k
     recorded_raw_headers: list[str] = []
     orig_parse = runner_module.parse_ngspice_output
 
-    def _capture_raw(raw_text: str, *args: Any, **kwargs: Any) -> SimulationResult:
-        recorded_raw_headers.append(raw_text.split("Values:", 1)[0])
-        return orig_parse(raw_text, *args, **kwargs)
+    def _capture_raw(raw_output: str | bytes, *args: Any, **kwargs: Any) -> SimulationResult:
+        if isinstance(raw_output, bytes):
+            header_bytes = raw_output.split(b"Binary:", 1)[0].split(b"Values:", 1)[0]
+            header_text = header_bytes.decode("latin-1", errors="replace")
+        else:
+            header_text = raw_output.split("Values:", 1)[0].split("Binary:", 1)[0]
+        recorded_raw_headers.append(header_text)
+        return orig_parse(raw_output, *args, **kwargs)
 
     monkeypatch.setattr(runner_module, "parse_ngspice_output", _capture_raw)
 

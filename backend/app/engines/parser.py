@@ -1,9 +1,12 @@
-"""Pure SPICE3 ASCII rawfile parser and SimulationResult trace mapper."""
+"""Pure SPICE3 ASCII/binary rawfile parser and SimulationResult trace mapper."""
 
+import array
 import math
 import re
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Literal
 
 from app.models.netlist import Diagnostic, DiagnosticCode, NetlistResult
 from app.models.simulation import (
@@ -144,17 +147,42 @@ def _append_variable_line(variables: list[RawVariable], stripped_line: str) -> N
         variables[-1] = RawVariable(index=last.index, name=last.name, var_type=parts[0])
 
 
+def _find_raw_data_section_bytes(raw_bytes: bytes) -> tuple[bytes | None, int]:
+    """Scan rawfile header bytes for 'Binary:' or 'Values:' without decoding payload bytes."""
+    pos = 0
+    length = len(raw_bytes)
+    while pos < length:
+        nl = raw_bytes.find(b"\n", pos)
+        if nl == -1:
+            line = raw_bytes[pos:]
+            next_pos = length
+        else:
+            line = raw_bytes[pos:nl]
+            next_pos = nl + 1
+        stripped = line.strip().lower()
+        if stripped == b"binary:":
+            return b"binary:", next_pos
+        if stripped == b"values:":
+            return b"values:", next_pos
+        pos = next_pos
+    return None, length
+
+
 def _parse_header_and_variables(
     raw_text: str,
     max_points: int | None = None,
+    *,
+    expected_section: Literal["values", "binary"] = "values",
 ) -> tuple[dict[str, str], tuple[str, ...], int, int, tuple[RawVariable, ...], int]:
-    """Parse header metadata and variable declarations, returning the offset of Value lines."""
+    """Parse header metadata and variable declarations, returning the offset after the section."""
     metadata: dict[str, str] = {"title": "", "date": "", "plotname": ""}
     flags: tuple[str, ...] = ()
     num_vars: int | None = None
     num_points: int | None = None
     variables: list[RawVariable] = []
     in_variables = False
+    target_token = "binary:" if expected_section == "binary" else "values:"
+    target_label = "Binary:" if expected_section == "binary" else "Values:"
 
     for line_match in _LINE_RE.finditer(raw_text):
         raw_line = line_match.group(0)
@@ -163,18 +191,26 @@ def _parse_header_and_variables(
             continue
 
         lowered = stripped.lower()
-        if lowered == "binary:":
+        if lowered == "binary:" and expected_section == "values":
             raise RawParseError(
                 "Binary rawfile format is not supported; expected ASCII rawfile.",
                 user_message=(
                     "Le format binaire ngspice n'est pas pris en charge (ASCII attendu)."
                 ),
             )
+        if lowered == "values:" and expected_section == "binary":
+            raise RawParseError(
+                "ASCII rawfile format is not supported by parse_raw_binary; "
+                "expected binary rawfile.",
+                user_message=(
+                    "Le format ASCII ngspice n'est pas pris en charge par le parseur binaire."
+                ),
+            )
 
-        if lowered == "values:":
+        if lowered == target_token:
             if not in_variables:
                 raise RawParseError(
-                    "Missing 'Variables:' section before 'Values:'.",
+                    f"Missing 'Variables:' section before '{target_label}'.",
                     user_message="La section « Variables: » est absente de la sortie ngspice.",
                 )
             if len(variables) != num_vars:
@@ -229,13 +265,120 @@ def _parse_header_and_variables(
 
     if in_variables and num_points == 0:
         raise RawParseError(
-            "Ngspice rawfile has 0 points and no 'Values:' section.",
+            f"Ngspice rawfile has 0 points and no '{target_label}' section.",
             user_message="La simulation ngspice n'a produit aucun point.",
+        )
+
+    if expected_section == "binary":
+        raise RawParseError(
+            "Missing 'Binary:' section in SPICE3 binary rawfile.",
+            user_message="La section « Binary: » est absente de la sortie ngspice.",
         )
 
     raise RawParseError(
         "Missing 'Values:' section in SPICE3 ASCII rawfile.",
         user_message="La section « Values: » est absente de la sortie ngspice.",
+    )
+
+
+def parse_raw_binary(raw_bytes: bytes, max_points: int | None = None) -> RawPlot:
+    """Parse a SPICE3 binary rawfile byte buffer into a structured RawPlot.
+
+    Supports both ``Flags: real`` (1 IEEE 754 float64 per variable per point) and
+    ``Flags: complex`` (2 IEEE 754 float64s per variable per point). Only the ASCII
+    header slice is decoded as UTF-8; the binary payload is read at C speed via
+    :class:`array.array`.
+
+    Raises:
+        RawParseError: If the rawfile is empty, ASCII, exceeds ``max_points`` (when
+            set), has 0 points, or is malformed/truncated.
+    """
+    _validate_max_points(max_points)
+
+    if not raw_bytes or not raw_bytes.strip():
+        raise RawParseError(
+            "Ngspice raw output is empty.",
+            user_message="La simulation ngspice n'a produit aucune donnée.",
+        )
+
+    section, data_offset = _find_raw_data_section_bytes(raw_bytes)
+    if section == b"values:":
+        raise RawParseError(
+            "ASCII rawfile format is not supported by parse_raw_binary; expected binary rawfile.",
+            user_message=(
+                "Le format ASCII ngspice n'est pas pris en charge par le parseur binaire."
+            ),
+        )
+
+    header_bytes = raw_bytes[:data_offset] if section == b"binary:" else raw_bytes
+    header_text = header_bytes.decode("utf-8", errors="replace")
+    metadata, flags, num_vars, num_points, variables, _ = _parse_header_and_variables(
+        header_text,
+        max_points=max_points,
+        expected_section="binary",
+    )
+
+    if metadata["plotname"].lower() == "constants":
+        raise RawParseError(
+            "Rawfile contains only a 'constants' plot without simulation data.",
+            user_message="La simulation ngspice n'a produit aucun résultat exploitable.",
+        )
+
+    if num_points == 0:
+        raise RawParseError(
+            "Ngspice binary rawfile has 0 points.",
+            user_message="La simulation ngspice n'a produit aucun point.",
+        )
+
+    is_complex = "complex" in flags
+    doubles_per_point = num_vars * (2 if is_complex else 1)
+    expected_doubles = num_points * doubles_per_point
+    expected_bytes = expected_doubles * 8
+
+    payload = raw_bytes[data_offset:]
+    if len(payload) != expected_bytes:
+        raise RawParseError(
+            f"Expected {expected_bytes} bytes in 'Binary:' for {num_points} points and "
+            f"{num_vars} variables, got {len(payload)}.",
+            user_message="Les données numériques produites par ngspice sont incomplètes.",
+        )
+
+    arr = array.array("d")
+    arr.frombytes(payload)
+    if sys.byteorder != "little":
+        arr.byteswap()
+
+    if not all(map(math.isfinite, arr)):
+        raise RawParseError(
+            "Non-finite numeric value in binary rawfile.",
+            user_message="Valeur non finie produite par ngspice.",
+        )
+
+    if is_complex:
+        stride = num_vars * 2
+        series = [arr[i * 2 :: stride].tolist() for i in range(num_vars)]
+        imag_series = [arr[i * 2 + 1 :: stride].tolist() for i in range(num_vars)]
+    else:
+        series = [arr[i::num_vars].tolist() for i in range(num_vars)]
+        imag_series = []
+
+    columns: dict[str, list[float]] = {}
+    imag_columns: dict[str, list[float]] = {}
+    for var_idx, var in enumerate(variables):
+        if var.name not in columns:
+            columns[var.name] = series[var_idx]
+            if is_complex:
+                imag_columns[var.name] = imag_series[var_idx]
+
+    return RawPlot(
+        title=metadata["title"],
+        date=metadata["date"],
+        plotname=metadata["plotname"],
+        flags=flags,
+        variables=variables,
+        num_points=num_points,
+        columns=columns,
+        imag_columns=imag_columns,
     )
 
 
@@ -514,14 +657,15 @@ def _build_traces(
 
         if real_values is not None:
             traces.append(
-                Trace(
+                Trace.model_construct(
                     name=exact_key,
                     kind="voltage",
                     unit="V",
                     net=net,
                     component_id=None,
-                    values=list(real_values),
-                    imag=list(imag_values) if include_imag and imag_values is not None else None,
+                    pin=None,
+                    values=real_values,
+                    imag=imag_values if include_imag and imag_values is not None else None,
                 )
             )
 
@@ -531,14 +675,15 @@ def _build_traces(
         if matched is not None:
             _, real_values, imag_values = matched
             traces.append(
-                Trace(
+                Trace.model_construct(
                     name=f"i({spice_name})",
                     kind="current",
                     unit="A",
                     net=None,
                     component_id=component_id,
-                    values=list(real_values),
-                    imag=list(imag_values) if include_imag and imag_values is not None else None,
+                    pin=None,
+                    values=real_values,
+                    imag=imag_values if include_imag and imag_values is not None else None,
                 )
             )
             continue
@@ -553,14 +698,14 @@ def _build_traces(
             if matched_pin is None:
                 continue
             _, real_values, imag_values = matched_pin
-            merged_real = list(real_values)
-            merged_imag = list(imag_values) if include_imag and imag_values is not None else None
+            merged_real = real_values
+            merged_imag = imag_values if include_imag and imag_values is not None else None
             if is_mosfet and pin_name == "S" and bulk_pin is not None:
                 merged_real, merged_imag = _sum_mosfet_source_and_bulk(
                     merged_real, merged_imag, bulk_pin
                 )
             traces.append(
-                Trace(
+                Trace.model_construct(
                     name=f"i({spice_name}:{pin_name})",
                     kind="current",
                     unit="A",
@@ -695,7 +840,7 @@ def map_plot_to_simulation_result(
                 "L'axe temporel ('time') est absent des résultats ngspice.",
                 warnings,
             )
-        axis = Axis(name="time", unit="s", values=list(time_values))
+        axis = Axis.model_construct(name="time", unit="s", values=time_values)
     elif isinstance(analysis, DcAnalysis):
         if (
             "time" in columns_by_lower
@@ -726,7 +871,7 @@ def map_plot_to_simulation_result(
                 warnings,
             )
         axis_unit = "A" if spice_name.strip().upper().startswith("I") else "V"
-        axis = Axis(name=spice_name, unit=axis_unit, values=list(sweep_values))
+        axis = Axis.model_construct(name=spice_name, unit=axis_unit, values=sweep_values)
     else:
         if not is_complex:
             return _error_result(
@@ -749,7 +894,7 @@ def map_plot_to_simulation_result(
                 "L'axe fréquentiel ('frequency') est absent des résultats ngspice.",
                 warnings,
             )
-        axis = Axis(name="frequency", unit="Hz", values=list(freq_values))
+        axis = Axis.model_construct(name="frequency", unit="Hz", values=freq_values)
 
     is_ac = isinstance(analysis, AcAnalysis)
     traces = _build_traces(
@@ -784,7 +929,7 @@ def map_plot_to_simulation_result(
             warnings,
         )
 
-    return SimulationResult(
+    return SimulationResult.model_construct(
         analysis=analysis.kind,
         axis=axis,
         traces=traces,
@@ -794,13 +939,13 @@ def map_plot_to_simulation_result(
 
 
 def parse_ngspice_output(
-    raw_text: str,
+    raw_output: str | bytes,
     netlist_result: NetlistResult,
     analysis: Analysis,
     max_points: int | None = None,
     current_aliases: Mapping[str, str] | None = None,
 ) -> SimulationResult:
-    """Parse raw SPICE3 ASCII output and map variables to a SimulationResult.
+    """Parse raw SPICE3 ASCII or binary output and map variables to a SimulationResult.
 
     This function is pure and never performs disk I/O or subprocess calls. Malformed
     rawfile output is returned as a Diagnostic error inside SimulationResult rather
@@ -821,7 +966,17 @@ def parse_ngspice_output(
         )
 
     try:
-        plot = parse_raw_ascii(raw_text, max_points=max_points)
+        if isinstance(raw_output, bytes):
+            section, _ = _find_raw_data_section_bytes(raw_output)
+            if section == b"binary:":
+                plot = parse_raw_binary(raw_output, max_points=max_points)
+            else:
+                plot = parse_raw_ascii(
+                    raw_output.decode("utf-8", errors="replace"),
+                    max_points=max_points,
+                )
+        else:
+            plot = parse_raw_ascii(raw_output, max_points=max_points)
     except RawParseError as exc:
         return _error_result(analysis, exc.user_message, list(netlist_result.warnings))
 

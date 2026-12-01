@@ -38,6 +38,8 @@ export const CAPTION_MAX_DISTANCE = 3;
 const SEARCH_RADIUS = 4;
 /** Below this, two boxes that only touch do not collide. */
 const EPS = 1e-6;
+/** Width of a wire when its overlap with a text is measured. */
+const WIRE_WIDTH = 0.15;
 
 /** A text of a component, as drawn. */
 export interface Caption {
@@ -143,7 +145,7 @@ function segmentCrosses(p: GridPoint, q: GridPoint, r: GridRect): boolean {
 }
 
 /** What a text must not cover: symbols, wires, free texts and the texts already placed. */
-class Obstacles {
+export class Obstacles {
   private boxes: GridRect[] = [];
   private segments: [GridPoint, GridPoint][] = [];
 
@@ -177,6 +179,42 @@ class Obstacles {
       this.segments.some(([p, q]) => segmentCrosses(p, q, r))
     );
   }
+
+  /**
+   * How much of `r` is covered, in grid units squared: the surface shared with each box, and a
+   * wire crossing it counts as a strip `WIRE_WIDTH` wide. Used to pick the place that touches
+   * the least when none is free (#379). `skip` is a box not counted (the symbol of the component
+   * the value belongs to), and `wires: false` leaves the wires out (an arrow lies along them).
+   */
+  overlapArea(
+    r: GridRect,
+    { skip, wires = true }: { skip?: GridRect; wires?: boolean } = {},
+  ): number {
+    let area = 0;
+    for (const b of this.boxes) {
+      if (
+        skip &&
+        b.min.x === skip.min.x &&
+        b.min.y === skip.min.y &&
+        b.max.x === skip.max.x &&
+        b.max.y === skip.max.y
+      ) {
+        continue;
+      }
+      const w = Math.min(b.max.x, r.max.x) - Math.max(b.min.x, r.min.x);
+      const h = Math.min(b.max.y, r.max.y) - Math.max(b.min.y, r.min.y);
+      if (w > EPS && h > EPS) area += w * h;
+    }
+    for (const [p, q] of wires ? this.segments : []) {
+      if (!segmentCrosses(p, q, r)) continue;
+      const length = Math.hypot(
+        Math.min(Math.max(p.x, q.x), r.max.x) - Math.max(Math.min(p.x, q.x), r.min.x),
+        Math.min(Math.max(p.y, q.y), r.max.y) - Math.max(Math.min(p.y, q.y), r.min.y),
+      );
+      area += Math.max(length, 0) * WIRE_WIDTH;
+    }
+    return area;
+  }
 }
 
 type Side = "right" | "left" | "above" | "below";
@@ -195,11 +233,34 @@ function autoCandidates(
     const bounds = symbolBounds(def);
     const tip = toWorldExact({ x: bounds.max.x + CAPTION_GAP, y: 0 }, c);
     const right = tip.x >= c.position.x - 0.01;
+    // Away from the connection first (the tip of the flag), then on either side of the flag,
+    // perpendicular to the wire (#397). "Above" is the local -y side, turned with the label.
+    const r = symbolRect(c, def);
+    const side = turnPoint({ x: 0, y: -1 }, c.rotation, c.mirror);
+    const sideways = Math.abs(side.x) > Math.abs(side.y);
+    const beside = (sign: 1 | -1) =>
+      texts.map(({ text }) => {
+        const { width, height } = captionSize(text);
+        if (sideways) {
+          const dir = Math.sign(side.x) * sign;
+          return {
+            x: dir > 0 ? r.max.x + CAPTION_GAP + width / 2 : r.min.x - CAPTION_GAP - width / 2,
+            y: (r.min.y + r.max.y) / 2,
+          };
+        }
+        const dir = Math.sign(side.y) * sign;
+        return {
+          x: (r.min.x + r.max.x) / 2,
+          y: dir > 0 ? r.max.y + CAPTION_GAP + height / 2 : r.min.y - CAPTION_GAP - height / 2,
+        };
+      });
     return [
       texts.map(({ text }) => {
         const half = captionSize(text).width / 2;
         return { x: tip.x + (right ? half : -half), y: tip.y };
       }),
+      beside(1),
+      beside(-1),
     ];
   }
   const r = symbolRect(c, def);
@@ -271,6 +332,8 @@ export function layoutCaptions(doc: EditorDoc): Map<string, Caption[]> {
   }
   for (const { caption } of manual) obstacles.add(captionRect(caption.text, caption.centre));
 
+  // The net names of the labels first: the texts of the other components then avoid them.
+  pending.sort((a, b) => Number(b.c.type === "label") - Number(a.c.type === "label"));
   for (const { c, def, texts } of pending) {
     const candidates = autoCandidates(c, def, texts);
     const isAuto = texts.map(({ kind }) => !captionOffset(c, kind));
