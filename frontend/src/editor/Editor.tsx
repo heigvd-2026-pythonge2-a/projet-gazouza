@@ -19,6 +19,7 @@ import {
   autoLabelDirections,
   nodeIndex,
   currentArrows,
+  focusedValues,
   operatingPointLabels,
   voltageArrows,
   resolveCaptionDrop,
@@ -61,6 +62,7 @@ import { focusInspector } from "./inspectorFocus";
 import { ComponentHighlight, NodeHighlight } from "./NodeHighlight";
 import { DRAG_TYPE } from "./Palette";
 import { resimulateOperatingPoint } from "./simulationActions";
+import { HOVER_VALUES_DELAY, useRestingValue } from "./useRestingValue";
 import { CanvasColorsContext, COLORS, GRID, MAX_SCALE, MIN_SCALE, UI } from "./theme";
 import { useUnsavedChangesGuard } from "./unsavedGuard";
 import { RecoveryPrompt } from "./RecoveryPrompt";
@@ -253,16 +255,29 @@ export function SchematicCanvas() {
   const [hoveredComponent, setHoveredComponent] = useState<string | null>(null);
   // Arrows of the currents and voltages of an operating point (#290): the voltage across a
   // component only for the hovered and selected ones (and the one of a hovered table line).
+  // An exported image has the values of "Afficher toutes les valeurs" only: what the pointer or
+  // the selection brings out stays off it (#378).
   const valueArrows = useMemo(() => {
     if (!showValues || !simulation || !nets) return [];
-    const detail = new Set(selection);
-    if (hoveredComponent) detail.add(hoveredComponent);
-    if (reportHighlight && "component" in reportHighlight) detail.add(reportHighlight.component);
+    const detail = new Set(exporting ? [] : selection);
+    if (hoveredComponent && !exporting) detail.add(hoveredComponent);
+    if (reportHighlight && "component" in reportHighlight && !exporting) {
+      detail.add(reportHighlight.component);
+    }
     return [
       ...currentArrows(storeDoc, simulation),
       ...voltageArrows(storeDoc, simulation, nets, detail),
     ];
-  }, [showValues, simulation, nets, storeDoc, selection, hoveredComponent, reportHighlight]);
+  }, [
+    showValues,
+    simulation,
+    nets,
+    storeDoc,
+    selection,
+    hoveredComponent,
+    reportHighlight,
+    exporting,
+  ]);
   // What the errors and warnings of the simulation point at (#253).
   const marks = useMemo(
     () => (simulation ? diagnosticMarks(storeDoc, simulation, nets ?? {}) : []),
@@ -329,6 +344,30 @@ export function SchematicCanvas() {
 
   /** Wire or pin under the pointer, whose whole node is highlighted (#278). */
   const [hovered, setHovered] = useState<NodeItem | null>(null);
+  // With the values hidden, the pointer brings out those of what it rests on, after a short
+  // delay so that crossing the schematic shows nothing (#378).
+  const restingComponent = useRestingValue(hoveredComponent, HOVER_VALUES_DELAY);
+  const restingNode = useRestingValue(hovered, HOVER_VALUES_DELAY);
+  const focusedValueSet = useMemo(() => {
+    if (showValues || exporting || !simulation || !nets) return null;
+    const components = new Set(selection);
+    if (restingComponent) components.add(restingComponent);
+    if (reportHighlight && "component" in reportHighlight)
+      components.add(reportHighlight.component);
+    return focusedValues(storeDoc, simulation, nets, { components, node: restingNode });
+  }, [
+    showValues,
+    exporting,
+    simulation,
+    nets,
+    storeDoc,
+    selection,
+    restingComponent,
+    restingNode,
+    reportHighlight,
+  ]);
+  const shownArrows = focusedValueSet?.arrows ?? valueArrows;
+  const shownLabels = focusedValueSet?.labels ?? valueLabels;
   /**
    * Nodes to highlight: those of the selected wires (strong), then the one under the pointer.
    * Only on the schematic as it is in the store (not while dragging) and with the select tool.
@@ -1010,7 +1049,7 @@ export function SchematicCanvas() {
               />
             ))}
             {!drag &&
-              valueArrows.map((a) => (
+              shownArrows.map((a) => (
                 <Arrow
                   key={a.key}
                   points={[a.from.x * GRID, a.from.y * GRID, a.to.x * GRID, a.to.y * GRID]}
@@ -1023,7 +1062,7 @@ export function SchematicCanvas() {
                 />
               ))}
             {!drag &&
-              [...valueLabels, ...valueArrows.map((a) => a.label)].map((l) => (
+              [...shownLabels, ...shownArrows.map((a) => a.label)].map((l) => (
                 <ValueText key={l.key} label={l} color={valueColor(l.kind)} />
               ))}
             {freePins.map((p) => (
