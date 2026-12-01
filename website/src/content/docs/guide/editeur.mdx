@@ -282,3 +282,10 @@ En `.tran`, les points ralentissent quand le courant diminue et **s'arrêtent sa
 quand il s'annule, puis repartent quand il revient : dans un redresseur, on voit la diode
 **bloquer** le courant pendant l'alternance négative. Un fil où aucun courant ne passe pendant
 toute la simulation n'a pas de points.
+
+**À quelle vitesse le temps s'écoule.** Si le circuit a une source sinusoïdale, l'animation dure
+environ **une seconde par période** de la source (la plus lente s'il y en a plusieurs) : chaque
+alternance défile au même rythme, que la fréquence soit de 50 Hz ou de 20 kHz, et une
+simulation de 5 périodes dure 5 s. La durée reste comprise entre 2 s et 30 s. Sans source
+sinusoïdale (impulsions, par exemple), toute la simulation dure 5 s. Dans les deux cas, la
+vitesse choisie (de ×0,25 à ×4) multiplie ce rythme.
