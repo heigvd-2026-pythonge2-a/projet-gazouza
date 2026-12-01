@@ -91,7 +91,9 @@ class Component(BaseModel):
     type: str = Field(description="Library id of the component (e.g. 'resistor', 'ground').")
     name: str | None = Field(
         default=None,
-        description="SPICE name shown to the user (e.g. 'R1'). Absent for 'ground' and 'label'.",
+        description="Name shown to the user (e.g. 'R1', 'U1'). It starts with the SPICE prefix "
+        "of its type, except for a subcircuit (prefix 'X', op-amp): 'U1' is written 'XU1' in "
+        "the netlist (#417). Absent for 'ground' and 'label'.",
     )
     position: Point
     rotation: Literal[0, 45, 90, 135, 180, 225, 270, 315] = Field(
