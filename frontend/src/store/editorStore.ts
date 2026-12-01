@@ -53,7 +53,13 @@ import {
 import { moveCaption, releaseCoveredCaptions, resetCaptions, type CaptionKind } from "./captions";
 import { emptyHistory, record, redo, seal, undo, type History } from "./history";
 import { routeAround } from "./routing";
-import { DEFAULT_ANALYSIS, type AnalysisSettings, type OperatingPointRow } from "./simulation";
+import {
+  analysisSources,
+  DEFAULT_ANALYSIS,
+  withoutShownPointsWarning,
+  type AnalysisSettings,
+  type OperatingPointRow,
+} from "./simulation";
 
 /** Grid units a component placed on top of another one is shifted by, until it is free. */
 export const PASTE_OFFSET: GridPoint = { x: 2, y: 2 };
@@ -295,7 +301,10 @@ interface EditorState {
    * field gets the focus: Escape can then undo exactly what was typed in it).
    */
   sealHistory: () => void;
-  /** Keeps the result of a simulation of the current document (null: forget it). */
+  /**
+   * Keeps the result of a simulation of the current document (null: forget it), without the
+   * backend's warning on the number of points when the settings already show it (#461).
+   */
   setSimulation: (result: SimulationResult | null, nets?: Record<string, string[]>) => void;
   setAnalysis: (patch: Partial<AnalysisSettings>) => void;
   /** Records that a simulation started (`true`), or ended with this error (or none). */
@@ -661,7 +670,14 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   setSimulation: (result, nets = {}) =>
     set((s) => ({
-      simulation: result ? { result, doc: s.doc, nets } : null,
+      // The warning on the number of points is already next to the settings (#461).
+      simulation: result
+        ? {
+            result: withoutShownPointsWarning(result, s.analysis, analysisSources(s.doc)),
+            doc: s.doc,
+            nets,
+          }
+        : null,
       probes: keptProbes(s.probes, result),
       animation: { ...s.animation, on: false },
     })),
