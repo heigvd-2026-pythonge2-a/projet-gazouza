@@ -1,6 +1,11 @@
 """FastAPI entry point. Run with `uv run uvicorn app.main:app --reload`."""
 
-from fastapi import FastAPI
+import asyncio
+import contextlib
+import threading
+
+from fastapi import FastAPI, Request
+from starlette.concurrency import run_in_threadpool
 
 from app.api.imports import router as imports_router
 from app.api.library import router as library_router
@@ -26,12 +31,40 @@ def generate_netlist(request: SimulationRequest) -> NetlistResult:
     return build_netlist(request.schematic, request.analysis)
 
 
+DISCONNECT_POLL_SECONDS = 0.1
+
+
+async def _cancel_when_disconnected(http_request: Request, cancel: threading.Event) -> None:
+    """Set `cancel` as soon as the client is gone (the Stop button aborts the request)."""
+    while not cancel.is_set():
+        if await http_request.is_disconnected():
+            cancel.set()
+            return
+        await asyncio.sleep(DISCONNECT_POLL_SECONDS)
+
+
 @app.post("/api/simulate")
-def simulate(request: SimulationRequest) -> SimulationResult:
+async def simulate(request: SimulationRequest, http_request: Request) -> SimulationResult:
     """Schematic + analysis -> results. Owners: Damien (route), Antoine (engine)."""
+    # The engine runs in a thread while this coroutine watches the connection: when the user
+    # stops the simulation, ngspice is killed instead of running on without anyone waiting (#241).
+    cancel = threading.Event()
+    watcher = asyncio.create_task(_cancel_when_disconnected(http_request, cancel))
+    try:
+        return await run_in_threadpool(_simulate, request, cancel)
+    finally:
+        cancel.set()  # also ends the watcher; harmless once the engine is done
+        watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watcher
+
+
+def _simulate(request: SimulationRequest, cancel: threading.Event) -> SimulationResult:
     # Netlist errors stop here: the engine returns them without starting ngspice.
     # ngspice errors come back as diagnostics too: always HTTP 200.
-    result = run_simulation(build_netlist(request.schematic, request.analysis), request.analysis)
+    result = run_simulation(
+        build_netlist(request.schematic, request.analysis), request.analysis, cancel_event=cancel
+    )
     # A LED that would burn out is only known once the currents are computed (#293).
     result.warnings += led_warnings(request.schematic, result)
     return result

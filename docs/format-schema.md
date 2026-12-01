@@ -472,7 +472,7 @@ câblé donne donc une erreur `PIN_NOT_CONNECTED` par broche.
 | `SINGULAR_MATRIX` | Nœud flottant, sans chemin DC vers la masse (par exemple derrière un condensateur seul) | le nœud |
 | `VOLTAGE_SOURCE_LOOP` | Boucle de sources de tension (ou source en parallèle avec une bobine) | les sources, les bobines |
 | `NO_CONVERGENCE` | `timestep too small`, échec du « gmin / source stepping » | le composant si ngspice le nomme, sinon aucune |
-| `SIMULATION_TIMEOUT` | Simulation trop longue, processus arrêté | aucune |
+| `SIMULATION_TIMEOUT` | Simulation encore en cours après 1 h (délai de secours ; le Stop de l'éditeur arrête ngspice avant), processus arrêté | aucune |
 | `SIMULATION_FAILED` | Tout le reste ; le message brut de ngspice est ajouté à la fin du message | aucune |
 
 **Import d'un fichier `.asc`** (`POST /api/import/asc`, réponse `ImportResult`) :
