@@ -514,3 +514,37 @@ def test_tool_error_is_an_exception() -> None:
 )
 def test_crossing(db: list[float], expected: float) -> None:
     assert tools.crossing([1.0, 10.0], db, 1, -3.0) == pytest.approx(expected)
+
+
+def test_nan_and_infinity_never_reach_the_json() -> None:
+    # A diverging circuit can give NaN / inf: JSON has neither (review of #432).
+    result = result_of("rc_tran")
+    out = next(t for t in result.traces if t.name == "v(out)")
+    out.values[0] = math.nan
+    out.values[-1] = math.inf
+    summary = summarize(result, ["v(out)"], 2)
+    (trace,) = summary["traces"]
+    assert trace["first"] is None and trace["last"] is None
+    assert trace["samples"][0][1] is None
+    assert math.isfinite(trace["min"]) and math.isfinite(trace["max"])
+    result = result_of("divider_op")
+    result.traces[0].values = [math.nan]
+    assert summarize(result, None, 0)["traces"][0]["value"] is None
+    result.traces[0].values = [math.nan, math.nan]
+    result.analysis = "dc"
+    only_nan = summarize(result, [result.traces[0].name], 0)["traces"][0]
+    assert only_nan["min"] is None and only_nan["max"] is None
+
+
+def test_the_protocol_cleans_what_a_tool_forgets() -> None:
+    server = Server(name="t", version="0", instructions="")
+    server.add_tool(
+        Tool("nan", "NaN", "", {"type": "object"}, lambda _: {"x": [math.nan, (1.0, math.inf)]})
+    )
+    stdin = io.BytesIO(
+        b'{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "nan"}}\n'
+    )
+    stdout = io.BytesIO()
+    server.serve(stdin, stdout)
+    answer = json.loads(stdout.getvalue())  # strict JSON: would fail on NaN
+    assert answer["result"]["structuredContent"] == {"x": [None, [1.0, None]]}

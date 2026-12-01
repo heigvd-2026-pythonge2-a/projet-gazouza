@@ -8,6 +8,7 @@ https://modelcontextprotocol.io/specification (transport "stdio", lifecycle, too
 import contextlib
 import json
 import logging
+import math
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -143,6 +144,7 @@ class Server:
             # An error the AI can act on (wrong argument, unreadable file): a tool result, so
             # that the model reads it, not a protocol error.
             return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+        result = json_safe(result)  # JSON has no NaN: a diverging simulation must not break it
         return {
             "content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
             "structuredContent": result,
@@ -184,7 +186,7 @@ class Server:
             with contextlib.redirect_stdout(sys.stderr):
                 answer = self.handle_line(line)
             if answer is not None:
-                stdout.write(json.dumps(answer, ensure_ascii=False).encode("utf-8") + b"\n")
+                stdout.write(encode(answer) + b"\n")
                 stdout.flush()
 
 
@@ -192,6 +194,22 @@ class _ProtocolError(Exception):
     def __init__(self, code: int, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+def json_safe(value: Any) -> Any:
+    """`value` with every NaN or infinity replaced by None: JSON has neither."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: json_safe(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [json_safe(item) for item in value]
+    return value
+
+
+def encode(message: dict[str, Any]) -> bytes:
+    """One answer as UTF-8 JSON. allow_nan=False: never write NaN, which is not JSON."""
+    return json.dumps(message, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
 def error(request_id: Any, code: int, message: str) -> dict[str, Any]:

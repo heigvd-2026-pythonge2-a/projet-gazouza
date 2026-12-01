@@ -259,16 +259,23 @@ def summarize_trace(trace: Trace, analysis: str, axis: list[float], samples: int
     if not values:
         return info
     if analysis == "op":
-        info["value"] = values[0]
+        info["value"] = finite(values[0])
         return info
     if analysis == "ac":
         return info | ac_summary(trace, axis, samples)
+    # ngspice can give NaN or infinity (a diverging circuit): left out of min / max, and
+    # written as None elsewhere, since JSON has neither.
+    real = [v for v in values if math.isfinite(v)]
     info |= {
-        "min": min(values),
-        "max": max(values),
-        "first": values[0],
-        "last": values[-1],
-        "samples": [[axis[i], values[i]] for i in indices(len(values), samples) if i < len(axis)],
+        "min": min(real) if real else None,
+        "max": max(real) if real else None,
+        "first": finite(values[0]),
+        "last": finite(values[-1]),
+        "samples": [
+            [finite(axis[i]), finite(values[i])]
+            for i in indices(len(values), samples)
+            if i < len(axis)
+        ],
     }
     return info
 
@@ -308,7 +315,7 @@ def crossing(freqs: list[float], db: list[float], i: int, target: float) -> floa
 
 
 def finite(value: Any) -> Any:
-    """JSON has no infinity: a gain of 0 (-inf dB) is written as None."""
+    """JSON has no NaN nor infinity (a gain of 0 is -inf dB): written as None."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, list):
