@@ -3749,3 +3749,42 @@ def test_run_simulation_timeout_kills_real_subprocess_with_cancel_event(
     assert result.errors[0].code == "SIMULATION_TIMEOUT"
     assert len(seen_cwds) == 1
     assert not seen_cwds[0].exists()
+
+
+_BUNDLED_SPINIT = (
+    Path(__file__).resolve().parents[1]
+    / "vendor"
+    / "ngspice"
+    / "share"
+    / "ngspice"
+    / "scripts"
+    / "spinit"
+)
+
+
+@pytest.mark.skipif(not _BUNDLED_SPINIT.is_file(), reason="bundled spinit not present")
+def test_bundled_spinit_configures_single_thread_binary_and_minimal_codemodels() -> None:
+    active_lines = [
+        line.strip()
+        for line in _BUNDLED_SPINIT.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("*")
+    ]
+
+    assert "set filetype=binary" in active_lines
+    assert "set num_threads=1" in active_lines
+    assert any(
+        line.startswith("codemodel ") and line.endswith("/spice2poly.cm") for line in active_lines
+    )
+
+    unused_codemodels = (
+        "analog.cm",
+        "digital.cm",
+        "xtradev.cm",
+        "xtraevt.cm",
+        "table.cm",
+        "tlines.cm",
+    )
+    for cm in unused_codemodels:
+        assert not any(line.startswith("codemodel ") and cm in line for line in active_lines), (
+            f"unused XSPICE codemodel {cm} must not be loaded in bundled spinit"
+        )
