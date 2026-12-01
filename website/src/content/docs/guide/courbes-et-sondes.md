@@ -37,7 +37,7 @@ une pile qui débite). Psice ne montre pas ce signe : le tableau du `.op` écrit
 ## Les valeurs du `.op` sur le schéma
 
 Après une analyse `.op`, Psice écrit les résultats directement sur le schéma (la case
-**Afficher les valeurs sur le schéma** du panneau Résultats les masque) :
+**Afficher toutes les valeurs** du panneau Résultats les masque) :
 
 | Ce qui est affiché                                                | Comment le lire                                                                                                  |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -55,6 +55,14 @@ ajoute **V_BE** (ou **V_GS**).
 Le nom de la tension met toujours la borne la plus positive en premier, pour que la valeur soit
 positive : sur un transistor PNP qui conduit, le collecteur est plus bas que l'émetteur, et Psice
 écrit donc **V_EC** et **V_EB**.
+
+Case **Afficher toutes les valeurs** décochée, le schéma reste net, mais tu peux quand même lire
+les valeurs d'un composant : survole-le (ou sélectionne-le) pour voir son courant, sa tension
+à ses bornes et la tension des nœuds de ses broches, et survole un fil ou une broche pour voir
+la tension de son nœud. Les valeurs apparaissent après un court instant de survol, pour que le
+passage de la souris sur le schéma ne fasse rien clignoter. La sélection les garde affichées :
+tu peux ainsi lire plusieurs composants sans tenir la souris dessus. L'image exportée ne
+contient que les valeurs de la case cochée, quels que soient le survol et la sélection.
 
 Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 

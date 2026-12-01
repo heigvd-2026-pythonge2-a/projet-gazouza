@@ -5,6 +5,7 @@ import type { SimulationResult } from "../api/client";
 import { addComponent, emptyDoc, pinPosition, type EditorDoc, type GridPoint } from "./document";
 import {
   currentArrows,
+  focusedValues,
   pinPotentials,
   terminalVoltageRows,
   voltageArrows,
@@ -195,5 +196,48 @@ describe("potential of a node without wire (#290)", () => {
     expect(labels).toEqual([
       { key: "v:mid", kind: "voltage", text: "2,5 V", position: p(0, 2), side: "right" },
     ]);
+  });
+});
+
+describe("focusedValues (#378)", () => {
+  const doc = fixtureDoc("divider_op");
+  const result = fixtureResult("divider_op");
+  const keys = (values: ReturnType<typeof focusedValues>) => ({
+    arrows: values.arrows.map((a) => a.key).sort(),
+    labels: values.labels.map((l) => l.key).sort(),
+  });
+
+  it("gives a component's own current, voltage and node voltages, and nothing else", () => {
+    // R1 (c2) is between "in" and "out": not the current of V1 or R2, not the ground.
+    const values = focusedValues(doc, result, netlist.nets, { components: new Set(["c2"]) });
+    expect(values.arrows.map((a) => a.key).filter((k) => k.startsWith("i:"))).toEqual(["i:c2"]);
+    expect(values.arrows.every((a) => a.key.split(":")[1] === "c2")).toBe(true);
+    expect(values.arrows.some((a) => a.key.startsWith("u:"))).toBe(true);
+    expect(keys(values).labels).toEqual(["v:in", "v:out"]);
+  });
+
+  it("gives the voltage of a hovered wire's node", () => {
+    const values = focusedValues(doc, result, netlist.nets, {
+      components: new Set(),
+      node: { wire: "w2" },
+    });
+    expect(keys(values)).toEqual({ arrows: [], labels: ["v:out"] });
+  });
+
+  it("adds up the values of several components, and shows nothing without focus", () => {
+    const both = focusedValues(doc, result, netlist.nets, { components: new Set(["c2", "c3"]) });
+    expect(keys(both).arrows.filter((k) => k.startsWith("i:"))).toEqual(["i:c2", "i:c3"]);
+    expect(keys(focusedValues(doc, result, netlist.nets, { components: new Set() }))).toEqual({
+      arrows: [],
+      labels: [],
+    });
+  });
+
+  it("shows nothing for another analysis", () => {
+    const ac = { ...result, analysis: "ac" } as SimulationResult;
+    expect(focusedValues(doc, ac, netlist.nets, { components: new Set(["c2"]) })).toEqual({
+      arrows: [],
+      labels: [],
+    });
   });
 });

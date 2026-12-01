@@ -8,8 +8,13 @@ import type { SimulationResult } from "../api/client";
 import { pinPosition, type EditorDoc, type GridPoint, type PlacedComponent } from "./document";
 import { getDef } from "./library";
 import { netItem } from "./netNames";
-import { nodeIndex } from "./nodes";
-import { formatSI, type OperatingPointLabel, type OperatingPointRow } from "./simulation";
+import { nodeIndex, type NodeItem } from "./nodes";
+import {
+  formatSI,
+  operatingPointLabels,
+  type OperatingPointLabel,
+  type OperatingPointRow,
+} from "./simulation";
 
 /** An arrow with its value, in grid units. */
 export interface ValueArrow {
@@ -315,4 +320,49 @@ export function terminalVoltageRows(
     }
   }
   return rows;
+}
+
+/** What the values shown without "Afficher toutes les valeurs" are about (#378). */
+export interface ValueFocus {
+  /** Hovered or selected components: their current, voltage and node voltages are shown. */
+  components: ReadonlySet<string>;
+  /** Hovered wire or pin: the voltage of its node is shown. */
+  node?: NodeItem | null;
+}
+
+/**
+ * The values of an operating point that concern `focus` only, for a schematic whose values are
+ * hidden: for each component, its current arrow, the voltage across it (V_CE / V_DS and V_BE /
+ * V_GS for a transistor) and the voltage of the node of each of its pins; for a hovered wire or
+ * pin, the voltage of its node. Nothing for a result that is not an operating point.
+ */
+export function focusedValues(
+  doc: EditorDoc,
+  result: SimulationResult,
+  nets: Record<string, string[]>,
+  focus: ValueFocus,
+): { arrows: ValueArrow[]; labels: OperatingPointLabel[] } {
+  if (result.analysis !== "op") return { arrows: [], labels: [] };
+  const owner = (key: string) => key.split(":")[1] ?? "";
+  const arrows = [
+    ...currentArrows(doc, result),
+    ...voltageArrows(doc, result, nets, focus.components),
+  ].filter((a) => focus.components.has(owner(a.key)));
+
+  const index = nodeIndex(doc);
+  const nodes = new Set<ReturnType<typeof index>>();
+  for (const id of focus.components) {
+    const c = doc.components.find((x) => x.id === id);
+    if (!c) continue;
+    for (const pin of getDef(c.type).pins) nodes.add(index({ comp: c.id, pin: pin.name }));
+  }
+  if (focus.node) nodes.add(index(focus.node));
+  nodes.delete(null);
+  const labels = operatingPointLabels(doc, result, nets).filter((label) => {
+    const net = label.key.slice(2);
+    const item = netItem(doc, nets[net] ?? []);
+    const node = item && index(item);
+    return node !== null && nodes.has(node);
+  });
+  return { arrows, labels };
 }
