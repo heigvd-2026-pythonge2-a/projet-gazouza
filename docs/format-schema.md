@@ -103,7 +103,7 @@ un générateur Python qui vérifie le schéma avec le backend et écrit l'envel
 | --- | --- |
 | `id` | Identifiant interne, unique et stable, généré par l'éditeur (`c1`, `c2`…). Jamais affiché. |
 | `type` | Un type de la bibliothèque (`resistor`, `capacitor`, `voltage_source`, `ground`, `label`…). |
-| `name` | Nom SPICE affiché, unique, qui **commence par le préfixe** du type (`R1`, `Rcharge`). **Absent** pour `ground` et `label`. |
+| `name` | Nom affiché, unique, qui **commence par le préfixe** du type (`R1`, `Rcharge`), sauf pour un **sous-circuit** (préfixe `X`, les amplis-op) : nom libre, `U1` comme dans LTspice, écrit `XU1` dans la netlist (#417). **Absent** pour `ground` et `label`. |
 | `position` | En unités de grille (entiers). L'axe y va vers le bas. |
 | `rotation` | `0`, `90`, `180` ou `270`, sens horaire ; en diagonale `45`, `135`, `225` ou `315` (voir ci-dessous). |
 | `mirror` | `true` ou `false`. |
@@ -436,6 +436,10 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
    fixtures de `main` commencent par `* divider_op` / `* rc_tran` : à la migration, on leur donne
    un `title` et on met à jour leur `netlist.cir` en conséquence.
 5. **Écrire une ligne par composant** (sauf masses et étiquettes), en remplissant le modèle `spice`.
+   `{name}` est le **nom SPICE** : le `name` du composant, précédé de `X` pour un sous-circuit
+   (préfixe `X`) dont le nom ne commence pas déjà par `X` (`U1` → `XU1`, `X1` reste `X1`, #417).
+   `NetlistResult.components` relie ce nom SPICE à l'id du composant : c'est par lui que les
+   résultats de ngspice (`xu1`) retrouvent le composant, quel que soit son nom affiché.
 6. **Écrire les modèles** (`models`) dont le nom apparaît sur ces lignes, une seule fois chacun.
 7. **Écrire la ligne d'analyse**, puis `.end`.
 
@@ -481,7 +485,7 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `PIN_NOT_CONNECTED` | erreur | « La broche 2 de R1 n'est reliée à rien. » | la broche |
 | `MISSING_NAME` | erreur | « Un composant « Résistance » n'a pas de nom. » | le composant |
 | `DUPLICATE_ID` | erreur | « Deux éléments ont le même identifiant c2. » (composants, jonctions et fils partagent les mêmes ids) | les éléments |
-| `DUPLICATE_NAME` | erreur | « Plusieurs composants s'appellent R1. » (masses et étiquettes non concernées) | les composants |
+| `DUPLICATE_NAME` | erreur | « Plusieurs composants s'appellent R1. » (masses et étiquettes non concernées). Deux noms différents qui donnent le même nom SPICE (`U1` et `XU1`) : « U1 et XU1 donnent le même nom XU1 dans la netlist : renomme l'un des deux. » | les composants |
 | `BAD_PREFIX` | erreur | « C1 n'est pas un nom valide pour « Résistance » : il doit commencer par R et ne contenir que des lettres, des chiffres et _. » | le composant |
 | `BAD_VALUE` | erreur | « R1 : « 1kk » n'est pas une valeur valide pour « Résistance ». » (pour un choix : « … n'est pas un choix possible. ») | le composant |
 | `MISSING_PARAM` | erreur | « R1 : « Résistance » n'est pas renseigné. » | le composant |

@@ -59,7 +59,7 @@ plus récente de l'éditeur s'ouvre quand même.
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                          | Identifiant interne, unique et stable (`c1`, `c2`…), jamais affiché                                                                                                          |
 | `type`                        | Un type de la bibliothèque (`resistor`, `voltage_source`, `ground`, `label`…)                                                                                                |
-| `name`                        | Nom SPICE unique qui commence par le préfixe du type ; absent pour `ground` et `label`                                                                                       |
+| `name`                        | Nom unique qui commence par le préfixe du type, sauf pour un ampli-op (sous-circuit `X`) : nom libre (`U1`), écrit `XU1` dans la netlist ; absent pour `ground` et `label`   |
 | `position`                    | En unités de grille (entiers), l'axe _y_ vers le bas                                                                                                                         |
 | `rotation`                    | `0`, `90`, `180` ou `270`, sens horaire ; aussi `45`, `135`, `225`, `315` (broches arrondies en s'éloignant de zéro)                                                         |
 | `mirror`                      | Miroir horizontal, appliqué **avant** la rotation                                                                                                                            |

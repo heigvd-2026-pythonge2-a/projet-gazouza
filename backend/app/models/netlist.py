@@ -109,7 +109,8 @@ class NetlistResult(BaseModel):
     )
     components: dict[str, str] = Field(
         default_factory=dict,
-        description="SPICE element name (e.g. 'R1') -> component id in the schematic.",
+        description="Element name in the netlist (e.g. 'R1', 'XU1' for an op-amp named 'U1') "
+        "-> component id in the schematic.",
     )
     errors: list[Diagnostic] = Field(default_factory=list)
     warnings: list[Diagnostic] = Field(default_factory=list)
