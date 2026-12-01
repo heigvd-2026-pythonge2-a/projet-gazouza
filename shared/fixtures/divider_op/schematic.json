@@ -211,7 +211,10 @@
         "x": -2,
         "y": -7
       },
-      "content": "Diviseur de tension"
+      "content": "Diviseur de tension",
+      "size": "title",
+      "bold": true,
+      "frame": true
     },
     {
       "id": "t2",
@@ -219,7 +222,9 @@
         "x": 10,
         "y": -1
       },
-      "content": "Sortie attendue : 5 V"
+      "content": "Sortie attendue : 5 V",
+      "italic": true,
+      "color": "blue"
     }
   ]
 }
