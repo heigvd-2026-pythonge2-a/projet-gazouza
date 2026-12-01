@@ -24,7 +24,8 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   étiquettes de nœud, diodes (une Schottky devient une diode générique), Zener et LED,
   amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N.
 - Les **fils**, avec leurs connexions : un fil qui touche le milieu d'un autre devient une
-  jonction.
+  jonction, et des fils qui passent l'un sur l'autre sur une longueur ne forment plus qu'un
+  seul tracé, avec une jonction là où ils se séparent.
 - Les **commentaires** (textes `;` de LTspice), en textes libres sur le schéma, avec leur
   taille, leur alignement et leur sens (horizontal ou vertical). Leur position est approchée :
   déplace-les si besoin.
