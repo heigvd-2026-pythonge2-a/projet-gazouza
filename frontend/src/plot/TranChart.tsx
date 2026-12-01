@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import "./plot.css";
 
 import { useElementSize } from "../layout";
-import { COLORS, PALETTES, UI, useThemeStore } from "../store";
+import { PALETTES, UI, useThemeStore } from "../store";
 import {
   CURSOR_COLORS,
   computeCursorReadout,
@@ -12,7 +13,7 @@ import {
   type CursorReadout,
   type TranPlotData,
 } from "./plotData";
-import { PLOT_TABLE_CELL } from "./plotStyles";
+import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_TABLE_CELL } from "./plotStyles";
 import { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
 
 export type InteractionMode = "zoom" | "c1" | "c2";
@@ -22,29 +23,6 @@ export interface XRange {
   max: number;
 }
 
-const BTN: CSSProperties = {
-  fontFamily: "inherit",
-  fontWeight: 400,
-  fontSize: 12,
-  height: 24,
-  padding: "0 8px",
-  borderWidth: 1,
-  borderStyle: "solid",
-  borderColor: UI.border,
-  borderRadius: 4,
-  background: UI.surface,
-  color: COLORS.text,
-  cursor: "pointer",
-};
-
-const ACTIVE_BTN: CSSProperties = {
-  ...BTN,
-  borderColor: COLORS.selected,
-  background: UI.activeBackground,
-  color: COLORS.selected,
-  fontWeight: 600,
-};
-
 /** Shared zoom / cursor toolbar used above single and Bode charts. */
 export function PlotToolbar({
   mode,
@@ -53,6 +31,7 @@ export function PlotToolbar({
   onResetZoom,
   onToggleCursors,
   resetTitle = "Revenir à la vue complète",
+  extraControls,
 }: {
   mode: InteractionMode;
   showCursors: boolean;
@@ -60,6 +39,7 @@ export function PlotToolbar({
   onResetZoom: () => void;
   onToggleCursors: () => void;
   resetTitle?: string;
+  extraControls?: ReactNode;
 }) {
   return (
     <div
@@ -73,7 +53,7 @@ export function PlotToolbar({
     >
       <button
         type="button"
-        style={mode === "zoom" ? ACTIVE_BTN : BTN}
+        style={mode === "zoom" ? PLOT_ACTIVE_BTN : PLOT_BTN}
         onClick={() => onModeChange("zoom")}
         title="Glisser sur le graphe pour zoomer (ou glisser directement une ligne de curseur)"
       >
@@ -85,8 +65,8 @@ export function PlotToolbar({
             type="button"
             style={
               mode === "c1"
-                ? { ...ACTIVE_BTN, borderColor: CURSOR_COLORS.c1, color: CURSOR_COLORS.c1 }
-                : BTN
+                ? { ...PLOT_ACTIVE_BTN, borderColor: CURSOR_COLORS.c1, color: CURSOR_COLORS.c1 }
+                : PLOT_BTN
             }
             onClick={() => onModeChange(mode === "c1" ? "zoom" : "c1")}
             title="Cliquer sur le graphe pour placer le curseur 1"
@@ -97,8 +77,8 @@ export function PlotToolbar({
             type="button"
             style={
               mode === "c2"
-                ? { ...ACTIVE_BTN, borderColor: CURSOR_COLORS.c2, color: CURSOR_COLORS.c2 }
-                : BTN
+                ? { ...PLOT_ACTIVE_BTN, borderColor: CURSOR_COLORS.c2, color: CURSOR_COLORS.c2 }
+                : PLOT_BTN
             }
             onClick={() => onModeChange(mode === "c2" ? "zoom" : "c2")}
             title="Cliquer sur le graphe pour placer le curseur 2"
@@ -107,12 +87,13 @@ export function PlotToolbar({
           </button>
         </>
       )}
-      <button type="button" style={BTN} onClick={onResetZoom} title={resetTitle}>
+      <button type="button" style={PLOT_BTN} onClick={onResetZoom} title={resetTitle}>
         Réinitialiser le zoom
       </button>
+      {extraControls}
       <button
         type="button"
-        style={{ ...BTN, marginLeft: "auto" }}
+        style={{ ...PLOT_BTN, marginLeft: "auto" }}
         aria-pressed={showCursors}
         onClick={onToggleCursors}
       >

@@ -1,11 +1,14 @@
 """Subprocess runner for executing SPICE netlists with bundled ngspice."""
 
+import contextlib
 import math
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from collections import deque
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -31,6 +34,7 @@ from app.models.simulation import (
 )
 
 DEFAULT_TIMEOUT_SECONDS: float = 10.0
+_CANCEL_POLL_INTERVAL_SECONDS: float = 0.05
 MAX_NETLIST_BYTES: int = 1_048_576
 MAX_RAWFILE_BYTES: int = 200 * 1024 * 1024
 
@@ -147,18 +151,28 @@ def _validate_save_component_name(spice_name: str) -> None:
     _validate_save_identifier(spice_name, en_kind="component", fr_kind="composant")
 
 
-def _non_vl_current_save_token(comp_lower: str) -> str | None:
-    """Return the ngspice @comp[...] .save token for non-V/L 2-pin elements, or None."""
-    # Only 2-pin elements with a scalar ngspice current parameter get `@comp[...]` tokens;
-    # multi-terminal devices (Q*, M*, X*, ...) would produce silent 0.0 vectors for `@comp[i]`,
-    # and switches (S*) use 0V sense sources because ngspice reports V/Roff for `@s[i]` in .op.
+def _non_vl_current_save_tokens(comp_lower: str) -> tuple[str, ...]:
+    """Return ngspice @comp[...] .save tokens for non-V/L elements."""
+    # 2-pin elements use their scalar ngspice current parameter, transistors (Q*, M*) emit one
+    # token per schematic pin, subcircuits (X*) are excluded because `@x1[i]` is 0.0, and
+    # switches (S*) use 0V sense sources because ngspice reports V/Roff for `@s[i]` in .op.
     if comp_lower.startswith(("r", "c")):
-        return f"@{comp_lower}[i]"
+        return (f"@{comp_lower}[i]",)
     if comp_lower.startswith("d"):
-        return f"@{comp_lower}[id]"
+        return (f"@{comp_lower}[id]",)
     if comp_lower.startswith("i"):
-        return f"@{comp_lower}[c]"
-    return None
+        return (f"@{comp_lower}[c]",)
+    if comp_lower.startswith("q"):
+        return (f"@{comp_lower}[ic]", f"@{comp_lower}[ib]", f"@{comp_lower}[ie]")
+    if comp_lower.startswith("m"):
+        # Include [ib] because netlist ties bulk to source (M* d g s s), so schematic S = is + ib.
+        return (
+            f"@{comp_lower}[id]",
+            f"@{comp_lower}[ig]",
+            f"@{comp_lower}[is]",
+            f"@{comp_lower}[ib]",
+        )
+    return ()
 
 
 def _collect_save_tokens(
@@ -208,7 +222,7 @@ def _collect_save_tokens(
             # In .ac, ngspice ignores/warns on @comp[i]; non-V/L elements use 0V sense sources
             # (already captured by `all` when `nets` is empty).
             continue
-        if (token := _non_vl_current_save_token(comp_lower)) is not None:
+        for token in _non_vl_current_save_tokens(comp_lower):
             _add(token)
 
     return needed
@@ -1317,6 +1331,66 @@ def _build_ngspice_env(executable: Path) -> dict[str, str]:
     return env
 
 
+def _terminate_process(proc: subprocess.Popen[str]) -> None:
+    """Kill a running ngspice subprocess and drain/wait so Windows releases file locks."""
+    with contextlib.suppress(OSError):
+        proc.kill()
+    try:
+        proc.communicate(timeout=2.0)
+    except (OSError, subprocess.TimeoutExpired):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            proc.wait(timeout=1.0)
+
+
+def _run_ngspice_subprocess(
+    cmd: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    creationflags: int,
+    timeout: float,
+    cancel_event: threading.Event | None,
+) -> tuple[int, str, str, str | None]:
+    """Execute ngspice via Popen, supporting cancellation and timeout.
+
+    Returns ``(returncode, stdout, stderr, failure_kind)`` where ``failure_kind`` is
+    ``None``, ``"cancelled"``, or ``"timeout"``.
+    """
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        creationflags=creationflags,
+        shell=False,
+    )
+    deadline = time.monotonic() + timeout
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            _terminate_process(proc)
+            return -1, "", "", "cancelled"
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _terminate_process(proc)
+            return -1, "", "", "timeout"
+        step_timeout = (
+            min(_CANCEL_POLL_INTERVAL_SECONDS, remaining) if cancel_event is not None else remaining
+        )
+        try:
+            stdout_text, stderr_text = proc.communicate(timeout=step_timeout)
+            returncode = 0 if proc.returncode is None else proc.returncode
+            return returncode, stdout_text or "", stderr_text or "", None
+        except subprocess.TimeoutExpired:
+            if cancel_event is None:
+                _terminate_process(proc)
+                return -1, "", "", "timeout"
+
+
 def run_simulation(
     netlist_result: NetlistResult,
     analysis: Analysis,
@@ -1325,6 +1399,7 @@ def run_simulation(
     ngspice_path: Path | None = None,
     max_points: int = MAX_RESULT_POINTS,
     max_raw_bytes: int = MAX_RAWFILE_BYTES,
+    cancel_event: threading.Event | None = None,
 ) -> SimulationResult:
     """Execute a SPICE netlist with ngspice in an isolated temporary directory.
 
@@ -1388,6 +1463,14 @@ def run_simulation(
             analysis,
             "SIMULATION_FAILED",
             analysis_error,
+            warnings,
+        )
+
+    if cancel_event is not None and cancel_event.is_set():
+        return _error_result(
+            analysis,
+            "SIMULATION_FAILED",
+            "La simulation a été annulée.",
             warnings,
         )
 
@@ -1484,27 +1567,13 @@ def run_simulation(
         circuit_path.write_text(prepared_netlist, encoding="utf-8", newline="\n")
 
         try:
-            completed = subprocess.run(
+            returncode, stdout_text, stderr_text, failure_kind = _run_ngspice_subprocess(
                 [str(executable), "-n", "-b", _CIRCUIT_FILENAME, "-r", _RAWFILE_FILENAME],
                 cwd=tmp_path,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
                 env=env,
                 creationflags=creationflags,
-                shell=False,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            return _error_result(
-                analysis,
-                "SIMULATION_TIMEOUT",
-                f"La simulation ngspice a dépassé le délai maximal de {timeout:g} s "
-                "et a été interrompue.",
-                warnings,
+                timeout=timeout,
+                cancel_event=cancel_event,
             )
         except OSError as exc:
             return _error_result(
@@ -1514,11 +1583,28 @@ def run_simulation(
                 warnings,
             )
 
-        if completed.returncode != 0:
+        if failure_kind == "cancelled":
+            return _error_result(
+                analysis,
+                "SIMULATION_FAILED",
+                "La simulation a été annulée.",
+                warnings,
+            )
+
+        if failure_kind == "timeout":
+            return _error_result(
+                analysis,
+                "SIMULATION_TIMEOUT",
+                f"La simulation ngspice a dépassé le délai maximal de {timeout:g} s "
+                "et a été interrompue.",
+                warnings,
+            )
+
+        if returncode != 0:
             diagnostic = _build_failure_diagnostic(
-                completed.stdout,
-                completed.stderr,
-                completed.returncode,
+                stdout_text,
+                stderr_text,
+                returncode,
                 netlist_result,
                 node_aliases=node_aliases or None,
             )
@@ -1529,8 +1615,8 @@ def run_simulation(
             )
 
         structural_diagnostic = _match_structural_ngspice_diagnostic(
-            completed.stdout,
-            completed.stderr,
+            stdout_text,
+            stderr_text,
             netlist_result,
             node_aliases=node_aliases or None,
         )
@@ -1554,8 +1640,8 @@ def run_simulation(
 
         if not is_raw_file:
             diagnostic = _match_ngspice_diagnostic(
-                completed.stdout,
-                completed.stderr,
+                stdout_text,
+                stderr_text,
                 netlist_result,
                 node_aliases=node_aliases or None,
             )
@@ -1565,7 +1651,7 @@ def run_simulation(
                     errors=[diagnostic],
                     warnings=warnings,
                 )
-            summary = _extract_error_summary(completed.stderr, completed.stdout)
+            summary = _extract_error_summary(stderr_text, stdout_text)
             message = (
                 "La simulation ngspice s'est terminée sans produire de fichier de résultats : "
                 f"{summary}"
@@ -1607,8 +1693,8 @@ def run_simulation(
     )
     if parsed.errors:
         diagnostic = _match_ngspice_diagnostic(
-            completed.stdout,
-            completed.stderr,
+            stdout_text,
+            stderr_text,
             netlist_result,
             node_aliases=node_aliases or None,
         )
@@ -1618,7 +1704,7 @@ def run_simulation(
                 errors=[diagnostic],
                 warnings=warnings,
             )
-        summary = _extract_error_summary(completed.stderr, completed.stdout)
+        summary = _extract_error_summary(stderr_text, stdout_text)
         if summary:
             return _error_result(
                 analysis,

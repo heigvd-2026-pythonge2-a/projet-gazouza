@@ -5,22 +5,30 @@ import { PlotToolbar, TranChart, type InteractionMode, type XRange } from "./Tra
 import {
   CURSOR_COLORS,
   computeCursorReadout,
+  type BodeGainUnit,
   type BodePlotData,
   type CursorTraceDelta,
 } from "./plotData";
-import { PLOT_TABLE_CELL } from "./plotStyles";
+import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_TABLE_CELL } from "./plotStyles";
 import { formatSI, formatSignedSI } from "./siFormat";
 
 interface BodeChartProps {
   bode: BodePlotData;
   visibleNames: ReadonlySet<string>;
+  gainUnit?: BodeGainUnit;
+  onGainUnitChange?: (unit: BodeGainUnit) => void;
 }
 
 /**
- * Linked Bode diagram for `.ac` analysis: Gain (dB) above Phase (°) on a logarithmic
- * frequency axis, sharing zoom and dual cursors across both charts.
+ * Linked Bode diagram for `.ac` analysis: Gain (`dB` or linear `V/V`) above Phase (°) on a
+ * logarithmic frequency axis, sharing zoom and dual cursors across both charts.
  */
-export function BodeChart({ bode, visibleNames }: BodeChartProps) {
+export function BodeChart({
+  bode,
+  visibleNames,
+  gainUnit = "db",
+  onGainUnitChange,
+}: BodeChartProps) {
   const pointCount = bode.gain.xValues.length;
   const defaultC1 = Math.floor(pointCount * 0.2);
   const defaultC2 = Math.max(defaultC1, Math.floor(pointCount * 0.75));
@@ -77,6 +85,30 @@ export function BodeChart({ bode, visibleNames }: BodeChartProps) {
           })
         }
         resetTitle="Revenir à toute la plage de fréquences"
+        extraControls={
+          onGainUnitChange ? (
+            <div role="group" aria-label="Unité du gain" style={{ display: "inline-flex", gap: 4 }}>
+              <button
+                type="button"
+                style={gainUnit === "db" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+                aria-pressed={gainUnit === "db"}
+                onClick={() => onGainUnitChange("db")}
+                title="Afficher le gain en décibels (20·log10(|H|))"
+              >
+                dB
+              </button>
+              <button
+                type="button"
+                style={gainUnit === "linear" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+                aria-pressed={gainUnit === "linear"}
+                onClick={() => onGainUnitChange("linear")}
+                title="Afficher le gain linéaire (|H| en V/V)"
+              >
+                Linéaire (V/V)
+              </button>
+            </div>
+          ) : undefined
+        }
       />
 
       <TranChart
@@ -168,10 +200,10 @@ function BodeTraceRows({
           {gain.name}
         </td>
         <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }}>Gain</td>
-        <td style={PLOT_TABLE_CELL}>{gain.v1 !== null ? formatSI(gain.v1, "dB") : "—"}</td>
-        <td style={PLOT_TABLE_CELL}>{gain.v2 !== null ? formatSI(gain.v2, "dB") : "—"}</td>
+        <td style={PLOT_TABLE_CELL}>{gain.v1 !== null ? formatSI(gain.v1, gain.unit) : "—"}</td>
+        <td style={PLOT_TABLE_CELL}>{gain.v2 !== null ? formatSI(gain.v2, gain.unit) : "—"}</td>
         <td style={PLOT_TABLE_CELL}>
-          {gain.delta !== null ? formatSignedSI(gain.delta, "dB") : "—"}
+          {gain.delta !== null ? formatSignedSI(gain.delta, gain.unit) : "—"}
         </td>
       </tr>
       {phase && (

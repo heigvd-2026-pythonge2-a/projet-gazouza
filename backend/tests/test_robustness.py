@@ -141,3 +141,22 @@ def test_damaged_asc_text_through_the_api(seed: int) -> None:
         text = damage_asc(rng.choice(texts), rng)
         response = client.post("/api/import/asc", json={"text": text})
         assert response.status_code == 200, text[:2000]
+
+
+PARAM_TOKENS = ["R", "C", "x", "1k", "2", "0", "-", "+", "*", "/", "(", ")", "{", "}", "=", " ",
+                "1e999", "time", "sin(", ".", "é", "**", "R=", "1/0"]  # fmt: skip
+
+
+def test_damaged_params_never_crash() -> None:
+    # .param definitions and {...} values made of random pieces (#387): always a schematic,
+    # or a French error, never an exception.
+    rng = random.Random(2)
+    for _ in range(ROUNDS):
+        expression = "".join(rng.choice(PARAM_TOKENS) for _ in range(rng.randint(0, 12)))
+        lines = ["Version 4", "SYMBOL res 0 0 R0", "SYMATTR InstName R1",
+                 f"SYMATTR Value {{{expression}}}", "FLAG 16 16 a", "FLAG 16 96 0",
+                 f"TEXT 0 0 Left 2 !.param R=1k C={expression}",
+                 f"TEXT 0 0 Left 2 !.tran 0 {{{expression}}}"]  # fmt: skip
+        imported = import_asc("\n".join(lines))
+        analysis = imported.analysis or TranAnalysis(stop_time=1e-3)
+        generate_netlist(imported.schematic, analysis)

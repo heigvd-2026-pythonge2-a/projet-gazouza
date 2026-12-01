@@ -14,6 +14,7 @@ from app.engines.parser import (
     RawPlot,
     RawVariable,
     _extract_current_match,
+    _extract_pin_current_match,
     _parse_complex_token,
     map_plot_to_simulation_result,
     parse_ngspice_output,
@@ -790,6 +791,101 @@ def test_extract_current_match_supports_diode_and_current_source_vectors() -> No
     assert _extract_current_match("i()") is None
     assert _extract_current_match("i(@)") is None
     assert _extract_current_match("@[i]") is None
+
+
+def test_extract_pin_current_match_and_build_transistor_pin_traces() -> None:
+    assert _extract_pin_current_match("i(@q1[ic])") == ("q1", "C", 3)
+    assert _extract_pin_current_match("@q1[ib]") == ("q1", "B", 4)
+    assert _extract_pin_current_match("i(@q1[ie])") == ("q1", "E", 3)
+    assert _extract_pin_current_match("i(@m1[id])") == ("m1", "D", 3)
+    assert _extract_pin_current_match("@m1[ig]") == ("m1", "G", 4)
+    assert _extract_pin_current_match("i(@m1[is])") == ("m1", "S", 3)
+    assert _extract_pin_current_match("i(@m1[ib])") == ("m1", "B", 3)
+    assert _extract_pin_current_match("@m1[ib]") == ("m1", "B", 4)
+    assert _extract_pin_current_match("i(@d1[id])") is None
+    assert _extract_pin_current_match("i(@r1[ic])") is None
+    assert _extract_pin_current_match("i(@q1[unknown])") is None
+    assert _extract_pin_current_match("i(q1)") is None
+    assert _extract_pin_current_match("@[ic]") is None
+    assert _extract_pin_current_match("v(out)") is None
+
+    raw = """\
+Title: * transistors
+Plotname: Operating Point
+Flags: real
+No. Variables: 10
+No. Points: 1
+Variables:
+\t0\tv(c)\tvoltage
+\t1\t@q1[ic]\tcurrent
+\t2\ti(@q1[ic])\tcurrent
+\t3\ti(@q1[ib])\tcurrent
+\t4\ti(@q1[ie])\tcurrent
+\t5\ti(@m1[id])\tcurrent
+\t6\t@m1[ig]\tcurrent
+\t7\ti(@m1[is])\tcurrent
+\t8\t@m1[ib]\tcurrent
+\t9\ti(@m1[ib])\tcurrent
+Values:
+0\t2.5\t99.0\t0.0049\t0.0001\t-0.005\t0.003\t0.0\t-0.0025\t99.0\t-0.0005
+"""
+    netlist_result = NetlistResult(
+        netlist="",
+        nets={"c": ["w1"], "0": ["w2"]},
+        components={"Q1": "q_id", "M1": "m_id", "X1": "oa_id"},
+    )
+    result = parse_ngspice_output(raw, netlist_result, OpAnalysis())
+    assert result.errors == []
+    by_name = {trace.name: trace for trace in result.traces}
+    assert list(by_name) == [
+        "v(c)",
+        "i(Q1:C)",
+        "i(Q1:B)",
+        "i(Q1:E)",
+        "i(M1:D)",
+        "i(M1:G)",
+        "i(M1:S)",
+    ]
+    assert "i(M1:B)" not in by_name
+    assert by_name["v(c)"].pin is None
+    assert by_name["i(Q1:C)"].component_id == "q_id"
+    assert by_name["i(Q1:C)"].pin == "C"
+    assert by_name["i(Q1:C)"].values == [0.0049]
+    assert by_name["i(Q1:B)"].pin == "B"
+    assert by_name["i(Q1:B)"].values == [0.0001]
+    assert by_name["i(Q1:E)"].pin == "E"
+    assert by_name["i(Q1:E)"].values == [-0.005]
+    assert by_name["i(M1:D)"].component_id == "m_id"
+    assert by_name["i(M1:D)"].pin == "D"
+    assert by_name["i(M1:D)"].values == [0.003]
+    assert by_name["i(M1:G)"].pin == "G"
+    assert by_name["i(M1:G)"].values == [0.0]
+    assert by_name["i(M1:S)"].pin == "S"
+    assert by_name["i(M1:S)"].values == [pytest.approx(-0.003)]
+
+    # Partial rawfile without @m1[ib]: keep @m1[is] untouched and emit only D, G, S.
+    partial_mos_raw = """\
+Title: * mosfet without ib
+Plotname: Operating Point
+Flags: real
+No. Variables: 3
+No. Points: 1
+Variables:
+\t0\t@m1[id]\tcurrent
+\t1\t@m1[ig]\tcurrent
+\t2\t@m1[is]\tcurrent
+Values:
+0\t0.003\t0.0\t-0.003
+"""
+    partial_mos_result = parse_ngspice_output(
+        partial_mos_raw,
+        NetlistResult(netlist="", nets={"0": ["w1"]}, components={"M1": "m_id"}),
+        OpAnalysis(),
+    )
+    assert partial_mos_result.errors == []
+    partial_by_name = {trace.name: trace for trace in partial_mos_result.traces}
+    assert list(partial_by_name) == ["i(M1:D)", "i(M1:G)", "i(M1:S)"]
+    assert partial_by_name["i(M1:S)"].values == [-0.003]
 
     raw = """\
 Title: * diode_and_isrc

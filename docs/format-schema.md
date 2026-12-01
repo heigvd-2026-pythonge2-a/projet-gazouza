@@ -61,6 +61,30 @@ version plus récente de l'éditeur (avec des métadonnées d'affichage en plus)
 Seules les extrémités de fil et les cibles d'erreur refusent les clés en trop, car c'est ce qui
 garantit qu'elles n'ont qu'une seule forme.
 
+### Fichier enregistré par l'éditeur
+
+Le fichier `.psice.json` que l'éditeur enregistre et ouvre (boutons Enregistrer et Ouvrir) met le
+schéma ci-dessus dans une **enveloppe** :
+
+```json
+{
+  "format": "psice-schematic",
+  "version": 1,
+  "doc": { "version": 2, "title": "Circuit RC", "components": [ ... ], ... }
+}
+```
+
+| Clé | Contenu |
+| --- | --- |
+| `format` | Toujours `"psice-schematic"`. Sinon : « format inconnu ». |
+| `version` | Version de l'**enveloppe**, `1` (à ne pas confondre avec la `version` du schéma, `2`). Sinon : « version … non prise en charge ». |
+| `doc` | Le schéma (structure ci-dessus). Chaque fil doit avoir `points` (une liste, vide si le fil est droit). |
+
+Un schéma « nu » (`{"version": 2, ...}`) est donc refusé à l'ouverture. Le code est dans
+`frontend/src/store/fileFormat.ts` (`serializeDoc`, `parseDoc`). Pour générer un fichier à ouvrir
+dans l'application, le skill [`creer-circuit`](../.claude/skills/creer-circuit/SKILL.md) fournit
+un générateur Python qui vérifie le schéma avec le backend et écrit l'enveloppe.
+
 ## 3. Composants
 
 ```json
@@ -199,6 +223,26 @@ Du texte **purement décoratif** posé sur le schéma (titre, note, « entrée �
 `position` est le coin haut gauche du texte, sur la grille (entiers). `content` est le texte tel
 que tapé, retours à la ligne compris, 2000 caractères au plus. La netlist **ignore** la liste
 `texts` : aucun nœud, aucune ligne SPICE, aucun diagnostic, quel que soit le contenu.
+
+Mise en forme (#376), tous les champs sont facultatifs et ont une valeur par défaut :
+
+| Champ | Valeurs | Par défaut |
+|---|---|---|
+| `size` | `"small"`, `"normal"`, `"large"`, `"title"` | `"normal"` |
+| `bold`, `italic` | `true` / `false` | `false` |
+| `align` | `"left"`, `"center"`, `"right"` (alignement des lignes entre elles) | `"left"` |
+| `color` | `"default"`, `"red"`, `"blue"`, `"green"`, `"gray"` | `"default"` |
+| `frame` | `true` : une bordure autour du texte, sans fond | `false` |
+| `rotation` | `0` ou `90` (degrés, sens antihoraire) | `0` |
+
+La couleur est un **nom** de la palette, pas un code hexadécimal : l'éditeur choisit la nuance
+selon le thème clair ou sombre. Avec `rotation: 90`, le texte tourne autour de `position`.
+`version` reste `2` : un ancien fichier s'ouvre tel quel, et une ancienne version de Psice qui
+ouvre un fichier récent ignore ces clés (elle perd seulement la mise en forme).
+
+```json
+{ "id": "t2", "position": { "x": 0, "y": -8 }, "content": "Filtre RC", "size": "title", "bold": true, "frame": true }
+```
 
 ## 5. Bibliothèque
 
@@ -474,7 +518,7 @@ Ces questions étaient ouvertes dans la proposition ; voici ce qui a été déci
 | Format exact du champ `symbol` de la bibliothèque. | Pas de champ `symbol` dans le backend : les symboles sont dessinés par l'éditeur (`frontend/src/store/library.ts`, Noé), voir la section 5. |
 | Courant dans une résistance ou un condensateur : `.save @r1[i]` ou source de 0 V en série ? | `.save @r1[i]` (et `@c1[i]`, `@d1[id]`, `@i1[c]`), sans source ajoutée : la netlist reste celle de l'étudiant (`engines/runner.py`, Antoine). |
 | Signe du courant d'une source : SPICE donne `i(v1) < 0` quand elle fournit du courant. On l'inverse à l'affichage ? | Le backend renvoie la valeur de SPICE, sans changer le signe. L'éditeur écrit « V1 fournit 5 mA » dans le tableau du `.op` et dessine une flèche dans le sens réel du courant (#290). |
-| Courants des broches d'un transistor. | Proposition dans #289 (courant entrant dans la broche, traces `i(Q1:C)`, champ `pin` de `Trace`), PR #360 en attente de l'accord d'Antoine et Noémi. |
+| Courants des broches d'un transistor. | Courant **entrant** dans la broche (la valeur de ngspice, sans changer le signe : la somme des courants d'un transistor vaut 0), une trace par broche nommée `i(Q1:C)`, `i(Q1:B)`, `i(Q1:E)`, avec le champ `pin` de `Trace` (#360, accord d'Antoine et Noémi). Pas de courant de broche en `.ac` pour l'instant. Partie moteur : #289. |
 
 Les exemples complets (ce que je reçois, ce que je renvoie) sont dans
 [`exemples-netlist.md`](exemples-netlist.md).

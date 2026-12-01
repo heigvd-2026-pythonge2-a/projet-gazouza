@@ -7,6 +7,7 @@ import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
+import { PALETTES, applyTheme, useThemeStore } from "../store";
 import { fixtureDoc } from "../store/testFixtures";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { PlotPanel } from "./PlotPanel";
@@ -57,6 +58,9 @@ vi.mock("uplot", () => {
         x: { min: xVals[0] ?? 0, max: xVals[xVals.length - 1] ?? 1 },
       };
       this.over = document.createElement("div");
+      const selectEl = document.createElement("div");
+      selectEl.className = "u-select";
+      this.over.appendChild(selectEl);
       this.over.getBoundingClientRect = () =>
         ({ left: 0, top: 0, width: 400, height: 240, right: 400, bottom: 240 }) as DOMRect;
       host.appendChild(this.over);
@@ -98,6 +102,7 @@ const dcResult = dcResultJson as SimulationResult;
 
 beforeEach(() => {
   mockInstances.length = 0;
+  window.sessionStorage.clear();
   resetEditorStore();
 });
 
@@ -283,6 +288,39 @@ describe("PlotPanel", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Convergence impossible");
   });
 
+  it("toggles Bode gain between dB and linear (V/V) and keeps the choice in session (#340)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(acResult));
+    const { unmount } = render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const dbBtn = screen.getByRole("button", { name: "dB" });
+    const linBtn = screen.getByRole("button", { name: "Linéaire (V/V)" });
+    expect(dbBtn).toHaveAttribute("aria-pressed", "true");
+    expect(linBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(mockInstances[0]!.over, { button: 0, clientX: 200 });
+    fireEvent.mouseUp(window);
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText(/-3[.,]01 dB/)).toBeInTheDocument();
+
+    await user.click(linBtn);
+    expect(dbBtn).toHaveAttribute("aria-pressed", "false");
+    expect(linBtn).toHaveAttribute("aria-pressed", "true");
+    expect(within(table).getByText(/0[.,]707 V\/V/)).toBeInTheDocument();
+
+    unmount();
+    render(<PlotPanel />);
+    expect(screen.getByRole("button", { name: "Linéaire (V/V)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const table2 = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table2).getAllByText(/V\/V/).length).toBeGreaterThan(0);
+  });
+
   it("filters plotted curves when schematic probes are active and resets when cleared (#105)", async () => {
     const user = userEvent.setup();
     act(() => {
@@ -389,5 +427,34 @@ describe("PlotPanel", () => {
     expect(within(legend).getByLabelText("v(n2)")).toBeChecked();
     expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
     expect(within(legend).getByLabelText("i(R2)")).not.toBeChecked();
+  });
+
+  it("leaves .u-select free of inline styles so CSS theme variables drive theme changes (#269)", async () => {
+    act(() => {
+      applyTheme("dark");
+      useThemeStore.setState({ theme: "dark" });
+      editorState().setSimulation(rcResult);
+    });
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const selectEl = mockInstances[0]!.over.querySelector<HTMLElement>(".u-select");
+    expect(selectEl).not.toBeNull();
+    expect(selectEl!.style.background).toBe("");
+    expect(selectEl!.style.outline).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--psice-band-fill")).toBe(
+      PALETTES.dark.bandFill,
+    );
+    expect(document.documentElement.style.getPropertyValue("--psice-selected")).toBe(
+      PALETTES.dark.selected,
+    );
+
+    act(() => {
+      applyTheme("light");
+      useThemeStore.setState({ theme: "light" });
+    });
+    expect(document.documentElement.style.getPropertyValue("--psice-band-fill")).toBe(
+      PALETTES.light.bandFill,
+    );
   });
 });

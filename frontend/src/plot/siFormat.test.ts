@@ -19,8 +19,11 @@ describe("formatSI", () => {
     expect(formatSI(2.5e6, "Hz")).toMatch(/^2[.,]5 MHz$/);
   });
 
-  it("does not scale decibels or degrees with SI prefixes", () => {
+  it("does not scale decibels, degrees, or linear gain (V/V) with SI prefixes", () => {
     expect(formatSI(-3.01, "dB")).toMatch(/^-3[.,]01 dB$/);
+    expect(formatSI(0.7071, "V/V")).toMatch(/^0[.,]707 V\/V$/);
+    expect(formatSI(10, "V/V")).toBe("10 V/V");
+    expect(formatSI(0.00125, "V/V")).toMatch(/^0[.,]00125 V\/V$/);
     expect(formatSI(-45, "°")).toBe("-45°");
     expect(formatSI(1200, "°")).toMatch(/^1.?200°$/);
   });

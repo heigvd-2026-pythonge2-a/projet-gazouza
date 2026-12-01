@@ -1070,13 +1070,74 @@
           },
           "position": {
             "$ref": "#/components/schemas/Point",
-            "description": "Top-left corner of the text."
+            "description": "Top-left corner of the text before the rotation, which turns around it."
           },
           "content": {
             "type": "string",
             "maxLength": 2000,
             "title": "Content",
             "description": "Text as typed, line breaks included."
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "small",
+              "normal",
+              "large",
+              "title"
+            ],
+            "title": "Size",
+            "description": "Font size, chosen by the editor.",
+            "default": "normal"
+          },
+          "bold": {
+            "type": "boolean",
+            "title": "Bold",
+            "default": false
+          },
+          "italic": {
+            "type": "boolean",
+            "title": "Italic",
+            "default": false
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ],
+            "title": "Align",
+            "description": "Alignment of the lines in the block.",
+            "default": "left"
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "default",
+              "red",
+              "blue",
+              "green",
+              "gray"
+            ],
+            "title": "Color",
+            "default": "default"
+          },
+          "frame": {
+            "type": "boolean",
+            "title": "Frame",
+            "description": "Border around the text (no background).",
+            "default": false
+          },
+          "rotation": {
+            "type": "integer",
+            "enum": [
+              0,
+              90
+            ],
+            "title": "Rotation",
+            "description": "Degrees, counter-clockwise.",
+            "default": 0
           }
         },
         "type": "object",
@@ -1086,7 +1147,7 @@
           "content"
         ],
         "title": "Text",
-        "description": "Free text on the schematic (title, note...). Decorative only: the netlist ignores it."
+        "description": "Free text on the schematic (title, note...). Decorative only: the netlist ignores it.\n\nEvery style field has a default: a file without them (or written before #376) opens with\nplain text, and an older version reading a newer file just drops the style."
       },
       "TextOffset": {
         "properties": {
