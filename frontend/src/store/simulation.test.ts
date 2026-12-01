@@ -9,7 +9,9 @@ import {
   formatSI,
   operatingPointLabels,
   operatingPointTable,
+  estimatedPoints,
   parseSpiceNumber,
+  slowSimulationWarning,
   toAnalysis,
   tranStep,
   toSchematic,
@@ -78,16 +80,14 @@ describe("number of points of a transient analysis (#334)", () => {
     });
   });
 
-  it("refuses a number that is not a whole number, or above the limit", () => {
+  it("refuses a number that is not a whole number, but not a large one (#409)", () => {
     for (const text of ["abc", "1.5", "0", "1", "-10", "1k"]) {
       expect(toAnalysis({ ...tran, tranPoints: text })).toEqual({
         error: expect.stringMatching(/Nombre de points invalide/),
       });
     }
-    expect(toAnalysis({ ...tran, tranPoints: "200000" })).toHaveProperty("analysis");
-    expect(toAnalysis({ ...tran, tranPoints: "200001" })).toEqual({
-      error: expect.stringMatching(/limite est 200.000/),
-    });
+    // The backend warns when there are many points, it does not refuse.
+    expect(toAnalysis({ ...tran, tranPoints: "1000000" })).toHaveProperty("analysis");
   });
 
   it("gives the step as the backend computes it", () => {
@@ -135,6 +135,7 @@ describe("AC and DC analyses (#222)", () => {
     });
     expect(error({ acPoints: "2.5" })).toEqual({ error: expect.stringMatching(/Points/) });
     expect(error({ acPoints: "0" })).toEqual({ error: expect.stringMatching(/Points/) });
+    expect(toAnalysis({ ...ac, acPoints: "5000" }, sources)).toHaveProperty("analysis");
   });
 
   it("gives a current source a range in milliamperes, but keeps a range typed by the user", () => {
@@ -157,7 +158,8 @@ describe("AC and DC analyses (#222)", () => {
     expect(error({ dcStop: "-1" })).toEqual({ error: expect.stringMatching(/plus grande/) });
     expect(error({ dcStep: "0" })).toEqual({ error: expect.stringMatching(/Pas/) });
     expect(error({ dcStep: "10" })).toEqual({ error: expect.stringMatching(/plus petit/) });
-    expect(error({ dcStep: "1u" })).toEqual({ error: expect.stringMatching(/trop petit/) });
+    // A very fine sweep is not refused: the backend warns, and Stop ends it (#409).
+    expect(error({ dcStep: "1u" })).toHaveProperty("analysis");
   });
 });
 
@@ -204,5 +206,34 @@ describe("operating point table (#292)", () => {
 
   it("shows nothing for another analysis", () => {
     expect(operatingPointTable(fixtureDoc("rc_tran"), fixtureResult("rc_tran"), {})).toEqual([]);
+  });
+});
+
+describe("warning about many points while typing (#409)", () => {
+  const sources = analysisSources(fixtureDoc("lowpass_ac"));
+  const tran = { ...DEFAULT_ANALYSIS, kind: "tran", stopTime: "10m" } as const;
+  const ac = { ...DEFAULT_ANALYSIS, kind: "ac" } as const;
+  const dc = { ...DEFAULT_ANALYSIS, kind: "dc" } as const;
+
+  it("counts the fewest points, as the backend does", () => {
+    expect(estimatedPoints(tran)).toBeCloseTo(1000);
+    expect(estimatedPoints({ ...tran, tranPoints: "300000" })).toBeCloseTo(300_000);
+    expect(estimatedPoints({ ...tran, tranPoints: "10", maxStep: "1u" })).toBeCloseTo(10_000);
+    expect(estimatedPoints(ac, sources)).toBeCloseTo(81); // 4 decades x 20 + 1
+    expect(estimatedPoints({ ...dc, dcStop: "5", dcStep: "1" }, sources)).toBe(6);
+    expect(estimatedPoints({ ...DEFAULT_ANALYSIS, kind: "op" })).toBe(1);
+    expect(estimatedPoints({ ...tran, stopTime: "x" })).toBeNull();
+  });
+
+  it("warns above 200 000 points only, and says what to change", () => {
+    expect(slowSimulationWarning({ ...tran, tranPoints: "200000" })).toBeNull();
+    expect(slowSimulationWarning({ ...tran, tranPoints: "1000000" })).toMatch(
+      /Au moins 1.000.000 points.*peut être longue.*réduis le nombre de points ou la durée/,
+    );
+    expect(slowSimulationWarning({ ...ac, acPoints: "100000" }, sources)).toMatch(
+      /réduis les points par décade/,
+    );
+    expect(slowSimulationWarning({ ...dc, dcStep: "1u" }, sources)).toMatch(/augmente le pas/);
+    expect(slowSimulationWarning({ ...tran, tranPoints: "x" })).toBeNull(); // invalid: no warning
   });
 });

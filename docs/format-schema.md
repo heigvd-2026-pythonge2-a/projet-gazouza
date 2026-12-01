@@ -376,8 +376,9 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 
   **`points` = au moins N points** (#334, choisi en équipe) : ngspice a un pas adaptatif, il peut
   en donner plus (autour des fronts, par exemple 508 pour 500 demandés), jamais moins. C'est le
-  réglage proposé à l'étudiant ; `max_step` reste un réglage avancé facultatif. La limite de
-  200 000 points se vérifie avec ce minimum (`minimum_points()` dans `checks.py`).
+  réglage proposé à l'étudiant ; `max_step` reste un réglage avancé facultatif. Au-delà de
+  200 000 points, un avertissement (pas un refus, #409) se calcule avec ce minimum
+  (`minimum_points()` dans `checks.py`).
 
   La fixture `rc_tran` (`.tran 0 5m 0 10u` sur `main`) devient `.tran 10u 5m 0 10u` à la migration.
 

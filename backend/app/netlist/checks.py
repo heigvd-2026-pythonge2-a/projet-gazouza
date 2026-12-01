@@ -9,7 +9,6 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from app.engines.parser import MAX_RESULT_POINTS
 from app.models import (
     AcAnalysis,
     Analysis,
@@ -40,6 +39,9 @@ AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
 SOURCE_TYPES = ("voltage_source", "current_source")
 MAX_SHOWN = 30  # characters of a typed value quoted in a message
 GROUND_NODE = "0"
+
+# Above this many points, a warning says the simulation may be slow (#409). Not a limit.
+WARN_POINTS = 200_000
 
 # Errors after which the nodes cannot be built safely.
 BLOCKING: set[DiagnosticCode] = {
@@ -316,17 +318,18 @@ def _tran_advice(analysis: TranAnalysis) -> str:
 
 def _check_points(report: Report, analysis: Analysis) -> None:
     points = minimum_points(analysis)
-    if points > MAX_RESULT_POINTS:
+    if points > WARN_POINTS:
         if isinstance(analysis, TranAnalysis):
             advice = _tran_advice(analysis)
         elif isinstance(analysis, DcAnalysis):
             advice = "augmente le pas du balayage"
         else:
             advice = "réduis le nombre de points par décade ou la plage de fréquences"
-        report.error(
+        # A warning, not an error: the simulation runs anyway (#409).
+        report.warning(
             "SIMULATION_FAILED",
-            f"La simulation produirait au moins {_thousands(points)} points, la limite est "
-            f"{_thousands(MAX_RESULT_POINTS)} : {advice}.",
+            f"La simulation produira au moins {_thousands(points)} points : elle peut être "
+            f"lente et les courbes lourdes à afficher. Pour aller plus vite, {advice}.",
         )
 
 

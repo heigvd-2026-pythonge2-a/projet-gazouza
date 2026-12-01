@@ -7,7 +7,6 @@ with 1000 points: 10 periods between two points).
 
 import math
 
-from app.engines.parser import MAX_RESULT_POINTS
 from app.models import Component, ComponentTarget, Diagnostic, Schematic, TranAnalysis
 from app.netlist.values import InvalidValueError, parse_value
 from app.netlist.writer import tran_max_step
@@ -87,6 +86,10 @@ def _limit(comp: Component, stop_time: float) -> tuple[float, str] | None:
     return None
 
 
+# Beyond this, a number of points says nothing to the student (#409).
+MAX_ADVISED_POINTS = 1e9
+
+
 def tran_step_warnings(schematic: Schematic, analysis: TranAnalysis) -> list[Diagnostic]:
     """TRAN_STEP_TOO_LARGE for each source too fast for the step of the analysis."""
     step = tran_step(analysis)
@@ -102,13 +105,10 @@ def tran_step_warnings(schematic: Schematic, analysis: TranAnalysis) -> list[Dia
         # infinity, which math.ceil refuses, and a number of 300 digits says nothing anyway.
         # A limit of 0 (a plateau of 5e-324 s divided by 10 underflows): no number of points.
         needed = analysis.stop_time / limit * (1 - 1e-9) if limit > 0 else math.inf
-        if math.isfinite(needed) and needed <= MAX_RESULT_POINTS:
+        if needed <= MAX_ADVISED_POINTS:
             advice = f"Demande au moins {thousands(math.ceil(needed))} points."
         else:
-            advice = (
-                f"Il faudrait plus de points que la limite de {thousands(MAX_RESULT_POINTS)} : "
-                "réduis la durée de la simulation."
-            )
+            advice = "Il faudrait un nombre de points démesuré : réduis la durée de la simulation."
         warnings.append(
             Diagnostic(
                 code="TRAN_STEP_TOO_LARGE",

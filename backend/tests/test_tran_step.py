@@ -85,12 +85,15 @@ def test_current_source_too() -> None:
     assert warning.message.startswith("I1 (sinusoïde de 1 kHz) : un point toutes les 1 ms")
 
 
-def test_more_points_than_the_limit() -> None:
-    # 100 kHz over 1 s: 2 000 000 points would be needed, more than 200 000.
+def test_many_points_are_asked_without_limit() -> None:
+    # 100 kHz over 1 s: 2 000 000 points are needed, and Psice no longer refuses that (#409).
     [warning] = tran_step_warnings(sine("100k"), TranAnalysis(stop_time=1))
-    assert warning.message.endswith(
-        "Il faudrait plus de points que la limite de 200 000 : réduis la durée de la simulation."
-    )
+    assert warning.message.endswith("Demande au moins 2 000 000 points.")
+
+
+def test_absurd_number_of_points_is_not_asked() -> None:
+    [warning] = tran_step_warnings(sine("100k"), TranAnalysis(stop_time=1e6))
+    assert warning.message.endswith("réduis la durée de la simulation.")
 
 
 @pytest.mark.parametrize(
@@ -119,7 +122,7 @@ def test_tiny_plateau_gives_a_readable_message() -> None:
     [warning] = tran_step_warnings(pulse("1e-300", "0"), TranAnalysis(stop_time=1))
     assert warning.message == (
         "V1 (impulsion, durée haute 1e-300 s) : un point toutes les 1 ms, la courbe sera mal "
-        "dessinée. Il faudrait plus de points que la limite de 200 000 : réduis la durée de la "
+        "dessinée. Il faudrait un nombre de points démesuré : réduis la durée de la "
         "simulation."
     )
 

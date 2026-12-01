@@ -13,6 +13,7 @@ import {
   formatSI,
   freshSimulation,
   operatingPointTable,
+  slowSimulationWarning,
   terminalVoltageRows,
   tranStep,
   useEditorStore,
@@ -105,6 +106,21 @@ function TranStepHint() {
       title="Écart entre deux points de la courbe (ngspice en ajoute autour des changements rapides)"
     >
       soit un pas de {formatSI(step, "s")}
+    </span>
+  );
+}
+
+/** Says, as soon as the settings give many points, that the simulation may take a while (#409). */
+function SlowWarning() {
+  const message = useEditorStore((s) => slowSimulationWarning(s.analysis, analysisSources(s.doc)));
+  if (message === null) return null;
+  return (
+    <span
+      role="status"
+      style={{ fontSize: 12, color: UI.warning, whiteSpace: "nowrap" }}
+      title="Aucune limite : tu peux lancer, et arrêter avec le bouton Stop"
+    >
+      ⚠ {message}
     </span>
   );
 }
@@ -220,7 +236,7 @@ export function SimulationControls() {
             <Field
               caption="Points"
               label="Nombre de points"
-              title="Finesse de la courbe : au moins ce nombre de points entre 0 et la durée (200 000 au plus)"
+              title="Finesse de la courbe : au moins ce nombre de points entre 0 et la durée"
               setting="tranPoints"
               placeholder={String(DEFAULT_TRAN_POINTS)}
               width={56}
@@ -304,6 +320,7 @@ export function SimulationControls() {
             />
           </>
         )}
+        <SlowWarning />
       </div>
     </>
   );
