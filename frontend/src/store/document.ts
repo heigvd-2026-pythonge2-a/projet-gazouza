@@ -207,12 +207,19 @@ export function textBounds(t: EditorText): GridRect {
   const scale = TEXT_SIZES[t.size ?? "normal"] / TEXT_FONT_SIZE;
   const longest =
     Math.max(TEXT_CHAR_WIDTH, ...lines.map(lineWidth)) * scale * (t.bold ? BOLD_WIDTH : 1);
+  const width = longest;
+  const height = lines.length * TEXT_LINE_HEIGHT * scale;
+  // Turned 90° counter-clockwise (#375) round its corner, the text goes up from it: its width
+  // runs upwards and its height to the right.
+  if (t.rotation === 90) {
+    return {
+      min: { x: t.position.x, y: t.position.y - width },
+      max: { x: t.position.x + height, y: t.position.y },
+    };
+  }
   return {
     min: { ...t.position },
-    max: {
-      x: t.position.x + longest,
-      y: t.position.y + lines.length * TEXT_LINE_HEIGHT * scale,
-    },
+    max: { x: t.position.x + width, y: t.position.y + height },
   };
 }
 
@@ -2126,8 +2133,16 @@ export function turnClip(clip: Clip, centre: GridPoint, turn: "rotate" | "mirror
         x: Math.round((box.max.x - box.min.x) / 2),
         y: Math.round((box.max.y - box.min.y) / 2),
       };
-      const middle = move({ x: t.position.x + half.x, y: t.position.y + half.y });
-      return { ...t, position: { x: middle.x - half.x + 0, y: middle.y - half.y + 0 } };
+      const middle = move({ x: box.min.x + half.x, y: box.min.y + half.y });
+      // The corner a turned text is anchored to is not the corner of its box (#375).
+      const anchor = { x: t.position.x - box.min.x, y: t.position.y - box.min.y };
+      const x = middle.x - half.x + anchor.x + 0;
+      const y = middle.y - half.y + anchor.y + 0;
+      // A position is a whole grid point: the box of a turned text has a fractional corner.
+      return {
+        ...t,
+        position: t.rotation === 90 ? { x: Math.round(x), y: Math.round(y) } : { x, y },
+      };
     }),
   };
 }

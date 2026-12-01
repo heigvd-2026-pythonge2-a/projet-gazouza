@@ -72,7 +72,8 @@ export function FreeText({
 }: FreeTextProps) {
   const colors = useCanvasColors();
   const empty = t.content === "";
-  const box = textBounds(empty ? { ...t, content: EMPTY } : t);
+  // The box before the turn: everything is drawn in it, in a group turned round the corner.
+  const box = textBounds({ ...(empty ? { ...t, content: EMPTY } : t), rotation: 0 });
   const style = textStyle(t);
   const fill = textFill(style.color, colors);
   // A frame is drawn on the box; the selection ring then goes a little outside it.
@@ -108,41 +109,43 @@ export function FreeText({
         onMove?.(position, e.evt.ctrlKey || e.evt.metaKey);
       }}
     >
-      {/* Clickable area (the letters alone are hard to hit), and the selection box. */}
-      <Rect
-        x={-ring * GRID}
-        y={-ring * GRID}
-        width={width}
-        height={height}
-        fill="rgba(0,0,0,0)"
-        stroke={selected ? colors.selected : undefined}
-        strokeWidth={selected ? 1 : 0}
-        dash={[4, 4]}
-      />
-      {style.frame && (
+      <Group rotation={-(style.rotation ?? 0)}>
+        {/* Clickable area (the letters alone are hard to hit), and the selection box. */}
         <Rect
-          x={-PAD * GRID}
-          y={-PAD * GRID}
-          width={(box.max.x - box.min.x + 2 * PAD) * GRID}
-          height={(box.max.y - box.min.y + 2 * PAD) * GRID}
-          stroke={selected ? colors.selected : fill}
-          strokeWidth={1.25}
+          x={-ring * GRID}
+          y={-ring * GRID}
+          width={width}
+          height={height}
+          fill="rgba(0,0,0,0)"
+          stroke={selected ? colors.selected : undefined}
+          strokeWidth={selected ? 1 : 0}
+          dash={[4, 4]}
+        />
+        {style.frame && (
+          <Rect
+            x={-PAD * GRID}
+            y={-PAD * GRID}
+            width={(box.max.x - box.min.x + 2 * PAD) * GRID}
+            height={(box.max.y - box.min.y + 2 * PAD) * GRID}
+            stroke={selected ? colors.selected : fill}
+            strokeWidth={1.25}
+            listening={false}
+          />
+        )}
+        <Text
+          text={empty ? EMPTY : t.content}
+          // The box is estimated, so the text must neither wrap nor be cut at its edge.
+          width={(box.max.x - box.min.x) * GRID}
+          wrap="none"
+          align={style.align}
+          fontSize={TEXT_SIZES[style.size] * GRID}
+          lineHeight={TEXT_LINE_HEIGHT / TEXT_FONT_SIZE}
+          fill={selected ? colors.selected : fill}
+          fontStyle={empty ? "italic" : fontStyleOf(style.bold, style.italic)}
+          opacity={empty ? 0.6 : 1}
           listening={false}
         />
-      )}
-      <Text
-        text={empty ? EMPTY : t.content}
-        // The box is estimated, so the text must neither wrap nor be cut at its edge.
-        width={(box.max.x - box.min.x) * GRID}
-        wrap="none"
-        align={style.align}
-        fontSize={TEXT_SIZES[style.size] * GRID}
-        lineHeight={TEXT_LINE_HEIGHT / TEXT_FONT_SIZE}
-        fill={selected ? colors.selected : fill}
-        fontStyle={empty ? "italic" : fontStyleOf(style.bold, style.italic)}
-        opacity={empty ? 0.6 : 1}
-        listening={false}
-      />
+      </Group>
     </Group>
   );
 }
