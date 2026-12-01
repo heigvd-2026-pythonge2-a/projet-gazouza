@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { resetEditorStore } from "../test/editorStore";
 import type { EditorDoc, EditorWire, PlacedComponent } from "./document";
-import { autoLabelDirections } from "./labelDirections";
+import { autoImportedLabels, autoLabelDirections } from "./labelDirections";
 import { getDef, LABEL_FLAGS, symbolOf } from "./library";
 
 beforeEach(resetEditorStore);
@@ -76,11 +76,22 @@ describe("autoLabelDirections", () => {
     expect(directions.get("L2")).toBe("input");
   });
 
-  it("gives no direction to a label without a partner, or when nothing produces the signal", () => {
+  it("names the signal of its own piece when a label is alone with its name", () => {
+    // L1 is on the generator: output. L2, renamed, is on the resistor and fed by nothing: input.
     const renamed = autoLabelDirections(generatorAndFilter("out"));
-    expect(renamed.get("L1")).toBe("none");
-    expect(renamed.get("L2")).toBe("none");
+    expect(renamed.get("L1")).toBe("output");
+    expect(renamed.get("L2")).toBe("input");
 
+    // Connected to nothing, or to the ground: no direction.
+    const lone = doc(
+      [label("L1", 0, "x"), part("G1", "ground", 1), label("L2", 2, "y")],
+      [wire("w1", "G1.1", "L2.1")],
+    );
+    expect(autoLabelDirections(lone).get("L1")).toBe("none");
+    expect(autoLabelDirections(lone).get("L2")).toBe("none");
+  });
+
+  it("gives no direction to partners when nothing produces the signal", () => {
     const passive = doc(
       [part("R1", "resistor", 0), label("L1", 1, "x"), label("L2", 2, "x")],
       [wire("w1", "R1.1", "L1.1"), wire("w2", "R1.2", "L2.1")],
@@ -138,12 +149,13 @@ describe("autoLabelDirections", () => {
     expect(autoLabelDirections(follower).get("L2")).toBe("input");
   });
 
-  it("needs a partner on another piece: two labels on the same wire have no direction", () => {
+  it("counts two labels on the same wire as one: they name the signal of their piece", () => {
     const same = doc(
       [part("V1", "voltage_source", 0), label("L1", 1, "a"), label("L2", 2, "a")],
       [wire("w1", "V1.+", "L1.1"), wire("w2", "L1.1", "L2.1")],
     );
-    expect(autoLabelDirections(same).get("L1")).toBe("none");
+    expect(autoLabelDirections(same).get("L1")).toBe("output");
+    expect(autoLabelDirections(same).get("L2")).toBe("output");
   });
 
   it("never overrides a direction chosen by hand, which still counts as a partner", () => {
@@ -176,5 +188,21 @@ describe("symbolOf for an automatic label", () => {
     expect(symbolOf(def, { net: "in", direction: "auto" }, "output")).toBe(LABEL_FLAGS.output);
     expect(symbolOf(def, { net: "in", direction: "auto" })).toBe(LABEL_FLAGS.none);
     expect(symbolOf(def, { net: "in", direction: "input" }, "output")).toBe(LABEL_FLAGS.input);
+  });
+});
+
+describe("autoImportedLabels", () => {
+  it("puts the labels imported without a direction on Automatique, and keeps the others", () => {
+    const imported = doc(
+      [
+        part("L1", "label", 0, { net: "in" }),
+        label("L2", 1, "out", "output"),
+        part("R1", "resistor", 2),
+      ],
+      [],
+    );
+    const out = autoImportedLabels(imported);
+    expect(out.components.map((c) => c.params.direction)).toEqual(["auto", "output", undefined]);
+    expect(autoImportedLabels(out)).toBe(out);
   });
 });

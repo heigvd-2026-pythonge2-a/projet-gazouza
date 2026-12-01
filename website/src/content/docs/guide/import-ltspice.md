@@ -30,7 +30,8 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   taille, leur alignement et leur sens (horizontal ou vertical). Leur position est approchée :
   déplace-les si besoin.
 - La **direction** des étiquettes (port `In`, `Out` ou `BiDir` de LTspice) : entrée, sortie ou
-  bidirectionnelle. Elle ne change que le dessin du drapeau.
+  bidirectionnelle. Elle ne change que le dessin du drapeau. Une étiquette sans port est en
+  **Automatique** : Psice déduit sa direction du circuit.
 - Les **valeurs**, converties au format de Psice. Une valeur écrite avec un paramètre
   (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
   `.param` : un avertissement donne les valeurs utilisées.

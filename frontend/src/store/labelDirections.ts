@@ -10,7 +10,10 @@
 // - its piece produces the signal, and no other piece of that name does: output;
 // - its piece does not, another one does: input (the signal comes from the other label);
 // - its piece and another one both produce it: bidirectional.
-// Otherwise (no partner on another piece, or no piece produces the signal): no direction.
+// A label alone with its name names the signal of its own piece: output if the piece produces it
+// (the output of a filter), else input (a point of the circuit fed from elsewhere), but no
+// direction when it is connected to nothing or to the ground.
+// Otherwise (partners, but no piece produces the signal): no direction.
 
 import { normalizeContacts, type EditorDoc } from "./document";
 import { getDef } from "./library";
@@ -21,6 +24,22 @@ export type LabelDirection = "none" | "input" | "output" | "bidir";
 
 /** Value of the `direction` parameter that lets the editor choose (the library's default). */
 export const AUTO_DIRECTION = "auto";
+
+/**
+ * An imported LTspice schematic (#471): its labels without a direction (no `IOPIN` in the `.asc`
+ * file) are put on "Automatique", like a label placed in Psice. A missing direction otherwise
+ * means a file saved before directions existed, drawn without one. Returns `doc` itself when no
+ * label changes.
+ */
+export function autoImportedLabels(doc: EditorDoc): EditorDoc {
+  let changed = false;
+  const components = doc.components.map((c) => {
+    if (c.type !== "label" || c.params.direction !== undefined) return c;
+    changed = true;
+    return { ...c, params: { ...c.params, direction: AUTO_DIRECTION } };
+  });
+  return changed ? { ...doc, components } : doc;
+}
 
 /** Directions already worked out, by document (documents are immutable, see the store). */
 const cache = new WeakMap<EditorDoc, ReadonlyMap<string, LabelDirection>>();
@@ -66,6 +85,15 @@ function computeDirections(doc: EditorDoc): Map<string, LabelDirection> {
     }
   }
 
+  // How many pins each piece holds: a label alone on its piece is connected to nothing.
+  const pins = new Map<string, number>();
+  for (const c of normalized.components) {
+    for (const pin of getDef(c.type).pins) {
+      const root = groups.find(pinKey(c.id, pin.name));
+      pins.set(root, (pins.get(root) ?? 0) + 1);
+    }
+  }
+
   // The pieces of each name.
   const labelRoot = new Map<string, string>();
   const piecesByNet = new Map<string, Set<string>>();
@@ -83,8 +111,13 @@ function computeDirections(doc: EditorDoc): Map<string, LabelDirection> {
   for (const label of auto) {
     const root = labelRoot.get(label.id);
     const pieces = piecesByNet.get(netKey(label.params.net));
-    if (root === undefined || !pieces || pieces.size < 2) {
+    if (root === undefined || !pieces) {
       out.set(label.id, "none");
+      continue;
+    }
+    if (pieces.size < 2) {
+      const wired = (pins.get(root) ?? 0) > 1 && root !== groundRoot;
+      out.set(label.id, producing.has(root) ? "output" : wired ? "input" : "none");
       continue;
     }
     const producers = [...pieces].filter((p) => producing.has(p)).length;

@@ -75,8 +75,10 @@ qui n'est pas à la masse, ou la sortie d'un ampli-op.
 - Les étiquettes du même nom posées ailleurs sont des **entrées** : le signal leur arrive.
 - Si plusieurs morceaux du même nom produisent le signal, leurs étiquettes sont
   **bidirectionnelles**.
-- Une étiquette sans partenaire du même nom ailleurs, ou dont aucun morceau ne produit le
-  signal, n'a **pas de direction**.
+- Une étiquette **seule de son nom** désigne le signal de son propre morceau : une **sortie** si
+  ce morceau produit le signal (la sortie d'un filtre), une **entrée** sinon (un point du circuit
+  alimenté par ailleurs). Branchée à rien ou à la masse, elle n'a **pas de direction**.
+- Des étiquettes du même nom dont aucun morceau ne produit le signal n'ont **pas de direction**.
 
 Par exemple, générateur → étiquette `in` … étiquette `in` → filtre : la première devient une
 sortie, la seconde une entrée, quelle que soit la façon de dessiner. La direction se met à jour à

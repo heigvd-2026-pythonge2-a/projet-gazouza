@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import rcAnalysis from "../../../shared/fixtures/rc_tran/analysis.json";
 import rcSchematic from "../../../shared/fixtures/rc_tran/schematic.json";
+import { autoImportedLabels } from "../store/labelDirections";
 import { fixtureDoc, fixtureLibrary } from "../store/testFixtures";
 
 // fileActions remembers the current file in its module: each test loads it (and the store it
