@@ -166,6 +166,7 @@ uv run uvicorn app.main:app --reload          # lancer l'API (port 8000)
 uv run pytest                                 # tests
 uv run ruff check --fix . ; uv run ruff format .   # lint + formatage
 uv run python scripts/export_openapi.py       # régénérer shared/openapi.json
+uv run python -m app.mcp                      # serveur MCP pour les assistants IA (stdio)
 
 # Frontend (dans frontend/)
 pnpm install

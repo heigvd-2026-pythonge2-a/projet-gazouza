@@ -1,0 +1,198 @@
+"""The MCP protocol over stdio: JSON-RPC 2.0 messages, one per line, UTF-8.
+
+Only what a tools-and-resources server needs: `initialize`, `ping`, `tools/list`, `tools/call`,
+`resources/list`, `resources/read`. Notifications (no `id`) get no answer. Spec:
+https://modelcontextprotocol.io/specification (transport "stdio", lifecycle, tools, resources).
+"""
+
+import contextlib
+import json
+import logging
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import IO, Any
+
+logger = logging.getLogger(__name__)
+
+# Newest first: the server answers with the client's version if it knows it, else the newest.
+PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+
+PARSE_ERROR = -32700
+INVALID_REQUEST = -32600
+METHOD_NOT_FOUND = -32601
+INVALID_PARAMS = -32602
+INTERNAL_ERROR = -32603
+RESOURCE_NOT_FOUND = -32002
+
+# A line longer than this is refused without being parsed (a schematic is a few hundred kB).
+MAX_MESSAGE_BYTES = 16 * 1024 * 1024
+
+
+class ToolError(Exception):
+    """A tool could not do its work: the message goes back to the AI (`isError: true`)."""
+
+
+@dataclass
+class Tool:
+    name: str
+    title: str
+    description: str
+    input_schema: dict[str, Any]
+    handler: Callable[[dict[str, Any]], dict[str, Any]]
+    read_only: bool = True
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "title": self.title,
+            "description": self.description,
+            "inputSchema": self.input_schema,
+            "annotations": {"readOnlyHint": self.read_only, "openWorldHint": False},
+        }
+
+
+@dataclass
+class Resource:
+    uri: str
+    name: str
+    description: str
+    mime_type: str
+    read: Callable[[], str]
+
+
+@dataclass
+class Server:
+    name: str
+    version: str
+    instructions: str
+    tools: dict[str, Tool] = field(default_factory=dict)
+    resources: dict[str, Resource] = field(default_factory=dict)
+
+    def add_tool(self, tool: Tool) -> None:
+        self.tools[tool.name] = tool
+
+    def add_resource(self, resource: Resource) -> None:
+        self.resources[resource.uri] = resource
+
+    # --- One message ---------------------------------------------------------------------
+
+    def handle_line(self, line: bytes) -> dict[str, Any] | None:
+        """The answer to one line of input, or None (a notification, or an empty line)."""
+        if not line.strip():
+            return None
+        if len(line) > MAX_MESSAGE_BYTES:
+            return error(None, INVALID_REQUEST, "Message too large")
+        try:
+            message = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            return error(None, PARSE_ERROR, f"Parse error: {exc}")
+        return self.handle(message)
+
+    def handle(self, message: Any) -> dict[str, Any] | None:
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+            return error(None, INVALID_REQUEST, "Expected one JSON-RPC 2.0 object per line")
+        method = message.get("method")
+        if "id" not in message:  # a notification ("notifications/initialized"...): no answer
+            return None
+        request_id = message["id"]
+        if not isinstance(method, str):
+            return error(request_id, INVALID_REQUEST, "Missing method")
+        params = message.get("params") or {}
+        if not isinstance(params, dict):
+            return error(request_id, INVALID_PARAMS, "params must be an object")
+        handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+            "initialize": self._initialize,
+            "ping": lambda _: {},
+            "tools/list": lambda _: {"tools": [t.describe() for t in self.tools.values()]},
+            "tools/call": self._call_tool,
+            "resources/list": self._list_resources,
+            "resources/read": self._read_resource,
+        }
+        handler = handlers.get(method)
+        if handler is None:
+            return error(request_id, METHOD_NOT_FOUND, f"Method not found: {method}")
+        try:
+            return {"jsonrpc": "2.0", "id": request_id, "result": handler(params)}
+        except _ProtocolError as exc:
+            return error(request_id, exc.code, str(exc))
+        except Exception:  # never let one request stop the server
+            logger.exception("Request %r failed", method)
+            return error(request_id, INTERNAL_ERROR, "Internal error (see the server log)")
+
+    def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
+        asked = params.get("protocolVersion")
+        version = asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
+        return {
+            "protocolVersion": version,
+            "capabilities": {"tools": {"listChanged": False}, "resources": {}},
+            "serverInfo": {"name": self.name, "version": self.version},
+            "instructions": self.instructions,
+        }
+
+    def _call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
+        tool = self.tools.get(params.get("name", ""))
+        if tool is None:
+            raise _ProtocolError(INVALID_PARAMS, f"Unknown tool: {params.get('name')!r}")
+        arguments = params.get("arguments") or {}
+        if not isinstance(arguments, dict):
+            raise _ProtocolError(INVALID_PARAMS, "arguments must be an object")
+        try:
+            result = tool.handler(arguments)
+        except ToolError as exc:
+            # An error the AI can act on (wrong argument, unreadable file): a tool result, so
+            # that the model reads it, not a protocol error.
+            return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
+        return {
+            "content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
+            "structuredContent": result,
+            "isError": False,
+        }
+
+    def _list_resources(self, _params: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "resources": [
+                {
+                    "uri": r.uri,
+                    "name": r.name,
+                    "description": r.description,
+                    "mimeType": r.mime_type,
+                }
+                for r in self.resources.values()
+            ]
+        }
+
+    def _read_resource(self, params: dict[str, Any]) -> dict[str, Any]:
+        resource = self.resources.get(params.get("uri", ""))
+        if resource is None:
+            raise _ProtocolError(RESOURCE_NOT_FOUND, f"Resource not found: {params.get('uri')!r}")
+        return {
+            "contents": [
+                {"uri": resource.uri, "mimeType": resource.mime_type, "text": resource.read()}
+            ]
+        }
+
+    # --- The loop ------------------------------------------------------------------------
+
+    def serve(self, stdin: IO[bytes], stdout: IO[bytes]) -> None:
+        """Answer each line of `stdin` on `stdout` until the client closes `stdin`.
+
+        Only protocol messages may go to stdout: anything a library prints while a tool runs
+        is sent to stderr instead.
+        """
+        for line in stdin:
+            with contextlib.redirect_stdout(sys.stderr):
+                answer = self.handle_line(line)
+            if answer is not None:
+                stdout.write(json.dumps(answer, ensure_ascii=False).encode("utf-8") + b"\n")
+                stdout.flush()
+
+
+class _ProtocolError(Exception):
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def error(request_id: Any, code: int, message: str) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
