@@ -48,9 +48,14 @@ function Field(props: {
   valueField?: boolean;
   /** Names the field, for the error bubbles of the schematic (`FIELD_ATTR`). */
   field: string;
+  /**
+   * The name and the value of a component always stay on the schematic: a field left empty
+   * takes back the text it had when it got the focus (#377).
+   */
+  required?: boolean;
   onChange: (value: string) => void;
 }) {
-  const { label, value, unit, options, valueField, field, wide, onChange } = props;
+  const { label, value, unit, options, valueField, field, wide, required, onChange } = props;
   const problem: ValueProblem | null =
     typeof props.problem === "string"
       ? { level: "error", message: props.problem }
@@ -59,6 +64,8 @@ function Field(props: {
   const id = useId();
   /** True once the text was changed since the field got the focus. */
   const edited = useRef(false);
+  /** The text the field had when it got the focus, to put back if it is left empty. */
+  const atFocus = useRef(value);
 
   // Enter keeps what was typed, Escape takes it back; both give the keys back to the schematic.
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -66,8 +73,11 @@ function Field(props: {
     e.preventDefault();
     // Escape must not also reach the app (it would leave full screen or clear the selection).
     e.stopPropagation();
-    if (e.key === "Escape" && edited.current) useEditorStore.getState().undo();
-    edited.current = false;
+    if (e.key === "Escape") {
+      if (edited.current) useEditorStore.getState().undo();
+      edited.current = false;
+    }
+    // Enter leaves `edited` set: the blur handler needs it to put back an emptied name.
     e.currentTarget.blur();
   };
   return (
@@ -111,8 +121,16 @@ function Field(props: {
             }}
             onFocus={() => {
               edited.current = false;
+              atFocus.current = value;
               // The edits typed from now on are one undo step of their own, for Escape.
               useEditorStore.getState().sealHistory();
+            }}
+            onBlur={(e) => {
+              // After Escape `edited` is false: the undo already put the old text back.
+              if (required && edited.current && e.currentTarget.value.trim() === "") {
+                if (atFocus.current.trim() !== "") onChange(atFocus.current);
+              }
+              edited.current = false;
             }}
             onKeyDown={onKeyDown}
             {...(valueField ? { [VALUE_FIELD_ATTR]: "" } : {})}
@@ -165,6 +183,7 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
             label="Nom"
             field={NAME_FIELD}
             wide
+            required
             value={c.name ?? ""}
             problem={nameProblem(doc, c, def.prefix)}
             onChange={(name) => renameComponent(c.id, name)}
@@ -183,6 +202,7 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
               unit={p.unit}
               options={p.kind === "choice" ? p.options : undefined}
               valueField={p.name === mainValue?.name}
+              required={p.kind === "value"}
               wide={p.kind === "choice"}
               problem={
                 c.type === "label" && p.name === "net"
