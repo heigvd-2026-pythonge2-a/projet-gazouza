@@ -187,11 +187,34 @@ function autoCandidates(
     const bounds = symbolBounds(def);
     const tip = toWorldExact({ x: bounds.max.x + CAPTION_GAP, y: 0 }, c);
     const right = tip.x >= c.position.x - 0.01;
+    // Away from the connection first (the tip of the flag), then on either side of the flag,
+    // perpendicular to the wire (#397). "Above" is the local -y side, turned with the label.
+    const r = symbolRect(c, def);
+    const side = turnPoint({ x: 0, y: -1 }, c.rotation, c.mirror);
+    const sideways = Math.abs(side.x) > Math.abs(side.y);
+    const beside = (sign: 1 | -1) =>
+      texts.map(({ text }) => {
+        const { width, height } = captionSize(text);
+        if (sideways) {
+          const dir = Math.sign(side.x) * sign;
+          return {
+            x: dir > 0 ? r.max.x + CAPTION_GAP + width / 2 : r.min.x - CAPTION_GAP - width / 2,
+            y: (r.min.y + r.max.y) / 2,
+          };
+        }
+        const dir = Math.sign(side.y) * sign;
+        return {
+          x: (r.min.x + r.max.x) / 2,
+          y: dir > 0 ? r.max.y + CAPTION_GAP + height / 2 : r.min.y - CAPTION_GAP - height / 2,
+        };
+      });
     return [
       texts.map(({ text }) => {
         const half = captionSize(text).width / 2;
         return { x: tip.x + (right ? half : -half), y: tip.y };
       }),
+      beside(1),
+      beside(-1),
     ];
   }
   const r = symbolRect(c, def);
@@ -263,6 +286,8 @@ export function layoutCaptions(doc: EditorDoc): Map<string, Caption[]> {
   }
   for (const { caption } of manual) obstacles.add(captionRect(caption.text, caption.centre));
 
+  // The net names of the labels first: the texts of the other components then avoid them.
+  pending.sort((a, b) => Number(b.c.type === "label") - Number(a.c.type === "label"));
   for (const { c, def, texts } of pending) {
     const candidates = autoCandidates(c, def, texts);
     const isAuto = texts.map(({ kind }) => !captionOffset(c, kind));
