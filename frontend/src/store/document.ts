@@ -892,7 +892,7 @@ export function realignWires(before: EditorDoc, after: EditorDoc): EditorDoc {
  * Direction (one grid step) in which a wire leaves the pin `end` is attached to: away from the
  * middle of its component. Null for a junction, a free end, or a pin in the middle (ground).
  */
-function outward(doc: EditorDoc, end: WireEnd): GridPoint | null {
+export function outward(doc: EditorDoc, end: WireEnd): GridPoint | null {
   if (!("comp" in end)) return null;
   const c = doc.components.find((comp) => comp.id === end.comp);
   if (!c) return null;

@@ -14,6 +14,7 @@ import {
   parseDoc,
   readDoc,
   serializeDoc,
+  tidyImportedLayout,
   useEditorStore,
 } from "../store";
 import { analysisSettings, exampleContent } from "./examples";
@@ -181,7 +182,8 @@ const bulletList = (diagnostics: { message: string }[]) =>
 
 /**
  * Opens what the backend made of an LTspice schematic: a new unsaved document (saving it asks
- * where, the `.asc` file is never overwritten), with the analysis of the file if it has one.
+ * where, the `.asc` file is never overwritten), with the analysis of the file if it has one. The
+ * wires that would cross a symbol are drawn again around it (#470).
  * What was left out or adapted is listed to the user. The question about unsaved changes comes
  * once there is something to open.
  */
@@ -215,7 +217,7 @@ async function openImported(result: ImportResult) {
   }
   if (!(await askBeforeDroppingChanges("import"))) return;
   const store = useEditorStore.getState();
-  store.openDocument(autoImportedLabels(doc), true);
+  store.openDocument(tidyImportedLayout(autoImportedLabels(doc)), true);
   if (result.analysis) store.setAnalysis(analysisSettings(result.analysis));
   currentFile = null;
   if (warnings.length > 0) {

@@ -26,6 +26,12 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 - Les **fils**, avec leurs connexions : un fil qui touche le milieu d'un autre devient une
   jonction, et des fils qui passent l'un sur l'autre sur une longueur ne forment plus qu'un
   seul tracé, avec une jonction là où ils se séparent.
+- La **mise en page** : les composants restent où LTspice les place. Les symboles de Psice n'ont
+  pas la taille de ceux de LTspice, alors un nœud dont un fil traverserait un symbole ou
+  passerait sur un autre fil est redessiné, comme à la main : chaque fil sort de sa broche vers
+  l'extérieur, contourne les symboles et ne croise les autres fils qu'à angle droit. Une masse
+  reliée à une seule broche se place juste en dessous, et une étiquette posée au milieu d'un fil
+  se décale au bout d'un petit fil. Ce qui est relié ne change jamais.
 - Les **commentaires** (textes `;` de LTspice), en textes libres sur le schéma, avec leur
   taille, leur alignement et leur sens (horizontal ou vertical). Leur position est approchée :
   déplace-les si besoin.
