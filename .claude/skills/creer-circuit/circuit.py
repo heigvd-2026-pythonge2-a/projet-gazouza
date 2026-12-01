@@ -174,15 +174,18 @@ class Circuit:
         Net "0" draws a ground, any other name a label: same name = same node, so no wire to
         route. Parts fill rows of `columns` slots; `new_row()` starts a row (one per block).
         """
+        # Check the pins first: a mistake must leave the circuit and the grid as they were.
+        if ctype in LIBRARY:
+            names = [p.name for p in LIBRARY[ctype].pins]
+            if set(nets) != set(names):
+                raise KeyError(
+                    f"{ctype}: give one net per pin (pins: {names}, got: {sorted(nets)})"
+                )
         if self._col >= self.columns:
             self.new_row()
         x, y = 6 + self._col * COL_W, 6 + self._row * ROW_H
-        self._col += 1
         part = self.add(ctype, x, y, rotation=rotation, name=name, **params)
-        names = [p.name for p in LIBRARY[ctype].pins]
-        missing = set(names) - set(nets)
-        if missing or set(nets) - set(names):
-            raise KeyError(f"{ctype}: give one net per pin (pins: {names}, got: {sorted(nets)})")
+        self._col += 1  # the slot is used only once the part is placed
         for pin, net in nets.items():
             px, py = part.pin_at(pin)
             dx, dy = px - x, py - y
