@@ -437,7 +437,10 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
    un `title` et on met à jour leur `netlist.cir` en conséquence.
 5. **Écrire une ligne par composant** (sauf masses et étiquettes), en remplissant le modèle `spice`.
    `{name}` est le **nom SPICE** : le `name` du composant, précédé de `X` pour un sous-circuit
-   (préfixe `X`) dont le nom ne commence pas déjà par `X` (`U1` → `XU1`, `X1` reste `X1`, #417).
+   (préfixe `X`) dont le nom ne commence pas déjà par `X`, **sans tenir compte de la casse**
+   (`U1` → `XU1`, `X1` et `x1` restent tels quels, #417). Comme SPICE ignore la casse, les noms
+   sont comparés en majuscules : `U1` et `u1` donnent le même élément (`XU1` / `Xu1`), tout comme
+   `U1` et `XU1` (`DUPLICATE_NAME`).
    `NetlistResult.components` relie ce nom SPICE à l'id du composant : c'est par lui que les
    résultats de ngspice (`xu1`) retrouvent le composant, quel que soit son nom affiché.
 6. **Écrire les modèles** (`models`) dont le nom apparaît sur ces lignes, une seule fois chacun.
@@ -486,7 +489,7 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `MISSING_NAME` | erreur | « Un composant « Résistance » n'a pas de nom. » | le composant |
 | `DUPLICATE_ID` | erreur | « Deux éléments ont le même identifiant c2. » (composants, jonctions et fils partagent les mêmes ids) | les éléments |
 | `DUPLICATE_NAME` | erreur | « Plusieurs composants s'appellent R1. » (masses et étiquettes non concernées). Deux noms différents qui donnent le même nom SPICE (`U1` et `XU1`) : « U1 et XU1 donnent le même nom XU1 dans la netlist : renomme l'un des deux. » | les composants |
-| `BAD_PREFIX` | erreur | « C1 n'est pas un nom valide pour « Résistance » : il doit commencer par R et ne contenir que des lettres, des chiffres et _. » | le composant |
+| `BAD_PREFIX` | erreur | « C1 n'est pas un nom valide pour « Résistance » : il doit commencer par R et ne contenir que des lettres, des chiffres et _. » Pour un ampli-op (nom libre) : « 1U n'est pas un nom valide pour « Ampli-op idéal » : il doit commencer par une lettre et ne contenir que des lettres, des chiffres et _ (par ex. U1). » | le composant |
 | `BAD_VALUE` | erreur | « R1 : « 1kk » n'est pas une valeur valide pour « Résistance ». » (pour un choix : « … n'est pas un choix possible. ») | le composant |
 | `MISSING_PARAM` | erreur | « R1 : « Résistance » n'est pas renseigné. » | le composant |
 | `UNKNOWN_TYPE` | erreur | « Le type « triode » n'existe pas dans la bibliothèque. » | le composant |
