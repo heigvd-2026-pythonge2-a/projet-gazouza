@@ -3,14 +3,19 @@ import { useCallback, useMemo, useState } from "react";
 import { COLORS, UI } from "../store";
 import {
   CursorReadoutTable,
+  MeasurementsTable,
   PlotToolbar,
   TranChart,
   type InteractionMode,
   type XRange,
 } from "./TranChart";
+import { saveCsvFile } from "./csvExport";
 import {
+  buildPlotCsv,
   computeCursorReadout,
+  computeTraceMeasurements,
   slicePlotDataForGroup,
+  type MeasurementRange,
   type PlotChartGroup,
   type PlotSeriesMeta,
   type TranPlotData,
@@ -179,6 +184,19 @@ export function MultiTranChart({
     [plotData, c1Index, c2Index, visibleNames],
   );
 
+  const [measureScope, setMeasureScope] = useState<"all" | "cursors">("all");
+  const canUseCursors = showCursors && c1Index !== c2Index;
+  const effectiveMeasureScope = canUseCursors ? measureScope : "all";
+  const measureRange = useMemo<MeasurementRange | undefined>(
+    () =>
+      effectiveMeasureScope === "cursors" ? { startIndex: c1Index, endIndex: c2Index } : undefined,
+    [effectiveMeasureScope, c1Index, c2Index],
+  );
+  const measurements = useMemo(
+    () => computeTraceMeasurements(plotData, visibleNames, measureRange),
+    [plotData, visibleNames, measureRange],
+  );
+
   const resetZoom = () => {
     setXRange({ min: plotData.xMin, max: plotData.xMax });
   };
@@ -197,6 +215,10 @@ export function MultiTranChart({
         showCursors={showCursors}
         onModeChange={setMode}
         onResetZoom={resetZoom}
+        exportCsvDisabled={!plotData.series.some((s) => visibleNames.has(s.name))}
+        onExportCsv={() =>
+          void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
+        }
         onToggleCursors={() =>
           setShowCursors((prev) => {
             if (prev) setMode("zoom");
@@ -282,6 +304,14 @@ export function MultiTranChart({
       {showCursors && (
         <CursorReadoutTable xLabel={plotData.xLabel} xUnit={plotData.xUnit} readout={readout} />
       )}
+
+      <MeasurementsTable
+        measurements={measurements}
+        showRiseTime={plotData.xUnit === "s"}
+        scope={effectiveMeasureScope}
+        canUseCursors={canUseCursors}
+        onScopeChange={setMeasureScope}
+      />
     </div>
   );
 }

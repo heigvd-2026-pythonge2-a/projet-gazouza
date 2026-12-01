@@ -7,6 +7,7 @@ library (`app/netlist/library/*.json`):
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -14,6 +15,8 @@ from fastapi.testclient import TestClient
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
+# The fixture is the bundled library only: not the model files of whoever runs the script.
+os.environ["PSICE_MODELS_DIR"] = ""
 
 from app.main import app  # noqa: E402
 

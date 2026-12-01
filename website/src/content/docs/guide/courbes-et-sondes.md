@@ -62,10 +62,12 @@ Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 
 Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`.dc`** :
 
-- **Légende interactive** : coche ou décoche chaque tension (`V`) et chaque courant (`A`) pour
-  n'afficher que les signaux utiles. En **`.tran`** et **`.dc`**, les tensions utilisent l'axe
-  gauche et les courants l'axe droit ; en **`.ac`**, les courants sont masqués par défaut pour ne
-  pas tasser la courbe de gain en tension (`dB`), et peuvent être réaffichés depuis la légende.
+- **Légende interactive** : au départ (sans sonde posée), seuls les nœuds nommés par une
+  étiquette (ou, à défaut, les 3 premières tensions) sont cochés ; les autres tensions et les
+  courants restent disponibles dans la légende, et tes choix sont conservés par nom de trace
+  d'une simulation à l'autre tant que la trace existe. En **`.tran`** et **`.dc`**, les tensions
+  utilisent l'axe gauche et les courants l'axe droit ; en **`.ac`**, les courants cochés
+  partagent le même axe gauche que les tensions (en `dB` ou en `V/V`).
 - **Plusieurs graphiques (`.tran`, `.dc`)** : clique sur _Ajouter un graphique_ (ou _Séparer par
   grandeur_) pour répartir tensions et courants sur plusieurs graphiques empilés avec leur propre
   axe vertical. Chaque courbe peut être déplacée d'un graphique à l'autre depuis son en-tête, et
@@ -73,8 +75,10 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
   et les curseurs restent synchronisés sur tous les graphiques.
 - **Diagramme de Bode (`.ac`)** : deux graphiques liés (**gain en dB ou linéaire en V/V** et
   **phase en degrés**) sur une **échelle de fréquence logarithmique**. Les boutons `dB` /
-  `Linéaire (V/V)` basculent l'unité du gain et des curseurs pendant toute la session ; le zoom et
-  les curseurs restent synchronisés entre les deux graphiques.
+  `Linéaire (V/V)` basculent l'unité du gain et des curseurs pendant toute la session (en mode
+  `dB` comme en mode `V/V`, toutes les grandeurs cochées partagent l'axe gauche ; la lecture
+  directe en `V/V` suppose une source AC d'amplitude 1 V) ; le zoom et les curseurs restent
+  synchronisés entre les deux graphiques.
 - **Balayage DC (`.dc`)** : trace les tensions et courants en fonction de la valeur de la source
   balayée (`V` ou `A`) en abscisse.
 - **Zoom** : glisse horizontalement sur le graphe ou utilise la molette de la souris ;
@@ -85,17 +89,21 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
 
 ## Mesures
 
-Le cahier des charges prévoit des mesures automatiques sur une courbe :
+Sous le graphique (analyses **`.tran`** et **`.dc`**), un tableau calcule automatiquement les
+mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2** :
 
-| Mesure                        | Exemple d'usage                |
-| ----------------------------- | ------------------------------ |
-| Valeur de crête               | Amplitude d'un signal redressé |
-| Valeur moyenne                | Composante continue            |
-| Temps de montée (10 % → 90 %) | Rapidité d'un circuit RC       |
+| Mesure                        | Exemple d'usage / définition                                                                                                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Crête                         | Amplitude maximale (`max(\|y\|)`) d'un signal                                                                                                                                     |
+| Crête-à-crête                 | Excursion totale (`max − min`)                                                                                                                                                    |
+| Moyenne                       | Composante continue (moyenne pondérée par le pas)                                                                                                                                 |
+| Temps de montée (10 % → 90 %) | Rapidité d'un front montant (`≈ 2,2 RC` en `.tran`, colonne **Montée**) ; affiche `—` sur un front descendant ou si le signal ne traverse pas `10 % → 90 %` dans la plage mesurée |
 
 ## Export
 
-- Les **courbes** en CSV, pour les retravailler dans un tableur ou en Python.
+- Les **courbes** en CSV (bouton **Exporter CSV** dans le panneau Résultats) : exporte l'axe
+  des abscisses et les traces actuellement affichées (avec leurs unités, ou le tableau du `.op`)
+  dans un fichier ouvrable directement dans Excel, LibreOffice Calc ou Python.
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.
 

@@ -1,17 +1,20 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { SimulationResult } from "../api/client";
 import { COLORS, UI, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
 import { MultiTranChart } from "./MultiTranChart";
+import { saveCsvFile } from "./csvExport";
 import {
   activeProbeNames,
   addChartGroup,
   buildBodePlotData,
+  buildOpCsv,
   buildPlotData,
   computeVisibleTraceNames,
   createInitialChartGroups,
   moveTraceToChart,
+  pruneTraceChoices,
   reconcileChartGroups,
   removeChartGroup,
   splitChartGroups,
@@ -21,6 +24,7 @@ import {
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
+import { PLOT_BTN } from "./plotStyles";
 import { formatSI } from "./siFormat";
 
 const BODE_GAIN_UNIT_KEY = "psice.bodeGainUnit.v1";
@@ -159,6 +163,33 @@ function OperatingPointTable({
   );
 }
 
+function OperatingPointSection({
+  result,
+  probedNames,
+}: {
+  result: SimulationResult;
+  probedNames: ReadonlySet<string>;
+}) {
+  const hasTraces = (result.traces ?? []).length > 0;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {hasTraces && (
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            onClick={() => void saveCsvFile(buildOpCsv(result), "psice-op.csv")}
+            title="Exporter le point de fonctionnement au format CSV"
+            style={PLOT_BTN}
+          >
+            Exporter CSV
+          </button>
+        </div>
+      )}
+      <OperatingPointTable result={result} probedNames={probedNames} />
+    </div>
+  );
+}
+
 function TraceLegend({
   series,
   visibleNames,
@@ -245,52 +276,77 @@ function CurveSection({
   series,
   plotData,
   bodeData,
+  labeledTraces,
   gainUnit,
   onGainUnitChange,
   probedTraces,
+  userChoices,
+  onUserChoice,
   onClearProbes,
 }: {
   series: readonly PlotSeriesMeta[];
   plotData: TranPlotData | null;
   bodeData: BodePlotData | null;
+  labeledTraces: ReadonlySet<string>;
   gainUnit: BodeGainUnit;
   onGainUnitChange: (unit: BodeGainUnit) => void;
   probedTraces: readonly string[];
+  userChoices: ReadonlyMap<string, boolean>;
+  onUserChoice: (name: string, nextVisible: boolean) => void;
   onClearProbes: () => void;
 }) {
   const probedNames = useMemo(() => activeProbeNames(series, probedTraces), [series, probedTraces]);
   const probesKey = useMemo(() => [...probedNames].sort().join("\0"), [probedNames]);
 
-  // Manual legend overrides reset automatically whenever schematic probes change.
+  // Manual toggles over schematic probes reset whenever the active probes set changes.
   const [toggled, setToggled] = useState<{ forKey: string; names: ReadonlySet<string> }>({
     forKey: probesKey,
     names: new Set(),
   });
-  const toggledNames = useMemo(
+  const probeToggles = useMemo(
     () => (toggled.forKey === probesKey ? toggled.names : new Set<string>()),
     [toggled, probesKey],
   );
 
   const visibleNames = useMemo(
-    () => computeVisibleTraceNames(series, probedNames, bodeData !== null, toggledNames),
-    [series, probedNames, bodeData, toggledNames],
+    () =>
+      computeVisibleTraceNames(series, probedNames, {
+        labeledTraces,
+        userChoices,
+        probeToggles,
+      }),
+    [series, probedNames, labeledTraces, userChoices, probeToggles],
   );
 
-  const [rawChartGroups, setRawChartGroups] = useState<PlotChartGroup[]>(() =>
-    createInitialChartGroups(series),
+  // The chart layout survives re-simulations of the same analysis (traces are reconciled by
+  // name) but restarts from a single chart when the X axis changes (e.g. .tran -> .dc).
+  const layoutKey = plotData?.xLabel ?? "";
+  const [chartLayout, setChartLayout] = useState<{ forKey: string; groups: PlotChartGroup[] }>(
+    () => ({ forKey: layoutKey, groups: createInitialChartGroups(series) }),
   );
+  const setRawChartGroups = (
+    update: PlotChartGroup[] | ((prev: PlotChartGroup[]) => PlotChartGroup[]),
+  ) =>
+    setChartLayout((prev) => {
+      const current = prev.forKey === layoutKey ? prev.groups : [];
+      return { forKey: layoutKey, groups: typeof update === "function" ? update(current) : update };
+    });
   const chartGroups = useMemo(
-    () => reconcileChartGroups(rawChartGroups, series),
-    [rawChartGroups, series],
+    () => reconcileChartGroups(chartLayout.forKey === layoutKey ? chartLayout.groups : [], series),
+    [chartLayout, layoutKey, series],
   );
 
   const toggleTrace = (name: string) => {
-    setToggled((prev) => {
-      const next = new Set(prev.forKey === probesKey ? prev.names : []);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return { forKey: probesKey, names: next };
-    });
+    if (probedNames.size > 0) {
+      setToggled((prev) => {
+        const next = new Set(prev.forKey === probesKey ? prev.names : []);
+        if (next.has(name)) next.delete(name);
+        else next.add(name);
+        return { forKey: probesKey, names: next };
+      });
+      return;
+    }
+    onUserChoice(name, !visibleNames.has(name));
   };
 
   const handleAddChart = () => {
@@ -360,9 +416,48 @@ export function PlotPanel() {
 
   const probes = useEditorStore((s) => s.probes);
   const clearProbes = useEditorStore((s) => s.clearProbes);
+  const [userChoices, setUserChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+
+  // Preserve manual trace visibility choices across re-simulations while those traces still exist
+  // (keeping them across failed simulations with no traces, like `keptProbes`); reset only when
+  // clearing/opening a document (`simulation === null`).
+  useEffect(
+    () =>
+      useEditorStore.subscribe((state, prevState) => {
+        if (state.simulation === prevState.simulation) return;
+        if (state.simulation === null) {
+          setUserChoices(new Map());
+          return;
+        }
+        const nextTraces = state.simulation.result.traces ?? [];
+        if (nextTraces.length === 0) return;
+        const available = new Set(nextTraces.map((t) => t.name));
+        setUserChoices((prev) => pruneTraceChoices(prev, available));
+      }),
+    [],
+  );
+
+  const handleUserChoice = (name: string, nextVisible: boolean) => {
+    setUserChoices((prev) => {
+      const next = new Map(prev);
+      next.set(name, nextVisible);
+      return next;
+    });
+  };
 
   const result = simulation?.result ?? null;
   const isStale = simulation !== null && simulation.doc !== doc;
+
+  const labeledTraces = useMemo(() => {
+    const names = new Set<string>();
+    for (const comp of simulation?.doc.components ?? []) {
+      if (comp.type === "label") {
+        const net = (comp.params.net ?? "").trim();
+        if (net) names.add(`v(${net})`);
+      }
+    }
+    return names;
+  }, [simulation]);
 
   const probedTraces = useMemo(() => probes.map((p) => p.trace), [probes]);
   const probedSet = useMemo(() => new Set(probedTraces), [probedTraces]);
@@ -384,7 +479,6 @@ export function PlotPanel() {
   }
 
   const series = bodeData ? bodeData.gain.series : (plotData?.series ?? []);
-  const traceKey = `${result.analysis}:${series.map((s) => s.name).join("\0")}`;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
@@ -405,17 +499,21 @@ export function PlotPanel() {
 
       <DiagnosticsList result={result} />
 
-      {result.analysis === "op" && <OperatingPointTable result={result} probedNames={probedSet} />}
+      {result.analysis === "op" && (
+        <OperatingPointSection result={result} probedNames={probedSet} />
+      )}
 
       {result.analysis !== "op" && (plotData || bodeData) && (
         <CurveSection
-          key={traceKey}
           series={series}
           plotData={plotData}
           bodeData={bodeData}
+          labeledTraces={labeledTraces}
           gainUnit={bodeGainUnit}
           onGainUnitChange={handleBodeGainUnitChange}
           probedTraces={probedTraces}
+          userChoices={userChoices}
+          onUserChoice={handleUserChoice}
           onClearProbes={clearProbes}
         />
       )}
