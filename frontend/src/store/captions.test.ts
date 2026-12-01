@@ -18,7 +18,10 @@ import {
 } from "./captions";
 import {
   addComponent,
+  addText,
   emptyDoc,
+  TEXT_PAD,
+  textBounds,
   rotateComponents,
   toWorld,
   type EditorDoc,
@@ -173,6 +176,29 @@ describe("layoutCaptions: automatic placement", () => {
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
         expect(overlapping(boxes[i]!, boxes[j]!)).toBe(false);
+      }
+    }
+  });
+});
+
+describe("free texts as obstacles", () => {
+  it("never lets a dragged text land on any part of a free text, margin included", () => {
+    let doc = resistorDoc();
+    const id = r1(doc).id;
+    const content = "Une ZONE de texte assez LONGUE";
+    doc = addText(doc, { x: 3, y: -3 }, content).doc;
+    const text = doc.texts[0];
+    if (!text) throw new Error("no text");
+    const box = textBounds(text);
+    const shown = {
+      min: { x: box.min.x - TEXT_PAD, y: box.min.y - TEXT_PAD },
+      max: { x: box.max.x + TEXT_PAD, y: box.max.y + TEXT_PAD },
+    };
+    const name = captionTexts(r1(doc)).find((t) => t.kind === "name")?.text ?? "";
+    for (let x = 1; x <= box.max.x + 1; x += 0.5) {
+      for (const y of [-3, -2.5, -2]) {
+        const centre = resolveCaptionDrop(doc, id, "name", { x, y });
+        if (centre) expect(overlapping(captionRect(name, centre), shown)).toBe(false);
       }
     }
   });

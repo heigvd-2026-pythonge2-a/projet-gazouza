@@ -126,6 +126,22 @@ export const isEmptyDoc = (doc: EditorDoc): boolean =>
 export const TEXT_FONT_SIZE = 0.7;
 export const TEXT_LINE_HEIGHT = 0.9;
 const TEXT_CHAR_WIDTH = 0.4;
+/** Margin of the box shown around a selected free text, in grid units. */
+export const TEXT_PAD = 0.2;
+
+/**
+ * Estimated width of one letter of a free text, in grid units. Lowercase letters and digits
+ * keep the default; capitals and a few wide signs are wider and would stick out of the box.
+ */
+function charWidth(ch: string): number {
+  if ("mwMW@%".includes(ch)) return 0.65;
+  if (ch >= "A" && ch <= "Z") return 0.5;
+  return TEXT_CHAR_WIDTH;
+}
+
+/** Estimated width of a line of a free text, in grid units. */
+const lineWidth = (line: string): number =>
+  line.length === 0 ? TEXT_CHAR_WIDTH : [...line].reduce((w, ch) => w + charWidth(ch), 0);
 /** Longest content of a free text (the contract's limit). */
 export const TEXT_MAX_LENGTH = 2000;
 
@@ -135,11 +151,11 @@ export const TEXT_MAX_LENGTH = 2000;
  */
 export function textBounds(t: EditorText): GridRect {
   const lines = t.content.split("\n");
-  const longest = Math.max(1, ...lines.map((l) => l.length));
+  const longest = Math.max(TEXT_CHAR_WIDTH, ...lines.map(lineWidth));
   return {
     min: { ...t.position },
     max: {
-      x: t.position.x + longest * TEXT_CHAR_WIDTH,
+      x: t.position.x + longest,
       y: t.position.y + lines.length * TEXT_LINE_HEIGHT,
     },
   };
