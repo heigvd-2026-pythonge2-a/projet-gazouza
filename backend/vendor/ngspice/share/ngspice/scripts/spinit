@@ -11,8 +11,13 @@ set filetype=binary
 *set askquit
 ** set the number of threads in openmp
 ** default (if compiled with --enable-openmp) is: 2
-* Single-threaded avoids OpenMP overhead on small/medium beginner circuits
-set num_threads=1
+* Default to 1 thread to avoid OpenMP overhead on small/medium circuits;
+* runner.py sets num_threads dynamically via `-D num_threads=<N>` for larger BSIM3/BSIM4 circuits.
+if $?num_threads
+  set num_threads=$num_threads
+else
+  set num_threads=1
+end
 *set interactive
 
 * comment out if central osdi management is set up
