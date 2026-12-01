@@ -10,6 +10,7 @@ export {
   type XRange,
 } from "./TranChart";
 export {
+  MAX_DEFAULT_TRACES,
   activeProbeNames,
   buildBodePlotData,
   buildPlotData,
@@ -18,8 +19,10 @@ export {
   computeVisibleTraceNames,
   computeZoomBounds,
   dbToLinear,
+  defaultVisibleTraceNames,
   linearToDb,
   nearestIndex,
+  pruneTraceChoices,
   type BodeGainUnit,
   type BodePlotData,
   type CursorReadout,
