@@ -81,12 +81,6 @@ export function dcRangeFor(s: DcRange, unit: "V" | "A"): Partial<DcRange> {
 /** Points of a transient analysis when none are typed: what ngspice took before #334. */
 export const DEFAULT_TRAN_POINTS = 1000;
 
-/**
- * Most points a simulation may give: `MAX_RESULT_POINTS` of the backend
- * (`backend/app/engines/parser.py`), checked here while typing (#334).
- */
-export const MAX_TRAN_POINTS = 200_000;
-
 export const DEFAULT_ANALYSIS: AnalysisSettings = {
   kind: "op",
   stopTime: "10m",
@@ -123,9 +117,6 @@ export function analysisSources(doc: EditorDoc): AnalysisSource[] {
 export function chosenSource(sources: AnalysisSource[], id: string): AnalysisSource | undefined {
   return sources.find((s) => s.id === id) ?? sources[0];
 }
-
-/** Largest number of points of a DC sweep: beyond, the step is surely a typing mistake. */
-const MAX_DC_POINTS = 100_000;
 
 /** Power of ten of each SPICE suffix. */
 const SUFFIXES: Record<string, number> = {
@@ -186,9 +177,6 @@ function tranPoints(text: string): number | null | string {
   if (!Number.isInteger(points) || points < 2) {
     return "Nombre de points invalide : un nombre entier, par exemple 1000.";
   }
-  if (points > MAX_TRAN_POINTS) {
-    return `Trop de points : la limite est ${MAX_TRAN_POINTS.toLocaleString("fr-CH")}, réduis le nombre de points.`;
-  }
   return points;
 }
 
@@ -204,6 +192,57 @@ export function tranStep(s: AnalysisSettings): number | null {
   const { stop_time, points, max_step } = result.analysis;
   const steps = [max_step, points ? stop_time / points : null].filter((x) => x != null);
   return steps.length > 0 ? Math.min(...steps) : stop_time / DEFAULT_TRAN_POINTS;
+}
+
+/**
+ * Above this many points the simulation may be slow: the settings say so while they are typed,
+ * as the backend does with a warning (`WARN_POINTS` in `backend/app/netlist/checks.py`, #409).
+ */
+export const SLOW_POINTS = 200_000;
+
+/**
+ * The fewest points the settings give, as `minimum_points` of the backend computes it (ngspice
+ * may give more), or null while a setting is invalid.
+ */
+export function estimatedPoints(
+  s: AnalysisSettings,
+  sources: AnalysisSource[] = [],
+): number | null {
+  const result = toAnalysis(s, sources);
+  if (!("analysis" in result)) return null;
+  const a = result.analysis;
+  if (a.kind === "tran") {
+    const step = tranStep(s);
+    return step === null ? null : a.stop_time / step;
+  }
+  if (a.kind === "dc") return Math.abs(a.stop - a.start) / a.step + 1;
+  if (a.kind === "ac") {
+    const low = Math.min(a.start_frequency, a.stop_frequency);
+    const high = Math.max(a.start_frequency, a.stop_frequency);
+    return Math.log10(high / low) * (a.points_per_decade ?? 20) + 1;
+  }
+  return 1;
+}
+
+/** What to do to get fewer points, by analysis. */
+const FEWER_POINTS = {
+  tran: "réduis le nombre de points ou la durée",
+  ac: "réduis les points par décade ou la plage de fréquences",
+  dc: "augmente le pas du balayage",
+} as const;
+
+/**
+ * The warning shown next to the settings when they give more than `SLOW_POINTS` points, or null.
+ * It asks for nothing: the simulation runs anyway, and Stop ends it.
+ */
+export function slowSimulationWarning(
+  s: AnalysisSettings,
+  sources: AnalysisSource[] = [],
+): string | null {
+  const points = estimatedPoints(s, sources);
+  if (points === null || points <= SLOW_POINTS || s.kind === "op") return null;
+  const shown = Math.round(points).toLocaleString("fr-CH");
+  return `Au moins ${shown} points : la simulation peut être longue (Stop l'arrête). Pour aller plus vite, ${FEWER_POINTS[s.kind]}.`;
 }
 
 function toAc(s: AnalysisSettings, sources: AnalysisSource[]): AnalysisOrError {
@@ -223,9 +262,9 @@ function toAc(s: AnalysisSettings, sources: AnalysisSource[]): AnalysisOrError {
     return { error: "La fréquence de fin doit être plus grande que la fréquence de début." };
   }
   const points = Number(s.acPoints.trim());
-  if (!Number.isInteger(points) || points <= 0 || points > 1000) {
+  if (!Number.isInteger(points) || points <= 0) {
     return {
-      error: "Points par décade invalides : un nombre entier entre 1 et 1000, par exemple 20.",
+      error: "Points par décade invalides : un nombre entier positif, par exemple 20.",
     };
   }
   return {
@@ -254,9 +293,6 @@ function toDc(s: AnalysisSettings, sources: AnalysisSource[]): AnalysisOrError {
   }
   if (step > stop - start) {
     return { error: "Le pas du balayage doit être plus petit que l'écart entre début et fin." };
-  }
-  if ((stop - start) / step > MAX_DC_POINTS) {
-    return { error: "Le pas du balayage est trop petit : plus de 100 000 points à calculer." };
   }
   return { analysis: { kind: "dc", source_id: source.id, start, stop, step } };
 }

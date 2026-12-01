@@ -185,3 +185,22 @@ describe("the number of points of a transient analysis (#334)", () => {
     expect(row).not.toHaveTextContent("soit un pas");
   });
 });
+
+describe("warning about many points (#409)", () => {
+  it("shows up next to the settings as soon as they give over 200 000 points", async () => {
+    const user = userEvent.setup();
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tran");
+    const row = screen.getByRole("group", { name: "Réglages de l'analyse" });
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await user.type(screen.getByLabelText("Nombre de points"), "1000000");
+    expect(screen.getByRole("status")).toHaveTextContent(/Au moins 1.000.000 points.*longue/);
+    expect(row).toContainElement(screen.getByRole("status"));
+
+    // It goes away with the points, and simulating stays possible meanwhile.
+    expect(screen.getByRole("button", { name: /Simuler/ })).toBeEnabled();
+    await user.clear(screen.getByLabelText("Nombre de points"));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
