@@ -62,8 +62,9 @@ class LibraryComponent(BaseModel):
     type: str = Field(description="Library id (e.g. 'resistor'), used in `Component.type`.")
     label: str = Field(description="Name shown to the user, in French.")
     prefix: str | None = Field(
-        description="SPICE prefix ('R', 'C'...), first letter of `Component.name`. None for "
-        "'ground' and 'label', which have no name."
+        description="SPICE prefix ('R', 'C'...), first letter of `Component.name`, except for "
+        "subcircuits ('X', op-amps): their name is free ('U1') and the netlist writes 'X' + name "
+        "when it does not start with X (#417). None for 'ground' and 'label', which have no name."
     )
     pins: list[PinDef] = Field(min_length=1)
     params: list[ParamDef] = Field(default_factory=list)

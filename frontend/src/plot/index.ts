@@ -12,7 +12,10 @@ export {
 export {
   MAX_DEFAULT_TRACES,
   activeProbeNames,
+  buildBodeCsv,
   buildBodePlotData,
+  buildOpCsv,
+  buildPlotCsv,
   buildPlotData,
   computeCursorReadout,
   computeTraceMeasurements,
@@ -45,5 +48,6 @@ export {
   type TraceMeasurement,
   type TranPlotData,
 } from "./plotData";
+export { saveCsvFile } from "./csvExport";
 export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
 export { type CursorJumpControls } from "./useCursorNavigation";

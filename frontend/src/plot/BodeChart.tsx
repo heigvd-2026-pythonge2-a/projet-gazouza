@@ -2,8 +2,10 @@ import { useCallback, useMemo, useState } from "react";
 
 import { UI } from "../store";
 import { PlotToolbar, TranChart, type InteractionMode, type XRange } from "./TranChart";
+import { saveCsvFile } from "./csvExport";
 import {
   CURSOR_COLORS,
+  buildBodeCsv,
   computeCursorReadout,
   type BodeGainUnit,
   type BodePlotData,
@@ -139,6 +141,8 @@ export function BodeChart({
             return !prev;
           })
         }
+        exportCsvDisabled={!bode.gain.series.some((s) => visibleNames.has(s.name))}
+        onExportCsv={() => void saveCsvFile(buildBodeCsv(bode, visibleNames), "psice-bode.csv")}
         resetTitle="Revenir à toute la plage de fréquences"
         cursorJump={cursorNav.controls}
         extraControls={

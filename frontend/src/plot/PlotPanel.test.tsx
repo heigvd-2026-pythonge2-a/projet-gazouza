@@ -631,4 +631,92 @@ describe("PlotPanel", () => {
     await user.type(c2Input, "-3dB{Shift>}{Enter}{/Shift}");
     expect(within(table).getByText(/-3 dB/)).toBeInTheDocument();
   });
+
+  it("exports visible curves to CSV and disables export when no trace is visible (#113)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(rcResult));
+      render(<PlotPanel />);
+
+      const legend = screen.getByRole("group", { name: "Traces affichées" });
+      for (const name of ["i(V1)", "i(R1)", "i(C1)"]) {
+        const box = within(legend).getByLabelText(name) as HTMLInputElement;
+        if (box.checked) await user.click(box);
+      }
+
+      const exportBtn = screen.getByRole("button", { name: "Exporter CSV" });
+      expect(exportBtn).toBeEnabled();
+      await user.click(exportBtn);
+
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(savedBlob).not.toBeNull();
+      const bytes = new Uint8Array(await savedBlob!.arrayBuffer());
+      expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const text = await savedBlob!.text();
+      expect(text.startsWith("Temps (s),v(in) (V),v(out) (V)\n")).toBe(true);
+
+      for (const name of ["v(in)", "v(out)"]) {
+        const box = within(legend).getByLabelText(name) as HTMLInputElement;
+        if (box.checked) await user.click(box);
+      }
+      expect(exportBtn).toBeDisabled();
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("exports .op table and .ac Bode curves to CSV via Exporter CSV buttons (#113)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(opResult));
+      const { rerender } = render(<PlotPanel />);
+
+      const opExportBtn = screen.getByRole("button", { name: "Exporter CSV" });
+      await user.click(opExportBtn);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      const opText = await savedBlob!.text();
+      expect(opText.startsWith("Grandeur,Valeur,Unité\n")).toBe(true);
+      expect(opText).toContain("v(in),10,V");
+
+      act(() => {
+        editorState().openDocument(fixtureDoc("lowpass_ac"));
+        editorState().setSimulation(acResult);
+      });
+      rerender(<PlotPanel />);
+
+      const acExportBtn = screen.getByRole("button", { name: "Exporter CSV" });
+      await user.click(acExportBtn);
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+      const acText = await savedBlob!.text();
+      expect(
+        acText.startsWith(
+          "Fréquence (Hz),v(in) Gain (dB),v(in) Phase (°),v(out) Gain (dB),v(out) Phase (°)\n",
+        ),
+      ).toBe(true);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
 });

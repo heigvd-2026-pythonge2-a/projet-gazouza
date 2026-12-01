@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import {
   activeProbeNames,
+  buildBodeCsv,
   buildBodePlotData,
+  buildOpCsv,
+  buildPlotCsv,
   buildPlotData,
   computeCursorReadout,
   computeTraceMeasurements,
@@ -23,6 +27,7 @@ import {
   resolveCursorJump,
 } from "./plotData";
 
+const opResult = dividerOpResult as SimulationResult;
 const rcResult = rcTranResult as SimulationResult;
 const acResult = acResultJson as SimulationResult;
 const dcResult = dcResultJson as SimulationResult;
@@ -584,5 +589,78 @@ describe("findCrossing & resolveCursorJump (#243)", () => {
     expect(meas[0]!.min).toBeCloseTo(1, 8);
     expect(meas[0]!.max).toBeCloseTo(3, 8);
     expect(meas[0]!.mean).toBeCloseTo(2, 8);
+  });
+});
+
+describe("CSV export builders (#113)", () => {
+  it("exports only visible .tran traces with axis and unit headers", () => {
+    const plot = buildPlotData(rcResult)!;
+    expect(buildPlotCsv(plot, new Set())).toBeNull();
+
+    const csv = buildPlotCsv(plot, new Set(["v(in)", "v(out)"]))!;
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe("Temps (s),v(in) (V),v(out) (V)");
+    expect(lines).toHaveLength(plot.xValues.length + 1);
+    expect(lines[1]).toMatch(/^0,/);
+  });
+
+  it("exports Bode .ac Gain and Phase columns with expected values near 1 kHz", () => {
+    const bode = buildBodePlotData(acResult)!;
+    expect(buildBodeCsv(bode, new Set())).toBeNull();
+
+    const csv = buildBodeCsv(bode, new Set(["v(out)"]))!;
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe("Fréquence (Hz),v(out) Gain (dB),v(out) Phase (°)");
+    expect(lines).toHaveLength(bode.gain.xValues.length + 1);
+
+    const fcIdx = nearestIndex(bode.gain.xValues, 1000, true);
+    const [freqStr, gainStr, phaseStr] = lines[fcIdx + 1]!.split(",");
+    expect(Number(freqStr)).toBeCloseTo(1000, 1);
+    expect(Number(gainStr)).toBeCloseTo(-3.01, 1);
+    expect(Number(phaseStr)).toBeCloseTo(-45, 1);
+  });
+
+  it("pairs Bode phase columns by trace name regardless of series order", () => {
+    const bode = buildBodePlotData(acResult)!;
+    const reordered = {
+      ...bode,
+      phase: { ...bode.phase, series: [...bode.phase.series].reverse() },
+    };
+    const csv = buildBodeCsv(reordered, new Set(["v(out)"]))!;
+    const lines = csv.split("\n");
+    expect(lines[0]).toBe("Fréquence (Hz),v(out) Gain (dB),v(out) Phase (°)");
+
+    const fcIdx = nearestIndex(bode.gain.xValues, 1000, true);
+    const [, gainStr, phaseStr] = lines[fcIdx + 1]!.split(",");
+    expect(Number(gainStr)).toBeCloseTo(-3.01, 1);
+    expect(Number(phaseStr)).toBeCloseTo(-45, 1);
+  });
+
+  it("exports .op results as Grandeur,Valeur,Unité CSV", () => {
+    expect(buildOpCsv({ analysis: "op", axis: null, traces: [] })).toBeNull();
+
+    const opCsv = buildOpCsv(opResult)!;
+    expect(opCsv.split("\n")[0]).toBe("Grandeur,Valeur,Unité");
+    expect(opCsv).toContain("v(in),10,V");
+    expect(opCsv).toContain("v(out),5,V");
+  });
+
+  it("escapes commas and double quotes according to RFC 4180", () => {
+    const quoted = buildOpCsv({
+      analysis: "op",
+      axis: null,
+      traces: [
+        {
+          name: 'v("a,b")',
+          kind: "voltage",
+          unit: "V",
+          net: "a",
+          component_id: null,
+          values: [3],
+          imag: null,
+        },
+      ],
+    })!;
+    expect(quoted).toContain('"v(""a,b"")",3,V');
   });
 });
