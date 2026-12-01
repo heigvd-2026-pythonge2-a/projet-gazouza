@@ -6,6 +6,7 @@ import {
   describeDetail,
   getHealth,
   getLibrary,
+  SIMULATE_TIMEOUT_MS,
   simulate,
   type SimulationRequest,
 } from "./client";
@@ -69,6 +70,15 @@ describe("API client", () => {
     const e = await failure(simulate(request));
     expect(e).toMatchObject({ kind: "http", status: 502 });
     expect(e.message).toMatch(/HTTP 502/);
+  });
+
+  it("waits longer than the usual limit for a simulation (#241)", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    stubFetch(async () => Response.json({ analysis: "op" }));
+    await simulate(request);
+    expect(timeout).toHaveBeenCalledWith(SIMULATE_TIMEOUT_MS);
+    expect(SIMULATE_TIMEOUT_MS).toBeGreaterThan(3_600_000);
+    timeout.mockRestore();
   });
 
   it("tells apart an unreachable backend, a timeout and a cancellation", async () => {

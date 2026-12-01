@@ -12,6 +12,12 @@ export type ImportResult = components["schemas"]["ImportResult"];
 
 /** Longest wait for a response by default, in ms (a simulation can take a while). */
 export const DEFAULT_TIMEOUT_MS = 60_000;
+/**
+ * Longest wait for a simulation, in ms: a little over the backend's last-resort delay
+ * (`DEFAULT_TIMEOUT_SECONDS`, 1 h), so the backend answers first. In practice the user stops
+ * a long simulation with Stop (#241).
+ */
+export const SIMULATE_TIMEOUT_MS = 3_610_000;
 /** Longest wait for the health check, in ms: the backend answers it at once when it is up. */
 const HEALTH_TIMEOUT_MS = 5_000;
 
@@ -140,7 +146,7 @@ export const simulate = (body: SimulationRequest, options?: RequestOptions) =>
   request<SimulationResult>(
     "/api/simulate",
     { method: "POST", body: JSON.stringify(body) },
-    options,
+    { timeoutMs: SIMULATE_TIMEOUT_MS, ...options },
   );
 
 /** An LTspice schematic (`.asc` text) translated into a Psice schematic (#224). */

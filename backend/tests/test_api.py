@@ -1,4 +1,6 @@
+import asyncio
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -88,7 +90,9 @@ def test_simulate_passes_the_netlist_to_the_engine(monkeypatch: pytest.MonkeyPat
     # Without ngspice: a fake engine checks what the route gives it.
     seen = {}
 
-    def fake_engine(netlist_result: NetlistResult, analysis: Analysis) -> SimulationResult:
+    def fake_engine(
+        netlist_result: NetlistResult, analysis: Analysis, **_: object
+    ) -> SimulationResult:
         seen["netlist"], seen["analysis"] = netlist_result.netlist, analysis
         return read_result("divider_op")
 
@@ -185,3 +189,49 @@ def test_library_is_in_the_contract() -> None:
 def test_library_route_hides_the_spice_side() -> None:
     for component in client.get("/api/library").json():
         assert set(component) == {"type", "label", "prefix", "pins", "params"}
+
+
+def test_simulate_passes_a_cancel_event_to_the_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, object] = {}
+
+    def fake_run(netlist: NetlistResult, analysis: Analysis, **kwargs: object) -> SimulationResult:
+        seen.update(kwargs)
+        return SimulationResult(analysis="op")
+
+    monkeypatch.setattr(main_module, "run_simulation", fake_run)
+    response = client.post("/api/simulate", json=fixture_request("rc_tran"))
+    assert response.status_code == 200
+    assert isinstance(seen["cancel_event"], threading.Event)
+
+
+def test_cancel_event_is_set_when_the_client_disconnects() -> None:
+    class Gone:
+        async def is_disconnected(self) -> bool:
+            return True
+
+    cancel = threading.Event()
+    asyncio.run(main_module._cancel_when_disconnected(Gone(), cancel))  # type: ignore[arg-type]
+    assert cancel.is_set()
+
+
+def test_stop_kills_a_long_simulation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The route gives up on a client that left: the engine is told to stop (#241)."""
+    started = threading.Event()
+    stopped = threading.Event()
+
+    def slow_run(netlist: NetlistResult, analysis: Analysis, **kwargs: object) -> SimulationResult:
+        cancel = kwargs["cancel_event"]
+        assert isinstance(cancel, threading.Event)
+        started.set()
+        if cancel.wait(timeout=5):
+            stopped.set()
+        return SimulationResult(analysis="op")
+
+    class LeavesAfterStart:
+        async def is_disconnected(self) -> bool:
+            return started.is_set()
+
+    monkeypatch.setattr(main_module, "run_simulation", slow_run)
+    request = main_module.SimulationRequest.model_validate(fixture_request("rc_tran"))
+    asyncio.run(main_module.simulate(request, LeavesAfterStart()))  # type: ignore[arg-type]
+    assert stopped.is_set()

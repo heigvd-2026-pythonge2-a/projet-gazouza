@@ -33,7 +33,9 @@ from app.models.simulation import (
     TranAnalysis,
 )
 
-DEFAULT_TIMEOUT_SECONDS: float = 10.0
+# Last resort only (1 h): the Stop button kills ngspice (`cancel_event`), so a long simulation
+# is the user's choice (#241, #409).
+DEFAULT_TIMEOUT_SECONDS: float = 3600.0
 _CANCEL_POLL_INTERVAL_SECONDS: float = 0.05
 MAX_NETLIST_BYTES: int = 1_048_576
 MAX_RAWFILE_BYTES: int = 200 * 1024 * 1024

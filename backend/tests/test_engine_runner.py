@@ -551,7 +551,7 @@ def test_successful_run_executes_in_isolated_tempdir_with_create_no_window(
     assert [t.name for t in result.traces] == ["v(in)", "v(out)", "i(V1)", "i(R1)", "i(R2)"]
     assert recorded["cmd"] == [str(fake_exe), "-n", "-b", "circuit.cir", "-r", "output.raw"]
     assert recorded["stdin"] is subprocess.DEVNULL
-    assert DEFAULT_TIMEOUT_SECONDS == 10.0
+    assert DEFAULT_TIMEOUT_SECONDS == 3600.0
     assert recorded["timeout"] == pytest.approx(DEFAULT_TIMEOUT_SECONDS, abs=1.0)
     assert recorded["env"]["SPICE_ASCIIRAWFILE"] == "1"
     assert recorded["creationflags"] == 0x08000000
