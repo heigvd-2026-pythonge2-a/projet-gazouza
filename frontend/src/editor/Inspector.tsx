@@ -254,7 +254,7 @@ function TextProperties({ text }: { text: EditorText }) {
       <h3 style={UI.heading}>Texte</h3>
       <label
         htmlFor={id}
-        style={{ display: "block", fontSize: 12, color: "#4b5563", marginBottom: 3 }}
+        style={{ display: "block", fontSize: 12, color: UI.label, marginBottom: 3 }}
       >
         Contenu
       </label>
@@ -278,9 +278,9 @@ function TextProperties({ text }: { text: EditorText }) {
           width: "100%",
           boxSizing: "border-box",
           resize: "vertical",
-          border: "1px solid #d1d5db",
+          border: `1px solid ${UI.inputBorder}`,
           borderRadius: 4,
-          background: "#ffffff",
+          background: UI.surface,
         }}
       />
       <p style={{ fontSize: 12, color: UI.muted, lineHeight: 1.5 }}>

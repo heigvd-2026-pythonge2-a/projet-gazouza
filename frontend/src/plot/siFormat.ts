@@ -57,7 +57,9 @@ export function formatSignedSI(value: number, unit: string, maxFractionDigits = 
 
 /**
  * Format a compact tick label for chart axes (keeps tick labels short so they do not overlap).
+ * Returns an empty string for nullish or non-finite placeholders (e.g. unlabeled minor log ticks).
  */
-export function formatAxisTick(value: number, unit: string): string {
+export function formatAxisTick(value: number | null | undefined, unit: string): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "";
   return formatSI(value, unit, 2);
 }

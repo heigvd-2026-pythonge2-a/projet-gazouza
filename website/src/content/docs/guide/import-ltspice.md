@@ -40,7 +40,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   en température ni logarithmique).
 
 Les positions sont ramenées sur la grille de Psice, et les noms de nœuds sont rendus sûrs pour
-SPICE.
+SPICE. Les noms des composants sont gardés, y compris `U1`, `U2` pour les amplis-op ; un nom qui
+ne commence pas par la lettre de son type (`Load` pour une résistance) devient `RLoad`, avec un
+avertissement.
 
 ## Ce qui ne l'est pas
 
