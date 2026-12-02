@@ -30,7 +30,8 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   pas la taille de ceux de LTspice, alors un nœud dont un fil traverserait un symbole ou
   passerait sur un autre fil est redessiné, comme à la main : chaque fil sort de sa broche vers
   l'extérieur, contourne les symboles et ne croise les autres fils qu'à angle droit. Une masse
-  reliée à une seule broche se place juste en dessous, et une étiquette posée au milieu d'un fil
+  reliée à une seule broche se place juste en dessous (si ni sa broche ni son symbole n'y
+  touchent un fil ; sinon elle reste à sa place), et une étiquette posée au milieu d'un fil
   se décale au bout d'un petit fil. Ce qui est relié ne change jamais.
 - Les **commentaires** (textes `;` de LTspice), en textes libres sur le schéma, avec leur
   taille, leur alignement et leur sens (horizontal ou vertical). Leur position est approchée :
