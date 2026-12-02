@@ -5,13 +5,16 @@ import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
+import type { Probe } from "../store";
 import {
+  TRACE_COLORS,
   activeProbeNames,
   buildBodeCsv,
   buildBodePlotData,
   buildOpCsv,
   buildPlotCsv,
   buildPlotData,
+  colorForTrace,
   computeCursorReadout,
   computeTraceMeasurements,
   computeVisibleTraceNames,
@@ -21,6 +24,7 @@ import {
   linearToDb,
   nearestIndex,
   pruneTraceChoices,
+  withDifferentialProbes,
 } from "./plotData";
 
 const opResult = dividerOpResult as SimulationResult;
@@ -443,5 +447,114 @@ describe("CSV export builders (#113)", () => {
       ],
     })!;
     expect(quoted).toContain('"v(""a,b"")",3,V');
+  });
+});
+
+describe("withDifferentialProbes and colorForTrace (#167)", () => {
+  const diffVoltageProbe: Probe = {
+    trace: "v(in)",
+    kind: "voltage",
+    at: { wire: "w1" },
+    minus: { trace: "v(out)", at: { wire: "w6" } },
+  };
+
+  it("computes point-by-point v(in) - v(out) in .tran and integrates with buildPlotData", () => {
+    const augmented = withDifferentialProbes(rcResult, [diffVoltageProbe]);
+    const baseLen = rcResult.traces!.length;
+    expect(augmented.traces).toHaveLength(baseLen + 1);
+
+    const diffTrace = augmented.traces![baseLen]!;
+    expect(diffTrace.name).toBe("v(in) - v(out)");
+    expect(diffTrace.kind).toBe("voltage");
+    expect(diffTrace.unit).toBe("V");
+
+    const vIn = rcResult.traces!.find((t) => t.name === "v(in)")!;
+    const vOut = rcResult.traces!.find((t) => t.name === "v(out)")!;
+    expect(diffTrace.values).toHaveLength(vIn.values.length);
+    for (let i = 0; i < diffTrace.values.length; i++) {
+      expect(diffTrace.values[i]).toBeCloseTo(vIn.values[i]! - vOut.values[i]!, 10);
+    }
+
+    const plot = buildPlotData(augmented)!;
+    const diffSeries = plot.series.find((s) => s.name === "v(in) - v(out)")!;
+    expect(diffSeries).toBeDefined();
+    expect(diffSeries.color).toBe(TRACE_COLORS[baseLen % TRACE_COLORS.length]);
+
+    const active = activeProbeNames(plot.series, ["v(in) - v(out)"]);
+    expect([...computeVisibleTraceNames(plot.series, active)]).toEqual(["v(in) - v(out)"]);
+  });
+
+  it("supports differential probes in .dc sweeps and ignores .ac and .op", () => {
+    const dcProbe: Probe = {
+      trace: "v(n1)",
+      kind: "voltage",
+      at: { wire: "w1" },
+      minus: { trace: "v(n2)", at: { wire: "w2" } },
+    };
+    const dcAug = withDifferentialProbes(dcResult, [dcProbe]);
+    const v1 = dcResult.traces!.find((t) => t.name === "v(n1)")!;
+    const v2 = dcResult.traces!.find((t) => t.name === "v(n2)")!;
+    const dcDiff = dcAug.traces!.find((t) => t.name === "v(n1) - v(n2)")!;
+    expect(dcDiff).toBeDefined();
+    expect(dcDiff.values[dcDiff.values.length - 1]).toBeCloseTo(
+      v1.values[v1.values.length - 1]! - v2.values[v2.values.length - 1]!,
+      10,
+    );
+
+    expect(withDifferentialProbes(acResult, [diffVoltageProbe])).toBe(acResult);
+    expect(withDifferentialProbes(opResult, [diffVoltageProbe])).toBe(opResult);
+  });
+
+  it("skips missing or mismatched traces and safely handles unequal value lengths", () => {
+    const missingMinus: Probe = {
+      trace: "v(in)",
+      kind: "voltage",
+      at: { wire: "w1" },
+      minus: { trace: "v(missing)", at: { wire: "w9" } },
+    };
+    const wrongKind: Probe = {
+      trace: "v(in)",
+      kind: "voltage",
+      at: { wire: "w1" },
+      minus: { trace: "i(R1)", at: { component: "c2" } },
+    };
+    expect(withDifferentialProbes(rcResult, [missingMinus, wrongKind])).toBe(rcResult);
+
+    const uneven: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1, 2] },
+      traces: [
+        { name: "v(a)", kind: "voltage", unit: "V", values: [10, 20, 30] },
+        { name: "v(b)", kind: "voltage", unit: "V", values: [1, Number.NaN] },
+      ],
+    };
+    const probe: Probe = {
+      trace: "v(a)",
+      kind: "voltage",
+      at: { wire: "w1" },
+      minus: { trace: "v(b)", at: { wire: "w2" } },
+    };
+    const aug = withDifferentialProbes(uneven, [probe, probe]);
+    expect(aug.traces).toHaveLength(3);
+    expect(aug.traces![2]!.values[0]).toBe(9);
+    expect(Number.isNaN(aug.traces![2]!.values[1])).toBe(true);
+    expect(aug.traces![2]!.values).toHaveLength(2);
+  });
+
+  it("colorForTrace matches buildPlotData and buildBodePlotData colors for raw and diff probes", () => {
+    const probes: Probe[] = [diffVoltageProbe];
+    const plot = buildPlotData(withDifferentialProbes(rcResult, probes))!;
+
+    for (const s of plot.series) {
+      expect(colorForTrace(rcResult, probes, s.name)).toBe(s.color);
+    }
+
+    const bode = buildBodePlotData(acResult)!;
+    for (const s of bode.gain.series) {
+      expect(colorForTrace(acResult, [], s.name)).toBe(s.color);
+    }
+
+    expect(colorForTrace(null, probes, "v(in)")).toBe(TRACE_COLORS[0]);
+    expect(colorForTrace(rcResult, probes, "v(unknown)")).toBe(TRACE_COLORS[0]);
   });
 });

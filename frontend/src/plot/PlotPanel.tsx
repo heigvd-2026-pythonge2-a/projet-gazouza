@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { SimulationResult } from "../api/client";
-import { COLORS, UI, useEditorStore } from "../store";
+import { COLORS, UI, probeName, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
 import { TranChart } from "./TranChart";
 import { saveCsvFile } from "./csvExport";
@@ -13,6 +13,7 @@ import {
   type BodeGainUnit,
   computeVisibleTraceNames,
   pruneTraceChoices,
+  withDifferentialProbes,
   type BodePlotData,
   type PlotSeriesMeta,
   type TranPlotData,
@@ -411,8 +412,13 @@ export function PlotPanel() {
     return names;
   }, [simulation]);
 
-  const probedTraces = useMemo(() => probes.map((p) => p.trace), [probes]);
+  const probedTraces = useMemo(() => probes.map(probeName), [probes]);
   const probedSet = useMemo(() => new Set(probedTraces), [probedTraces]);
+
+  const augmentedResult = useMemo(
+    () => (result ? withDifferentialProbes(result, probes) : null),
+    [result, probes],
+  );
 
   const bodeData = useMemo(
     () => (result?.analysis === "ac" ? buildBodePlotData(result, bodeGainUnit) : null),
@@ -420,10 +426,10 @@ export function PlotPanel() {
   );
   const plotData = useMemo(
     () =>
-      result && (result.analysis === "tran" || result.analysis === "dc")
-        ? buildPlotData(result)
+      augmentedResult && (augmentedResult.analysis === "tran" || augmentedResult.analysis === "dc")
+        ? buildPlotData(augmentedResult)
         : null,
-    [result],
+    [augmentedResult],
   );
 
   if (!result) {

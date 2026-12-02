@@ -3,6 +3,7 @@
 import type uPlot from "uplot";
 
 import type { SimulationResult } from "../api/client";
+import { probeName, type Probe } from "../store";
 
 /** High-contrast color palette for traces on light and dark backgrounds. */
 export const TRACE_COLORS = [
@@ -84,6 +85,75 @@ export interface CursorReadout {
   dx: number;
   freqHz: number | null;
   traces: CursorTraceDelta[];
+}
+
+/**
+ * Append synthetic traces (`values(plus) - values(minus)`) for active differential probes in
+ * `.tran` and `.dc` analyses. Returns `result` untouched for other analyses or when no valid
+ * differential probe applies.
+ */
+export function withDifferentialProbes(
+  result: SimulationResult,
+  probes: readonly Probe[],
+): SimulationResult {
+  const baseTraces = result.traces ?? [];
+  if (
+    (result.analysis !== "tran" && result.analysis !== "dc") ||
+    baseTraces.length === 0 ||
+    probes.length === 0
+  ) {
+    return result;
+  }
+
+  const extra: NonNullable<SimulationResult["traces"]> = [];
+  const seen = new Set(baseTraces.map((t) => t.name));
+
+  for (const probe of probes) {
+    if (!probe.minus) continue;
+    const name = probeName(probe);
+    if (seen.has(name)) continue;
+
+    const plus = baseTraces.find((t) => t.name === probe.trace && t.kind === probe.kind);
+    const minus = baseTraces.find((t) => t.name === probe.minus!.trace && t.kind === probe.kind);
+    if (!plus || !minus) continue;
+
+    const len = Math.min(plus.values.length, minus.values.length);
+    const values = new Array<number>(len);
+    for (let i = 0; i < len; i++) {
+      const a = plus.values[i]!;
+      const b = minus.values[i]!;
+      values[i] = Number.isFinite(a) && Number.isFinite(b) ? a - b : Number.NaN;
+    }
+
+    seen.add(name);
+    extra.push({
+      name,
+      kind: probe.kind,
+      unit: plus.unit,
+      net: null,
+      component_id: null,
+      pin: null,
+      values,
+      imag: null,
+    });
+  }
+
+  return extra.length > 0 ? { ...result, traces: [...baseTraces, ...extra] } : result;
+}
+
+/**
+ * Return the deterministic `TRACE_COLORS` color assigned to `name` in plots and legends,
+ * matching both raw traces and synthetic differential probes for `result` and `probes`.
+ */
+export function colorForTrace(
+  result: SimulationResult | null,
+  probes: readonly Probe[],
+  name: string,
+): string {
+  if (!result) return TRACE_COLORS[0];
+  const traces = withDifferentialProbes(result, probes).traces ?? [];
+  const idx = traces.findIndex((t) => t.name === name);
+  return idx >= 0 ? (TRACE_COLORS[idx % TRACE_COLORS.length] ?? TRACE_COLORS[0]) : TRACE_COLORS[0];
 }
 
 function axisLabelFor(name: string, unit: string): string {
