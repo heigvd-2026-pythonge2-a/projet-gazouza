@@ -8,6 +8,7 @@
 
 import { ApiError, importAsc, type ImportResult } from "../api/client";
 import {
+  autoImportedLabels,
   DEFAULT_FILE_NAME,
   FileFormatError,
   parseDoc,
@@ -229,7 +230,7 @@ async function openImported(result: ImportResult) {
   }
   if (!(await askBeforeDroppingChanges("import"))) return;
   const store = useEditorStore.getState();
-  store.openDocument(doc, true);
+  store.openDocument(autoImportedLabels(doc), true);
   if (result.analysis) store.setAnalysis(analysisSettings(result.analysis));
   currentFile = null;
   if (warnings.length > 0) {

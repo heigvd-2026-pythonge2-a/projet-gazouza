@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import rcAnalysis from "../../../shared/fixtures/rc_tran/analysis.json";
 import rcSchematic from "../../../shared/fixtures/rc_tran/schematic.json";
+import { autoImportedLabels } from "../store/labelDirections";
 import { fixtureDoc, fixtureLibrary } from "../store/testFixtures";
 
 // fileActions remembers the current file in its module: each test loads it (and the store it
@@ -492,7 +493,8 @@ describe("importing an LTspice schematic (#225)", () => {
     await vi.waitFor(() => expect(f.state().doc.components.length).toBeGreaterThan(0));
     const body = JSON.parse(fetch.mock.calls[0]![1]!.body as string);
     expect(body).toEqual({ text: "Version 4\n", title: "filtre" });
-    expect(f.state().doc).toEqual(fixtureDoc("rc_tran"));
+    // The labels imported without a direction are on Automatique (#471).
+    expect(f.state().doc).toEqual(autoImportedLabels(fixtureDoc("rc_tran")));
     expect(f.isUnsaved(f.state())).toBe(true);
     expect(f.state().analysis).toMatchObject({ kind: "tran", stopTime: "5m" });
     expect(alert).not.toHaveBeenCalled();
