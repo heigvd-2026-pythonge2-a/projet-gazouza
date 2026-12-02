@@ -1,0 +1,680 @@
+{
+  "version": 2,
+  "title": "filtre-bessel-8-inverseurs",
+  "components": [
+    {
+      "id": "c1",
+      "type": "voltage_source",
+      "name": "V1",
+      "position": { "x": 0, "y": 12 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {
+        "waveform": "sin",
+        "dc": "5",
+        "v1": "0",
+        "v2": "5",
+        "delay": "0",
+        "rise": "1n",
+        "fall": "1n",
+        "width": "1m",
+        "period": "2m",
+        "offset": "0",
+        "amplitude": "1",
+        "frequency": "1k",
+        "sin_delay": "0",
+        "damping": "0",
+        "phase": "0"
+      }
+    },
+    {
+      "id": "c2",
+      "type": "resistor",
+      "name": "R11",
+      "position": { "x": 10, "y": 10 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "6.49k" }
+    },
+    {
+      "id": "c3",
+      "type": "resistor",
+      "name": "R12",
+      "position": { "x": 20, "y": 10 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "5.62k" }
+    },
+    {
+      "id": "c4",
+      "type": "resistor",
+      "name": "R13",
+      "position": { "x": 22, "y": 2 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "6.49k" }
+    },
+    {
+      "id": "c5",
+      "type": "capacitor",
+      "name": "C11",
+      "position": { "x": 15, "y": 15 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "capacitance": "22n" }
+    },
+    {
+      "id": "c6",
+      "type": "capacitor",
+      "name": "C12",
+      "position": { "x": 26, "y": 6 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "capacitance": "10n" }
+    },
+    {
+      "id": "c7",
+      "type": "opamp",
+      "name": "U1",
+      "position": { "x": 25, "y": 11 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "model": "OA_IDEAL" }
+    },
+    {
+      "id": "c8",
+      "type": "resistor",
+      "name": "R21",
+      "position": { "x": 34, "y": 10 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "3.92k" }
+    },
+    {
+      "id": "c9",
+      "type": "resistor",
+      "name": "R22",
+      "position": { "x": 44, "y": 10 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "5.76k" }
+    },
+    {
+      "id": "c10",
+      "type": "resistor",
+      "name": "R23",
+      "position": { "x": 46, "y": 2 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "3.92k" }
+    },
+    {
+      "id": "c11",
+      "type": "capacitor",
+      "name": "C21",
+      "position": { "x": 39, "y": 15 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "capacitance": "33n" }
+    },
+    {
+      "id": "c12",
+      "type": "capacitor",
+      "name": "C22",
+      "position": { "x": 50, "y": 6 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "capacitance": "10n" }
+    },
+    {
+      "id": "c13",
+      "type": "opamp",
+      "name": "U2",
+      "position": { "x": 49, "y": 11 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "model": "OA_IDEAL" }
+    },
+    {
+      "id": "c14",
+      "type": "resistor",
+      "name": "R31",
+      "position": { "x": 58, "y": 10 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "3.57k" }
+    },
+    {
+      "id": "c15",
+      "type": "resistor",
+      "name": "R32",
+      "position": { "x": 68, "y": 10 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "3.92k" }
+    },
+    {
+      "id": "c16",
+      "type": "resistor",
+      "name": "R33",
+      "position": { "x": 70, "y": 2 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "3.57k" }
+    },
+    {
+      "id": "c17",
+      "type": "capacitor",
+      "name": "C31",
+      "position": { "x": 63, "y": 15 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "capacitance": "47n" }
+    },
+    {
+      "id": "c18",
+      "type": "capacitor",
+      "name": "C32",
+      "position": { "x": 74, "y": 6 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "capacitance": "10n" }
+    },
+    {
+      "id": "c19",
+      "type": "opamp",
+      "name": "U3",
+      "position": { "x": 73, "y": 11 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "model": "OA_IDEAL" }
+    },
+    {
+      "id": "c20",
+      "type": "resistor",
+      "name": "R41",
+      "position": { "x": 82, "y": 10 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "1.65k" }
+    },
+    {
+      "id": "c21",
+      "type": "resistor",
+      "name": "R42",
+      "position": { "x": 92, "y": 10 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "2.15k" }
+    },
+    {
+      "id": "c22",
+      "type": "resistor",
+      "name": "R43",
+      "position": { "x": 94, "y": 2 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "resistance": "1.65k" }
+    },
+    {
+      "id": "c23",
+      "type": "capacitor",
+      "name": "C41",
+      "position": { "x": 87, "y": 15 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "capacitance": "150n" }
+    },
+    {
+      "id": "c24",
+      "type": "capacitor",
+      "name": "C42",
+      "position": { "x": 98, "y": 6 },
+      "rotation": 270,
+      "mirror": false,
+      "params": { "capacitance": "10n" }
+    },
+    {
+      "id": "c25",
+      "type": "opamp",
+      "name": "U4",
+      "position": { "x": 97, "y": 11 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "model": "OA_IDEAL" }
+    },
+    {
+      "id": "c26",
+      "type": "resistor",
+      "name": "RL",
+      "position": { "x": 105, "y": 16 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "resistance": "10k" }
+    },
+    {
+      "id": "c27",
+      "type": "ground",
+      "position": { "x": 0, "y": 15 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c28",
+      "type": "label",
+      "position": { "x": 4, "y": 10 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "net": "in" }
+    },
+    {
+      "id": "c29",
+      "type": "ground",
+      "position": { "x": 15, "y": 18 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c30",
+      "type": "ground",
+      "position": { "x": 24, "y": 14 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c31",
+      "type": "label",
+      "position": { "x": 31, "y": 10 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "net": "s1" }
+    },
+    {
+      "id": "c32",
+      "type": "ground",
+      "position": { "x": 39, "y": 18 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c33",
+      "type": "ground",
+      "position": { "x": 48, "y": 14 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c34",
+      "type": "label",
+      "position": { "x": 55, "y": 10 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "net": "s2" }
+    },
+    {
+      "id": "c35",
+      "type": "ground",
+      "position": { "x": 63, "y": 18 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c36",
+      "type": "ground",
+      "position": { "x": 72, "y": 14 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c37",
+      "type": "label",
+      "position": { "x": 79, "y": 10 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "net": "s3" }
+    },
+    {
+      "id": "c38",
+      "type": "ground",
+      "position": { "x": 87, "y": 18 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c39",
+      "type": "ground",
+      "position": { "x": 96, "y": 14 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c40",
+      "type": "label",
+      "position": { "x": 105, "y": 11 },
+      "rotation": 0,
+      "mirror": false,
+      "params": { "net": "out" }
+    },
+    {
+      "id": "c41",
+      "type": "ground",
+      "position": { "x": 105, "y": 18 },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    }
+  ],
+  "junctions": [
+    { "id": "j1", "position": { "x": 0, "y": 10 } },
+    { "id": "j2", "position": { "x": 13, "y": 10 } },
+    { "id": "j3", "position": { "x": 22, "y": 10 } },
+    { "id": "j4", "position": { "x": 25, "y": 2 } },
+    { "id": "j5", "position": { "x": 37, "y": 10 } },
+    { "id": "j6", "position": { "x": 46, "y": 10 } },
+    { "id": "j7", "position": { "x": 49, "y": 2 } },
+    { "id": "j8", "position": { "x": 61, "y": 10 } },
+    { "id": "j9", "position": { "x": 70, "y": 10 } },
+    { "id": "j10", "position": { "x": 73, "y": 2 } },
+    { "id": "j11", "position": { "x": 85, "y": 10 } },
+    { "id": "j12", "position": { "x": 94, "y": 10 } },
+    { "id": "j13", "position": { "x": 97, "y": 2 } }
+  ],
+  "wires": [
+    { "id": "w1", "from": { "comp": "c1", "pin": "+" }, "to": { "junction": "j1" }, "points": [] },
+    { "id": "w2", "from": { "comp": "c2", "pin": "1" }, "to": { "junction": "j1" }, "points": [] },
+    { "id": "w3", "from": { "comp": "c28", "pin": "1" }, "to": { "junction": "j1" }, "points": [] },
+    {
+      "id": "w4",
+      "from": { "comp": "c1", "pin": "-" },
+      "to": { "comp": "c27", "pin": "1" },
+      "points": []
+    },
+    { "id": "w5", "from": { "comp": "c2", "pin": "2" }, "to": { "junction": "j2" }, "points": [] },
+    { "id": "w6", "from": { "comp": "c3", "pin": "1" }, "to": { "junction": "j2" }, "points": [] },
+    { "id": "w7", "from": { "comp": "c4", "pin": "1" }, "to": { "junction": "j2" }, "points": [] },
+    { "id": "w8", "from": { "comp": "c5", "pin": "1" }, "to": { "junction": "j2" }, "points": [] },
+    { "id": "w9", "from": { "comp": "c3", "pin": "2" }, "to": { "junction": "j3" }, "points": [] },
+    { "id": "w10", "from": { "comp": "c6", "pin": "1" }, "to": { "junction": "j3" }, "points": [] },
+    { "id": "w11", "from": { "comp": "c7", "pin": "-" }, "to": { "junction": "j3" }, "points": [] },
+    { "id": "w12", "from": { "comp": "c4", "pin": "2" }, "to": { "junction": "j4" }, "points": [] },
+    { "id": "w13", "from": { "comp": "c6", "pin": "2" }, "to": { "junction": "j4" }, "points": [] },
+    {
+      "id": "w14",
+      "from": { "comp": "c7", "pin": "out" },
+      "to": { "junction": "j4" },
+      "points": []
+    },
+    { "id": "w15", "from": { "comp": "c8", "pin": "1" }, "to": { "junction": "j4" }, "points": [] },
+    {
+      "id": "w16",
+      "from": { "comp": "c31", "pin": "1" },
+      "to": { "junction": "j4" },
+      "points": []
+    },
+    {
+      "id": "w17",
+      "from": { "comp": "c5", "pin": "2" },
+      "to": { "comp": "c29", "pin": "1" },
+      "points": []
+    },
+    {
+      "id": "w18",
+      "from": { "comp": "c7", "pin": "+" },
+      "to": { "comp": "c30", "pin": "1" },
+      "points": []
+    },
+    { "id": "w19", "from": { "comp": "c8", "pin": "2" }, "to": { "junction": "j5" }, "points": [] },
+    { "id": "w20", "from": { "comp": "c9", "pin": "1" }, "to": { "junction": "j5" }, "points": [] },
+    {
+      "id": "w21",
+      "from": { "comp": "c10", "pin": "1" },
+      "to": { "junction": "j5" },
+      "points": []
+    },
+    {
+      "id": "w22",
+      "from": { "comp": "c11", "pin": "1" },
+      "to": { "junction": "j5" },
+      "points": []
+    },
+    { "id": "w23", "from": { "comp": "c9", "pin": "2" }, "to": { "junction": "j6" }, "points": [] },
+    {
+      "id": "w24",
+      "from": { "comp": "c12", "pin": "1" },
+      "to": { "junction": "j6" },
+      "points": []
+    },
+    {
+      "id": "w25",
+      "from": { "comp": "c13", "pin": "-" },
+      "to": { "junction": "j6" },
+      "points": []
+    },
+    {
+      "id": "w26",
+      "from": { "comp": "c10", "pin": "2" },
+      "to": { "junction": "j7" },
+      "points": []
+    },
+    {
+      "id": "w27",
+      "from": { "comp": "c12", "pin": "2" },
+      "to": { "junction": "j7" },
+      "points": []
+    },
+    {
+      "id": "w28",
+      "from": { "comp": "c13", "pin": "out" },
+      "to": { "junction": "j7" },
+      "points": []
+    },
+    {
+      "id": "w29",
+      "from": { "comp": "c14", "pin": "1" },
+      "to": { "junction": "j7" },
+      "points": []
+    },
+    {
+      "id": "w30",
+      "from": { "comp": "c34", "pin": "1" },
+      "to": { "junction": "j7" },
+      "points": []
+    },
+    {
+      "id": "w31",
+      "from": { "comp": "c11", "pin": "2" },
+      "to": { "comp": "c32", "pin": "1" },
+      "points": []
+    },
+    {
+      "id": "w32",
+      "from": { "comp": "c13", "pin": "+" },
+      "to": { "comp": "c33", "pin": "1" },
+      "points": []
+    },
+    {
+      "id": "w33",
+      "from": { "comp": "c14", "pin": "2" },
+      "to": { "junction": "j8" },
+      "points": []
+    },
+    {
+      "id": "w34",
+      "from": { "comp": "c15", "pin": "1" },
+      "to": { "junction": "j8" },
+      "points": []
+    },
+    {
+      "id": "w35",
+      "from": { "comp": "c16", "pin": "1" },
+      "to": { "junction": "j8" },
+      "points": []
+    },
+    {
+      "id": "w36",
+      "from": { "comp": "c17", "pin": "1" },
+      "to": { "junction": "j8" },
+      "points": []
+    },
+    {
+      "id": "w37",
+      "from": { "comp": "c15", "pin": "2" },
+      "to": { "junction": "j9" },
+      "points": []
+    },
+    {
+      "id": "w38",
+      "from": { "comp": "c18", "pin": "1" },
+      "to": { "junction": "j9" },
+      "points": []
+    },
+    {
+      "id": "w39",
+      "from": { "comp": "c19", "pin": "-" },
+      "to": { "junction": "j9" },
+      "points": []
+    },
+    {
+      "id": "w40",
+      "from": { "comp": "c16", "pin": "2" },
+      "to": { "junction": "j10" },
+      "points": []
+    },
+    {
+      "id": "w41",
+      "from": { "comp": "c18", "pin": "2" },
+      "to": { "junction": "j10" },
+      "points": []
+    },
+    {
+      "id": "w42",
+      "from": { "comp": "c19", "pin": "out" },
+      "to": { "junction": "j10" },
+      "points": []
+    },
+    {
+      "id": "w43",
+      "from": { "comp": "c20", "pin": "1" },
+      "to": { "junction": "j10" },
+      "points": []
+    },
+    {
+      "id": "w44",
+      "from": { "comp": "c37", "pin": "1" },
+      "to": { "junction": "j10" },
+      "points": []
+    },
+    {
+      "id": "w45",
+      "from": { "comp": "c17", "pin": "2" },
+      "to": { "comp": "c35", "pin": "1" },
+      "points": []
+    },
+    {
+      "id": "w46",
+      "from": { "comp": "c19", "pin": "+" },
+      "to": { "comp": "c36", "pin": "1" },
+      "points": []
+    },
+    {
+      "id": "w47",
+      "from": { "comp": "c20", "pin": "2" },
+      "to": { "junction": "j11" },
+      "points": []
+    },
+    {
+      "id": "w48",
+      "from": { "comp": "c21", "pin": "1" },
+      "to": { "junction": "j11" },
+      "points": []
+    },
+    {
+      "id": "w49",
+      "from": { "comp": "c22", "pin": "1" },
+      "to": { "junction": "j11" },
+      "points": []
+    },
+    {
+      "id": "w50",
+      "from": { "comp": "c23", "pin": "1" },
+      "to": { "junction": "j11" },
+      "points": []
+    },
+    {
+      "id": "w51",
+      "from": { "comp": "c21", "pin": "2" },
+      "to": { "junction": "j12" },
+      "points": []
+    },
+    {
+      "id": "w52",
+      "from": { "comp": "c24", "pin": "1" },
+      "to": { "junction": "j12" },
+      "points": []
+    },
+    {
+      "id": "w53",
+      "from": { "comp": "c25", "pin": "-" },
+      "to": { "junction": "j12" },
+      "points": []
+    },
+    {
+      "id": "w54",
+      "from": { "comp": "c22", "pin": "2" },
+      "to": { "junction": "j13" },
+      "points": []
+    },
+    {
+      "id": "w55",
+      "from": { "comp": "c24", "pin": "2" },
+      "to": { "junction": "j13" },
+      "points": []
+    },
+    {
+      "id": "w56",
+      "from": { "comp": "c25", "pin": "out" },
+      "to": { "junction": "j13" },
+      "points": []
+    },
+    {
+      "id": "w57",
+      "from": { "comp": "c26", "pin": "1" },
+      "to": { "junction": "j13" },
+      "points": []
+    },
+    {
+      "id": "w58",
+      "from": { "comp": "c40", "pin": "1" },
+      "to": { "junction": "j13" },
+      "points": []
+    },
+    {
+      "id": "w59",
+      "from": { "comp": "c23", "pin": "2" },
+      "to": { "comp": "c38", "pin": "1" },
+      "points": []
+    },
+    {
+      "id": "w60",
+      "from": { "comp": "c25", "pin": "+" },
+      "to": { "comp": "c39", "pin": "1" },
+      "points": []
+    },
+    {
+      "id": "w61",
+      "from": { "comp": "c26", "pin": "2" },
+      "to": { "comp": "c41", "pin": "1" },
+      "points": []
+    }
+  ],
+  "texts": []
+}

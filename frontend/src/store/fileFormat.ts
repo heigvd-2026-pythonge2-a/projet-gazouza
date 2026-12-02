@@ -23,8 +23,11 @@ import { getDef } from "./library";
 const FORMAT = "psice-schematic";
 const VERSION = 1;
 
-/** Name proposed when saving. */
-export const DEFAULT_FILE_NAME = "schema.psice.json";
+/**
+ * Name proposed when saving. The files are named `.psice` (#414), so that a double click in the
+ * Explorer opens them in Psice; older files are named `.psice.json` and still open.
+ */
+export const DEFAULT_FILE_NAME = "schema.psice";
 
 /** The schematic file content for `doc` (readable JSON). */
 export function serializeDoc(doc: EditorDoc): string {
