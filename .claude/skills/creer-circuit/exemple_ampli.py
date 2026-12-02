@@ -1,6 +1,6 @@
 """Example: common-emitter NPN amplifier (11 components).
 
-uv run --project backend python .claude/skills/creer-circuit/exemple_ampli.py <output.psice.json>
+uv run --project backend python .claude/skills/creer-circuit/exemple_ampli.py <output.psice>
 """
 
 import sys

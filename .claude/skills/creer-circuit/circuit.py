@@ -13,7 +13,7 @@ where `my_circuit.py` does:
     v1 = c.add("voltage_source", 0, 4, name="V1", waveform="dc", dc="5")
     ...
     c.wire(v1["+"], r1["1"])
-    c.save("C:/Users/<me>/Documents/filtre.psice.json")
+    c.save("C:/Users/<me>/Documents/filtre.psice")
 
 For a big circuit, `c.place(type, {pin: net})` puts parts on a grid and ties each pin to a
 label (or a ground for net "0"): no coordinates, no wires to draw.

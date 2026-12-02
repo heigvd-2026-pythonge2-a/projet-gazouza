@@ -1,6 +1,6 @@
 // Getting an unsaved schematic back after a crash (#274).
 //
-// While the schematic has unsaved changes, a copy of it (the content of a .psice.json file, and
+// While the schematic has unsaved changes, a copy of it (the content of a .psice file, and
 // the name of its file if any) is kept in the localStorage of the window, a moment after each
 // change. It goes once the schematic is saved, replaced by another one or the window closes
 // normally: a copy found at startup means the app did not close properly, and the user is asked
@@ -29,7 +29,7 @@ interface StoredCopy {
   fileName: string | null;
   /** When the copy was written (ISO 8601). */
   savedAt: string;
-  /** The schematic, as in a .psice.json file. */
+  /** The schematic, as in a .psice file. */
   content: string;
 }
 
