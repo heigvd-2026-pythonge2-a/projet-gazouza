@@ -217,7 +217,7 @@ export function CursorReadoutTable({
   );
 }
 
-function MeasurementsTable({
+export function MeasurementsTable({
   measurements,
   showRiseTime,
   scope,
@@ -498,12 +498,14 @@ export function TranChart({
     onXRangeChange,
     onCursorChange: controlledCursors?.onCursorChange,
   });
+  const xRangeRef = useRef(xRange);
   useEffect(() => {
     stateRef.current = { plotData, visibleNames, showCursors, mode, c1Index, c2Index };
     callbacksRef.current = {
       onXRangeChange,
       onCursorChange: controlledCursors?.onCursorChange,
     };
+    xRangeRef.current = xRange;
   });
 
   useEffect(() => {
@@ -624,10 +626,11 @@ export function TranChart({
       uplotRef.current = instance;
       lastSizeRef.current = { width, height: initialHeight };
 
-      if (xRange) {
+      const initialRange = xRangeRef.current;
+      if (initialRange) {
         syncingScaleRef.current = true;
         try {
-          instance.setScale("x", xRange);
+          instance.setScale("x", initialRange);
         } finally {
           syncingScaleRef.current = false;
         }

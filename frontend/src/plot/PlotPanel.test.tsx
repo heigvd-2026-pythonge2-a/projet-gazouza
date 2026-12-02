@@ -735,6 +735,126 @@ describe("PlotPanel", () => {
     }
   });
 
+  it("supports adding charts, moving traces, syncing zoom/cursors, and closing secondary charts (#420)", async () => {
+    const activeCharts = () => mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(activeCharts()).toHaveLength(1));
+    // Currents are hidden by default: show i(R1) so it appears in the cursor readout.
+    await user.click(
+      within(screen.getByRole("group", { name: "Traces affichées" })).getByLabelText("i(R1)"),
+    );
+    const initialChartSeries = activeCharts()[0]!.opts.series as Array<{
+      label?: string;
+      stroke?: string;
+    }>;
+    const ir1Color = initialChartSeries.find((s) => s.label === "i(R1)")?.stroke;
+
+    await user.click(screen.getByRole("button", { name: "Ajouter un graphique" }));
+    const chart1Region = screen.getByRole("region", { name: "Graphique 1" });
+    const chart2Region = screen.getByRole("region", { name: "Graphique 2" });
+    expect(within(chart2Region).getByText(/Aucune courbe sur ce graphique/i)).toBeInTheDocument();
+    expect(activeCharts()).toHaveLength(1);
+
+    // Move i(R1) to Graphique 2 -> a second uPlot instance mounts and preserves i(R1) color.
+    await user.click(within(chart2Region).getByRole("button", { name: "i(R1)" }));
+    await waitFor(() => expect(activeCharts()).toHaveLength(2));
+
+    const activeChart2Btn = within(chart2Region).getByRole("button", { name: "i(R1)" });
+    expect(activeChart2Btn).toHaveAttribute("aria-pressed", "true");
+    expect(activeChart2Btn).toBeDisabled();
+    const inactiveChart1Btn = within(chart1Region).getByRole("button", { name: "i(R1)" });
+    expect(inactiveChart1Btn).toHaveAttribute("aria-pressed", "false");
+    expect(inactiveChart1Btn).not.toBeDisabled();
+
+    const [chart1, chart2] = activeCharts() as [
+      (typeof mockInstances)[number],
+      (typeof mockInstances)[number],
+    ];
+    expect(chart1.opts.series).toHaveLength(5);
+    expect(chart2.opts.series).toHaveLength(2);
+    expect((chart2.opts.series as Array<{ stroke?: string }>)[1]?.stroke).toBe(ir1Color);
+
+    // Zooming on Chart 2 synchronizes X scale to Chart 1, and Reset Zoom restores both.
+    chart1.setScale.mockClear();
+    fireEvent.wheel(chart2.over, { deltaY: -100, clientX: 200 });
+    expect(chart1.setScale).toHaveBeenCalledWith(
+      "x",
+      expect.objectContaining({
+        min: expect.any(Number),
+        max: expect.any(Number),
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Réinitialiser le zoom" }));
+    expect(chart1.setScale).toHaveBeenLastCalledWith("x", {
+      min: 0,
+      max: expect.closeTo(0.005, 6),
+    });
+    expect(chart2.setScale).toHaveBeenLastCalledWith("x", {
+      min: 0,
+      max: expect.closeTo(0.005, 6),
+    });
+
+    // Placing C1 on Chart 2 updates the readout table and redraws Chart 1 as well.
+    chart1.redraw.mockClear();
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(chart2.over, { button: 0, clientX: 80 });
+    fireEvent.mouseUp(window);
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText(/997[.,]617 µs/)).toBeInTheDocument();
+    expect(chart1.redraw).toHaveBeenCalled();
+
+    // Closing Graphique 2 returns i(R1) back to Chart 1.
+    await user.click(within(chart2Region).getByRole("button", { name: "Fermer ce graphique" }));
+    expect(screen.queryByRole("region", { name: "Graphique 2" })).not.toBeInTheDocument();
+    await waitFor(() => {
+      const active = activeCharts();
+      expect(active).toHaveLength(1);
+      expect(active[0]!.opts.series).toHaveLength(6);
+    });
+    expect(within(table).getByText("i(R1)")).toBeInTheDocument();
+  });
+
+  it("splits voltages and currents in one click and works with .dc and probes (#420)", async () => {
+    const activeCharts = () => mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+    await waitFor(() => expect(activeCharts()).toHaveLength(1));
+
+    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+    const chart1Region = screen.getByRole("region", { name: "Graphique 1" });
+    const chart2Region = screen.getByRole("region", { name: "Graphique 2" });
+    expect(within(chart1Region).getByRole("button", { name: "v(out)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(chart2Region).getByRole("button", { name: "i(R1)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await waitFor(() => expect(activeCharts()).toHaveLength(2));
+
+    // Switch to .dc and verify multi-chart splitting + probes work seamlessly.
+    act(() => {
+      editorState().setSimulation(dcResult, { n2: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ wire: "w2" });
+    });
+
+    await waitFor(() => expect(activeCharts()).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: "Ajouter un graphique" }));
+    const dcChart2 = screen.getByRole("region", { name: "Graphique 2" });
+    await user.click(within(dcChart2).getByRole("button", { name: "v(n2)" }));
+    await waitFor(() => expect(activeCharts()).toHaveLength(2));
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText("v(n2)")).toBeInTheDocument();
+  });
+
   it("resizes chart height via drag handle without recreating uPlot and clamps bounds (#419)", async () => {
     const user = userEvent.setup();
     act(() => editorState().setSimulation(rcResult));
