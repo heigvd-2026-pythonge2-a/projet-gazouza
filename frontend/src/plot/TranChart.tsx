@@ -26,6 +26,8 @@ import {
   type TraceMeasurement,
   type TranPlotData,
 } from "./plotData";
+import { PlotExportButton } from "./PlotExportButton";
+import type { ExportChartSpec } from "./imageExport";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_TABLE_CELL } from "./plotStyles";
 import { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
 
@@ -56,6 +58,7 @@ export function PlotToolbar({
   exportCsvDisabled = false,
   resetTitle = "Revenir à la vue complète",
   extraControls,
+  exportControls,
 }: {
   mode: InteractionMode;
   showCursors: boolean;
@@ -66,6 +69,7 @@ export function PlotToolbar({
   exportCsvDisabled?: boolean;
   resetTitle?: string;
   extraControls?: ReactNode;
+  exportControls?: ReactNode;
 }) {
   return (
     <div
@@ -144,6 +148,7 @@ export function PlotToolbar({
       >
         {showCursors ? "Masquer les curseurs" : "Afficher les curseurs"}
       </button>
+      {exportControls}
     </div>
   );
 }
@@ -825,6 +830,29 @@ export function TranChart({
     uplotRef.current?.setScale("x", { min: plotData.xMin, max: plotData.xMax });
   };
 
+  const getExportCharts = (): readonly ExportChartSpec[] => {
+    const st = stateRef.current;
+    const scaleX = uplotRef.current?.scales.x;
+    const currentRange =
+      scaleX &&
+      typeof scaleX.min === "number" &&
+      typeof scaleX.max === "number" &&
+      scaleX.max > scaleX.min
+        ? { min: scaleX.min, max: scaleX.max }
+        : { min: st.plotData.xMin, max: st.plotData.xMax };
+    return [
+      {
+        id: "main",
+        plotData: st.plotData,
+        visibleNames: st.visibleNames,
+        xRange: currentRange,
+        showCursors: st.showCursors,
+        c1Index: st.c1Index,
+        c2Index: st.c2Index,
+      },
+    ];
+  };
+
   const startResizeDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -882,6 +910,7 @@ export function TranChart({
               return !prev;
             })
           }
+          exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="courbes" />}
         />
       )}
 

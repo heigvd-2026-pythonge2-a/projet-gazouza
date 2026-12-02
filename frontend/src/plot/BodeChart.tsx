@@ -11,6 +11,8 @@ import {
   type BodePlotData,
   type CursorTraceDelta,
 } from "./plotData";
+import { PlotExportButton } from "./PlotExportButton";
+import type { ExportChartSpec } from "./imageExport";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_TABLE_CELL } from "./plotStyles";
 import { formatSI, formatSignedSI } from "./siFormat";
 
@@ -73,6 +75,32 @@ export function BodeChart({
     setXRange({ min: bode.gain.xMin, max: bode.gain.xMax });
   };
 
+  const getExportCharts = useCallback(
+    (): readonly ExportChartSpec[] => [
+      {
+        id: "gain",
+        title: bode.gain.leftAxis?.label ?? "Gain",
+        plotData: bode.gain,
+        visibleNames,
+        xRange,
+        showCursors,
+        c1Index,
+        c2Index,
+      },
+      {
+        id: "phase",
+        title: bode.phase.leftAxis?.label ?? "Phase (°)",
+        plotData: bode.phase,
+        visibleNames,
+        xRange,
+        showCursors,
+        c1Index,
+        c2Index,
+      },
+    ],
+    [bode.gain, bode.phase, visibleNames, xRange, showCursors, c1Index, c2Index],
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <PlotToolbar
@@ -113,6 +141,7 @@ export function BodeChart({
             </div>
           ) : undefined
         }
+        exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="bode" />}
       />
 
       <TranChart
