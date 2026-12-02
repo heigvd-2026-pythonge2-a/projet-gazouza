@@ -575,6 +575,104 @@ describe("PlotPanel", () => {
     expect(within(vOutRowSub).getByText(/4[.,]266 V/)).toBeInTheDocument();
   });
 
+  it("places cursors at exact typed time or level crossing with Enter/Shift+Enter and edge filter (#243)", async () => {
+    const user = userEvent.setup();
+    const oscSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.002, 0.004, 0.006, 0.008, 0.01] },
+      traces: [
+        {
+          name: "v(ref)",
+          kind: "voltage",
+          unit: "V",
+          net: "ref",
+          component_id: null,
+          values: [5, 5, 5, 5, 5, 5],
+          imag: null,
+        },
+        {
+          name: "v(sig)",
+          kind: "voltage",
+          unit: "V",
+          net: "sig",
+          component_id: null,
+          values: [0, 5, 0, 5, 0, 5],
+          imag: null,
+        },
+      ],
+    };
+
+    act(() => editorState().setSimulation(oscSim));
+    render(<PlotPanel />);
+
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    const traceSelect = screen.getByLabelText("Trace de recherche");
+    const edgeSelect = screen.getByLabelText("Sens du passage");
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+
+    // Place C1 at an exact X time (0.5 ms, between samples 0 and 2 ms -> interpolated 1.25 V).
+    await user.type(c1Input, "0,5ms{Enter}");
+    expect(within(table).getByText("500 µs")).toBeInTheDocument();
+    expect(within(table).getByText(/^1[.,]25 V$/)).toBeInTheDocument();
+
+    // Select v(sig) and step through 2.5V crossings: 1 ms (rising), 3 ms (falling), 5 ms (rising).
+    await user.selectOptions(traceSelect, "v(sig)");
+    await user.clear(c1Input);
+    await user.type(c1Input, "2.5V{Enter}");
+    expect(within(table).getByText("1 ms")).toBeInTheDocument();
+
+    await user.keyboard("{Enter}");
+    expect(within(table).getByText("3 ms")).toBeInTheDocument();
+
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(within(table).getByText("1 ms")).toBeInTheDocument();
+
+    // Filter rising edges only: next rising crossing after 1 ms is 5 ms.
+    await user.selectOptions(edgeSelect, "rising");
+    await user.type(c1Input, "{Enter}");
+    expect(within(table).getByText("5 ms")).toBeInTheDocument();
+
+    // Out-of-range X shows French alert and keeps C1 at 5 ms.
+    await user.clear(c1Input);
+    await user.type(c1Input, "12ms{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "12 ms est après la fin de la simulation (10 ms)",
+    );
+    expect(within(table).getByText("5 ms")).toBeInTheDocument();
+
+    // Unreached level shows French alert and keeps C1 at 5 ms.
+    await user.clear(c1Input);
+    await user.type(c1Input, "8V{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("8 V n'est jamais atteint sur v(sig)");
+    expect(within(table).getByText("5 ms")).toBeInTheDocument();
+
+    // Invalid syntax shows French alert and keeps C1 at 5 ms.
+    await user.clear(c1Input);
+    await user.type(c1Input, "abc{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Valeur invalide");
+    expect(within(table).getByText("5 ms")).toBeInTheDocument();
+  });
+
+  it("places Bode cursors by typed frequency or dB level (#243)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    const traceSelect = screen.getByLabelText("Trace de recherche");
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+
+    await user.type(c1Input, "1kHz{Enter}");
+    expect(within(table).getByText("1 kHz")).toBeInTheDocument();
+
+    // Jump C2 to -3 dB on v(out) (starting from default C2 ~ 10 kHz, Shift+Enter finds ~1 kHz cutoff).
+    await user.selectOptions(traceSelect, "v(out)");
+    const c2Input = screen.getByLabelText("Position ou valeur pour C2");
+    await user.type(c2Input, "-3dB{Shift>}{Enter}{/Shift}");
+    expect(within(table).getByText(/-3 dB/)).toBeInTheDocument();
+  });
+
   it("opens image export popover for .tran/.dc, persists PNG/SVG & background choices, and exports (#422)", async () => {
     const user = userEvent.setup();
     installFakeCanvas();
@@ -742,6 +840,38 @@ describe("PlotPanel", () => {
     expect(createdSvgs[0]!.match(/data-chart-id="/g)).toHaveLength(1);
     expect(createdSvgs[0]).toContain("v(out)");
     expect(createdSvgs[0]).not.toContain("i(R1)");
+  });
+
+  it("places shared cursors at a typed time or level when traces are split across charts (#243, #420)", async () => {
+    const activeCharts = () => mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+    await waitFor(() => expect(activeCharts()).toHaveLength(2));
+
+    // One set of inputs in the shared toolbar drives the cursors of every chart.
+    expect(screen.getAllByLabelText("Position ou valeur pour C1")).toHaveLength(1);
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    const [chart1, chart2] = activeCharts() as [
+      (typeof mockInstances)[number],
+      (typeof mockInstances)[number],
+    ];
+    chart1.redraw.mockClear();
+    chart2.redraw.mockClear();
+
+    await user.type(screen.getByLabelText("Position ou valeur pour C1"), "0,5ms{Enter}");
+    expect(within(table).getByText("500 µs")).toBeInTheDocument();
+    expect(chart1.redraw).toHaveBeenCalled();
+    expect(chart2.redraw).toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText("Position ou valeur pour C2"), "1ms{Enter}");
+    expect(within(table).getByText("1 ms")).toBeInTheDocument();
+
+    // Errors show in the shared toolbar too.
+    await user.clear(screen.getByLabelText("Position ou valeur pour C1"));
+    await user.type(screen.getByLabelText("Position ou valeur pour C1"), "abc{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Valeur invalide");
   });
 
   it("shows inline error feedback instead of window.alert when image export fails (#422)", async () => {

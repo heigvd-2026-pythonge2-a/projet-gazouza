@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -20,15 +21,21 @@ import {
   computeCursorReadout,
   computeTraceMeasurements,
   computeZoomBounds,
+  interpolateAt,
   nearestIndex,
+  type CrossingDirection,
+  type CrossingEdge,
   type CursorReadout,
+  type CursorTargetSeries,
   type MeasurementRange,
+  type PlotUnit,
   type TraceMeasurement,
   type TranPlotData,
 } from "./plotData";
 import { PlotExportButton } from "./PlotExportButton";
 import type { ExportChartSpec } from "./imageExport";
-import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_TABLE_CELL } from "./plotStyles";
+import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT, PLOT_TABLE_CELL } from "./plotStyles";
+import { useCursorNavigation, type CursorJumpControls } from "./useCursorNavigation";
 import { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
 
 export type InteractionMode = "zoom" | "c1" | "c2";
@@ -36,6 +43,45 @@ export type InteractionMode = "zoom" | "c1" | "c2";
 export interface XRange {
   min: number;
   max: number;
+}
+
+function CursorInputBox({
+  which,
+  color,
+  value,
+  placeholder,
+  onChange,
+  onSubmit,
+}: {
+  which: "c1" | "c2";
+  color: string;
+  value: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  onSubmit: (direction: CrossingDirection) => void;
+}) {
+  const label = which === "c1" ? "C1" : "C2";
+  return (
+    <input
+      type="text"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          onSubmit(e.shiftKey ? "prev" : "next");
+        }
+      }}
+      placeholder={placeholder}
+      aria-label={`Position ou valeur pour ${label}`}
+      title={`Placer ${label} à une position ou un niveau (Entrée : suivant, Maj+Entrée : précédent)`}
+      style={{
+        ...PLOT_INPUT,
+        width: 92,
+        borderColor: color,
+      }}
+    />
+  );
 }
 
 export const MIN_CHART_HEIGHT = 140;
@@ -58,6 +104,7 @@ export function PlotToolbar({
   exportCsvDisabled = false,
   resetTitle = "Revenir à la vue complète",
   extraControls,
+  cursorJump,
   exportControls,
 }: {
   mode: InteractionMode;
@@ -69,86 +116,156 @@ export function PlotToolbar({
   exportCsvDisabled?: boolean;
   resetTitle?: string;
   extraControls?: ReactNode;
+  cursorJump?: CursorJumpControls;
   exportControls?: ReactNode;
 }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        flexWrap: "wrap",
-        alignItems: "center",
-        gap: 6,
-        fontSize: 12,
-      }}
-    >
-      <button
-        type="button"
-        style={mode === "zoom" ? PLOT_ACTIVE_BTN : PLOT_BTN}
-        onClick={() => onModeChange("zoom")}
-        title="Glisser sur le graphe pour zoomer (ou glisser directement une ligne de curseur)"
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 6,
+          fontSize: 12,
+        }}
       >
-        Zoom (glisser)
-      </button>
-      {showCursors && (
-        <>
-          <button
-            type="button"
-            style={
-              mode === "c1"
-                ? { ...PLOT_ACTIVE_BTN, borderColor: CURSOR_COLORS.c1, color: CURSOR_COLORS.c1 }
-                : PLOT_BTN
-            }
-            onClick={() => onModeChange(mode === "c1" ? "zoom" : "c1")}
-            title="Cliquer sur le graphe pour placer le curseur 1"
-          >
-            Placer C1
-          </button>
-          <button
-            type="button"
-            style={
-              mode === "c2"
-                ? { ...PLOT_ACTIVE_BTN, borderColor: CURSOR_COLORS.c2, color: CURSOR_COLORS.c2 }
-                : PLOT_BTN
-            }
-            onClick={() => onModeChange(mode === "c2" ? "zoom" : "c2")}
-            title="Cliquer sur le graphe pour placer le curseur 2"
-          >
-            Placer C2
-          </button>
-        </>
-      )}
-      <button type="button" style={PLOT_BTN} onClick={onResetZoom} title={resetTitle}>
-        Réinitialiser le zoom
-      </button>
-      {onExportCsv && (
         <button
           type="button"
-          style={{
-            ...PLOT_BTN,
-            opacity: exportCsvDisabled ? 0.5 : 1,
-            cursor: exportCsvDisabled ? "not-allowed" : "pointer",
-          }}
-          disabled={exportCsvDisabled}
-          onClick={onExportCsv}
-          title={
-            exportCsvDisabled
-              ? "Affiche au moins une courbe pour exporter en CSV"
-              : "Exporter les courbes affichées au format CSV"
-          }
+          style={mode === "zoom" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+          onClick={() => onModeChange("zoom")}
+          title="Glisser sur le graphe pour zoomer (ou glisser directement une ligne de curseur)"
         >
-          Exporter CSV
+          Zoom (glisser)
         </button>
+        {showCursors && (
+          <>
+            <button
+              type="button"
+              style={
+                mode === "c1"
+                  ? { ...PLOT_ACTIVE_BTN, borderColor: CURSOR_COLORS.c1, color: CURSOR_COLORS.c1 }
+                  : PLOT_BTN
+              }
+              onClick={() => onModeChange(mode === "c1" ? "zoom" : "c1")}
+              title="Cliquer sur le graphe pour placer le curseur 1"
+            >
+              Placer C1
+            </button>
+            {cursorJump && (
+              <CursorInputBox
+                which="c1"
+                color={CURSOR_COLORS.c1}
+                value={cursorJump.c1Input}
+                placeholder={cursorJump.placeholder}
+                onChange={(v) => cursorJump.onInputChange("c1", v)}
+                onSubmit={(dir) => cursorJump.onSubmit("c1", dir)}
+              />
+            )}
+            <button
+              type="button"
+              style={
+                mode === "c2"
+                  ? { ...PLOT_ACTIVE_BTN, borderColor: CURSOR_COLORS.c2, color: CURSOR_COLORS.c2 }
+                  : PLOT_BTN
+              }
+              onClick={() => onModeChange(mode === "c2" ? "zoom" : "c2")}
+              title="Cliquer sur le graphe pour placer le curseur 2"
+            >
+              Placer C2
+            </button>
+            {cursorJump && (
+              <CursorInputBox
+                which="c2"
+                color={CURSOR_COLORS.c2}
+                value={cursorJump.c2Input}
+                placeholder={cursorJump.placeholder}
+                onChange={(v) => cursorJump.onInputChange("c2", v)}
+                onSubmit={(dir) => cursorJump.onSubmit("c2", dir)}
+              />
+            )}
+            {cursorJump && cursorJump.traceOptions.length > 1 && (
+              <label
+                style={{ display: "inline-flex", alignItems: "center", gap: 4, color: UI.muted }}
+              >
+                <span>sur :</span>
+                <select
+                  aria-label="Trace de recherche"
+                  value={cursorJump.selectedTrace}
+                  onChange={(e) => cursorJump.onSelectTrace(e.target.value)}
+                  style={PLOT_INPUT}
+                >
+                  {cursorJump.traceOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {cursorJump && (
+              <select
+                aria-label="Sens du passage"
+                value={cursorJump.edge}
+                onChange={(e) => cursorJump.onEdgeChange(e.target.value as CrossingEdge)}
+                title="Sens de franchissement du niveau cherché"
+                style={PLOT_INPUT}
+              >
+                <option value="both">Tout</option>
+                <option value="rising">Montant</option>
+                <option value="falling">Descendant</option>
+              </select>
+            )}
+          </>
+        )}
+        <button type="button" style={PLOT_BTN} onClick={onResetZoom} title={resetTitle}>
+          Réinitialiser le zoom
+        </button>
+        {onExportCsv && (
+          <button
+            type="button"
+            style={{
+              ...PLOT_BTN,
+              opacity: exportCsvDisabled ? 0.5 : 1,
+              cursor: exportCsvDisabled ? "not-allowed" : "pointer",
+            }}
+            disabled={exportCsvDisabled}
+            onClick={onExportCsv}
+            title={
+              exportCsvDisabled
+                ? "Affiche au moins une courbe pour exporter en CSV"
+                : "Exporter les courbes affichées au format CSV"
+            }
+          >
+            Exporter CSV
+          </button>
+        )}
+        {extraControls}
+        <button
+          type="button"
+          style={{ ...PLOT_BTN, marginLeft: "auto" }}
+          aria-pressed={showCursors}
+          onClick={onToggleCursors}
+        >
+          {showCursors ? "Masquer les curseurs" : "Afficher les curseurs"}
+        </button>
+        {exportControls}
+      </div>
+      {showCursors && cursorJump?.error && (
+        <div
+          role="alert"
+          style={{
+            padding: "4px 8px",
+            borderRadius: 4,
+            border: `1px solid ${UI.error}`,
+            background: UI.errorBackground,
+            color: UI.error,
+            fontSize: 12,
+          }}
+        >
+          {cursorJump.error}
+        </div>
       )}
-      {extraControls}
-      <button
-        type="button"
-        style={{ ...PLOT_BTN, marginLeft: "auto" }}
-        aria-pressed={showCursors}
-        onClick={onToggleCursors}
-      >
-        {showCursors ? "Masquer les curseurs" : "Afficher les curseurs"}
-      </button>
-      {exportControls}
     </div>
   );
 }
@@ -349,16 +466,14 @@ function drawCursors(
   u: uPlot,
   pxRatio: number,
   plotData: TranPlotData,
-  c1Index: number,
-  c2Index: number,
+  c1X: number,
+  c2X: number,
   visibleNames: ReadonlySet<string>,
 ) {
   const { ctx, bbox } = u;
-  const x1Val = plotData.xValues[c1Index];
-  const x2Val = plotData.xValues[c2Index];
 
-  const drawOne = (xVal: number | undefined, idx: number, color: string, label: string) => {
-    if (xVal === undefined) return;
+  const drawOne = (xVal: number, color: string, label: string) => {
+    if (!Number.isFinite(xVal)) return;
     const xPos = u.valToPos(xVal, "x", true);
     if (xPos < bbox.left || xPos > bbox.left + bbox.width) return;
 
@@ -388,8 +503,9 @@ function drawCursors(
 
     for (const s of plotData.series) {
       if (!visibleNames.has(s.name)) continue;
-      const yVal = plotData.data[s.seriesIndex]?.[idx];
-      if (typeof yVal !== "number" || !Number.isFinite(yVal)) continue;
+      const yArr = plotData.data[s.seriesIndex];
+      const yVal = yArr ? interpolateAt(plotData.xValues, yArr, xVal, plotData.xLog) : null;
+      if (yVal === null || !Number.isFinite(yVal)) continue;
       const yPos = u.valToPos(yVal, s.unit, true);
       if (yPos < bbox.top || yPos > bbox.top + bbox.height) continue;
       ctx.beginPath();
@@ -403,8 +519,8 @@ function drawCursors(
     ctx.restore();
   };
 
-  drawOne(x1Val, c1Index, CURSOR_COLORS.c1, "C1");
-  drawOne(x2Val, c2Index, CURSOR_COLORS.c2, "C2");
+  drawOne(c1X, CURSOR_COLORS.c1, "C1");
+  drawOne(c2X, CURSOR_COLORS.c2, "C2");
 }
 
 interface TranChartProps {
@@ -418,9 +534,9 @@ interface TranChartProps {
   controlledCursors?: {
     showCursors: boolean;
     mode: InteractionMode;
-    c1Index: number;
-    c2Index: number;
-    onCursorChange: (which: "c1" | "c2", idx: number) => void;
+    c1X: number;
+    c2X: number;
+    onCursorChange: (which: "c1" | "c2", x: number) => void;
   };
 }
 
@@ -460,19 +576,68 @@ export function TranChart({
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
   const pointCount = plotData.xValues.length;
-  const defaultC1 = Math.floor(pointCount * 0.2);
-  const defaultC2 = Math.max(defaultC1, Math.floor(pointCount * 0.75));
+  const defaultC1Idx = Math.floor(pointCount * 0.2);
+  const defaultC2Idx = Math.max(defaultC1Idx, Math.floor(pointCount * 0.75));
+  const defaultC1X = plotData.xValues[defaultC1Idx] ?? plotData.xMin;
+  const defaultC2X = plotData.xValues[defaultC2Idx] ?? plotData.xMax;
 
   const [localShowCursors, setLocalShowCursors] = useState(true);
   const [localMode, setLocalMode] = useState<InteractionMode>("zoom");
-  const [localC1, setLocalC1] = useState(defaultC1);
-  const [localC2, setLocalC2] = useState(defaultC2);
+  const [localC1X, setLocalC1X] = useState(defaultC1X);
+  const [localC2X, setLocalC2X] = useState(defaultC2X);
   const [measureScope, setMeasureScope] = useState<"all" | "cursors">("all");
 
   const showCursors = controlledCursors ? controlledCursors.showCursors : localShowCursors;
   const mode = controlledCursors ? controlledCursors.mode : localMode;
-  const c1Index = controlledCursors ? controlledCursors.c1Index : localC1;
-  const c2Index = controlledCursors ? controlledCursors.c2Index : localC2;
+  const rawC1X = controlledCursors ? controlledCursors.c1X : localC1X;
+  const rawC2X = controlledCursors ? controlledCursors.c2X : localC2X;
+  const c1X = rawC1X >= plotData.xMin && rawC1X <= plotData.xMax ? rawC1X : defaultC1X;
+  const c2X = rawC2X >= plotData.xMin && rawC2X <= plotData.xMax ? rawC2X : defaultC2X;
+
+  const handleLocalCursorMove = useCallback((which: "c1" | "c2", x: number) => {
+    if (which === "c1") setLocalC1X(x);
+    else setLocalC2X(x);
+  }, []);
+
+  const targetSeries = useMemo<CursorTargetSeries[]>(
+    () =>
+      plotData.series
+        .filter((s) => visibleNames.has(s.name))
+        .flatMap((s) => {
+          const yValues = plotData.data[s.seriesIndex];
+          return yValues
+            ? [
+                {
+                  name: s.name,
+                  unit: s.unit,
+                  xValues: plotData.xValues,
+                  yValues,
+                  xLog: plotData.xLog,
+                },
+              ]
+            : [];
+        }),
+    [plotData, visibleNames],
+  );
+  const availableYUnits = useMemo<PlotUnit[]>(() => {
+    const units: PlotUnit[] = [];
+    if (plotData.leftAxis) units.push(plotData.leftAxis.scale);
+    if (plotData.rightAxis) units.push(plotData.rightAxis.scale);
+    return units;
+  }, [plotData.leftAxis, plotData.rightAxis]);
+  const placeholder =
+    plotData.xUnit === "s" ? "5ms ou 5V" : plotData.xUnit === "A" ? "5mA ou 2,5V" : "2,5V ou 5mA";
+  const cursorNav = useCursorNavigation({
+    xUnit: plotData.xUnit,
+    xMin: plotData.xMin,
+    xMax: plotData.xMax,
+    c1X,
+    c2X,
+    onMoveCursor: controlledCursors?.onCursorChange ?? handleLocalCursorMove,
+    targetSeries,
+    availableYUnits,
+    placeholder,
+  });
 
   const leftScale = plotData.leftAxis?.scale;
   const rightScale = plotData.rightAxis?.scale;
@@ -496,19 +661,21 @@ export function TranChart({
     visibleNames,
     showCursors,
     mode,
-    c1Index,
-    c2Index,
+    c1X,
+    c2X,
   });
   const callbacksRef = useRef({
     onXRangeChange,
     onCursorChange: controlledCursors?.onCursorChange,
+    clearError: cursorNav.clearError,
   });
   const xRangeRef = useRef(xRange);
   useEffect(() => {
-    stateRef.current = { plotData, visibleNames, showCursors, mode, c1Index, c2Index };
+    stateRef.current = { plotData, visibleNames, showCursors, mode, c1X, c2X };
     callbacksRef.current = {
       onXRangeChange,
       onCursorChange: controlledCursors?.onCursorChange,
+      clearError: cursorNav.clearError,
     };
     xRangeRef.current = xRange;
   });
@@ -621,7 +788,7 @@ export function TranChart({
             (u) => {
               const st = stateRef.current;
               if (!st.showCursors) return;
-              drawCursors(u, UPlot.pxRatio, st.plotData, st.c1Index, st.c2Index, st.visibleNames);
+              drawCursors(u, UPlot.pxRatio, st.plotData, st.c1X, st.c2X, st.visibleNames);
             },
           ],
         },
@@ -644,24 +811,25 @@ export function TranChart({
       const over = instance.over;
       let draggingCursor: "c1" | "c2" | null = null;
 
-      const indexFromClientX = (clientX: number): number => {
+      const snappedXFromClientX = (clientX: number): number => {
         const rect = over.getBoundingClientRect();
         const left = Math.min(Math.max(0, clientX - rect.left), rect.width);
         const xVal = instance.posToVal(left, "x");
-        return nearestIndex(
-          stateRef.current.plotData.xValues,
-          xVal,
-          stateRef.current.plotData.xLog,
+        const st = stateRef.current;
+        const idx = nearestIndex(st.plotData.xValues, xVal, st.plotData.xLog);
+        return (
+          st.plotData.xValues[idx] ?? Math.min(Math.max(xVal, st.plotData.xMin), st.plotData.xMax)
         );
       };
 
-      const setCursorIndex = (which: "c1" | "c2", idx: number) => {
+      const setCursorX = (which: "c1" | "c2", x: number) => {
+        callbacksRef.current.clearError();
         if (callbacksRef.current.onCursorChange) {
-          callbacksRef.current.onCursorChange(which, idx);
+          callbacksRef.current.onCursorChange(which, x);
         } else if (which === "c1") {
-          setLocalC1(idx);
+          setLocalC1X(x);
         } else {
-          setLocalC2(idx);
+          setLocalC2X(x);
         }
       };
 
@@ -673,7 +841,7 @@ export function TranChart({
 
         if (st.showCursors && (st.mode === "c1" || st.mode === "c2")) {
           draggingCursor = st.mode;
-          setCursorIndex(st.mode, indexFromClientX(e.clientX));
+          setCursorX(st.mode, snappedXFromClientX(e.clientX));
           // Stop immediate propagation so uPlot's own mousedown listener on `over` does not start a drag-zoom.
           e.stopImmediatePropagation();
           e.preventDefault();
@@ -681,10 +849,14 @@ export function TranChart({
         }
 
         if (st.showCursors) {
-          const x1 = st.plotData.xValues[st.c1Index];
-          const x2 = st.plotData.xValues[st.c2Index];
-          const d1 = x1 !== undefined ? Math.abs(leftCss - instance.valToPos(x1, "x")) : Infinity;
-          const d2 = x2 !== undefined ? Math.abs(leftCss - instance.valToPos(x2, "x")) : Infinity;
+          const x1 = st.c1X;
+          const x2 = st.c2X;
+          const d1 = Number.isFinite(x1)
+            ? Math.abs(leftCss - instance.valToPos(x1, "x"))
+            : Infinity;
+          const d2 = Number.isFinite(x2)
+            ? Math.abs(leftCss - instance.valToPos(x2, "x"))
+            : Infinity;
           const hitThresholdPx = 8;
           if (Math.min(d1, d2) <= hitThresholdPx) {
             draggingCursor = d1 <= d2 ? "c1" : "c2";
@@ -696,7 +868,7 @@ export function TranChart({
 
       const onMouseMove = (e: MouseEvent) => {
         if (!draggingCursor) return;
-        setCursorIndex(draggingCursor, indexFromClientX(e.clientX));
+        setCursorX(draggingCursor, snappedXFromClientX(e.clientX));
       };
 
       const onMouseUp = () => {
@@ -808,18 +980,17 @@ export function TranChart({
       instance.setSeries(s.seriesIndex, { show: visibleNames.has(s.name) }, false);
     }
     instance.redraw(false, true);
-  }, [plotData, visibleNames, hasVisibleLeft, hasVisibleRight, showCursors, c1Index, c2Index]);
+  }, [plotData, visibleNames, hasVisibleLeft, hasVisibleRight, showCursors, c1X, c2X]);
 
   const readout = useMemo(
-    () => computeCursorReadout(plotData, c1Index, c2Index, visibleNames),
-    [plotData, c1Index, c2Index, visibleNames],
+    () => computeCursorReadout(plotData, c1X, c2X, visibleNames),
+    [plotData, c1X, c2X, visibleNames],
   );
-  const canUseCursors = showCursors && c1Index !== c2Index;
+  const canUseCursors = showCursors && c1X !== c2X;
   const effectiveMeasureScope = canUseCursors ? measureScope : "all";
   const measureRange = useMemo<MeasurementRange | undefined>(
-    () =>
-      effectiveMeasureScope === "cursors" ? { startIndex: c1Index, endIndex: c2Index } : undefined,
-    [effectiveMeasureScope, c1Index, c2Index],
+    () => (effectiveMeasureScope === "cursors" ? { startX: c1X, endX: c2X } : undefined),
+    [effectiveMeasureScope, c1X, c2X],
   );
   const measurements = useMemo(
     () => computeTraceMeasurements(plotData, visibleNames, measureRange),
@@ -847,8 +1018,8 @@ export function TranChart({
         visibleNames: st.visibleNames,
         xRange: currentRange,
         showCursors: st.showCursors,
-        c1Index: st.c1Index,
-        c2Index: st.c2Index,
+        c1X: st.c1X,
+        c2X: st.c2X,
       },
     ];
   };
@@ -906,10 +1077,14 @@ export function TranChart({
           }
           onToggleCursors={() =>
             setLocalShowCursors((prev) => {
-              if (prev) setLocalMode("zoom");
+              if (prev) {
+                setLocalMode("zoom");
+                cursorNav.clearError();
+              }
               return !prev;
             })
           }
+          cursorJump={cursorNav.controls}
           exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="courbes" />}
         />
       )}

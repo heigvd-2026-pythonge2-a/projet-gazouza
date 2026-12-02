@@ -20,12 +20,16 @@ import {
   createInitialChartGroups,
   dbToLinear,
   defaultVisibleTraceNames,
+  findCrossing,
+  interpolateAt,
   linearToDb,
   moveTraceToChart,
   nearestIndex,
+  parseCursorInput,
   pruneTraceChoices,
   reconcileChartGroups,
   removeChartGroup,
+  resolveCursorJump,
   slicePlotDataForGroup,
   splitChartGroups,
 } from "./plotData";
@@ -100,8 +104,9 @@ describe("buildBodePlotData", () => {
     expect(bode!.gain.xValues[fcIdx]).toBeCloseTo(1000, 3);
 
     const visible = new Set(["v(out)"]);
-    const gainReadout = computeCursorReadout(bode!.gain, fcIdx, fcIdx, visible);
-    const phaseReadout = computeCursorReadout(bode!.phase, fcIdx, fcIdx, visible);
+    const fcX = bode!.gain.xValues[fcIdx]!;
+    const gainReadout = computeCursorReadout(bode!.gain, fcX, fcX, visible);
+    const phaseReadout = computeCursorReadout(bode!.phase, fcX, fcX, visible);
 
     expect(gainReadout.traces[0]!.v1).toBeCloseTo(-3.01, 1);
     expect(phaseReadout.traces[0]!.v1).toBeCloseTo(-45, 1);
@@ -152,7 +157,8 @@ describe("buildBodePlotData", () => {
     expect(linearBode.gain.series[0]!.unit).toBe("V/V");
 
     const fcIdx = nearestIndex(linearBode.gain.xValues, 1000, true);
-    const readout = computeCursorReadout(linearBode.gain, fcIdx, fcIdx, new Set(["v(out)"]));
+    const fcX = linearBode.gain.xValues[fcIdx]!;
+    const readout = computeCursorReadout(linearBode.gain, fcX, fcX, new Set(["v(out)"]));
     expect(readout.traces[0]!.v1).toBeCloseTo(Math.SQRT1_2, 2);
     expect(readout.traces[0]!.unit).toBe("V/V");
   });
@@ -181,7 +187,7 @@ describe("computeCursorReadout", () => {
     const i2 = nearestIndex(plot.xValues, 0.005);
     const visible = new Set(["v(in)", "v(out)"]);
 
-    const readout = computeCursorReadout(plot, i1, i2, visible);
+    const readout = computeCursorReadout(plot, plot.xValues[i1]!, plot.xValues[i2]!, visible);
     expect(readout.x1).toBeCloseTo(0.001, 4);
     expect(readout.x2).toBeCloseTo(0.005, 4);
     expect(readout.dx).toBeCloseTo(0.004, 4);
@@ -377,6 +383,287 @@ describe("computeTraceMeasurements (#111)", () => {
     const dcMeas = computeTraceMeasurements(dcPlot, new Set(["v(n2)"]));
     expect(dcMeas[0]!.riseTime).toBeNull();
     expect(dcMeas[0]!.max).toBeCloseTo(3.333, 2);
+  });
+});
+
+describe("interpolateAt (#243)", () => {
+  it("linearly interpolates between enclosing samples and returns null out of bounds or on gaps", () => {
+    const xs = [0, 0.001, 0.003, 0.005];
+    const ys = [0, 2, null, 10];
+
+    expect(interpolateAt(xs, ys, 0)).toBe(0);
+    expect(interpolateAt(xs, ys, 0.0005)).toBeCloseTo(1, 8);
+    expect(interpolateAt(xs, ys, 0.001)).toBe(2);
+    expect(interpolateAt(xs, ys, 0.002)).toBeNull();
+    expect(interpolateAt(xs, ys, 0.004)).toBeNull();
+    expect(interpolateAt(xs, ys, 0.005)).toBe(10);
+    expect(interpolateAt(xs, ys, -0.001)).toBeNull();
+    expect(interpolateAt(xs, ys, 0.006)).toBeNull();
+  });
+
+  it("interpolates in log10 space when log is true", () => {
+    const freqs = [100, 10000];
+    const gains = [0, -40];
+    expect(interpolateAt(freqs, gains, 1000, true)).toBeCloseTo(-20, 8);
+  });
+
+  it("computes interpolated cursor readout at exact continuous X coordinates", () => {
+    const plot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.002, 0.004] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          component_id: null,
+          values: [0, 4, 8],
+          imag: null,
+        },
+      ],
+    })!;
+
+    const readout = computeCursorReadout(plot, 0.001, 0.003, new Set(["v(out)"]));
+    expect(readout.x1).toBeCloseTo(0.001, 8);
+    expect(readout.x2).toBeCloseTo(0.003, 8);
+    expect(readout.traces[0]!.v1).toBeCloseTo(2, 8);
+    expect(readout.traces[0]!.v2).toBeCloseTo(6, 8);
+    expect(readout.traces[0]!.delta).toBeCloseTo(4, 8);
+  });
+});
+
+describe("parseCursorInput (#243)", () => {
+  it("parses X positions with SI suffixes, decimal commas, and optional X unit", () => {
+    expect(parseCursorInput("5ms", "s")).toEqual({ kind: "x", value: 0.005 });
+    expect(parseCursorInput("4,5 ms", "s")).toEqual({ kind: "x", value: 0.0045 });
+    expect(parseCursorInput("5m", "s")).toEqual({ kind: "x", value: 0.005 });
+    expect(parseCursorInput("2.5u", "s")).toEqual({ kind: "x", value: 2.5e-6 });
+    expect(parseCursorInput("500µs", "s")).toEqual({ kind: "x", value: 5e-4 });
+    expect(parseCursorInput("0.005", "s")).toEqual({ kind: "x", value: 0.005 });
+    expect(parseCursorInput("1k", "Hz")).toEqual({ kind: "x", value: 1000 });
+    expect(parseCursorInput("1,5 kHz", "Hz")).toEqual({ kind: "x", value: 1500 });
+    expect(parseCursorInput("1meg", "Hz")).toEqual({ kind: "x", value: 1e6 });
+    expect(parseCursorInput("5MHz", "Hz")).toEqual({ kind: "x", value: 5e6 });
+    expect(parseCursorInput("5mHz", "Hz")).toEqual({ kind: "x", value: 0.005 });
+    expect(parseCursorInput("5MegHz", "Hz")).toEqual({ kind: "x", value: 5e6 });
+    expect(parseCursorInput("5Meg", "Hz")).toEqual({ kind: "x", value: 5e6 });
+  });
+
+  it("parses Y level targets for voltage, current, gain, and phase", () => {
+    expect(parseCursorInput("5V", "s")).toEqual({ kind: "y", value: 5, unit: "V" });
+    expect(parseCursorInput("2,5mV", "s")).toEqual({ kind: "y", value: 0.0025, unit: "V" });
+    expect(parseCursorInput("10 mA", "s")).toEqual({ kind: "y", value: 0.01, unit: "A" });
+    expect(parseCursorInput("2MV", "s")).toEqual({ kind: "y", value: 2e6, unit: "V" });
+    expect(parseCursorInput("1MA", "s")).toEqual({ kind: "y", value: 1e6, unit: "A" });
+    expect(parseCursorInput("-3dB", "Hz")).toEqual({ kind: "y", value: -3, unit: "dB" });
+    expect(parseCursorInput("0,707 V/V", "Hz")).toEqual({ kind: "y", value: 0.707, unit: "V/V" });
+    expect(parseCursorInput("-45°", "Hz")).toEqual({ kind: "y", value: -45, unit: "°" });
+  });
+
+  it("rejects empty, malformed, or incompatible inputs with French messages", () => {
+    expect("error" in parseCursorInput("", "s")).toBe(true);
+    expect("error" in parseCursorInput("abc", "s")).toBe(true);
+    expect("error" in parseCursorInput("1 k", "s")).toBe(true);
+    expect("error" in parseCursorInput("1kk", "s")).toBe(true);
+    expect("error" in parseCursorInput("-3dB", "s")).toBe(true);
+    expect("error" in parseCursorInput("5ms", "Hz")).toBe(true);
+    expect("error" in parseCursorInput("1kdB", "Hz")).toBe(true);
+  });
+});
+
+describe("findCrossing & resolveCursorJump (#243)", () => {
+  it("steps forward and backward across crossings and respects rising/falling edge filter", () => {
+    const xs = [0, 0.002, 0.004, 0.006, 0.008];
+    const ys = [0, 10, 0, 10, 0];
+
+    const c1 = findCrossing(xs, ys, 5, 0, "next", "both");
+    expect(c1).toEqual({ status: "found", x: 0.001 });
+
+    const c2 = findCrossing(xs, ys, 5, 0.001, "next", "both");
+    expect(c2).toEqual({ status: "found", x: 0.003 });
+
+    const c3 = findCrossing(xs, ys, 5, 0.003, "next", "rising");
+    expect(c3).toEqual({ status: "found", x: 0.005 });
+
+    const c4 = findCrossing(xs, ys, 5, 0.005, "next", "rising");
+    expect(c4).toEqual({ status: "end" });
+
+    const back = findCrossing(xs, ys, 5, 0.005, "prev", "rising");
+    expect(back).toEqual({ status: "found", x: 0.001 });
+
+    const start = findCrossing(xs, ys, 5, 0.001, "prev", "rising");
+    expect(start).toEqual({ status: "start" });
+
+    const fall1 = findCrossing(xs, ys, 5, 0, "next", "falling");
+    expect(fall1).toEqual({ status: "found", x: 0.003 });
+
+    expect(findCrossing(xs, ys, 12, 0, "next", "both")).toEqual({ status: "never" });
+  });
+
+  it("does not misclassify tangent touches (effleurement) as rising or falling crossings", () => {
+    const xs = [0, 1, 2, 3, 4];
+    const peakTouch = [0, 5, 0, 10, 0];
+
+    // Touching 5 V at x=1 and turning back down is found once with "both", never rising/falling.
+    expect(findCrossing(xs, peakTouch, 5, 0, "next", "both")).toEqual({ status: "found", x: 1 });
+    expect(findCrossing(xs, peakTouch, 5, 1, "next", "both")).toEqual({ status: "found", x: 2.5 });
+    expect(findCrossing(xs, peakTouch, 5, 0, "next", "rising")).toEqual({
+      status: "found",
+      x: 2.5,
+    });
+    expect(findCrossing(xs, peakTouch, 5, 0, "next", "falling")).toEqual({
+      status: "found",
+      x: 3.5,
+    });
+
+    // Pure tangent peaks/valleys never match rising or falling.
+    expect(findCrossing([0, 1, 2], [0, 5, 0], 5, 0, "next", "rising")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2], [0, 5, 0], 5, 0, "next", "falling")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 10], 5, 0, "next", "both")).toEqual({
+      status: "found",
+      x: 1,
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 10], 5, 0, "next", "rising")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 10], 5, 0, "next", "falling")).toEqual({
+      status: "never",
+    });
+
+    // Exact vertex crossing and flat plateau cases.
+    expect(findCrossing([0, 1, 2], [0, 5, 10], 5, 0, "next", "rising")).toEqual({
+      status: "found",
+      x: 1,
+    });
+    expect(findCrossing([0, 1, 2], [0, 5, 10], 5, 0, "next", "falling")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 0], 5, 0, "next", "falling")).toEqual({
+      status: "found",
+      x: 1,
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 0], 5, 0, "next", "rising")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2, 3], [0, 5, 5, 0], 5, 0, "next", "rising")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2, 3], [0, 5, 5, 0], 5, 0, "next", "both")).toEqual({
+      status: "found",
+      x: 1,
+    });
+    expect(findCrossing([0, 1, 2, 3], [0, 5, 5, 10], 5, 0, "next", "rising")).toEqual({
+      status: "found",
+      x: 1,
+    });
+  });
+
+  it("places cursor at 0.632 * Vfinal ≈ RC (1 ms) on rc_tran", () => {
+    const plot = buildPlotData(rcResult)!;
+    const vOutSeries = plot.series.find((s) => s.name === "v(out)")!;
+    const vOutY = plot.data[vOutSeries.seriesIndex] as (number | null)[];
+    const res = resolveCursorJump({
+      rawInput: "3,16V", // 0.632 * 5 V
+      xUnit: plot.xUnit,
+      xMin: plot.xMin,
+      xMax: plot.xMax,
+      fromX: 0,
+      direction: "next",
+      edge: "rising",
+      targetSeries: [
+        {
+          name: vOutSeries.name,
+          unit: vOutSeries.unit,
+          xValues: plot.xValues,
+          yValues: vOutY,
+          xLog: plot.xLog,
+        },
+      ],
+    });
+    expect("x" in res).toBe(true);
+    if ("x" in res) {
+      expect(res.x).toBeCloseTo(0.001, 4);
+      expect(interpolateAt(plot.xValues, vOutY, res.x)).toBeCloseTo(3.16, 4);
+    }
+  });
+
+  it("handles descending .dc sweeps after buildPlotData normalization and reports out-of-range X", () => {
+    const descending = buildPlotData({
+      analysis: "dc",
+      axis: { name: "V1", unit: "V", values: [10, 5, 0] },
+      traces: [
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          net: null,
+          component_id: "r1",
+          values: [0.01, 0.005, 0],
+          imag: null,
+        },
+      ],
+    })!;
+
+    const iR1 = descending.data[1] as number[];
+    const levelHit = resolveCursorJump({
+      rawInput: "2.5mA",
+      xUnit: descending.xUnit,
+      xMin: descending.xMin,
+      xMax: descending.xMax,
+      fromX: 0,
+      direction: "next",
+      edge: "both",
+      targetSeries: [
+        { name: "i(R1)", unit: "A", xValues: descending.xValues, yValues: iR1, xLog: false },
+      ],
+    });
+    expect(levelHit).toEqual({ x: 2.5, matchedTraceName: "i(R1)" });
+
+    const outOfRange = resolveCursorJump({
+      rawInput: "12V",
+      xUnit: descending.xUnit,
+      xMin: descending.xMin,
+      xMax: descending.xMax,
+      fromX: 0,
+      direction: "next",
+      edge: "both",
+      targetSeries: [
+        { name: "i(R1)", unit: "A", xValues: descending.xValues, yValues: iR1, xLog: false },
+      ],
+    });
+    expect(outOfRange).toEqual({
+      error: "12 V est après la fin de la simulation (10 V)",
+    });
+  });
+
+  it("supports continuous X sub-ranges in computeTraceMeasurements", () => {
+    const plot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.002, 0.004] },
+      traces: [
+        {
+          name: "v(ramp)",
+          kind: "voltage",
+          unit: "V",
+          net: "ramp",
+          component_id: null,
+          values: [0, 2, 4],
+          imag: null,
+        },
+      ],
+    })!;
+    const meas = computeTraceMeasurements(plot, new Set(["v(ramp)"]), {
+      startX: 0.001,
+      endX: 0.003,
+    });
+    expect(meas[0]!.min).toBeCloseTo(1, 8);
+    expect(meas[0]!.max).toBeCloseTo(3, 8);
+    expect(meas[0]!.mean).toBeCloseTo(2, 8);
   });
 });
 

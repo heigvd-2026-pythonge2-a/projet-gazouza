@@ -3,6 +3,8 @@
 import type uPlot from "uplot";
 
 import type { SimulationResult } from "../api/client";
+import { parseSpiceNumber } from "../store";
+import { formatSI } from "./siFormat";
 
 /** High-contrast color palette for traces on light and dark backgrounds. */
 export const TRACE_COLORS = [
@@ -327,21 +329,386 @@ export function nearestIndex(xValues: readonly number[], targetX: number, log = 
   return Math.abs(targetX - xLo) <= Math.abs(xHi - targetX) ? lo : hi;
 }
 
+function finiteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 /**
- * Compute cursor 1, cursor 2, and delta (`C2 - C1`) values for all currently visible traces.
+ * Linearly interpolate `yValues` at continuous `x` over sorted ascending `xValues`.
+ * When `log` is true and endpoints are strictly positive, interpolates linearly in `log10(x)`.
+ * Returns `null` when `x` is out of bounds or enclosing samples are missing/non-finite.
+ */
+export function interpolateAt(
+  xValues: readonly number[],
+  yValues: ArrayLike<number | null | undefined>,
+  x: number,
+  log = false,
+): number | null {
+  if (!Number.isFinite(x)) return null;
+  const n = Math.min(xValues.length, yValues.length);
+  if (n === 0) return null;
+
+  const firstX = xValues[0];
+  const lastX = xValues[n - 1];
+  if (
+    firstX === undefined ||
+    lastX === undefined ||
+    !Number.isFinite(firstX) ||
+    !Number.isFinite(lastX)
+  ) {
+    return null;
+  }
+  if (x < firstX || x > lastX) return null;
+  if (n === 1) return x === firstX ? finiteNumber(yValues[0]) : null;
+
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if ((xValues[mid] ?? 0) <= x) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+
+  const x0 = xValues[lo];
+  const x1 = xValues[hi];
+  if (x0 === undefined || x1 === undefined || !Number.isFinite(x0) || !Number.isFinite(x1)) {
+    return null;
+  }
+  if (x === x0) return finiteNumber(yValues[lo]);
+  if (x === x1) return finiteNumber(yValues[hi]);
+
+  const y0 = finiteNumber(yValues[lo]);
+  const y1 = finiteNumber(yValues[hi]);
+  if (y0 === null || y1 === null) return null;
+  if (x1 === x0) return y0;
+
+  const t =
+    log && x > 0 && x0 > 0 && x1 > 0
+      ? (Math.log10(x) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0))
+      : (x - x0) / (x1 - x0);
+  return y0 + t * (y1 - y0);
+}
+
+export type CursorInputResult =
+  { kind: "x"; value: number } | { kind: "y"; value: number; unit: PlotUnit } | { error: string };
+
+export interface CursorInputContext {
+  xUnit: string;
+  yUnits?: readonly PlotUnit[];
+}
+
+const NO_SI_PREFIX_UNITS = new Set(["dB", "°", "V/V"]);
+const UNIT_INPUT_RE =
+  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])(v\/v|hz|db|°|v|a|s)|\s*(v\/v|hz|db|°|v|a|s))$/i;
+
+function canonicalUnit(rawUnit: string): PlotUnit | "s" | "Hz" | null {
+  switch (rawUnit.toLowerCase()) {
+    case "v/v":
+      return "V/V";
+    case "hz":
+      return "Hz";
+    case "db":
+      return "dB";
+    case "°":
+      return "°";
+    case "v":
+      return "V";
+    case "a":
+      return "A";
+    case "s":
+      return "s";
+    default:
+      return null;
+  }
+}
+
+/**
+ * Parse a numeric cursor input with optional SI suffix and unit (e.g. `5ms`, `4,5ms`, `5V`,
+ * `10mA`, `1kHz`, `-3dB`, `0,707 V/V`, `-45°`). Bare numbers or numbers matching `xUnit` target an
+ * X position; values ending with a trace unit target a Y level crossing.
+ */
+export function parseCursorInput(
+  raw: string,
+  expected: string | CursorInputContext,
+): CursorInputResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { error: "Saisis une position ou une valeur (ex. 5ms ou 5V)." };
+  }
+
+  const xUnit = typeof expected === "string" ? expected : expected.xUnit;
+  const defaultYUnits: readonly PlotUnit[] =
+    xUnit.toLowerCase() === "hz" ? ["dB", "V/V", "°"] : ["V", "A"];
+  const yUnits = typeof expected === "string" ? defaultYUnits : (expected.yUnits ?? defaultYUnits);
+
+  const normalized = trimmed.replace(/,/g, ".").replace(/[µμ]/g, "u");
+  const match = UNIT_INPUT_RE.exec(normalized);
+
+  if (match) {
+    const num = match[1]!;
+    const prefix = match[2] ?? "";
+    const unitRaw = (match[3] ?? match[4])!;
+    const unit = canonicalUnit(unitRaw);
+    if (!unit) {
+      return { error: `Valeur invalide : « ${trimmed} ».` };
+    }
+    if (prefix && NO_SI_PREFIX_UNITS.has(unit)) {
+      return { error: `Valeur invalide : « ${trimmed} » (pas de préfixe devant ${unit}).` };
+    }
+    // Before an explicit unit (e.g. "5MHz", "2MV"), uppercase "M" means mega (1e6), while "m" stays milli (1e-3).
+    const spicePrefix = prefix === "M" ? "meg" : prefix;
+    const value = parseSpiceNumber(`${num}${spicePrefix}`);
+    if (value === null) {
+      return { error: `Valeur invalide : « ${trimmed} ».` };
+    }
+
+    if (unit.toLowerCase() === xUnit.toLowerCase()) {
+      return { kind: "x", value };
+    }
+    if (yUnits.includes(unit as PlotUnit)) {
+      return { kind: "y", value, unit: unit as PlotUnit };
+    }
+    return { error: `L'unité « ${unit} » ne correspond pas à ce graphique.` };
+  }
+
+  const value = parseSpiceNumber(normalized);
+  if (value === null) {
+    return { error: `Valeur invalide : « ${trimmed} ».` };
+  }
+  return { kind: "x", value };
+}
+
+export type CrossingDirection = "next" | "prev";
+export type CrossingEdge = "both" | "rising" | "falling";
+
+export type CrossingResult = { status: "found"; x: number } | { status: "never" | "end" | "start" };
+
+/**
+ * Find the next or previous exact X crossing where `yValues` crosses `targetY` relative to `fromX`,
+ * using linear interpolation between enclosing samples (or log10 interpolation when `log` is true).
+ */
+export function findCrossing(
+  xValues: readonly number[],
+  yValues: ArrayLike<number | null | undefined>,
+  targetY: number,
+  fromX: number,
+  direction: CrossingDirection = "next",
+  edge: CrossingEdge = "both",
+  log = false,
+): CrossingResult {
+  if (!Number.isFinite(targetY) || !Number.isFinite(fromX)) return { status: "never" };
+  const n = Math.min(xValues.length, yValues.length);
+  if (n === 0) return { status: "never" };
+
+  const xFirst = finiteNumber(xValues[0]);
+  const xLast = finiteNumber(xValues[n - 1]);
+  const span = xFirst !== null && xLast !== null ? Math.abs(xLast - xFirst) : 0;
+  const dedupEps = Math.max(span, 1e-30) * 1e-12;
+
+  const crossings: number[] = [];
+  const pushCrossing = (xCross: number) => {
+    const prev = crossings[crossings.length - 1];
+    if (prev !== undefined && Math.abs(xCross - prev) <= dedupEps) return;
+    crossings.push(xCross);
+  };
+
+  let i = 0;
+  while (i < n) {
+    const x0 = finiteNumber(xValues[i]);
+    const y0 = finiteNumber(yValues[i]);
+    if (x0 === null || y0 === null) {
+      i++;
+      continue;
+    }
+
+    const d0 = y0 - targetY;
+    if (d0 === 0) {
+      // Group contiguous vertices at targetY so vertex/plateau touches are evaluated once.
+      let j = i;
+      while (j + 1 < n) {
+        const xCurr = finiteNumber(xValues[j]);
+        const xNext = finiteNumber(xValues[j + 1]);
+        const yNext = finiteNumber(yValues[j + 1]);
+        if (xCurr === null || xNext === null || xNext < xCurr || yNext !== targetY) break;
+        j++;
+      }
+
+      const prevX = i > 0 ? finiteNumber(xValues[i - 1]) : null;
+      const prevY = i > 0 && prevX !== null && prevX <= x0 ? finiteNumber(yValues[i - 1]) : null;
+      const xRunEnd = finiteNumber(xValues[j])!;
+      const nextX = j + 1 < n ? finiteNumber(xValues[j + 1]) : null;
+      const nextY =
+        j + 1 < n && nextX !== null && nextX >= xRunEnd ? finiteNumber(yValues[j + 1]) : null;
+
+      const prevD = prevY !== null ? prevY - targetY : null;
+      const nextD = nextY !== null ? nextY - targetY : null;
+
+      if (prevD !== null && nextD !== null) {
+        if (prevD < 0 && nextD > 0) {
+          if (edge === "both" || edge === "rising") pushCrossing(x0);
+        } else if (prevD > 0 && nextD < 0) {
+          if (edge === "both" || edge === "falling") pushCrossing(x0);
+        } else if (edge === "both") {
+          // Tangent extremum touch (same side before and after): never rising or falling.
+          pushCrossing(x0);
+        }
+      } else if (edge === "both") {
+        pushCrossing(x0);
+      }
+
+      i = j + 1;
+      continue;
+    }
+
+    if (i + 1 < n) {
+      const x1 = finiteNumber(xValues[i + 1]);
+      const y1 = finiteNumber(yValues[i + 1]);
+      if (x1 !== null && y1 !== null && x1 >= x0) {
+        const d1 = y1 - targetY;
+        if ((d0 < 0 && d1 > 0) || (d0 > 0 && d1 < 0)) {
+          const segEdge: "rising" | "falling" = d1 > d0 ? "rising" : "falling";
+          if (edge === "both" || edge === segEdge) {
+            const t = (targetY - y0) / (y1 - y0);
+            let xCross: number;
+            if (log && x0 > 0 && x1 > 0) {
+              const l0 = Math.log10(x0);
+              const l1 = Math.log10(x1);
+              xCross = 10 ** (l0 + t * (l1 - l0));
+            } else {
+              xCross = x0 + t * (x1 - x0);
+            }
+            pushCrossing(xCross);
+          }
+        }
+      }
+    }
+    i++;
+  }
+
+  if (crossings.length === 0) return { status: "never" };
+
+  const eps = Math.max(Math.abs(fromX), span, 1e-30) * 1e-9;
+  if (direction === "next") {
+    const found = crossings.find((c) => c > fromX + eps);
+    return found !== undefined ? { status: "found", x: found } : { status: "end" };
+  }
+  for (let i = crossings.length - 1; i >= 0; i--) {
+    if (crossings[i]! < fromX - eps) {
+      return { status: "found", x: crossings[i]! };
+    }
+  }
+  return { status: "start" };
+}
+
+export interface CursorTargetSeries {
+  name: string;
+  unit: PlotUnit;
+  xValues: readonly number[];
+  yValues: ArrayLike<number | null | undefined>;
+  xLog: boolean;
+}
+
+export type CursorJumpResult = { x: number; matchedTraceName?: string } | { error: string };
+
+/**
+ * Resolve a typed cursor input (X coordinate or Y level crossing) into a concrete X position
+ * or a user-facing French validation error without moving the cursor.
+ */
+export function resolveCursorJump(params: {
+  rawInput: string;
+  xUnit: string;
+  xMin: number;
+  xMax: number;
+  fromX: number;
+  direction: CrossingDirection;
+  edge: CrossingEdge;
+  targetSeries: readonly CursorTargetSeries[];
+  availableYUnits?: readonly PlotUnit[];
+  preferredTraceName?: string;
+}): CursorJumpResult {
+  const {
+    rawInput,
+    xUnit,
+    xMin,
+    xMax,
+    fromX,
+    direction,
+    edge,
+    targetSeries,
+    availableYUnits,
+    preferredTraceName,
+  } = params;
+
+  const yUnits = availableYUnits ?? Array.from(new Set(targetSeries.map((s) => s.unit)));
+  const parsed = parseCursorInput(rawInput, { xUnit, yUnits });
+  if ("error" in parsed) return { error: parsed.error };
+
+  if (parsed.kind === "x") {
+    if (parsed.value < xMin) {
+      return {
+        error: `${formatSI(parsed.value, xUnit)} est avant le début de la simulation (${formatSI(xMin, xUnit)})`,
+      };
+    }
+    if (parsed.value > xMax) {
+      return {
+        error: `${formatSI(parsed.value, xUnit)} est après la fin de la simulation (${formatSI(xMax, xUnit)})`,
+      };
+    }
+    return { x: parsed.value };
+  }
+
+  const chosen =
+    targetSeries.find((s) => s.name === preferredTraceName && s.unit === parsed.unit) ??
+    targetSeries.find((s) => s.unit === parsed.unit);
+  if (!chosen) {
+    return { error: `Aucune trace visible en ${parsed.unit}.` };
+  }
+
+  const crossing = findCrossing(
+    chosen.xValues,
+    chosen.yValues,
+    parsed.value,
+    fromX,
+    direction,
+    edge,
+    chosen.xLog,
+  );
+  if (crossing.status === "found") {
+    return { x: crossing.x, matchedTraceName: chosen.name };
+  }
+  if (crossing.status === "never") {
+    const edgeNote =
+      edge === "rising" ? " (front montant)" : edge === "falling" ? " (front descendant)" : "";
+    return {
+      error: `${formatSI(parsed.value, parsed.unit)} n'est jamais atteint sur ${chosen.name}${edgeNote}`,
+    };
+  }
+  if (crossing.status === "end") {
+    return { error: "Dernier passage atteint (Maj+Entrée pour le précédent)" };
+  }
+  return { error: "Premier passage atteint (Entrée pour le suivant)" };
+}
+
+/**
+ * Compute cursor 1, cursor 2, and delta (`C2 - C1`) values for all currently visible traces
+ * using continuous X coordinates and linear (or log10) interpolation.
  */
 export function computeCursorReadout(
   plotData: TranPlotData,
-  c1Index: number,
-  c2Index: number,
+  c1X: number,
+  c2X: number,
   visibleNames: ReadonlySet<string>,
 ): CursorReadout {
-  const last = Math.max(0, plotData.xValues.length - 1);
-  const i1 = Math.min(Math.max(0, c1Index), last);
-  const i2 = Math.min(Math.max(0, c2Index), last);
-
-  const x1 = plotData.xValues[i1] ?? 0;
-  const x2 = plotData.xValues[i2] ?? 0;
+  if (plotData.xValues.length === 0) {
+    return { x1: 0, x2: 0, dx: 0, freqHz: null, traces: [] };
+  }
+  const clampX = (x: number) =>
+    Number.isFinite(x) ? Math.min(Math.max(x, plotData.xMin), plotData.xMax) : plotData.xMin;
+  const x1 = clampX(c1X);
+  const x2 = clampX(c2X);
   const dx = x2 - x1;
   const freqHz = dx !== 0 && plotData.xUnit === "s" ? 1 / Math.abs(dx) : null;
 
@@ -349,10 +716,8 @@ export function computeCursorReadout(
     .filter((s) => visibleNames.has(s.name))
     .map((s) => {
       const yArr = plotData.data[s.seriesIndex];
-      const raw1 = yArr?.[i1];
-      const raw2 = yArr?.[i2];
-      const v1 = typeof raw1 === "number" && Number.isFinite(raw1) ? raw1 : null;
-      const v2 = typeof raw2 === "number" && Number.isFinite(raw2) ? raw2 : null;
+      const v1 = yArr ? interpolateAt(plotData.xValues, yArr, x1, plotData.xLog) : null;
+      const v2 = yArr ? interpolateAt(plotData.xValues, yArr, x2, plotData.xLog) : null;
       const delta = v1 !== null && v2 !== null ? v2 - v1 : null;
       return {
         name: s.name,
@@ -658,10 +1023,8 @@ export function slicePlotDataForGroup(
   };
 }
 
-export interface MeasurementRange {
-  startIndex: number;
-  endIndex: number;
-}
+export type MeasurementRange =
+  { startIndex: number; endIndex: number } | { startX: number; endX: number };
 
 export interface TraceMeasurement {
   name: string;
@@ -720,24 +1083,61 @@ export function computeTraceMeasurements(
 ): TraceMeasurement[] {
   const last = plotData.xValues.length - 1;
   if (last < 0) return [];
-  const lo = range ? Math.min(Math.max(0, Math.min(range.startIndex, range.endIndex)), last) : 0;
-  const hi = range ? Math.min(Math.max(0, Math.max(range.startIndex, range.endIndex)), last) : last;
+
+  const isXRange = range !== undefined && "startX" in range;
+  const loIdx =
+    range && !isXRange
+      ? Math.min(Math.max(0, Math.min(range.startIndex, range.endIndex)), last)
+      : 0;
+  const hiIdx =
+    range && !isXRange
+      ? Math.min(Math.max(0, Math.max(range.startIndex, range.endIndex)), last)
+      : last;
+  const loX = isXRange
+    ? Math.min(Math.max(plotData.xMin, Math.min(range.startX, range.endX)), plotData.xMax)
+    : null;
+  const hiX = isXRange
+    ? Math.min(Math.max(plotData.xMin, Math.max(range.startX, range.endX)), plotData.xMax)
+    : null;
 
   return plotData.series
     .filter((s) => visibleNames.has(s.name))
     .map((s) => {
       const yArr = plotData.data[s.seriesIndex];
       const pts: Array<{ x: number; y: number }> = [];
-      for (let i = lo; i <= hi; i++) {
-        const x = plotData.xValues[i];
-        const y = yArr?.[i];
-        if (
-          typeof x === "number" &&
-          Number.isFinite(x) &&
-          typeof y === "number" &&
-          Number.isFinite(y)
-        ) {
-          pts.push({ x, y });
+      if (loX !== null && hiX !== null && yArr) {
+        const startY = interpolateAt(plotData.xValues, yArr, loX, plotData.xLog);
+        if (startY !== null) pts.push({ x: loX, y: startY });
+        for (let i = 0; i <= last; i++) {
+          const x = plotData.xValues[i];
+          const y = yArr[i];
+          if (
+            typeof x === "number" &&
+            Number.isFinite(x) &&
+            x > loX &&
+            x < hiX &&
+            typeof y === "number" &&
+            Number.isFinite(y)
+          ) {
+            pts.push({ x, y });
+          }
+        }
+        if (hiX > loX) {
+          const endY = interpolateAt(plotData.xValues, yArr, hiX, plotData.xLog);
+          if (endY !== null) pts.push({ x: hiX, y: endY });
+        }
+      } else {
+        for (let i = loIdx; i <= hiIdx; i++) {
+          const x = plotData.xValues[i];
+          const y = yArr?.[i];
+          if (
+            typeof x === "number" &&
+            Number.isFinite(x) &&
+            typeof y === "number" &&
+            Number.isFinite(y)
+          ) {
+            pts.push({ x, y });
+          }
         }
       }
       if (pts.length === 0) {

@@ -26,17 +26,28 @@ export {
   createInitialChartGroups,
   dbToLinear,
   defaultVisibleTraceNames,
+  findCrossing,
+  interpolateAt,
   linearToDb,
   moveTraceToChart,
   nearestIndex,
+  parseCursorInput,
   pruneTraceChoices,
   reconcileChartGroups,
   removeChartGroup,
+  resolveCursorJump,
   slicePlotDataForGroup,
   splitChartGroups,
   type BodeGainUnit,
   type BodePlotData,
+  type CrossingDirection,
+  type CrossingEdge,
+  type CrossingResult,
+  type CursorInputContext,
+  type CursorInputResult,
+  type CursorJumpResult,
   type CursorReadout,
+  type CursorTargetSeries,
   type CursorTraceDelta,
   type MeasurementRange,
   type PlotAxisMeta,
@@ -48,6 +59,7 @@ export {
 } from "./plotData";
 export { saveCsvFile } from "./csvExport";
 export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
+export { type CursorJumpControls } from "./useCursorNavigation";
 export { PlotExportButton } from "./PlotExportButton";
 export {
   PLOT_EXPORT_BACKGROUND_KEY,

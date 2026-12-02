@@ -217,6 +217,41 @@ describe("buildPlotSvg", () => {
     expect(layout.charts[0]!.plotLeft).toBe(layout.charts[1]!.plotLeft);
     expect(layout.charts[0]!.plotWidth).toBe(layout.charts[1]!.plotWidth);
   });
+  it("draws cursors placed between samples at their exact X with interpolated values (#243)", () => {
+    const ramp: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1, 2] },
+      traces: [
+        {
+          name: "v(a)",
+          kind: "voltage",
+          unit: "V",
+          net: "a",
+          component_id: null,
+          pin: null,
+          values: [0, 10, 20],
+          imag: null,
+        },
+      ],
+    } as SimulationResult;
+    const plotData = buildPlotData(ramp)!;
+    const layout = buildPlotExportLayout([
+      {
+        id: "tran",
+        plotData,
+        visibleNames: new Set(["v(a)"]),
+        showCursors: true,
+        c1X: 0.5,
+        c2X: 1.5,
+      },
+    ]);
+    const lines = layout.charts[0]!.readoutLines.map((l) => l.text);
+    expect(lines[0]).toMatch(/^C1 \(500 ms\) : v\(a\): 5 V$/);
+    expect(lines[1]).toMatch(/^C2 \(1[.,]5 s\) : v\(a\): 15 V$/);
+    expect(lines[2]).toContain("v(a): +10 V");
+    const [c1, c2] = layout.charts[0]!.cursors;
+    expect(c2!.xPos - c1!.xPos).toBeGreaterThan(0);
+  });
 });
 
 describe("renderPlotPng & exportPlotImage", () => {

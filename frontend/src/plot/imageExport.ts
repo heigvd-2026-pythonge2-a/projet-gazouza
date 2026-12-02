@@ -7,7 +7,7 @@ import { savePlotBlob, type PlotPickerType } from "./csvExport";
 import {
   CURSOR_COLORS,
   computeCursorReadout,
-  nearestIndex,
+  interpolateAt,
   type PlotUnit,
   type TranPlotData,
 } from "./plotData";
@@ -408,35 +408,46 @@ function decimateSegment(points: readonly Point2D[], plotWidth: number): Point2D
   return result;
 }
 
-function resolveCursorIndex(
+/**
+ * Resolve a cursor's X position: the continuous `xProp` when given (cursors placed between
+ * samples, #243), otherwise the X value of sample `indexProp`.
+ */
+function resolveCursorX(
   plotData: TranPlotData,
   indexProp: number | undefined,
   xProp: number | undefined,
 ): number | null {
   const n = plotData.xValues.length;
   if (n === 0) return null;
-  if (typeof indexProp === "number" && Number.isFinite(indexProp)) {
-    return Math.min(Math.max(0, Math.round(indexProp)), n - 1);
-  }
   if (typeof xProp === "number" && Number.isFinite(xProp)) {
-    return nearestIndex(plotData.xValues, xProp, plotData.xLog);
+    return Math.min(Math.max(xProp, plotData.xMin), plotData.xMax);
+  }
+  if (typeof indexProp === "number" && Number.isFinite(indexProp)) {
+    return plotData.xValues[Math.min(Math.max(0, Math.round(indexProp)), n - 1)] ?? null;
   }
   return null;
+}
+
+/** Value of `series` at `x`, interpolated between samples. */
+function seriesValueAt(plotData: TranPlotData, seriesIndex: number, x: number): number | null {
+  const yArr = plotData.data[seriesIndex];
+  if (!yArr) return null;
+  const yVal = interpolateAt(plotData.xValues, yArr, x, plotData.xLog);
+  return yVal !== null && Number.isFinite(yVal) ? yVal : null;
 }
 
 function formatSingleCursorLine(
   label: string,
   plotData: TranPlotData,
-  idx: number,
+  xVal: number,
   visibleNames: ReadonlySet<string>,
 ): string {
-  const xVal = plotData.xValues[idx];
-  const xText = typeof xVal === "number" ? formatSI(xVal, plotData.xUnit) : "—";
+  const xText = formatSI(xVal, plotData.xUnit);
   const parts: string[] = [];
   for (const s of plotData.series) {
     if (!visibleNames.has(s.name)) continue;
-    const yVal = plotData.data[s.seriesIndex]?.[idx];
-    const yText = typeof yVal === "number" && Number.isFinite(yVal) ? formatSI(yVal, s.unit) : "—";
+    const yVal = seriesValueAt(plotData, s.seriesIndex, xVal);
+    const yText = yVal !== null ? formatSI(yVal, s.unit) : "—";
     parts.push(`${s.name}: ${yText}`);
   }
   return parts.length > 0 ? `${label} (${xText}) : ${parts.join(", ")}` : `${label} : ${xText}`;
@@ -639,14 +650,12 @@ export function buildPlotExportLayout(
     const cursors: CursorVisual[] = [];
     const readoutLines: { text: string; color: string; y: number }[] = [];
     if (spec.showCursors && nPts > 0) {
-      const c1Idx = resolveCursorIndex(plotData, spec.c1Index, spec.c1X);
-      const c2Idx = resolveCursorIndex(plotData, spec.c2Index, spec.c2X);
+      const c1X = resolveCursorX(plotData, spec.c1Index, spec.c1X);
+      const c2X = resolveCursorX(plotData, spec.c2Index, spec.c2X);
 
-      const addCursor = (idx: number | null, label: string, color: string, offsetY: number) => {
-        if (idx === null) return;
-        const xVal = plotData.xValues[idx];
+      const addCursor = (xVal: number | null, label: string, color: string, offsetY: number) => {
+        if (xVal === null) return;
         if (
-          typeof xVal !== "number" ||
           !Number.isFinite(xVal) ||
           xVal < xBounds.min ||
           xVal > xBounds.max ||
@@ -663,8 +672,8 @@ export function buildPlotExportLayout(
         );
         const dots: CursorDot[] = [];
         for (const s of visibleSeries) {
-          const yVal = plotData.data[s.seriesIndex]?.[idx];
-          if (typeof yVal !== "number" || !Number.isFinite(yVal)) continue;
+          const yVal = seriesValueAt(plotData, s.seriesIndex, xVal);
+          if (yVal === null) continue;
           const yPos = mapYForUnit(yVal, s.unit);
           if (yPos === null || yPos < plotTop || yPos > plotBottom) continue;
           dots.push({ x: xPos, y: yPos, color: s.color });
@@ -681,38 +690,37 @@ export function buildPlotExportLayout(
         });
       };
 
-      addCursor(c1Idx, "C1", CURSOR_COLORS.c1, 4);
+      addCursor(c1X, "C1", CURSOR_COLORS.c1, 4);
       const c1TagX = cursors[0]?.tagX;
       let c2OffsetY = 4;
-      if (c2Idx !== null && c1TagX !== undefined) {
-        const x2Val = plotData.xValues[c2Idx];
-        if (typeof x2Val === "number" && x2Val >= xBounds.min && x2Val <= xBounds.max) {
-          const x2Pos = mapX(x2Val);
+      if (c2X !== null && c1TagX !== undefined) {
+        if (c2X >= xBounds.min && c2X <= xBounds.max) {
+          const x2Pos = mapX(c2X);
           const tentativeTagX = Math.min(Math.max(x2Pos - 12, plotLeft), plotLeft + plotWidth - 24);
           if (Math.abs(tentativeTagX - c1TagX) < 26) {
             c2OffsetY = 23;
           }
         }
       }
-      addCursor(c2Idx, "C2", CURSOR_COLORS.c2, c2OffsetY);
+      addCursor(c2X, "C2", CURSOR_COLORS.c2, c2OffsetY);
 
       const readoutStartY = plotBottom + X_AXIS_HEIGHT + 12;
-      if (c1Idx !== null) {
+      if (c1X !== null) {
         readoutLines.push({
-          text: formatSingleCursorLine("C1", plotData, c1Idx, visibleNames),
+          text: formatSingleCursorLine("C1", plotData, c1X, visibleNames),
           color: CURSOR_COLORS.c1,
           y: readoutStartY + readoutLines.length * READOUT_LINE_HEIGHT,
         });
       }
-      if (c2Idx !== null) {
+      if (c2X !== null) {
         readoutLines.push({
-          text: formatSingleCursorLine("C2", plotData, c2Idx, visibleNames),
+          text: formatSingleCursorLine("C2", plotData, c2X, visibleNames),
           color: CURSOR_COLORS.c2,
           y: readoutStartY + readoutLines.length * READOUT_LINE_HEIGHT,
         });
       }
-      if (c1Idx !== null && c2Idx !== null && c1Idx !== c2Idx) {
-        const readout = computeCursorReadout(plotData, c1Idx, c2Idx, visibleNames);
+      if (c1X !== null && c2X !== null && c1X !== c2X) {
+        const readout = computeCursorReadout(plotData, c1X, c2X, visibleNames);
         const dxText = formatSignedSI(readout.dx, plotData.xUnit);
         const freqPart =
           readout.freqHz !== null ? `  (1/|Δt| = ${formatSI(readout.freqHz, "Hz")})` : "";

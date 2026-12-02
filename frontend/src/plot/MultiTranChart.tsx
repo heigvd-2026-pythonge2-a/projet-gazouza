@@ -17,12 +17,15 @@ import {
   computeCursorReadout,
   computeTraceMeasurements,
   slicePlotDataForGroup,
+  type CursorTargetSeries,
   type MeasurementRange,
   type PlotChartGroup,
   type PlotSeriesMeta,
+  type PlotUnit,
   type TranPlotData,
 } from "./plotData";
 import { PLOT_BTN } from "./plotStyles";
+import { useCursorNavigation } from "./useCursorNavigation";
 
 interface MultiTranChartProps {
   plotData: TranPlotData;
@@ -149,32 +152,86 @@ export function MultiTranChart({
   onSplitCharts,
 }: MultiTranChartProps) {
   const pointCount = plotData.xValues.length;
-  const defaultC1 = Math.floor(pointCount * 0.2);
-  const defaultC2 = Math.max(defaultC1, Math.floor(pointCount * 0.75));
+  const defaultC1Idx = Math.floor(pointCount * 0.2);
+  const defaultC2Idx = Math.max(defaultC1Idx, Math.floor(pointCount * 0.75));
+  const defaultC1X = plotData.xValues[defaultC1Idx] ?? plotData.xMin;
+  const defaultC2X = plotData.xValues[defaultC2Idx] ?? plotData.xMax;
 
   const [showCursors, setShowCursors] = useState(true);
   const [mode, setMode] = useState<InteractionMode>("zoom");
-  const [c1Index, setC1Index] = useState(defaultC1);
-  const [c2Index, setC2Index] = useState(defaultC2);
+  const [rawC1X, setRawC1X] = useState(defaultC1X);
+  const [rawC2X, setRawC2X] = useState(defaultC2X);
   const [xRange, setXRange] = useState<XRange>({
     min: plotData.xMin,
     max: plotData.xMax,
   });
 
-  const handleCursorChange = useCallback((which: "c1" | "c2", idx: number) => {
-    if (which === "c1") setC1Index(idx);
-    else setC2Index(idx);
+  // Cursors are continuous X positions (#243), shared by every chart.
+  const c1X = rawC1X >= plotData.xMin && rawC1X <= plotData.xMax ? rawC1X : defaultC1X;
+  const c2X = rawC2X >= plotData.xMin && rawC2X <= plotData.xMax ? rawC2X : defaultC2X;
+
+  const handleMoveCursor = useCallback((which: "c1" | "c2", x: number) => {
+    if (which === "c1") setRawC1X(x);
+    else setRawC2X(x);
   }, []);
+
+  // Typed positions or levels search every visible trace, whichever chart shows it.
+  const targetSeries = useMemo<CursorTargetSeries[]>(
+    () =>
+      plotData.series
+        .filter((s) => visibleNames.has(s.name))
+        .flatMap((s) => {
+          const yValues = plotData.data[s.seriesIndex];
+          return yValues
+            ? [
+                {
+                  name: s.name,
+                  unit: s.unit,
+                  xValues: plotData.xValues,
+                  yValues,
+                  xLog: plotData.xLog,
+                },
+              ]
+            : [];
+        }),
+    [plotData, visibleNames],
+  );
+  const availableYUnits = useMemo<PlotUnit[]>(() => {
+    const units: PlotUnit[] = [];
+    if (plotData.leftAxis) units.push(plotData.leftAxis.scale);
+    if (plotData.rightAxis) units.push(plotData.rightAxis.scale);
+    return units;
+  }, [plotData.leftAxis, plotData.rightAxis]);
+  const cursorNav = useCursorNavigation({
+    xUnit: plotData.xUnit,
+    xMin: plotData.xMin,
+    xMax: plotData.xMax,
+    c1X,
+    c2X,
+    onMoveCursor: handleMoveCursor,
+    targetSeries,
+    availableYUnits,
+    placeholder:
+      plotData.xUnit === "s" ? "5ms ou 5V" : plotData.xUnit === "A" ? "5mA ou 2,5V" : "2,5V ou 5mA",
+  });
+
+  const handleCursorDrag = useCallback(
+    (which: "c1" | "c2", x: number) => {
+      cursorNav.clearError();
+      handleMoveCursor(which, x);
+    },
+    [cursorNav, handleMoveCursor],
+  );
 
   const controlledCursors = useMemo(
     () => ({
       showCursors,
       mode,
-      c1Index,
-      c2Index,
-      onCursorChange: handleCursorChange,
+      c1X,
+      c2X,
+      onCursorChange: handleCursorDrag,
     }),
-    [showCursors, mode, c1Index, c2Index, handleCursorChange],
+    [showCursors, mode, c1X, c2X, handleCursorDrag],
   );
 
   const groupPlots = useMemo(
@@ -196,25 +253,24 @@ export function MultiTranChart({
           visibleNames,
           xRange,
           showCursors,
-          c1Index,
-          c2Index,
+          c1X,
+          c2X,
         },
       ];
     });
-  }, [groups, groupPlots, visibleNames, xRange, showCursors, c1Index, c2Index]);
+  }, [groups, groupPlots, visibleNames, xRange, showCursors, c1X, c2X]);
 
   const readout = useMemo(
-    () => computeCursorReadout(plotData, c1Index, c2Index, visibleNames),
-    [plotData, c1Index, c2Index, visibleNames],
+    () => computeCursorReadout(plotData, c1X, c2X, visibleNames),
+    [plotData, c1X, c2X, visibleNames],
   );
 
   const [measureScope, setMeasureScope] = useState<"all" | "cursors">("all");
-  const canUseCursors = showCursors && c1Index !== c2Index;
+  const canUseCursors = showCursors && c1X !== c2X;
   const effectiveMeasureScope = canUseCursors ? measureScope : "all";
   const measureRange = useMemo<MeasurementRange | undefined>(
-    () =>
-      effectiveMeasureScope === "cursors" ? { startIndex: c1Index, endIndex: c2Index } : undefined,
-    [effectiveMeasureScope, c1Index, c2Index],
+    () => (effectiveMeasureScope === "cursors" ? { startX: c1X, endX: c2X } : undefined),
+    [effectiveMeasureScope, c1X, c2X],
   );
   const measurements = useMemo(
     () => computeTraceMeasurements(plotData, visibleNames, measureRange),
@@ -244,10 +300,14 @@ export function MultiTranChart({
         }
         onToggleCursors={() =>
           setShowCursors((prev) => {
-            if (prev) setMode("zoom");
+            if (prev) {
+              setMode("zoom");
+              cursorNav.clearError();
+            }
             return !prev;
           })
         }
+        cursorJump={cursorNav.controls}
         exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="courbes" />}
         extraControls={
           <div style={{ display: "inline-flex", flexWrap: "wrap", gap: 6 }}>
