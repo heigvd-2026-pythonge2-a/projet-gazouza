@@ -492,6 +492,9 @@ export function TranChart({
       };
       if (plotData.leftAxis) scales[plotData.leftAxis.scale] = { auto: true };
       if (plotData.rightAxis) scales[plotData.rightAxis.scale] = { auto: true };
+      for (const s of plotData.series) {
+        if (!scales[s.unit]) scales[s.unit] = { auto: true };
+      }
 
       const makeYAxis = (
         meta: NonNullable<TranPlotData["leftAxis"]>,

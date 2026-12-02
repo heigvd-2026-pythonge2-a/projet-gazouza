@@ -2,6 +2,7 @@
 
 export { BodeChart } from "./BodeChart";
 export { PlotPanel } from "./PlotPanel";
+export { TraceEquationBar, type BrokenEquation } from "./TraceEquationBar";
 export {
   CursorReadoutTable,
   PlotToolbar,
@@ -28,6 +29,7 @@ export {
   pruneTraceChoices,
   type BodeGainUnit,
   type BodePlotData,
+  type ComputedTraceInput,
   type CursorReadout,
   type CursorTraceDelta,
   type MeasurementRange,
@@ -39,3 +41,15 @@ export {
 } from "./plotData";
 export { saveCsvFile } from "./csvExport";
 export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
+export {
+  applyTraceCompletion,
+  evaluateTraceExpression,
+  suggestTraceCompletions,
+  type EvaluatedExpression,
+  type ExprNode,
+  type ExprUnit,
+  type ExpressionContext,
+  type ExpressionParseResult,
+  type TraceCompletionItem,
+  type TraceSignal,
+} from "./traceExpressions";

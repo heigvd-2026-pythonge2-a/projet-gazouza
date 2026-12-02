@@ -1,0 +1,1002 @@
+// Safe recursive-descent parser, evaluator, unit inference, and autocomplete for trace equations.
+// Designed without eval() or new Function(); AST nodes stay extensible for future operators like idt()/ddt().
+
+export type ExprUnit = "V" | "A" | "W" | "Ω" | "s" | "Hz" | "";
+
+export interface TraceSignal {
+  name: string;
+  kind: "voltage" | "current";
+  unit: "V" | "A";
+  values: readonly number[];
+}
+
+export interface ExpressionContext {
+  axisName: string;
+  axisUnit: string;
+  axisValues: readonly number[];
+  traces: readonly TraceSignal[];
+}
+
+export type ExprNode =
+  | { kind: "number"; value: number; raw: string }
+  | { kind: "constant"; name: "pi" | "e"; value: number }
+  | { kind: "axis"; name: string }
+  | { kind: "signal"; rawCall: string; traceName: string }
+  | { kind: "unary"; op: "+" | "-"; operand: ExprNode }
+  | { kind: "binary"; op: "+" | "-" | "*" | "/" | "^"; left: ExprNode; right: ExprNode }
+  | { kind: "call"; callee: string; args: ExprNode[] };
+
+export interface EvaluatedExpression {
+  ast: ExprNode;
+  unit: ExprUnit;
+  values: (number | null)[];
+}
+
+export type ExpressionParseResult =
+  { ok: true; value: EvaluatedExpression } | { ok: false; error: string };
+
+interface Dimension {
+  v: number;
+  a: number;
+  s: number;
+  hz: number;
+}
+
+const DIM_NONE: Dimension = { v: 0, a: 0, s: 0, hz: 0 };
+
+function isDimensionless(dim: Dimension): boolean {
+  return dim.v === 0 && dim.a === 0 && dim.s === 0 && dim.hz === 0;
+}
+
+function sameDimension(a: Dimension, b: Dimension): boolean {
+  return a.v === b.v && a.a === b.a && a.s === b.s && a.hz === b.hz;
+}
+
+function dimensionForUnit(unit: string): Dimension {
+  switch (unit) {
+    case "V":
+      return { v: 1, a: 0, s: 0, hz: 0 };
+    case "A":
+      return { v: 0, a: 1, s: 0, hz: 0 };
+    case "s":
+      return { v: 0, a: 0, s: 1, hz: 0 };
+    case "Hz":
+      return { v: 0, a: 0, s: 0, hz: 1 };
+    default:
+      return DIM_NONE;
+  }
+}
+
+function unitForDimension(dim: Dimension | null): ExprUnit {
+  if (!dim || isDimensionless(dim)) return "";
+  if (dim.v === 1 && dim.a === 0 && dim.s === 0 && dim.hz === 0) return "V";
+  if (dim.v === 0 && dim.a === 1 && dim.s === 0 && dim.hz === 0) return "A";
+  if (dim.v === 1 && dim.a === 1 && dim.s === 0 && dim.hz === 0) return "W";
+  if (dim.v === 1 && dim.a === -1 && dim.s === 0 && dim.hz === 0) return "Ω";
+  if (dim.v === 0 && dim.a === 0 && dim.s === 1 && dim.hz === 0) return "s";
+  if (dim.v === 0 && dim.a === 0 && dim.s === 0 && dim.hz === 1) return "Hz";
+  return "";
+}
+
+function combineAdditiveDimension(a: Dimension | null, b: Dimension | null): Dimension | null {
+  if (!a || !b) return null;
+  if (sameDimension(a, b)) return a;
+  if (isDimensionless(b)) return a;
+  if (isDimensionless(a)) return b;
+  return null;
+}
+
+const SI_SUFFIXES: Record<string, number> = {
+  f: 1e-15,
+  F: 1e-15,
+  p: 1e-12,
+  P: 1e-12,
+  n: 1e-9,
+  N: 1e-9,
+  u: 1e-6,
+  U: 1e-6,
+  µ: 1e-6,
+  μ: 1e-6,
+  m: 1e-3,
+  M: 1e6,
+  k: 1e3,
+  K: 1e3,
+  g: 1e9,
+  G: 1e9,
+  t: 1e12,
+  T: 1e12,
+};
+
+type TokenType =
+  | "number"
+  | "ident"
+  | "plus"
+  | "minus"
+  | "star"
+  | "slash"
+  | "caret"
+  | "lparen"
+  | "rparen"
+  | "comma"
+  | "colon"
+  | "eof";
+
+interface Token {
+  type: TokenType;
+  raw: string;
+  start: number;
+  end: number;
+  value?: number;
+}
+
+class ParseError extends Error {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+function isDigit(ch: string): boolean {
+  return ch >= "0" && ch <= "9";
+}
+
+function isIdentStart(ch: string): boolean {
+  return (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_";
+}
+
+function isIdentChar(ch: string): boolean {
+  return isIdentStart(ch) || isDigit(ch);
+}
+
+function isSuffixChar(ch: string): boolean {
+  return isIdentStart(ch) || ch === "µ" || ch === "μ";
+}
+
+function parseSiMultiplier(suffix: string): number {
+  if (suffix === "") return 1;
+  if (suffix.toLowerCase() === "meg") return 1e6;
+  const direct = suffix.length === 1 ? SI_SUFFIXES[suffix] : undefined;
+  if (direct !== undefined) return direct;
+  throw new ParseError(`Suffixe numérique inconnu : « ${suffix} »`);
+}
+
+function readNumberToken(source: string, start: number): { token: Token; nextPos: number } {
+  let i = start;
+  let numericText = "";
+
+  if (source[i] === ".") {
+    numericText += ".";
+    i++;
+    while (i < source.length && isDigit(source[i]!)) {
+      numericText += source[i]!;
+      i++;
+    }
+  } else {
+    while (i < source.length && isDigit(source[i]!)) {
+      numericText += source[i]!;
+      i++;
+    }
+    if (source[i] === ".") {
+      numericText += ".";
+      i++;
+      while (i < source.length && isDigit(source[i]!)) {
+        numericText += source[i]!;
+        i++;
+      }
+    } else if (source[i] === "," && i + 1 < source.length && isDigit(source[i + 1]!)) {
+      // Accept French decimal comma when digits appear on both sides, keeping `min(a, b)` intact.
+      numericText += ".";
+      i++;
+      while (i < source.length && isDigit(source[i]!)) {
+        numericText += source[i]!;
+        i++;
+      }
+    }
+  }
+
+  // Optional scientific exponent `(e|E)[+-]?\d+`.
+  if (source[i] === "e" || source[i] === "E") {
+    let expLookahead = i + 1;
+    let expText = source[i]!;
+    if (source[expLookahead] === "+" || source[expLookahead] === "-") {
+      expText += source[expLookahead]!;
+      expLookahead++;
+    }
+    let expDigits = "";
+    while (expLookahead < source.length && isDigit(source[expLookahead]!)) {
+      expDigits += source[expLookahead]!;
+      expLookahead++;
+    }
+    if (expDigits.length > 0) {
+      numericText += expText + expDigits;
+      i = expLookahead;
+    } else if (
+      expLookahead === i + 1 &&
+      (i + 1 >= source.length || !isSuffixChar(source[i + 1]!))
+    ) {
+      throw new ParseError(`Nombre invalide : « ${source.slice(start, i + 1)} »`);
+    } else if (expLookahead > i + 1) {
+      throw new ParseError(`Nombre invalide : « ${source.slice(start, expLookahead)} »`);
+    }
+  }
+
+  let suffix = "";
+  while (i < source.length && isSuffixChar(source[i]!)) {
+    suffix += source[i]!;
+    i++;
+  }
+
+  const base = Number(numericText);
+  if (!Number.isFinite(base)) {
+    throw new ParseError(`Nombre invalide : « ${source.slice(start, i)} »`);
+  }
+  const multiplier = parseSiMultiplier(suffix);
+  const value = base * multiplier;
+  if (!Number.isFinite(value)) {
+    throw new ParseError(`Nombre hors limites : « ${source.slice(start, i)} »`);
+  }
+
+  return {
+    token: { type: "number", raw: source.slice(start, i), start, end: i, value },
+    nextPos: i,
+  };
+}
+
+function tokenizeExpression(source: string): Token[] {
+  const tokens: Token[] = [];
+  let i = 0;
+
+  while (i < source.length) {
+    const ch = source[i]!;
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
+      i++;
+      continue;
+    }
+    if (isDigit(ch) || (ch === "." && i + 1 < source.length && isDigit(source[i + 1]!))) {
+      const { token, nextPos } = readNumberToken(source, i);
+      tokens.push(token);
+      i = nextPos;
+      continue;
+    }
+    if (isIdentStart(ch)) {
+      const start = i;
+      i++;
+      while (i < source.length && isIdentChar(source[i]!)) {
+        i++;
+      }
+      tokens.push({ type: "ident", raw: source.slice(start, i), start, end: i });
+      continue;
+    }
+
+    const singleType: Record<string, TokenType> = {
+      "+": "plus",
+      "-": "minus",
+      "*": "star",
+      "/": "slash",
+      "^": "caret",
+      "(": "lparen",
+      ")": "rparen",
+      ",": "comma",
+      ":": "colon",
+    };
+    const mapped = singleType[ch];
+    if (mapped) {
+      tokens.push({ type: mapped, raw: ch, start: i, end: i + 1 });
+      i++;
+      continue;
+    }
+    throw new ParseError(`Caractère inattendu : « ${ch} »`);
+  }
+
+  tokens.push({ type: "eof", raw: "", start: source.length, end: source.length });
+  return tokens;
+}
+
+const MATH_FUNCTIONS = new Set([
+  "abs",
+  "sqrt",
+  "sin",
+  "cos",
+  "tan",
+  "log",
+  "log10",
+  "exp",
+  "min",
+  "max",
+]);
+
+class ExpressionParser {
+  private readonly source: string;
+  private readonly tokens: Token[];
+  private readonly ctx: ExpressionContext;
+  private readonly exactTraces: Map<string, TraceSignal>;
+  private readonly lowerTraces: Map<string, TraceSignal>;
+  private pos = 0;
+
+  constructor(source: string, ctx: ExpressionContext) {
+    this.source = source;
+    this.tokens = tokenizeExpression(source);
+    this.ctx = ctx;
+    this.exactTraces = new Map(ctx.traces.map((t) => [t.name, t]));
+    this.lowerTraces = new Map(ctx.traces.map((t) => [t.name.toLowerCase(), t]));
+  }
+
+  parse(): ExprNode {
+    if (this.peek().type === "eof") {
+      throw new ParseError("Saisis une équation (ex. v(in) - v(out)).");
+    }
+    const expr = this.parseAddSub();
+    if (this.peek().type !== "eof") {
+      const tok = this.peek();
+      if (tok.type === "rparen") {
+        throw new ParseError("Parenthèse fermante inattendue.");
+      }
+      if (tok.type === "comma") {
+        throw new ParseError("Virgule inattendue hors d'une fonction.");
+      }
+      throw new ParseError(`Jeton inattendu : « ${tok.raw} »`);
+    }
+    return expr;
+  }
+
+  private peek(): Token {
+    return this.tokens[this.pos] ?? this.tokens[this.tokens.length - 1]!;
+  }
+
+  private consume(): Token {
+    const tok = this.peek();
+    if (tok.type !== "eof") this.pos++;
+    return tok;
+  }
+
+  private parseAddSub(): ExprNode {
+    let left = this.parseMulDiv();
+    while (this.peek().type === "plus" || this.peek().type === "minus") {
+      const op = this.consume().type === "plus" ? "+" : "-";
+      const right = this.parseMulDiv();
+      left = { kind: "binary", op, left, right };
+    }
+    return left;
+  }
+
+  private parseMulDiv(): ExprNode {
+    let left = this.parseUnary();
+    while (this.peek().type === "star" || this.peek().type === "slash") {
+      const op = this.consume().type === "star" ? "*" : "/";
+      const right = this.parseUnary();
+      left = { kind: "binary", op, left, right };
+    }
+    return left;
+  }
+
+  private parseUnary(): ExprNode {
+    if (this.peek().type === "plus" || this.peek().type === "minus") {
+      const op = this.consume().type === "plus" ? "+" : "-";
+      const operand = this.parseUnary();
+      return { kind: "unary", op, operand };
+    }
+    return this.parsePower();
+  }
+
+  private parsePower(): ExprNode {
+    const base = this.parsePrimary();
+    if (this.peek().type === "caret") {
+      this.consume();
+      const exponent = this.parseUnary();
+      return { kind: "binary", op: "^", left: base, right: exponent };
+    }
+    return base;
+  }
+
+  private resolveSignal(prefix: "v" | "i", target: string): { rawCall: string; traceName: string } {
+    const candidate = `${prefix}(${target})`;
+    const exact = this.exactTraces.get(candidate) ?? this.lowerTraces.get(candidate.toLowerCase());
+    if (!exact) {
+      throw new ParseError(`Signal inconnu : ${candidate}`);
+    }
+    return { rawCall: candidate, traceName: exact.name };
+  }
+
+  private parseSignalCall(prefix: "v" | "i", lparen: Token): ExprNode {
+    // Scan raw source between '(' and ')' so pin names like `i(Q1:C)` or `i(U1:+)` parse intact.
+    let i = lparen.end;
+    let closeIdx = -1;
+    while (i < this.source.length) {
+      const ch = this.source[i]!;
+      if (ch === "(") {
+        throw new ParseError("Parenthèse fermante manquante.");
+      }
+      if (ch === ")") {
+        closeIdx = i;
+        break;
+      }
+      i++;
+    }
+    if (closeIdx === -1) {
+      throw new ParseError("Parenthèse fermante manquante.");
+    }
+
+    const inner = this.source.slice(lparen.end, closeIdx);
+    const parts = inner.split(",").map((p) => p.trim());
+    if (parts.length === 1 && parts[0] === "") {
+      throw new ParseError(
+        prefix === "v"
+          ? "La fonction v() attend un nom de nœud."
+          : "La fonction i() attend un nom de composant.",
+      );
+    }
+    if (prefix === "i" && parts.length !== 1) {
+      throw new ParseError("La fonction i() attend 1 seul argument.");
+    }
+    if (prefix === "v" && parts.length > 2) {
+      throw new ParseError("La fonction v() attend 1 ou 2 arguments.");
+    }
+    for (const part of parts) {
+      if (!part || /\s/.test(part)) {
+        throw new ParseError(`Nom de signal invalide dans ${prefix}(${inner.trim()}).`);
+      }
+    }
+
+    // Advance the token cursor past the closing ')'.
+    while (this.peek().type !== "eof" && this.peek().start <= closeIdx) {
+      this.consume();
+    }
+
+    if (parts.length === 2) {
+      const first = this.resolveSignal("v", parts[0]!);
+      const second = this.resolveSignal("v", parts[1]!);
+      return {
+        kind: "binary",
+        op: "-",
+        left: { kind: "signal", ...first },
+        right: { kind: "signal", ...second },
+      };
+    }
+
+    const resolved = this.resolveSignal(prefix, parts[0]!);
+    return { kind: "signal", ...resolved };
+  }
+
+  private parsePrimary(): ExprNode {
+    const tok = this.peek();
+
+    if (tok.type === "number") {
+      this.consume();
+      return { kind: "number", value: tok.value!, raw: tok.raw };
+    }
+
+    if (tok.type === "lparen") {
+      this.consume();
+      if (this.peek().type === "rparen") {
+        throw new ParseError("Parenthèses vides.");
+      }
+      const expr = this.parseAddSub();
+      if (this.peek().type !== "rparen") {
+        throw new ParseError("Parenthèse fermante manquante.");
+      }
+      this.consume();
+      return expr;
+    }
+
+    if (tok.type === "ident") {
+      this.consume();
+      const lower = tok.raw.toLowerCase();
+
+      if (this.peek().type === "lparen") {
+        const lparen = this.consume();
+        if (lower === "v" || lower === "i") {
+          return this.parseSignalCall(lower, lparen);
+        }
+        if (!MATH_FUNCTIONS.has(lower)) {
+          throw new ParseError(`Fonction inconnue : ${tok.raw}`);
+        }
+        const args: ExprNode[] = [];
+        if (this.peek().type !== "rparen") {
+          args.push(this.parseAddSub());
+          while (this.peek().type === "comma") {
+            this.consume();
+            args.push(this.parseAddSub());
+          }
+        }
+        if (this.peek().type !== "rparen") {
+          throw new ParseError("Parenthèse fermante manquante.");
+        }
+        this.consume();
+        validateFunctionArity(lower, args.length);
+        return { kind: "call", callee: lower, args };
+      }
+
+      if (lower === "pi") {
+        return { kind: "constant", name: "pi", value: Math.PI };
+      }
+      if (lower === "e") {
+        return { kind: "constant", name: "e", value: Math.E };
+      }
+      if (lower === this.ctx.axisName.toLowerCase()) {
+        return { kind: "axis", name: this.ctx.axisName };
+      }
+      if (lower === "time" || lower === "frequency") {
+        throw new ParseError(`Variable d'axe non disponible pour cette analyse : ${lower}`);
+      }
+
+      const direct = this.exactTraces.get(tok.raw) ?? this.lowerTraces.get(lower);
+      if (direct) {
+        return { kind: "signal", rawCall: tok.raw, traceName: direct.name };
+      }
+      if (MATH_FUNCTIONS.has(lower)) {
+        throw new ParseError(`La fonction ${lower}() requiert des parenthèses.`);
+      }
+      throw new ParseError(`Identifiant inconnu : ${tok.raw}`);
+    }
+
+    if (tok.type === "eof") {
+      throw new ParseError("Expression incomplète.");
+    }
+    throw new ParseError(`Expression invalide près de « ${tok.raw} ».`);
+  }
+}
+
+function validateFunctionArity(fn: string, count: number): void {
+  if (fn === "min" || fn === "max") {
+    if (count < 2) {
+      throw new ParseError(`La fonction ${fn}() attend au moins 2 arguments.`);
+    }
+    return;
+  }
+  if (count !== 1) {
+    throw new ParseError(`La fonction ${fn}() attend 1 argument.`);
+  }
+}
+
+interface VectorResult {
+  values: (number | null)[];
+  dim: Dimension | null;
+  constantExponent?: number;
+}
+
+function evaluateNode(
+  node: ExprNode,
+  ctx: ExpressionContext,
+  traceMap: ReadonlyMap<string, TraceSignal>,
+): VectorResult {
+  const n = ctx.axisValues.length;
+
+  switch (node.kind) {
+    case "number":
+      return {
+        values: new Array<number>(n).fill(node.value),
+        dim: DIM_NONE,
+        constantExponent: node.value,
+      };
+    case "constant":
+      return {
+        values: new Array<number>(n).fill(node.value),
+        dim: DIM_NONE,
+        constantExponent: node.value,
+      };
+    case "axis":
+      return {
+        values: ctx.axisValues.slice(),
+        dim: dimensionForUnit(ctx.axisUnit),
+      };
+    case "signal": {
+      const trace = traceMap.get(node.traceName);
+      if (!trace) {
+        throw new ParseError(`Signal inconnu : ${node.rawCall}`);
+      }
+      const values: (number | null)[] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const val = trace.values[i];
+        values[i] = typeof val === "number" && Number.isFinite(val) ? val : null;
+      }
+      return {
+        values,
+        dim: dimensionForUnit(trace.unit),
+      };
+    }
+    case "unary": {
+      const sub = evaluateNode(node.operand, ctx, traceMap);
+      if (node.op === "+") return sub;
+      const values = sub.values.map((v) => (v === null ? null : v === 0 ? 0 : -v));
+      const constantExponent =
+        sub.constantExponent !== undefined ? -sub.constantExponent : undefined;
+      return { values, dim: sub.dim, constantExponent };
+    }
+    case "binary": {
+      const left = evaluateNode(node.left, ctx, traceMap);
+      const right = evaluateNode(node.right, ctx, traceMap);
+      const values: (number | null)[] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const a = left.values[i] ?? null;
+        const b = right.values[i] ?? null;
+        if (a === null || b === null) {
+          values[i] = null;
+          continue;
+        }
+        let res: number;
+        switch (node.op) {
+          case "+":
+            res = a + b;
+            break;
+          case "-":
+            res = a - b;
+            break;
+          case "*":
+            res = a * b;
+            break;
+          case "/":
+            res = b === 0 ? NaN : a / b;
+            break;
+          case "^":
+            res = a ** b;
+            break;
+        }
+        values[i] = Number.isFinite(res) ? res : null;
+      }
+
+      let dim: Dimension | null = null;
+      if (node.op === "+" || node.op === "-") {
+        dim = combineAdditiveDimension(left.dim, right.dim);
+      } else if (node.op === "*") {
+        dim =
+          left.dim && right.dim
+            ? {
+                v: left.dim.v + right.dim.v,
+                a: left.dim.a + right.dim.a,
+                s: left.dim.s + right.dim.s,
+                hz: left.dim.hz + right.dim.hz,
+              }
+            : null;
+      } else if (node.op === "/") {
+        dim =
+          left.dim && right.dim
+            ? {
+                v: left.dim.v - right.dim.v,
+                a: left.dim.a - right.dim.a,
+                s: left.dim.s - right.dim.s,
+                hz: left.dim.hz - right.dim.hz,
+              }
+            : null;
+      } else if (node.op === "^") {
+        if (left.dim && right.dim && isDimensionless(right.dim)) {
+          if (isDimensionless(left.dim)) {
+            dim = DIM_NONE;
+          } else if (
+            right.constantExponent !== undefined &&
+            Number.isInteger(right.constantExponent)
+          ) {
+            const p = right.constantExponent;
+            dim = {
+              v: left.dim.v * p,
+              a: left.dim.a * p,
+              s: left.dim.s * p,
+              hz: left.dim.hz * p,
+            };
+          }
+        }
+      }
+      return { values, dim };
+    }
+    case "call": {
+      const argResults = node.args.map((arg) => evaluateNode(arg, ctx, traceMap));
+      const values: (number | null)[] = new Array(n);
+
+      if (node.callee === "min" || node.callee === "max") {
+        const fn = node.callee === "min" ? Math.min : Math.max;
+        for (let i = 0; i < n; i++) {
+          let valid = true;
+          const vals: number[] = [];
+          for (const argRes of argResults) {
+            const v = argRes.values[i] ?? null;
+            if (v === null) {
+              valid = false;
+              break;
+            }
+            vals.push(v);
+          }
+          if (!valid) {
+            values[i] = null;
+          } else {
+            const res = fn(...vals);
+            values[i] = Number.isFinite(res) ? res : null;
+          }
+        }
+        let dim = argResults[0]?.dim ?? null;
+        for (let j = 1; j < argResults.length; j++) {
+          dim = combineAdditiveDimension(dim, argResults[j]?.dim ?? null);
+        }
+        return { values, dim };
+      }
+
+      const arg = argResults[0]!;
+      let dim: Dimension | null = DIM_NONE;
+      const scalarFn = getUnaryMathFn(node.callee);
+      for (let i = 0; i < n; i++) {
+        const x = arg.values[i] ?? null;
+        if (x === null) {
+          values[i] = null;
+          continue;
+        }
+        const res = scalarFn(x);
+        values[i] = Number.isFinite(res) ? res : null;
+      }
+
+      if (node.callee === "abs") {
+        dim = arg.dim;
+      } else if (node.callee === "sqrt") {
+        if (
+          arg.dim &&
+          arg.dim.v % 2 === 0 &&
+          arg.dim.a % 2 === 0 &&
+          arg.dim.s % 2 === 0 &&
+          arg.dim.hz % 2 === 0
+        ) {
+          dim = {
+            v: arg.dim.v / 2,
+            a: arg.dim.a / 2,
+            s: arg.dim.s / 2,
+            hz: arg.dim.hz / 2,
+          };
+        } else {
+          dim = null;
+        }
+      }
+
+      return { values, dim };
+    }
+  }
+}
+
+function getUnaryMathFn(name: string): (x: number) => number {
+  switch (name) {
+    case "abs":
+      return Math.abs;
+    case "sqrt":
+      return (x) => (x < 0 ? NaN : Math.sqrt(x));
+    case "sin":
+      return Math.sin;
+    case "cos":
+      return Math.cos;
+    case "tan":
+      return Math.tan;
+    case "log":
+      return (x) => (x <= 0 ? NaN : Math.log(x));
+    case "log10":
+      return (x) => (x <= 0 ? NaN : Math.log10(x));
+    case "exp":
+      return Math.exp;
+    default:
+      throw new ParseError(`Fonction inconnue : ${name}`);
+  }
+}
+
+/**
+ * Parse and evaluate a trace equation against `ctx` without using `eval()` or `new Function()`.
+ * Returns evaluated points (converting non-finite values to `null`) and the inferred SI unit.
+ */
+export function evaluateTraceExpression(
+  expression: string,
+  ctx: ExpressionContext,
+): ExpressionParseResult {
+  try {
+    const parser = new ExpressionParser(expression, ctx);
+    const ast = parser.parse();
+    const traceMap = new Map(ctx.traces.map((t) => [t.name, t]));
+    const evaluated = evaluateNode(ast, ctx, traceMap);
+    return {
+      ok: true,
+      value: {
+        ast,
+        unit: unitForDimension(evaluated.dim),
+        values: evaluated.values,
+      },
+    };
+  } catch (err) {
+    if (err instanceof ParseError) {
+      return { ok: false, error: err.message };
+    }
+    return { ok: false, error: "Erreur d'évaluation de l'équation." };
+  }
+}
+
+export interface TraceCompletionItem {
+  insertText: string;
+  label: string;
+  category: "signal" | "axis" | "function" | "constant";
+  badge: string;
+  description?: string;
+  replaceStart: number;
+  replaceEnd: number;
+  cursorOffset: number;
+}
+
+const FUNCTION_COMPLETIONS: ReadonlyArray<{
+  label: string;
+  insertText: string;
+  description: string;
+}> = [
+  { label: "abs(x)", insertText: "abs(", description: "Valeur absolue" },
+  { label: "sqrt(x)", insertText: "sqrt(", description: "Racine carrée" },
+  { label: "sin(x)", insertText: "sin(", description: "Sinus (radians)" },
+  { label: "cos(x)", insertText: "cos(", description: "Cosinus (radians)" },
+  { label: "tan(x)", insertText: "tan(", description: "Tangente (radians)" },
+  { label: "log(x)", insertText: "log(", description: "Logarithme népérien" },
+  { label: "log10(x)", insertText: "log10(", description: "Logarithme décimal" },
+  { label: "exp(x)", insertText: "exp(", description: "Exponentielle" },
+  { label: "min(a, b)", insertText: "min(", description: "Minimum" },
+  { label: "max(a, b)", insertText: "max(", description: "Maximum" },
+];
+
+const CONSTANT_COMPLETIONS: ReadonlyArray<{
+  label: string;
+  insertText: string;
+  description: string;
+}> = [
+  { label: "pi", insertText: "pi", description: "π ≈ 3,14159" },
+  { label: "e", insertText: "e", description: "Constante d'Euler ≈ 2,71828" },
+];
+
+function extractCompletionQuery(
+  input: string,
+  cursor: number,
+): { query: string; replaceStart: number; replaceEnd: number } | null {
+  const before = input.slice(0, cursor);
+
+  // 1. Inside an unclosed signal reference like `v(`, `v(o`, `i(Q1:C`.
+  const sigMatch = /([vViI]\([^(),\s]*)$/.exec(before);
+  if (sigMatch) {
+    const start = sigMatch.index;
+    const token = sigMatch[1]!;
+    let replaceEnd = cursor;
+    // Consume an immediately following ')' only if parens are currently balanced (editing `v(o)`).
+    if (input[cursor] === ")") {
+      let openCount = 0;
+      let closeCount = 0;
+      for (const ch of input) {
+        if (ch === "(") openCount++;
+        else if (ch === ")") closeCount++;
+      }
+      if (openCount <= closeCount) {
+        replaceEnd = cursor + 1;
+      }
+    }
+    return { query: token.toLowerCase(), replaceStart: start, replaceEnd };
+  }
+
+  // 2. Identifier prefix not glued to a number literal (e.g. skip `10k`).
+  const identMatch = /([A-Za-z_][A-Za-z0-9_]*)$/.exec(before);
+  if (identMatch) {
+    const start = identMatch.index;
+    const prev = start > 0 ? before[start - 1]! : "";
+    if ((prev >= "0" && prev <= "9") || prev === "." || prev === ",") {
+      return null;
+    }
+    return { query: identMatch[1]!.toLowerCase(), replaceStart: start, replaceEnd: cursor };
+  }
+
+  // 3. Position expecting an operand (empty input or after operator / '(' / ',').
+  const trimmed = before.trimEnd();
+  if (
+    trimmed === "" ||
+    trimmed.endsWith("(") ||
+    trimmed.endsWith("+") ||
+    trimmed.endsWith("-") ||
+    trimmed.endsWith("*") ||
+    trimmed.endsWith("/") ||
+    trimmed.endsWith("^") ||
+    trimmed.endsWith(",")
+  ) {
+    return { query: "", replaceStart: cursor, replaceEnd: cursor };
+  }
+
+  return null;
+}
+
+/**
+ * Suggest matching signals (`v(...)`, `i(...)`), axis variable, and math functions/constants
+ * for the token at `cursorPos`, ready to replace `[replaceStart, replaceEnd)`.
+ */
+export function suggestTraceCompletions(
+  input: string,
+  cursorPos: number,
+  traces: readonly Pick<TraceSignal, "name" | "kind" | "unit">[],
+  axisName = "time",
+): TraceCompletionItem[] {
+  const cursor = Math.min(Math.max(0, cursorPos), input.length);
+  const extracted = extractCompletionQuery(input, cursor);
+  if (!extracted) return [];
+
+  const { query, replaceStart, replaceEnd } = extracted;
+
+  type Candidate = Omit<TraceCompletionItem, "replaceStart" | "replaceEnd" | "cursorOffset"> & {
+    matchName: string;
+    order: number;
+  };
+
+  const candidates: Candidate[] = [];
+  let order = 0;
+
+  for (const t of traces) {
+    candidates.push({
+      insertText: t.name,
+      label: t.name,
+      matchName: t.name.toLowerCase(),
+      category: "signal",
+      badge: t.unit,
+      description: t.kind === "voltage" ? "Tension" : "Courant",
+      order: order++,
+    });
+  }
+
+  if (axisName) {
+    const axisBadge = axisName === "time" ? "s" : axisName === "frequency" ? "Hz" : "axe";
+    candidates.push({
+      insertText: axisName,
+      label: axisName,
+      matchName: axisName.toLowerCase(),
+      category: "axis",
+      badge: axisBadge,
+      description:
+        axisName === "time"
+          ? "Temps de simulation"
+          : axisName === "frequency"
+            ? "Fréquence"
+            : "Source balayée",
+      order: order++,
+    });
+  }
+
+  for (const fn of FUNCTION_COMPLETIONS) {
+    candidates.push({
+      insertText: fn.insertText,
+      label: fn.label,
+      matchName: fn.label.toLowerCase(),
+      category: "function",
+      badge: "fn",
+      description: fn.description,
+      order: order++,
+    });
+  }
+
+  for (const c of CONSTANT_COMPLETIONS) {
+    candidates.push({
+      insertText: c.insertText,
+      label: c.label,
+      matchName: c.label.toLowerCase(),
+      category: "constant",
+      badge: "const",
+      description: c.description,
+      order: order++,
+    });
+  }
+
+  const matched =
+    query === ""
+      ? candidates.map((c) => ({ item: c, rank: 0 }))
+      : candidates.flatMap((c) => {
+          if (c.matchName.startsWith(query)) return [{ item: c, rank: 0 }];
+          if (c.matchName.includes(query)) return [{ item: c, rank: 1 }];
+          return [];
+        });
+
+  matched.sort((a, b) => a.rank - b.rank || a.item.order - b.item.order);
+
+  return matched.map(({ item }) => ({
+    insertText: item.insertText,
+    label: item.label,
+    category: item.category,
+    badge: item.badge,
+    description: item.description,
+    replaceStart,
+    replaceEnd,
+    cursorOffset: replaceStart + item.insertText.length,
+  }));
+}
+
+/** Apply a completion item to `input`, returning the updated text and cursor position. */
+export function applyTraceCompletion(
+  input: string,
+  item: TraceCompletionItem,
+): { text: string; cursorPos: number } {
+  const text = input.slice(0, item.replaceStart) + item.insertText + input.slice(item.replaceEnd);
+  return { text, cursorPos: item.cursorOffset };
+}

@@ -21,7 +21,7 @@ export const CURSOR_COLORS = {
   c2: "#d97706",
 } as const;
 
-export type PlotUnit = "V" | "A" | "dB" | "V/V" | "°";
+export type PlotUnit = "V" | "A" | "W" | "Ω" | "s" | "Hz" | "dB" | "V/V" | "°" | "";
 
 export type BodeGainUnit = "db" | "linear";
 
@@ -44,9 +44,17 @@ export interface PlotSeriesMeta {
   /** Index in `uPlot.AlignedData` (1-based, since index 0 is the X axis). */
   seriesIndex: number;
   name: string;
-  kind: "voltage" | "current";
+  kind: "voltage" | "current" | "computed";
   unit: PlotUnit;
   color: string;
+  /** True when the trace was defined by a user equation rather than a raw simulation trace. */
+  isEquation?: boolean;
+}
+
+export interface ComputedTraceInput {
+  name: string;
+  unit: PlotUnit;
+  values: readonly (number | null)[];
 }
 
 export interface TranPlotData {
@@ -91,6 +99,27 @@ function axisLabelFor(name: string, unit: string): string {
   return unit ? `${label} (${unit})` : label;
 }
 
+function axisLabelForUnit(unit: PlotUnit): string {
+  switch (unit) {
+    case "V":
+      return "Tension (V)";
+    case "A":
+      return "Courant (A)";
+    case "W":
+      return "Puissance (W)";
+    case "Ω":
+      return "Résistance (Ω)";
+    case "s":
+      return "Temps (s)";
+    case "Hz":
+      return "Fréquence (Hz)";
+    case "":
+      return "Sans unité";
+    default:
+      return unit;
+  }
+}
+
 /**
  * Align `(x, yArrays)` to a common length and reverse all arrays if `x` is descending
  * (e.g. a decreasing `.dc` sweep), since uPlot and binary search require ascending X.
@@ -116,19 +145,27 @@ function normalizeOrderedArrays<T>(
 }
 
 /**
- * Convert a `.tran` or `.dc` `SimulationResult` into aligned arrays and series metadata for uPlot.
- * Returns `null` when there is no axis or no plottable points.
+ * Convert a `.tran` or `.dc` `SimulationResult` (and optional computed equation traces) into
+ * aligned arrays and series metadata for uPlot. Returns `null` when there is no axis or no points.
  */
-export function buildPlotData(result: SimulationResult): TranPlotData | null {
+export function buildPlotData(
+  result: SimulationResult,
+  computedTraces: readonly ComputedTraceInput[] = [],
+): TranPlotData | null {
   const traces = result.traces ?? [];
-  if (!result.axis || result.axis.values.length === 0 || traces.length === 0) {
+  if (
+    !result.axis ||
+    result.axis.values.length === 0 ||
+    (traces.length === 0 && computedTraces.length === 0)
+  ) {
     return null;
   }
 
-  const normalized = normalizeOrderedArrays(
-    result.axis.values,
-    traces.map((t) => t.values),
-  );
+  const allValues: Array<readonly (number | null)[]> = [
+    ...traces.map((t) => t.values),
+    ...computedTraces.map((t) => t.values),
+  ];
+  const normalized = normalizeOrderedArrays(result.axis.values, allValues);
   if (!normalized) return null;
 
   const { xValues, yArrays } = normalized;
@@ -138,11 +175,17 @@ export function buildPlotData(result: SimulationResult): TranPlotData | null {
   const series: PlotSeriesMeta[] = [];
   let hasVoltage = false;
   let hasCurrent = false;
+  const extraUnits: PlotUnit[] = [];
+
+  const trackUnit = (unit: PlotUnit) => {
+    if (unit === "V") hasVoltage = true;
+    else if (unit === "A") hasCurrent = true;
+    else if (!extraUnits.includes(unit)) extraUnits.push(unit);
+  };
 
   traces.forEach((trace, idx) => {
     const unit = trace.unit;
-    if (unit === "V") hasVoltage = true;
-    if (unit === "A") hasCurrent = true;
+    trackUnit(unit);
     series.push({
       seriesIndex: idx + 1,
       name: trace.name,
@@ -152,13 +195,36 @@ export function buildPlotData(result: SimulationResult): TranPlotData | null {
     });
   });
 
+  computedTraces.forEach((trace, idx) => {
+    const seriesIdx = traces.length + idx;
+    trackUnit(trace.unit);
+    series.push({
+      seriesIndex: seriesIdx + 1,
+      name: trace.name,
+      kind: "computed",
+      unit: trace.unit,
+      color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
+      isEquation: true,
+    });
+  });
+
+  let leftAxis: PlotAxisMeta | null = hasVoltage ? { scale: "V", label: "Tension (V)" } : null;
+  let rightAxis: PlotAxisMeta | null = hasCurrent ? { scale: "A", label: "Courant (A)" } : null;
+  for (const extra of extraUnits) {
+    if (!leftAxis) {
+      leftAxis = { scale: extra, label: axisLabelForUnit(extra) };
+    } else if (!rightAxis) {
+      rightAxis = { scale: extra, label: axisLabelForUnit(extra) };
+    }
+  }
+
   return {
     xLabel: axisLabelFor(result.axis.name, result.axis.unit),
     xUnit: result.axis.unit,
     xLog: false,
     xValues,
-    leftAxis: hasVoltage ? { scale: "V", label: "Tension (V)" } : null,
-    rightAxis: hasCurrent ? { scale: "A", label: "Courant (A)" } : null,
+    leftAxis,
+    rightAxis,
     series,
     data: [xValues, ...yArrays],
     xMin,
@@ -483,6 +549,13 @@ export function computeVisibleTraceNames(
   if (activeProbes.size > 0) {
     const visible = new Set<string>();
     for (const s of series) {
+      if (s.isEquation) {
+        const manual = userChoices?.get(s.name);
+        if (manual !== undefined ? manual : true) {
+          visible.add(s.name);
+        }
+        continue;
+      }
       const baseline = activeProbes.has(s.name);
       if (baseline !== Boolean(probeToggles?.has(s.name))) {
         visible.add(s.name);
@@ -495,7 +568,8 @@ export function computeVisibleTraceNames(
   const visible = new Set<string>();
   for (const s of series) {
     const manual = userChoices?.get(s.name);
-    if (manual !== undefined ? manual : defaults.has(s.name)) {
+    const baseline = s.isEquation ? true : defaults.has(s.name);
+    if (manual !== undefined ? manual : baseline) {
       visible.add(s.name);
     }
   }
@@ -656,7 +730,7 @@ export function buildPlotCsv(
 
   const header = [
     csvCell(plotData.xLabel),
-    ...visible.map((s) => csvCell(`${s.name} (${s.unit})`)),
+    ...visible.map((s) => csvCell(s.unit ? `${s.name} (${s.unit})` : s.name)),
   ].join(",");
 
   const rows = plotData.xValues.map((x, idx) =>
