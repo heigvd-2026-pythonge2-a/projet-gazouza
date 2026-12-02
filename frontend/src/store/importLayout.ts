@@ -304,9 +304,24 @@ function liftedLabel(
 }
 
 /**
+ * True if the symbol of `c` covers a point of `taken` other than its pins: a wire drawn under the
+ * triangle of a ground, for instance, which would look connected to it.
+ */
+function symbolCoversWire(c: PlacedComponent, taken: ReadonlyMap<string, unknown>): boolean {
+  const box = boxOf(c);
+  const pins = new Set(getDef(c.type).pins.map((pin) => key(pinPosition(c, pin.name))));
+  for (let x = Math.ceil(box.min.x); x <= Math.floor(box.max.x); x++)
+    for (let y = Math.ceil(box.min.y); y <= Math.floor(box.max.y); y++) {
+      const k = key({ x, y });
+      if (!pins.has(k) && taken.has(k)) return true;
+    }
+  return false;
+}
+
+/**
  * New place of the ground of a net that joins a ground to one other pin: just under the way out
  * of that pin (one step out, then down), as one would draw it. Null to leave the ground where it
- * is: another net, a pin leaving upwards, or no free place there.
+ * is: another net, a pin leaving upwards, or no free place there (for its pin and its symbol).
  */
 function groundUnderPin(
   doc: EditorDoc,
@@ -328,6 +343,7 @@ function groundUnderPin(
     const free =
       !blocked.has(key(at)) &&
       !taken.has(key(at)) &&
+      !symbolCoversWire(moved, taken) &&
       !doc.components.some((c) => c.id !== component.id && componentsOverlap(moved, c));
     if (free) return { id: component.id, at };
   }

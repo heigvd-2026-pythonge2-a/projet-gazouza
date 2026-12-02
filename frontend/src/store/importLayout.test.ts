@@ -125,6 +125,37 @@ describe("tidyImportedLayout", () => {
     }
   });
 
+  it("does not put a ground where its symbol would cover a wire (#488)", () => {
+    const doc = imported();
+    const u1 = named(doc, "U1");
+    const plus = pinPosition(u1, "+");
+    const groundOf = (d: EditorDoc) =>
+      d.components.find(
+        (c) =>
+          c.type === "ground" &&
+          d.wires.some(
+            (w) =>
+              [w.from, w.to].some((e) => "comp" in e && e.comp === u1.id && e.pin === "+") &&
+              [w.from, w.to].some((e) => "comp" in e && e.comp === c.id),
+          ),
+      ) as PlacedComponent;
+    // A loose wire just under the place the ground would take: its triangle would cover it.
+    const under = { x: plus.x - 1, y: plus.y + 3 };
+    const withWire: EditorDoc = {
+      ...doc,
+      wires: [
+        ...doc.wires,
+        { id: "loose", from: { x: under.x - 3, y: under.y }, to: { x: under.x + 2, y: under.y } },
+      ].map((w) => ({ points: [], ...w })),
+    };
+    const before = groundOf(withWire);
+    const after = tidyImportedLayout(withWire);
+    expect(connections(after)).toBe(connections(withWire));
+    const ground = after.components.find((c) => c.id === before.id) as PlacedComponent;
+    expect(ground.position).not.toEqual({ x: plus.x - 1, y: plus.y + 2 });
+    expect(ground.position).not.toEqual(under);
+  });
+
   it("tidies a big schematic: the filter five times, side by side", () => {
     const copy = (i: number) => {
       const id = (s: string) => `${s}_${i}`;
