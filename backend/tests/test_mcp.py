@@ -250,8 +250,10 @@ def test_build_netlist_from_a_schematic() -> None:
     assert result["errors"] == []
 
 
-def test_build_netlist_from_an_editor_file(tmp_path: Path) -> None:
-    path = tmp_path / "divider.psice.json"
+@pytest.mark.parametrize("name", ["divider.psice", "OLD.PSICE.JSON", "divider.json"])
+def test_build_netlist_from_an_editor_file(tmp_path: Path, name: str) -> None:
+    # .psice since #478; files saved before as .psice.json still open.
+    path = tmp_path / name
     envelope = {
         "format": "psice-schematic",
         "version": 1,
@@ -283,8 +285,8 @@ def test_build_netlist_reports_the_mistakes() -> None:
         ({"schematic": {}, "analysis": {"kind": "noise"}}, "The analysis is not valid"),
         ({"schematic": {}}, "The analysis is not valid"),
         ({"schematic": {}, "analysis": {"kind": "tran", "stop_time": -1}}, "stop_time"),
-        ({"path": "notes.txt", "analysis": {"kind": "op"}}, "Only .psice.json, .json files"),
-        ({"path": "missing.psice.json", "analysis": {"kind": "op"}}, "Cannot read"),
+        ({"path": "notes.txt", "analysis": {"kind": "op"}}, "Only .psice, .json files"),
+        ({"path": "missing.psice", "analysis": {"kind": "op"}}, "Cannot read"),
     ],
 )  # fmt: skip
 def test_build_netlist_refuses(arguments: dict, message: str) -> None:
@@ -292,7 +294,7 @@ def test_build_netlist_refuses(arguments: dict, message: str) -> None:
 
 
 def test_unreadable_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    bad = tmp_path / "bad.psice.json"
+    bad = tmp_path / "bad.psice"
     bad.write_text("{", encoding="utf-8")
     assert "not valid JSON" in refused("build_netlist", path=str(bad), analysis={"kind": "op"})
     monkeypatch.setattr(tools, "MAX_SCHEMATIC_BYTES", 0)

@@ -49,8 +49,8 @@ INSTRUCTIONS = """\
 Psice is a circuit simulator for beginners (ngspice inside). With these tools you can list the
 components, check a schematic, simulate it and import an LTspice .asc file.
 
-- A schematic is the JSON of a .psice.json file: either the file as saved by the editor
-  ({"format": "psice-schematic", "version": 1, "doc": {...}}) or the bare schematic
+- A schematic is the JSON of a .psice file (older ones: .psice.json): either the file as saved
+  by the editor ({"format": "psice-schematic", "version": 1, "doc": {...}}) or the bare schematic
   ({"version": 2, "components": [...], "wires": [...]}). Its format is in the resource
   psice://docs/format-schema; the resources psice://fixtures/... are complete examples.
 - Call list_components first: it gives each type, its pins (positions in grid units) and its
@@ -70,11 +70,12 @@ components, check a schematic, simulate it and import an LTspice .asc file.
 SCHEMATIC_ARGS: dict[str, Any] = {
     "schematic": {
         "type": "object",
-        "description": "The schematic: a .psice.json file content (envelope or bare v2 schematic).",
+        "description": "The schematic: a .psice file content (envelope or bare v2 schematic).",
     },
     "path": {
         "type": "string",
-        "description": "Instead of `schematic`: the path of a .psice.json file on this computer.",
+        "description": "Instead of `schematic`: the path of a .psice file on this computer "
+        "(or an older .psice.json).",
     },
 }
 ANALYSIS_ARG: dict[str, Any] = {
@@ -110,9 +111,9 @@ def read_file(arguments: dict[str, Any], suffixes: tuple[str, ...], max_bytes: i
 
 def load_schematic(arguments: dict[str, Any]) -> Schematic:
     if ("schematic" in arguments) == ("path" in arguments):
-        raise ToolError("Give either `schematic` (the JSON) or `path` (a .psice.json file).")
+        raise ToolError("Give either `schematic` (the JSON) or `path` (a .psice file).")
     if "path" in arguments:
-        data = read_file(arguments, (".psice.json", ".json"), MAX_SCHEMATIC_BYTES)
+        data = read_file(arguments, (".psice", ".json"), MAX_SCHEMATIC_BYTES)
         try:
             content = json.loads(data.decode("utf-8-sig"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -345,7 +346,7 @@ def resources() -> list[Resource]:
             Resource(
                 uri="psice://docs/format-schema",
                 name="Format des schémas Psice",
-                description="The .psice.json format, its translation into a netlist and the "
+                description="The .psice format, its translation into a netlist and the "
                 "error codes (docs/format-schema.md, in French).",
                 mime_type="text/markdown",
                 read=lambda: FORMAT_SPEC.read_text("utf-8"),
@@ -434,7 +435,7 @@ def create_server() -> Server:
             name="import_asc",
             title="Importer un schéma LTspice",
             description="Convert an LTspice .asc schematic into a Psice schematic. Returns "
-            "`file` (save it as a .psice.json file to open it in Psice), the first analysis "
+            "`file` (save it as a .psice file to open it in Psice), the first analysis "
             "of the .asc if any, and what was left out or changed (`warnings`).",
             input_schema={
                 "type": "object",
