@@ -696,6 +696,54 @@ describe("PlotPanel", () => {
     expect(createdSvgs[0]).not.toContain('data-chart-id="gain"');
   });
 
+  it("offers one checkbox per chart when .tran traces are split across charts (#422, #420)", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:multi");
+    URL.revokeObjectURL = vi.fn();
+    onTestFinished(() => {
+      delete (URL as { createObjectURL?: unknown }).createObjectURL;
+      delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const origBlob = globalThis.Blob;
+    const createdSvgs: string[] = [];
+    vi.stubGlobal(
+      "Blob",
+      class extends origBlob {
+        constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
+          super(parts, options);
+          if (options?.type === "image/svg+xml" && parts) {
+            createdSvgs.push(parts.map((p) => String(p)).join(""));
+          }
+        }
+      },
+    );
+
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+    expect(screen.getByRole("region", { name: "Graphique 2" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Exporter image" }));
+    const dialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
+    await user.click(within(dialog).getByRole("radio", { name: /SVG/ }));
+    const chart1Box = within(dialog).getByRole("checkbox", { name: "Graphique 1" });
+    const chart2Box = within(dialog).getByRole("checkbox", { name: "Graphique 2" });
+    expect(chart1Box).toBeChecked();
+    expect(chart2Box).toBeChecked();
+
+    // Export only the first chart.
+    await user.click(chart2Box);
+    await user.click(within(dialog).getByRole("button", { name: "Exporter…" }));
+
+    expect(clickSpy).toHaveBeenCalledOnce();
+    expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).toBe("courbes.svg");
+    expect(createdSvgs).toHaveLength(1);
+    expect(createdSvgs[0]!.match(/data-chart-id="/g)).toHaveLength(1);
+    expect(createdSvgs[0]).toContain("v(out)");
+    expect(createdSvgs[0]).not.toContain("i(R1)");
+  });
+
   it("shows inline error feedback instead of window.alert when image export fails (#422)", async () => {
     const user = userEvent.setup();
     const alertSpy = vi.fn();

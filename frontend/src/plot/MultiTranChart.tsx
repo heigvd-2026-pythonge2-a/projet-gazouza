@@ -9,7 +9,9 @@ import {
   type InteractionMode,
   type XRange,
 } from "./TranChart";
+import { PlotExportButton } from "./PlotExportButton";
 import { saveCsvFile } from "./csvExport";
+import type { ExportChartSpec } from "./imageExport";
 import {
   buildPlotCsv,
   computeCursorReadout,
@@ -180,6 +182,27 @@ export function MultiTranChart({
     [plotData, groups],
   );
 
+  // One image panel per non-empty chart, with the shared X range and cursors.
+  const getExportCharts = useCallback((): readonly ExportChartSpec[] => {
+    const multiple = groups.length > 1;
+    return groups.flatMap((group, idx) => {
+      const groupPlot = groupPlots[idx];
+      if (!groupPlot) return [];
+      return [
+        {
+          id: multiple ? `chart-${group.id}` : "main",
+          title: multiple ? `Graphique ${idx + 1}` : undefined,
+          plotData: groupPlot,
+          visibleNames,
+          xRange,
+          showCursors,
+          c1Index,
+          c2Index,
+        },
+      ];
+    });
+  }, [groups, groupPlots, visibleNames, xRange, showCursors, c1Index, c2Index]);
+
   const readout = useMemo(
     () => computeCursorReadout(plotData, c1Index, c2Index, visibleNames),
     [plotData, c1Index, c2Index, visibleNames],
@@ -225,6 +248,7 @@ export function MultiTranChart({
             return !prev;
           })
         }
+        exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="courbes" />}
         extraControls={
           <div style={{ display: "inline-flex", flexWrap: "wrap", gap: 6 }}>
             <button
