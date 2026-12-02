@@ -138,7 +138,7 @@ const DIRS: readonly GridPoint[] = [
 ];
 
 /** Min-heap of [cost, value] pairs. */
-class Heap<T> {
+export class Heap<T> {
   private items: [number, T][] = [];
   get size() {
     return this.items.length;

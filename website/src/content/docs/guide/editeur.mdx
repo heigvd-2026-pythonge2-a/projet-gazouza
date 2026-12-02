@@ -87,7 +87,10 @@ Quand tu déplaces un composant, ses fils **restent accrochés** et suivent ; s'
 peut dépasser un autre composant branché sur ce même fil : le fil reste droit et se recoupe dans
 le nouvel ordre, sans fil en double. Avec <kbd>Ctrl</kbd> enfoncé pendant le
 glisser, les fils restent sur place et se détachent du composant. Deux composants reliés broche
-contre broche le restent aussi : un fil apparaît entre eux quand tu les écartes.
+contre broche le restent aussi : un fil apparaît entre eux quand tu les écartes. Pour séparer
+deux composants posés broche contre broche sans les relier, écarte-les avec <kbd>Ctrl</kbd> +
+glisser. Aux flèches du clavier, une broche ne reste reliée à une autre que là où tu t'arrêtes :
+passer dessus en chemin ne les relie pas.
 
 Pour voir **tout ce qui est relié** à un fil, survole-le : tous les fils et toutes les broches de
 son nœud s'entourent d'un halo rose, même à travers les points de connexion et les broches qui se
@@ -121,6 +124,14 @@ Pour annoter ton circuit (un titre, « entrée », « sortie », la valeur atten
 Le texte est posé et l'inspecteur s'ouvre pour que tu tapes son contenu : <kbd>Entrée</kbd>
 passe à la ligne, <kbd>Ctrl+Entrée</kbd> valide, <kbd>Échap</kbd> annule la saisie.
 
+Sous le contenu, l'inspecteur règle la **mise en forme** du texte : sa **taille** (petit, normal,
+grand ou titre), le **gras** et l'**italique**, l'**alignement** des lignes entre elles (gauche,
+centre, droite), sa **couleur** (par défaut, rouge, bleu, vert ou gris : une courte palette dont
+chaque teinte reste lisible en thème clair comme en thème sombre) et un **cadre** autour du texte,
+pour faire une note ou une légende, ou le passe à la **verticale** (tourné de 90°, il monte
+depuis son coin) pour un libellé le long d'un fil. Chaque réglage est une étape de <kbd>Ctrl+Z</kbd>, et il est
+enregistré avec le texte et repris dans l'image exportée.
+
 Un texte se sélectionne, se déplace, se copie et se supprime comme un composant. Double-clique
 dessus pour modifier son contenu. Il est enregistré avec le schéma, mais il est **purement
 décoratif** : la simulation l'ignore complètement.
@@ -146,8 +157,9 @@ clic ne donne rien, la barre d'état dit pourquoi : pas encore de simulation, la
 | Clic | Sélectionner un composant, un fil ou un texte |
 | Clic sur un interrupteur | L'ouvrir ou le fermer (bouton-poussoir : fermé tant que le clic est appuyé) |
 | <kbd>Maj</kbd> + clic | Ajouter ou retirer de la sélection |
-| Glisser dans le vide | Sélection par zone : ce qui est entièrement dedans, y compris les **tronçons** d'un fil qui dépasse (à supprimer avec <kbd>Suppr</kbd>) |
-| <kbd>Maj</kbd> + glisser dans le vide | Zone verte en pointillés : ajoute ce qui **touche** la zone, retire ce qui était déjà sélectionné |
+| Glisser de **haut en bas** dans le vide | Sélection par zone (rectangle plein) : ce qui est **entièrement** dedans, y compris les **tronçons** d'un fil qui dépasse (à supprimer avec <kbd>Suppr</kbd>) |
+| Glisser de **bas en haut** dans le vide | Zone verte en pointillés : tout ce qui **touche** la zone, même en partie |
+| <kbd>Maj</kbd> + glisser dans le vide | Même chose, mais ce que la zone prend s'**ajoute** à la sélection, ou s'en **retire** s'il y était déjà |
 | Clic sur un fil | Sélectionner un coude ou un tronçon, à glisser pour le déplacer (un tronçon glisse aussi dans sa longueur : ses voisins le suivent) |
 | Double-clic sur un fil | Sélectionner le fil entier |
 | <kbd>R</kbd> / <kbd>M</kbd> | Tourner de 90° / retourner en miroir |
@@ -230,11 +242,13 @@ déjà réglée : un diviseur de tension (`.op`), un circuit RC sur une impulsio
 passe-bas (`.ac`) et un diviseur chargé (`.dc`). L'exemple s'ouvre comme un nouveau schéma :
 <kbd>Ctrl+S</kbd> te demande où l'enregistrer.
 
-Les schémas sont enregistrés dans des fichiers **`.psice.json`** : du JSON lisible, décrit dans
-[Format de schéma](/projet-gazouza/developpeurs/format-schema/).
+Les schémas sont enregistrés dans des fichiers **`.psice`** : du JSON lisible (un éditeur de texte
+l'ouvre tel quel), décrit dans [Format de schéma](/projet-gazouza/developpeurs/format-schema/).
+Les fichiers enregistrés par les versions précédentes s'appellent `.psice.json` : Psice les ouvre
+toujours, et **Enregistrer sous** te propose de les enregistrer en `.psice`.
 
 Pour ouvrir un schéma plus vite qu'avec **Ouvrir** (<kbd>Ctrl+O</kbd>), fais glisser son fichier
-`.psice.json` depuis l'Explorateur Windows et dépose-le sur le schéma : un cadre « Déposer pour
+`.psice` depuis l'Explorateur Windows et dépose-le sur le schéma : un cadre « Déposer pour
 ouvrir le schéma » montre où le lâcher. Comme avec **Ouvrir**, Psice te demande quoi faire des
 modifications non enregistrées. Un schéma LTspice `.asc` déposé est
 importé, comme avec le bouton **Importer** (voir [Import LTspice](/projet-gazouza/guide/import-ltspice/)).
@@ -261,7 +275,7 @@ fichier. Tu peux **annuler**, continuer **sans enregistrer** (« Ouvrir sans enr
 fermer »…). Si l'enregistrement n'a pas lieu (tu fermes la fenêtre « Enregistrer sous »), rien
 n'est perdu : la question reste affichée. Pour **Ouvrir** et **Importer**, tu choisis d'abord le
 fichier, puis Psice pose la question. Et si un panneau rencontre une erreur
-inattendue, il te propose d'enregistrer une **copie de secours** (`schema-recupere.psice.json`)
+inattendue, il te propose d'enregistrer une **copie de secours** (`schema-recupere.psice`)
 pour ne rien perdre.
 
 Si Psice se ferme mal (plantage, processus arrêté, ordinateur éteint), tes modifications non
@@ -282,3 +296,10 @@ En `.tran`, les points ralentissent quand le courant diminue et **s'arrêtent sa
 quand il s'annule, puis repartent quand il revient : dans un redresseur, on voit la diode
 **bloquer** le courant pendant l'alternance négative. Un fil où aucun courant ne passe pendant
 toute la simulation n'a pas de points.
+
+**À quelle vitesse le temps s'écoule.** Si le circuit a une source sinusoïdale, l'animation dure
+environ **une seconde par période** de la source (la plus lente s'il y en a plusieurs) : chaque
+alternance défile au même rythme, que la fréquence soit de 50 Hz ou de 20 kHz, et une
+simulation de 5 périodes dure 5 s. La durée reste comprise entre 2 s et 30 s. Sans source
+sinusoïdale (impulsions, par exemple), toute la simulation dure 5 s. Dans les deux cas, la
+vitesse choisie (de ×0,25 à ×4) multiplie ce rythme.

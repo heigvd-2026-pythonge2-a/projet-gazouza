@@ -95,14 +95,57 @@ export interface EditorJunction {
   position: GridPoint;
 }
 
-/** Free text on the schematic (#123): decorative, ignored by the netlist. */
-export interface EditorText {
+export type TextSize = "small" | "normal" | "large" | "title";
+export type TextAlign = "left" | "center" | "right";
+/** A name of the palette, not a hex value: the theme picks the shade (#375). */
+export type TextColor = "default" | "red" | "blue" | "green" | "gray";
+
+/** The ways a free text can be set (#375). */
+export interface TextStyle {
+  size: TextSize;
+  bold: boolean;
+  italic: boolean;
+  align: TextAlign;
+  color: TextColor;
+  /** A border round the text, no background. */
+  frame: boolean;
+  /** Degrees, counter-clockwise. */
+  rotation: 0 | 90;
+}
+
+/** What a text without a field looks like: an old file, or a text just placed. */
+export const TEXT_STYLE_DEFAULTS: TextStyle = {
+  size: "normal",
+  bold: false,
+  italic: false,
+  align: "left",
+  color: "default",
+  frame: false,
+  rotation: 0,
+};
+
+/**
+ * Free text on the schematic (#123): decorative, ignored by the netlist. A style field left out
+ * has its default (`TEXT_STYLE_DEFAULTS`), so a file without them opens as plain text.
+ */
+export interface EditorText extends Partial<TextStyle> {
   id: string;
   /** Top-left corner of the text, on the grid. */
   position: GridPoint;
   /** Text as typed, line breaks included. */
   content: string;
 }
+
+/** The style of a text, defaults filled in. */
+export const textStyle = (t: EditorText): TextStyle => ({
+  size: t.size ?? TEXT_STYLE_DEFAULTS.size,
+  bold: t.bold ?? TEXT_STYLE_DEFAULTS.bold,
+  italic: t.italic ?? TEXT_STYLE_DEFAULTS.italic,
+  align: t.align ?? TEXT_STYLE_DEFAULTS.align,
+  color: t.color ?? TEXT_STYLE_DEFAULTS.color,
+  frame: t.frame ?? TEXT_STYLE_DEFAULTS.frame,
+  rotation: t.rotation ?? TEXT_STYLE_DEFAULTS.rotation,
+});
 
 export interface EditorDoc {
   components: PlacedComponent[];
@@ -126,6 +169,31 @@ export const isEmptyDoc = (doc: EditorDoc): boolean =>
 export const TEXT_FONT_SIZE = 0.7;
 export const TEXT_LINE_HEIGHT = 0.9;
 const TEXT_CHAR_WIDTH = 0.4;
+/** Font size of each size of text, in grid units (`TEXT_FONT_SIZE` is the "normal" one). */
+export const TEXT_SIZES: Record<TextSize, number> = {
+  small: 0.55,
+  normal: TEXT_FONT_SIZE,
+  large: 0.95,
+  title: 1.3,
+};
+/** Bold letters are wider by about this much. */
+const BOLD_WIDTH = 1.08;
+/** Margin of the box shown around a selected free text, in grid units. */
+export const TEXT_PAD = 0.2;
+
+/**
+ * Estimated width of one letter of a free text, in grid units. Lowercase letters and digits
+ * keep the default; capitals and a few wide signs are wider and would stick out of the box.
+ */
+function charWidth(ch: string): number {
+  if ("mwMW@%".includes(ch)) return 0.65;
+  if (ch >= "A" && ch <= "Z") return 0.5;
+  return TEXT_CHAR_WIDTH;
+}
+
+/** Estimated width of a line of a free text, in grid units. */
+const lineWidth = (line: string): number =>
+  line.length === 0 ? TEXT_CHAR_WIDTH : [...line].reduce((w, ch) => w + charWidth(ch), 0);
 /** Longest content of a free text (the contract's limit). */
 export const TEXT_MAX_LENGTH = 2000;
 
@@ -135,13 +203,23 @@ export const TEXT_MAX_LENGTH = 2000;
  */
 export function textBounds(t: EditorText): GridRect {
   const lines = t.content.split("\n");
-  const longest = Math.max(1, ...lines.map((l) => l.length));
+  // The estimates are for the normal size; the others, and bold, scale them.
+  const scale = TEXT_SIZES[t.size ?? "normal"] / TEXT_FONT_SIZE;
+  const longest =
+    Math.max(TEXT_CHAR_WIDTH, ...lines.map(lineWidth)) * scale * (t.bold ? BOLD_WIDTH : 1);
+  const width = longest;
+  const height = lines.length * TEXT_LINE_HEIGHT * scale;
+  // Turned 90° counter-clockwise (#375) round its corner, the text goes up from it: its width
+  // runs upwards and its height to the right.
+  if (t.rotation === 90) {
+    return {
+      min: { x: t.position.x, y: t.position.y - width },
+      max: { x: t.position.x + height, y: t.position.y },
+    };
+  }
   return {
     min: { ...t.position },
-    max: {
-      x: t.position.x + longest * TEXT_CHAR_WIDTH,
-      y: t.position.y + lines.length * TEXT_LINE_HEIGHT,
-    },
+    max: { x: t.position.x + width, y: t.position.y + height },
   };
 }
 
@@ -581,6 +659,54 @@ export function nextIndexed(prefix: string, existing: Iterable<string>): string 
   return `${prefix}${max + 1}`;
 }
 
+/** Prefix of the subcircuits (op-amps): their name is free, `U1` as in LTspice (#417). */
+const SUBCIRCUIT_PREFIX = "X";
+
+/**
+ * The element name in the netlist: an op-amp called `U1` is `XU1`, one called `X1` stays `X1`.
+ * Same rule as the backend (`spice_name`, docs/format-schema.md).
+ */
+export function spiceName(name: string, prefix: string | null): string {
+  return prefix === SUBCIRCUIT_PREFIX && !name.toUpperCase().startsWith(SUBCIRCUIT_PREFIX)
+    ? SUBCIRCUIT_PREFIX + name
+    : name;
+}
+
+/** The prefix of a component type, or null when the type is unknown or has no name. */
+function prefixOf(type: string): string | null {
+  try {
+    return getDef(type).prefix;
+  } catch {
+    return null;
+  }
+}
+
+/** Netlist names of the named components (upper case: SPICE ignores case), except `exceptId`. */
+function netlistNames(doc: EditorDoc, exceptId?: string): Set<string> {
+  const names = new Set<string>();
+  for (const c of doc.components) {
+    if (c.id !== exceptId && c.name) names.add(spiceName(c.name, prefixOf(c.type)).toUpperCase());
+  }
+  return names;
+}
+
+/**
+ * Next free name for a component whose type has `prefix`: R1, R2… and U1, U2… for an op-amp.
+ * `names` are the names already used and `taken` their netlist names: `U1` is not free next to
+ * an op-amp called `XU1`.
+ */
+function nextComponentName(
+  prefix: string,
+  names: Iterable<string>,
+  taken: ReadonlySet<string>,
+): string {
+  const letter = prefix === SUBCIRCUIT_PREFIX ? "U" : prefix;
+  let name = nextIndexed(letter, names);
+  let n = Number(name.slice(letter.length));
+  while (taken.has(spiceName(name, prefix).toUpperCase())) name = `${letter}${++n}`;
+  return name;
+}
+
 const allIds = (doc: EditorDoc): string[] => [
   ...doc.components.map((c) => c.id),
   ...doc.wires.map((w) => w.id),
@@ -607,7 +733,9 @@ export function addComponent(doc: EditorDoc, p: Placement): { doc: EditorDoc; id
   const names = doc.components.flatMap((c) => (c.name ? [c.name] : []));
   const params = Object.fromEntries(def.params.map((param) => [param.name, param.default]));
   const component: PlacedComponent = { id, params, ...p, position: { ...p.position } };
-  if (def.prefix !== null) component.name = nextIndexed(def.prefix, names);
+  if (def.prefix !== null) {
+    component.name = nextComponentName(def.prefix, names, netlistNames(doc));
+  }
   return { doc: { ...doc, components: [...doc.components, component] }, id };
 }
 
@@ -620,6 +748,24 @@ export function addText(
   const id = nextIndexed("t", allIds(doc));
   const text: EditorText = { id, position: { ...position }, content };
   return { doc: { ...doc, texts: [...doc.texts, text] }, id };
+}
+
+/**
+ * Sets some style fields of a free text (#375). A field set back to its default is left out of
+ * the text, so the file stays as small as before. Returns `doc` itself when nothing changes.
+ */
+export function setTextStyle(doc: EditorDoc, id: string, patch: Partial<TextStyle>): EditorDoc {
+  const text = doc.texts.find((t) => t.id === id);
+  if (!text) return doc;
+  const next: EditorText = { ...text, ...patch };
+  for (const key of Object.keys(TEXT_STYLE_DEFAULTS) as (keyof TextStyle)[]) {
+    if (next[key] === TEXT_STYLE_DEFAULTS[key]) delete next[key];
+  }
+  const same = (Object.keys(TEXT_STYLE_DEFAULTS) as (keyof TextStyle)[]).every(
+    (key) => (next[key] ?? TEXT_STYLE_DEFAULTS[key]) === textStyle(text)[key],
+  );
+  if (same) return doc;
+  return { ...doc, texts: doc.texts.map((t) => (t.id === id ? next : t)) };
 }
 
 /** Changes the content of a free text (cut to `TEXT_MAX_LENGTH`). */
@@ -746,7 +892,7 @@ export function realignWires(before: EditorDoc, after: EditorDoc): EditorDoc {
  * Direction (one grid step) in which a wire leaves the pin `end` is attached to: away from the
  * middle of its component. Null for a junction, a free end, or a pin in the middle (ground).
  */
-function outward(doc: EditorDoc, end: WireEnd): GridPoint | null {
+export function outward(doc: EditorDoc, end: WireEnd): GridPoint | null {
   if (!("comp" in end)) return null;
   const c = doc.components.find((comp) => comp.id === end.comp);
   if (!c) return null;
@@ -1241,6 +1387,138 @@ export function removeHiddenWires(doc: EditorDoc): EditorDoc {
 }
 
 /**
+ * The stretch two horizontal (or two vertical) segments share, when it has a length: null if
+ * they only touch or cross at a point, are not aligned, or are diagonal.
+ */
+function sharedStretch(
+  a1: GridPoint,
+  a2: GridPoint,
+  b1: GridPoint,
+  b2: GridPoint,
+): [GridPoint, GridPoint] | null {
+  const horizontal = a1.y === a2.y && b1.y === b2.y && a1.y === b1.y;
+  const vertical = a1.x === a2.x && b1.x === b2.x && a1.x === b1.x;
+  if (!horizontal && !vertical) return null;
+  const axis = horizontal ? "x" : "y";
+  const lo = Math.max(Math.min(a1[axis], a2[axis]), Math.min(b1[axis], b2[axis]));
+  const hi = Math.min(Math.max(a1[axis], a2[axis]), Math.max(b1[axis], b2[axis]));
+  if (hi <= lo) return null;
+  return horizontal
+    ? [
+        { x: lo, y: a1.y },
+        { x: hi, y: a1.y },
+      ]
+    : [
+        { x: a1.x, y: lo },
+        { x: a1.x, y: hi },
+      ];
+}
+
+/** The first two wires that run over each other on a length, and the stretch they share. */
+function firstOverlap(
+  doc: EditorDoc,
+): { a: string; b: string; ends: [GridPoint, GridPoint] } | null {
+  const paths = doc.wires.map((w) => wirePath(doc, w));
+  for (let i = 0; i < paths.length; i++) {
+    const pa = paths[i] as GridPoint[];
+    for (let j = i + 1; j < paths.length; j++) {
+      const pb = paths[j] as GridPoint[];
+      for (let k = 0; k + 1 < pa.length; k++) {
+        for (let m = 0; m + 1 < pb.length; m++) {
+          const ends = sharedStretch(
+            pa[k] as GridPoint,
+            pa[k + 1] as GridPoint,
+            pb[m] as GridPoint,
+            pb[m + 1] as GridPoint,
+          );
+          if (ends) {
+            return { a: (doc.wires[i] as EditorWire).id, b: (doc.wires[j] as EditorWire).id, ends };
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Merges wires that run over each other on a length (#418), as LTspice files often draw them: the
+ * shared stretch is kept once, and the wires are cut at both ends of it, so they meet at a
+ * junction where they part. They already touch, so they are on the same node: the circuit does
+ * not change, only the drawing. Wires that cross at one point are left alone. Returns `doc`
+ * itself when no two wires overlap; applying it twice changes nothing more.
+ */
+export function mergeOverlappingWires(doc: EditorDoc): EditorDoc {
+  let out = doc;
+  // Each round removes one stretch; the bound only guards against a case not foreseen.
+  for (let round = 0; round < 1000; round++) {
+    const found = firstOverlap(out);
+    if (!found) return out;
+    const next = mergeStretch(out, found.a, found.b, found.ends);
+    if (!next) return out;
+    out = next;
+  }
+  return out;
+}
+
+/** Cuts both wires at the ends of the shared stretch and drops the copy of it in the second. */
+function mergeStretch(
+  doc: EditorDoc,
+  aId: string,
+  bId: string,
+  ends: readonly [GridPoint, GridPoint],
+): EditorDoc | null {
+  let out = doc;
+  const created: string[] = [];
+  const pieces = { [aId]: [aId], [bId]: [bId] } as Record<string, string[]>;
+  for (const id of [aId, bId]) {
+    for (const cut of ends) {
+      const holder = (pieces[id] as string[]).find((pieceId) => {
+        const w = out.wires.find((x) => x.id === pieceId);
+        if (!w) return false;
+        const path = wirePath(out, w);
+        const inside =
+          !samePoint(cut, path[0] as GridPoint) &&
+          !samePoint(cut, path[path.length - 1] as GridPoint);
+        return (
+          inside &&
+          path.some((q, i) => i + 1 < path.length && onSegment(cut, q, path[i + 1] as GridPoint))
+        );
+      });
+      if (!holder) continue;
+      const before = new Set(out.wires.map((w) => w.id));
+      const split = splitWire(out, holder, cut);
+      out = split.doc;
+      created.push(split.junction);
+      for (const w of out.wires) if (!before.has(w.id)) (pieces[id] as string[]).push(w.id);
+    }
+  }
+  // The piece of the second wire that is exactly the shared stretch is the copy to drop.
+  const exact = (pieceId: string) => {
+    const w = out.wires.find((x) => x.id === pieceId);
+    if (!w) return false;
+    const path = wirePath(out, w);
+    return (
+      path.length === 2 &&
+      ((samePoint(path[0] as GridPoint, ends[0]) && samePoint(path[1] as GridPoint, ends[1])) ||
+        (samePoint(path[0] as GridPoint, ends[1]) && samePoint(path[1] as GridPoint, ends[0])))
+    );
+  };
+  const copy = (pieces[bId] as string[]).find(exact);
+  // Both wires have such a piece; if it cannot be found, leave the wires as they were.
+  if (!copy || !(pieces[aId] as string[]).some(exact)) return null;
+  const dropped = out.wires.find((w) => w.id === copy) as EditorWire;
+  const joined = {
+    ...out,
+    wires: out.wires.filter((w) => w.id !== copy),
+  };
+  const touched = new Set([...created, ...junctionsOf([dropped])]);
+  // Junctions at the same point become one; those left with fewer than three wires go.
+  const attached = normalizeContacts(joined);
+  return cleanJunctions(attached, touched);
+}
+
+/**
  * True if wire `wireId` joins two points that other wires already join: it only closes a loop
  * made of wires, which connects nothing new (#257). A wire between two pins of the same component
  * is not one of them: the component is then shorted (#262), which changes the circuit.
@@ -1285,6 +1563,33 @@ export interface MoveOptions {
    * free in place (where the pins were), and direct pin-to-pin connections are broken.
    */
   detach?: boolean;
+  /**
+   * The document at the start of the gesture (arrow keys held down, #462): a pin-to-pin contact
+   * made since then was only passed over on the way, so it is dropped instead of being pulled
+   * into a long wire. Contacts already there at the start are kept (#124).
+   */
+  since?: EditorDoc;
+}
+
+/** Wires joining pins `a` and `b` directly, either way round. */
+const joins = (w: EditorWire, a: WireEnd, b: WireEnd): boolean =>
+  (sameEnd(w.from, a) && sameEnd(w.to, b)) || (sameEnd(w.from, b) && sameEnd(w.to, a));
+
+/**
+ * Whether `w` is a contact between a pin of a component of `ids` and a pin of a component that
+ * stays: a wire of zero length from pin to pin (see `contactWires`, `normalizeContacts`).
+ */
+function isContact(doc: EditorDoc, w: EditorWire, ids: ReadonlySet<string>): boolean {
+  if (!("comp" in w.from) || !("comp" in w.to)) return false;
+  return ids.has(w.from.comp) !== ids.has(w.to.comp) && w.points.length === 0 && isPoint(doc, w);
+}
+
+/** The contacts of `ids` that `since` had no wire for: they were made on the way (#462). */
+function dropPassedContacts(doc: EditorDoc, ids: ReadonlySet<string>, since: EditorDoc): EditorDoc {
+  const passed = (w: EditorWire) =>
+    isContact(doc, w, ids) && !since.wires.some((old) => joins(old, w.from, w.to));
+  const wires = doc.wires.filter((w) => !passed(w));
+  return wires.length === doc.wires.length ? doc : { ...doc, wires };
 }
 
 /** Wire ends attached to components of `ids` become free ends where the pins are. */
@@ -1305,13 +1610,13 @@ function detachFrom(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
  * component (not in `ids`) at the same point: once the component moves, this wire follows it like
  * the others, so a direct pin-to-pin connection is kept (#124).
  */
-function contactWires(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
+function contactWires(doc: EditorDoc, ids: ReadonlySet<string>, since?: EditorDoc): EditorDoc {
   const taken = allIds(doc);
   const wires: EditorWire[] = [];
-  const joined = (a: WireEnd, b: WireEnd) =>
-    doc.wires.some(
-      (w) => (sameEnd(w.from, a) && sameEnd(w.to, b)) || (sameEnd(w.from, b) && sameEnd(w.to, a)),
-    );
+  const joined = (a: WireEnd, b: WireEnd) => doc.wires.some((w) => joins(w, a, b));
+  // Pins that touched only on the way (#462) are not kept together.
+  const passed = (a: WireEnd, b: WireEnd) =>
+    since !== undefined && !since.wires.some((w) => joins(w, a, b));
   for (const c of doc.components) {
     if (!ids.has(c.id)) continue;
     for (const pin of getDef(c.type).pins) {
@@ -1322,7 +1627,7 @@ function contactWires(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
           if (!samePoint(toWorld(otherPin, other), p)) continue;
           const from = { comp: c.id, pin: pin.name };
           const to = { comp: other.id, pin: otherPin.name };
-          if (joined(from, to)) continue;
+          if (joined(from, to) || passed(from, to)) continue;
           const id = nextIndexed("w", taken);
           taken.push(id);
           wires.push({ id, from, to, points: [] });
@@ -1338,16 +1643,19 @@ function contactWires(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
  * takes its bends and free ends along. Wires attached to moved items on both sides are translated
  * whole; the others are re-aligned (see `realignWire`) so they stay connected and orthogonal,
  * unless `options.detach` leaves them where they are. A pin touching a pin of a component that
- * does not move gets a wire to it, so the connection is kept (none is left if they touch again).
+ * does not move gets a wire to it, so the connection is kept (none is left if they touch again),
+ * unless they only touched since `options.since` (#462).
  */
 export function moveItems(
   doc: EditorDoc,
   ids: ReadonlySet<string>,
   delta: GridPoint,
-  { detach = false }: MoveOptions = {},
+  { detach = false, since }: MoveOptions = {},
 ): EditorDoc {
   if ((delta.x === 0 && delta.y === 0) || ids.size === 0) return doc;
-  return moveWithWires(detach ? detachFrom(doc, ids) : contactWires(doc, ids), ids, delta);
+  if (detach) return moveWithWires(detachFrom(doc, ids), ids, delta);
+  const kept = since ? dropPassedContacts(doc, ids, since) : doc;
+  return moveWithWires(contactWires(kept, ids, since), ids, delta);
 }
 
 function moveWithWires(doc: EditorDoc, ids: ReadonlySet<string>, delta: GridPoint): EditorDoc {
@@ -1437,18 +1745,31 @@ export function setParam(doc: EditorDoc, id: string, param: string, value: strin
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
 
-/** Problem with the SPICE name of `c` (whose type has `prefix`), or null if it is fine. */
+/**
+ * Problem with the name of `c` (whose type has `prefix`), or null if it is fine. The name starts
+ * with the prefix of its type, except for a subcircuit (op-amp): `U1` is free, the netlist
+ * writes `XU1` (#417).
+ */
 export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string): string | null {
   const name = c.name ?? "";
   if (name === "") return "Le nom est obligatoire.";
-  if (!name.toUpperCase().startsWith(prefix.toUpperCase()))
+  if (prefix !== SUBCIRCUIT_PREFIX && !name.toUpperCase().startsWith(prefix.toUpperCase()))
     return `Le nom doit commencer par « ${prefix} ».`;
-  if (!IDENTIFIER.test(name)) return "Lettres, chiffres et _ seulement.";
-  // SPICE ignores case: R1 and r1 are the same element.
-  const taken = doc.components.some(
-    (other) => other.id !== c.id && other.name?.toUpperCase() === name.toUpperCase(),
+  if (!IDENTIFIER.test(name)) {
+    return prefix === SUBCIRCUIT_PREFIX
+      ? "Une lettre puis des lettres, chiffres ou _ (par ex. U1)."
+      : "Lettres, chiffres et _ seulement.";
+  }
+  // SPICE ignores case (R1 and r1 are the same element) and an op-amp gets an X in the netlist
+  // (U1 and XU1 are the same element).
+  const asked = spiceName(name, prefix).toUpperCase();
+  const other = doc.components.find(
+    (o) => o.id !== c.id && o.name && spiceName(o.name, prefixOf(o.type)).toUpperCase() === asked,
   );
-  return taken ? `Un autre composant s'appelle déjà ${name}.` : null;
+  if (!other?.name) return null;
+  if (other.name.toUpperCase() === name.toUpperCase())
+    return `Un autre composant s'appelle déjà ${name}.`;
+  return `${name} et ${other.name} donnent le même nom ${spiceName(other.name, prefixOf(other.type))} dans la netlist : renomme l'un des deux.`;
 }
 
 /** Problem with a label's node name, or null if it is fine (docs/format-schema.md). */
@@ -1842,8 +2163,16 @@ export function turnClip(clip: Clip, centre: GridPoint, turn: "rotate" | "mirror
         x: Math.round((box.max.x - box.min.x) / 2),
         y: Math.round((box.max.y - box.min.y) / 2),
       };
-      const middle = move({ x: t.position.x + half.x, y: t.position.y + half.y });
-      return { ...t, position: { x: middle.x - half.x + 0, y: middle.y - half.y + 0 } };
+      const middle = move({ x: box.min.x + half.x, y: box.min.y + half.y });
+      // The corner a turned text is anchored to is not the corner of its box (#375).
+      const anchor = { x: t.position.x - box.min.x, y: t.position.y - box.min.y };
+      const x = middle.x - half.x + anchor.x + 0;
+      const y = middle.y - half.y + anchor.y + 0;
+      // A position is a whole grid point: the box of a turned text has a fractional corner.
+      return {
+        ...t,
+        position: t.rotation === 90 ? { x: Math.round(x), y: Math.round(y) } : { x, y },
+      };
     }),
   };
 }
@@ -1860,6 +2189,7 @@ export function pasteClip(
 ): { doc: EditorDoc; ids: string[] } {
   const taken = allIds(doc);
   const names = doc.components.flatMap((c) => (c.name ? [c.name] : []));
+  const netlistTaken = netlistNames(doc);
   const newId = new Map<string, string>();
   const fresh = (oldId: string, prefix: string) => {
     const id = nextIndexed(prefix, taken);
@@ -1876,8 +2206,9 @@ export function pasteClip(
     };
     const prefix = getDef(c.type).prefix;
     if (prefix !== null) {
-      copy.name = nextIndexed(prefix, names);
+      copy.name = nextComponentName(prefix, names, netlistTaken);
       names.push(copy.name);
+      netlistTaken.add(spiceName(copy.name, prefix).toUpperCase());
     }
     return copy;
   });
@@ -1896,10 +2227,11 @@ export function pasteClip(
     to: end(w.to),
     points: w.points.map((p) => shift(p, offset)),
   }));
+  // The style travels with the text (#375).
   const texts = clip.texts.map((t) => ({
+    ...t,
     id: fresh(t.id, "t"),
     position: shift(t.position, offset),
-    content: t.content,
   }));
 
   return {

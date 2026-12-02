@@ -1,10 +1,21 @@
 /// <reference types="vitest/config" />
+import { readFileSync } from "node:fs";
+
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+
+import { resolveVersion } from "./src/appVersion.ts";
+
+// The version shown in the app: the git tag of a release (PSICE_VERSION, see build.ps1), else the
+// version of package.json with "-dev" (#363).
+const fileVersion = (JSON.parse(readFileSync("./package.json", "utf-8")) as { version: string })
+  .version;
+const version = resolveVersion(process.env.PSICE_VERSION, fileVersion);
 
 // In development, /api calls are forwarded to the FastAPI backend (uvicorn, port 8000).
 export default defineConfig({
   plugins: [react()],
+  define: { __PSICE_VERSION__: JSON.stringify(version) },
   server: {
     proxy: {
       "/api": "http://127.0.0.1:8000",

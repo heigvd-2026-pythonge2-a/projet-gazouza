@@ -9,5 +9,5 @@
   "params": [
     { "name": "inductance", "label": "Inductance", "unit": "H", "default": "1m" }
   ],
-  "spice": "{name} {pin:1} {pin:2} {inductance}"
+  "spice": "{name} {pin:1} __psice_ind_{name} {inductance}\nR__psice_ind_{name} __psice_ind_{name} {pin:2} 1m"
 }

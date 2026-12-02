@@ -5,6 +5,7 @@ import { Layer, Shape } from "react-konva";
 import type { SimulationResult } from "../api/client";
 import {
   PLAYBACK_SECONDS,
+  playbackSeconds as playbackSecondsOf,
   applyFlowPlan,
   componentCurrents,
   dotSpeed,
@@ -79,6 +80,11 @@ export function CurrentLayer({
   );
   const imax = useMemo(() => maxCurrent(result), [result]);
   const [start, end] = useMemo(() => timeSpan(result), [result]);
+  // One second per period of a sine source, else 5 s for the whole simulation (#342).
+  const playbackSeconds = useMemo(
+    () => playbackSecondsOf(doc, [start, end], PLAYBACK_SECONDS),
+    [doc, start, end],
+  );
   const transient = result.analysis === "tran";
   // Which currents are deduced from which only depends on the network: planned once, so a frame
   // only redoes the additions. An operating point does not change at all: solved once.
@@ -122,7 +128,7 @@ export function CurrentLayer({
 
       let t = getAnimationTime();
       if (transient && s.playing && end > start) {
-        t += (dt * s.speed * (end - start)) / PLAYBACK_SECONDS;
+        t += (dt * s.speed * (end - start)) / playbackSeconds;
         if (t > end) t = start + ((t - start) % (end - start));
         sinceRefresh += dt * 1000;
         const notify = sinceRefresh >= CLOCK_REFRESH;
@@ -150,7 +156,7 @@ export function CurrentLayer({
     return () => {
       animation.stop();
     };
-  }, [plan, steadyFlows, peaks, drawn, result, imax, start, end, transient]);
+  }, [plan, steadyFlows, peaks, drawn, result, imax, start, end, transient, playbackSeconds]);
 
   return (
     <Layer ref={layerRef} listening={false}>

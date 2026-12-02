@@ -4,16 +4,21 @@ import { Group, Rect, Text } from "react-konva";
 import {
   TEXT_FONT_SIZE,
   TEXT_LINE_HEIGHT,
+  TEXT_PAD as PAD,
+  TEXT_SIZES,
   textBounds,
+  textStyle,
   type EditorText,
   type GridPoint,
+  type TextColor,
+  type ThemePalette,
 } from "../store";
 import { GRID, useCanvasColors } from "./theme";
 
+/** Space between the frame of a text and the selection ring round it, in grid units. */
+const FRAME_GAP = 0.15;
 /** Shown instead of an empty text, so it can still be seen and selected. */
 const EMPTY = "(texte vide)";
-/** Margin of the selection box and of the clickable area around the text, in grid units. */
-const PAD = 0.2;
 
 interface FreeTextProps {
   text: EditorText;
@@ -33,6 +38,26 @@ interface FreeTextProps {
   onDoubleClick?: () => void;
 }
 
+/** Konva's `fontStyle` for a bold and/or italic text. */
+const fontStyleOf = (bold: boolean, italic: boolean): string =>
+  bold ? (italic ? "italic bold" : "bold") : italic ? "italic" : "normal";
+
+/** The colour a text of this palette name is drawn in, on the canvas of the current theme. */
+function textFill(color: TextColor, colors: ThemePalette): string {
+  switch (color) {
+    case "red":
+      return colors.textRed;
+    case "blue":
+      return colors.textBlue;
+    case "green":
+      return colors.textGreen;
+    case "gray":
+      return colors.textGray;
+    default:
+      return colors.text;
+  }
+}
+
 /** A free text of the schematic (#123): decorative, its top-left corner on the grid. */
 export function FreeText({
   text: t,
@@ -47,9 +72,14 @@ export function FreeText({
 }: FreeTextProps) {
   const colors = useCanvasColors();
   const empty = t.content === "";
-  const box = textBounds(empty ? { ...t, content: EMPTY } : t);
-  const width = (box.max.x - box.min.x + 2 * PAD) * GRID;
-  const height = (box.max.y - box.min.y + 2 * PAD) * GRID;
+  // The box before the turn: everything is drawn in it, in a group turned round the corner.
+  const box = textBounds({ ...(empty ? { ...t, content: EMPTY } : t), rotation: 0 });
+  const style = textStyle(t);
+  const fill = textFill(style.color, colors);
+  // A frame is drawn on the box; the selection ring then goes a little outside it.
+  const ring = style.frame ? PAD + FRAME_GAP : PAD;
+  const width = (box.max.x - box.min.x + 2 * ring) * GRID;
+  const height = (box.max.y - box.min.y + 2 * ring) * GRID;
   const toGrid = (v: number) => Math.round(v / GRID);
 
   return (
@@ -79,26 +109,43 @@ export function FreeText({
         onMove?.(position, e.evt.ctrlKey || e.evt.metaKey);
       }}
     >
-      {/* Clickable area (the letters alone are hard to hit), and the selection box. */}
-      <Rect
-        x={-PAD * GRID}
-        y={-PAD * GRID}
-        width={width}
-        height={height}
-        fill="rgba(0,0,0,0)"
-        stroke={selected ? colors.selected : undefined}
-        strokeWidth={selected ? 1 : 0}
-        dash={[4, 4]}
-      />
-      <Text
-        text={empty ? EMPTY : t.content}
-        fontSize={TEXT_FONT_SIZE * GRID}
-        lineHeight={TEXT_LINE_HEIGHT / TEXT_FONT_SIZE}
-        fill={selected ? colors.selected : colors.text}
-        fontStyle={empty ? "italic" : "normal"}
-        opacity={empty ? 0.6 : 1}
-        listening={false}
-      />
+      <Group rotation={-(style.rotation ?? 0)}>
+        {/* Clickable area (the letters alone are hard to hit), and the selection box. */}
+        <Rect
+          x={-ring * GRID}
+          y={-ring * GRID}
+          width={width}
+          height={height}
+          fill="rgba(0,0,0,0)"
+          stroke={selected ? colors.selected : undefined}
+          strokeWidth={selected ? 1 : 0}
+          dash={[4, 4]}
+        />
+        {style.frame && (
+          <Rect
+            x={-PAD * GRID}
+            y={-PAD * GRID}
+            width={(box.max.x - box.min.x + 2 * PAD) * GRID}
+            height={(box.max.y - box.min.y + 2 * PAD) * GRID}
+            stroke={selected ? colors.selected : fill}
+            strokeWidth={1.25}
+            listening={false}
+          />
+        )}
+        <Text
+          text={empty ? EMPTY : t.content}
+          // The box is estimated, so the text must neither wrap nor be cut at its edge.
+          width={(box.max.x - box.min.x) * GRID}
+          wrap="none"
+          align={style.align}
+          fontSize={TEXT_SIZES[style.size] * GRID}
+          lineHeight={TEXT_LINE_HEIGHT / TEXT_FONT_SIZE}
+          fill={selected ? colors.selected : fill}
+          fontStyle={empty ? "italic" : fontStyleOf(style.bold, style.italic)}
+          opacity={empty ? 0.6 : 1}
+          listening={false}
+        />
+      </Group>
     </Group>
   );
 }

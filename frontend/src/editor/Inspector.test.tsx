@@ -82,6 +82,32 @@ describe("Inspector", () => {
     expect(editorState().doc.texts[0]!.content).toBe("Entrée\n10 V");
   });
 
+  it("puts the name and the value back when they are left empty", async () => {
+    const user = userEvent.setup();
+    dropComponent("resistor");
+    render(<Inspector />);
+    const name = screen.getByLabelText("Nom");
+    const original = editorState().doc.components[0]!.name;
+    await user.clear(name);
+    expect(editorState().doc.components[0]!.name).toBe("");
+    await user.keyboard("{Enter}");
+    expect(editorState().doc.components[0]!.name).toBe(original);
+
+    const value = screen.getByLabelText("Résistance");
+    await user.clear(value);
+    await user.tab();
+    expect(editorState().doc.components[0]!.params.resistance).toBe("1k");
+
+    // A new, non-empty name is kept; Escape still takes back what was typed.
+    await user.clear(name);
+    await user.type(name, "Rx");
+    await user.keyboard("{Enter}");
+    expect(editorState().doc.components[0]!.name).toBe("Rx");
+    await user.clear(name);
+    await user.keyboard("{Escape}");
+    expect(editorState().doc.components[0]!.name).toBe("Rx");
+  });
+
   it("Escape takes back what was typed, Enter keeps it; both leave the field", async () => {
     const user = userEvent.setup();
     dropComponent("resistor");
