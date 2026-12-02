@@ -3,7 +3,7 @@ import { Circle, Group, Line, Text } from "react-konva";
 import type { ProbeMark } from "../store";
 import { GRID, useCanvasColors } from "./theme";
 
-/** Colour of the marks until the results panel gives each curve's own (#167). */
+/** Colour of the marks when no curve colour is known (no simulation result). */
 export const PROBE_MARK_COLOR = "#f59e0b";
 /** Radius of the dot on a probed wire and of the ring on a probed pin, in grid units. */
 const DOT = 0.18;

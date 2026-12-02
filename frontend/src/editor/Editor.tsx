@@ -60,7 +60,8 @@ import { useFileDrop } from "./fileDrop";
 import { useKeyboardShortcuts } from "./keyboard";
 import { CurrentLayer } from "./CurrentLayer";
 import { LedGlow } from "./LedGlow";
-import { ProbeMarks } from "./ProbeMarks";
+import { PROBE_MARK_COLOR, ProbeMarks } from "./ProbeMarks";
+import { colorForTrace } from "../plot";
 import { focusInspector } from "./inspectorFocus";
 import { ComponentHighlight, NodeHighlight } from "./NodeHighlight";
 import { DRAG_TYPE } from "./Palette";
@@ -332,6 +333,12 @@ export function SchematicCanvas() {
   const shownProbeMarks = useMemo(
     () => probeMarks(doc, probes, probePlus),
     [doc, probes, probePlus],
+  );
+  // Each mark takes the colour of its curve in the results panel.
+  const probeResult = useEditorStore((s) => s.simulation?.result ?? null);
+  const probeColor = useCallback(
+    (name: string) => (probeResult ? colorForTrace(probeResult, probes, name) : PROBE_MARK_COLOR),
+    [probeResult, probes],
   );
   // While dragging, the free pins are those left once dropped: a pin landing on a wire is cut in
   // as the drop would do, and what touches is connected (see `unconnectedPins`).
@@ -1053,7 +1060,7 @@ export function SchematicCanvas() {
                 }
               />
             ))}
-            {!exporting && <ProbeMarks marks={shownProbeMarks} />}
+            {!exporting && <ProbeMarks marks={shownProbeMarks} colorOf={probeColor} />}
             {doc.texts.map((t) => (
               <FreeText
                 key={t.id}

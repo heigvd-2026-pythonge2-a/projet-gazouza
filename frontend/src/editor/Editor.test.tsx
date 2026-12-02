@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SimulationResult } from "../api/client";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import rcNetlist from "../../../shared/fixtures/rc_tran/netlist.json";
+import { colorForTrace } from "../plot";
 import { diagnosticMarks, probeName } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
@@ -262,6 +263,17 @@ describe("SchematicCanvas tools", () => {
     fire(wire("w2"), "mousedown", 0, 0, { ctrlKey: true });
     expect(editorState().probes.map(probeName)).toEqual(["v(in) - v(out)"]);
     expect(texts(stage)).toEqual(expect.arrayContaining(["+ v(in) - v(out)", "− v(in) - v(out)"]));
+    // The marks take the colour of the difference curve in the results panel.
+    const curveColor = colorForTrace(
+      fixtureResult("rc_tran"),
+      editorState().probes,
+      "v(in) - v(out)",
+    );
+    const markFills = stage
+      .find("Text")
+      .filter((t) => (t as Konva.Text).text().endsWith("v(in) - v(out)"))
+      .map((t) => (t as Konva.Text).fill());
+    expect(markFills).toEqual([curveColor, curveColor]);
     // A plain click on either point removes the difference, and its marks.
     fire(wire("w6"), "mousedown");
     expect(editorState().probes).toEqual([]);

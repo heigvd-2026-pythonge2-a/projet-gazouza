@@ -23,9 +23,9 @@ appuie sur <kbd>P</kbd> (ou le bouton **Sonder** de la barre d'outils), puis cli
 
 Un nouveau clic sur le même nœud ou le même composant retire la sonde et enlève sa courbe du graphique.
 
-Chaque sonde est marquée sur le schéma avec le nom de sa courbe : un point sur le fil cliqué pour
-une tension, un anneau sur la première broche du composant pour un courant (le sens où il est
-compté positif).
+Chaque sonde est marquée sur le schéma avec le nom de sa courbe, dans la couleur de cette courbe
+sur le graphique : un point sur le fil cliqué pour une tension, un anneau sur la première broche du
+composant pour un courant (le sens où il est compté positif).
 
 ### La différence de deux sondes
 
