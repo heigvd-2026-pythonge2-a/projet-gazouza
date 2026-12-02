@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { saveFile } from "./fileActions";
+import { openLaunchedFile, saveFile } from "./fileActions";
 import { endRecovery } from "./recovery";
 import { COLORS, UI } from "./theme";
 import {
@@ -41,7 +41,7 @@ const MAIN_BUTTON = {
 
 /**
  * Shows the question about unsaved changes when one is asked, and installs
- * `window.psiceRequestClose` for the desktop launcher.
+ * `window.psiceRequestClose` and `window.psiceOpenFile` for the desktop launcher.
  */
 export function CloseDialog() {
   const pending = useUnsavedDialog((d) => d.pending);
@@ -61,9 +61,12 @@ export function CloseDialog() {
       if (close) endRecovery();
       return close;
     };
+    // Installed with the dialog, so the question about unsaved changes can be shown (#414).
+    window.psiceOpenFile = openLaunchedFile;
     return () => {
       unregister();
       delete window.psiceRequestClose;
+      delete window.psiceOpenFile;
       // The editor goes away: nothing is done rather than waiting for an answer forever.
       answerUnsavedQuestion(false);
     };

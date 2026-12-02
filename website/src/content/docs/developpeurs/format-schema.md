@@ -1,6 +1,6 @@
 ---
 title: Format de schéma
-description: Vue d'ensemble du format de fichier .psice.json (version 2) — composants, fils, jonctions, bibliothèque.
+description: Vue d'ensemble du format de fichier .psice (version 2) — composants, fils, jonctions, bibliothèque.
 ---
 
 :::note[Source de référence]
@@ -8,6 +8,9 @@ Cette page résume le format. La spécification complète, avec tous les cas par
 [`docs/format-schema.md`](https://github.com/heigvd-2026-pythonge2-a/projet-gazouza/blob/main/docs/format-schema.md),
 et la vérité exécutable est dans les modèles Pydantic de `backend/app/models/`.
 :::
+
+Un fichier de schéma s'appelle `.psice` et contient du JSON (les anciens fichiers `.psice.json`
+s'ouvrent toujours).
 
 Un schéma Psice est un **graphe** : des **composants** qui ont des **broches**, et des **fils**
 qui relient deux extrémités. **Chaque fil dit explicitement à quoi il est accroché** : le backend
