@@ -25,10 +25,25 @@ export interface PickerType {
   accept: Record<string, string[]>;
 }
 
-/** File types of the schematic files. */
+/**
+ * File types of the schematic files: `.psice` (#414), and `.json` for the files saved before as
+ * `.psice.json`. The first one is the extension the save dialog adds to a name typed without one.
+ */
 const PICKER_TYPES: PickerType[] = [
-  { description: "Schéma Psice", accept: { "application/json": [".json"] } },
+  { description: "Schéma Psice", accept: { "application/json": [".psice", ".json"] } },
 ];
+
+/** Extensions of the schematic files, for the file input of the other browsers. */
+const SCHEMATIC_ACCEPT = ".psice,.json,application/json";
+
+/**
+ * `name` with the extension of the schematic files: a file saved before as `.psice.json` (or
+ * `.json`) is proposed as `.psice` when it is saved somewhere else.
+ */
+export function schematicFileName(name: string): string {
+  const base = name.replace(/(\.psice)?(\.json)?$/i, "");
+  return `${base || "schema"}.psice`;
+}
 
 /** File types of the LTspice schematics (#225). */
 const ASC_TYPES: PickerType[] = [
@@ -147,7 +162,7 @@ export function openFile() {
   }
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = ".json,application/json";
+  input.accept = SCHEMATIC_ACCEPT;
   input.addEventListener("change", () => {
     const file = input.files?.[0];
     if (file) void openContent(file, null);
@@ -270,7 +285,7 @@ export function importLtspice() {
 /** What a dropped file is, by its name: a schematic, an LTspice schematic, or something else. */
 export function droppedFileKind(name: string): "schematic" | "ltspice" | "other" {
   const lower = name.toLowerCase();
-  if (lower.endsWith(".json")) return "schematic";
+  if (lower.endsWith(".psice") || lower.endsWith(".json")) return "schematic";
   if (lower.endsWith(".asc")) return "ltspice";
   return "other";
 }
@@ -288,12 +303,22 @@ export async function openDroppedFile(file: File, handle: FileSystemFileHandle |
     case "other":
       window.alert(
         `« ${file.name} » n'est pas un schéma Psice. ` +
-          "Déposez un fichier .psice.json, ou un schéma LTspice .asc, pour l'ouvrir.",
+          "Déposez un fichier .psice, ou un schéma LTspice .asc, pour l'ouvrir.",
       );
       return;
     case "schematic":
       await openContent(file, handle);
   }
+}
+
+/**
+ * Opens a file given to the desktop launcher, from a double click in the Explorer (#414): the
+ * launcher reads it and calls `window.psiceOpenFile(name, text)` (installed by CloseDialog.tsx).
+ * Same as a dropped file, without its handle: the page cannot write to a path, so the first save
+ * asks where, proposing the file's name.
+ */
+export function openLaunchedFile(name: string, text: string): Promise<void> {
+  return openDroppedFile(new File([text], name));
 }
 
 /** Writes `content` into the file of `handle`, replacing what it held. */
@@ -317,7 +342,7 @@ function download(name: string, content: string | Blob) {
 }
 
 /** Name proposed for a rescue copy, so it does not replace the schematic's own file. */
-const RESCUE_FILE_NAME = "schema-recupere.psice.json";
+const RESCUE_FILE_NAME = "schema-recupere.psice";
 
 /**
  * Saves a copy of the schematic in a new file, after an error in the interface: it always asks
@@ -360,7 +385,7 @@ export function saveFile({ askWhere = false }: { askWhere?: boolean } = {}): Pro
   const content = serializeDoc(doc);
   const api = pickers();
   if (!api) {
-    const name = currentFile?.name ?? DEFAULT_FILE_NAME;
+    const name = currentFile ? schematicFileName(currentFile.name) : DEFAULT_FILE_NAME;
     download(name, content);
     currentFile = { name, handle: null };
     s.markSaved(doc);
@@ -369,7 +394,7 @@ export function saveFile({ askWhere = false }: { askWhere?: boolean } = {}): Pro
   const pick = () =>
     api.showSaveFilePicker({
       types: PICKER_TYPES,
-      suggestedName: currentFile?.name ?? DEFAULT_FILE_NAME,
+      suggestedName: currentFile ? schematicFileName(currentFile.name) : DEFAULT_FILE_NAME,
     });
   saving = (async () => {
     try {
