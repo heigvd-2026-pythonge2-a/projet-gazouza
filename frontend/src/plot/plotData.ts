@@ -458,7 +458,9 @@ export function parseCursorInput(
     if (prefix && NO_SI_PREFIX_UNITS.has(unit)) {
       return { error: `Valeur invalide : « ${trimmed} » (pas de préfixe devant ${unit}).` };
     }
-    const value = parseSpiceNumber(`${num}${prefix}`);
+    // Before an explicit unit (e.g. "5MHz", "2MV"), uppercase "M" means mega (1e6), while "m" stays milli (1e-3).
+    const spicePrefix = prefix === "M" ? "meg" : prefix;
+    const value = parseSpiceNumber(`${num}${spicePrefix}`);
     if (value === null) {
       return { error: `Valeur invalide : « ${trimmed} ».` };
     }
@@ -513,50 +515,77 @@ export function findCrossing(
     crossings.push(xCross);
   };
 
-  if (n === 1) {
-    const y0 = finiteNumber(yValues[0]);
-    if (xFirst !== null && y0 === targetY && edge === "both") {
-      pushCrossing(xFirst);
+  let i = 0;
+  while (i < n) {
+    const x0 = finiteNumber(xValues[i]);
+    const y0 = finiteNumber(yValues[i]);
+    if (x0 === null || y0 === null) {
+      i++;
+      continue;
     }
-  } else {
-    for (let i = 0; i < n - 1; i++) {
-      const x0 = finiteNumber(xValues[i]);
-      const x1 = finiteNumber(xValues[i + 1]);
-      const y0 = finiteNumber(yValues[i]);
-      const y1 = finiteNumber(yValues[i + 1]);
-      if (x0 === null || x1 === null || y0 === null || y1 === null || x1 < x0) continue;
 
-      const d0 = y0 - targetY;
-      const d1 = y1 - targetY;
+    const d0 = y0 - targetY;
+    if (d0 === 0) {
+      // Group contiguous vertices at targetY so vertex/plateau touches are evaluated once.
+      let j = i;
+      while (j + 1 < n) {
+        const xCurr = finiteNumber(xValues[j]);
+        const xNext = finiteNumber(xValues[j + 1]);
+        const yNext = finiteNumber(yValues[j + 1]);
+        if (xCurr === null || xNext === null || xNext < xCurr || yNext !== targetY) break;
+        j++;
+      }
 
-      if (d0 === 0 && d1 === 0) {
-        const prevY = i > 0 ? finiteNumber(yValues[i - 1]) : null;
-        if (edge === "both" && prevY !== targetY) {
+      const prevX = i > 0 ? finiteNumber(xValues[i - 1]) : null;
+      const prevY = i > 0 && prevX !== null && prevX <= x0 ? finiteNumber(yValues[i - 1]) : null;
+      const xRunEnd = finiteNumber(xValues[j])!;
+      const nextX = j + 1 < n ? finiteNumber(xValues[j + 1]) : null;
+      const nextY =
+        j + 1 < n && nextX !== null && nextX >= xRunEnd ? finiteNumber(yValues[j + 1]) : null;
+
+      const prevD = prevY !== null ? prevY - targetY : null;
+      const nextD = nextY !== null ? nextY - targetY : null;
+
+      if (prevD !== null && nextD !== null) {
+        if (prevD < 0 && nextD > 0) {
+          if (edge === "both" || edge === "rising") pushCrossing(x0);
+        } else if (prevD > 0 && nextD < 0) {
+          if (edge === "both" || edge === "falling") pushCrossing(x0);
+        } else if (edge === "both") {
+          // Tangent extremum touch (same side before and after): never rising or falling.
           pushCrossing(x0);
         }
-        continue;
+      } else if (edge === "both") {
+        pushCrossing(x0);
       }
 
-      if ((d0 <= 0 && d1 >= 0) || (d0 >= 0 && d1 <= 0)) {
-        const segEdge: "rising" | "falling" = d1 > d0 ? "rising" : "falling";
-        if (edge !== "both" && edge !== segEdge) continue;
+      i = j + 1;
+      continue;
+    }
 
-        const t = (targetY - y0) / (y1 - y0);
-        let xCross: number;
-        if (t <= 0) {
-          xCross = x0;
-        } else if (t >= 1) {
-          xCross = x1;
-        } else if (log && x0 > 0 && x1 > 0) {
-          const l0 = Math.log10(x0);
-          const l1 = Math.log10(x1);
-          xCross = 10 ** (l0 + t * (l1 - l0));
-        } else {
-          xCross = x0 + t * (x1 - x0);
+    if (i + 1 < n) {
+      const x1 = finiteNumber(xValues[i + 1]);
+      const y1 = finiteNumber(yValues[i + 1]);
+      if (x1 !== null && y1 !== null && x1 >= x0) {
+        const d1 = y1 - targetY;
+        if ((d0 < 0 && d1 > 0) || (d0 > 0 && d1 < 0)) {
+          const segEdge: "rising" | "falling" = d1 > d0 ? "rising" : "falling";
+          if (edge === "both" || edge === segEdge) {
+            const t = (targetY - y0) / (y1 - y0);
+            let xCross: number;
+            if (log && x0 > 0 && x1 > 0) {
+              const l0 = Math.log10(x0);
+              const l1 = Math.log10(x1);
+              xCross = 10 ** (l0 + t * (l1 - l0));
+            } else {
+              xCross = x0 + t * (x1 - x0);
+            }
+            pushCrossing(xCross);
+          }
         }
-        pushCrossing(xCross);
       }
     }
+    i++;
   }
 
   if (crossings.length === 0) return { status: "never" };

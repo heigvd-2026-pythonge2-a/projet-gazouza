@@ -30,7 +30,10 @@ de code. Les symboles suivent la norme **CEI 60617**.
 | MOSFET canal N    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
 
 Le **préfixe** est la première lettre du nom du composant (`R1`, `Rcharge`). Tu peux renommer
-un composant, mais son nom doit garder ce préfixe et rester unique.
+un composant, mais son nom doit garder ce préfixe et rester unique. Seule exception, les
+**amplis-op** : leur nom est libre, `U1` comme dans LTspice et les livres. Psice ajoute le `X`
+que SPICE exige dans la netlist (`U1` y devient `XU1`) ; `U1` et `XU1` ne peuvent donc pas
+exister dans le même schéma.
 
 ### Masse
 
@@ -72,8 +75,10 @@ qui n'est pas à la masse, ou la sortie d'un ampli-op.
 - Les étiquettes du même nom posées ailleurs sont des **entrées** : le signal leur arrive.
 - Si plusieurs morceaux du même nom produisent le signal, leurs étiquettes sont
   **bidirectionnelles**.
-- Une étiquette sans partenaire du même nom ailleurs, ou dont aucun morceau ne produit le
-  signal, n'a **pas de direction**.
+- Une étiquette **seule de son nom** désigne le signal de son propre morceau : une **sortie** si
+  ce morceau produit le signal (la sortie d'un filtre), une **entrée** sinon (un point du circuit
+  alimenté par ailleurs). Branchée à rien ou à la masse, elle n'a **pas de direction**.
+- Des étiquettes du même nom dont aucun morceau ne produit le signal n'ont **pas de direction**.
 
 Par exemple, générateur → étiquette `in` … étiquette `in` → filtre : la première devient une
 sortie, la seconde une entrée, quelle que soit la façon de dessiner. La direction se met à jour à
@@ -81,6 +86,15 @@ chaque modification du circuit. Une direction choisie à la main n'est jamais ch
 ancien schéma s'ouvre avec ses drapeaux d'origine.
 
 Survoler une étiquette **allume tout son nœud**, avec les autres étiquettes du même nom.
+
+### Bobine
+
+Comme dans LTspice, chaque bobine a une petite **résistance série de 1 mΩ**, ajoutée par Psice
+dans la netlist (elle n'apparaît ni dans le panneau Propriétés ni dans les courbes). Une bobine
+branchée directement sur une source de tension simule donc : le courant y croît de V/L par
+seconde (5 V sur 10 mH : 0,5 A par ms) au lieu de donner l'erreur « boucle de sources ». En
+continu (`.op`), la bobine est presque un court-circuit : 5 V donnent 5000 A, comme dans
+LTspice. Pour voir la rampe, utilise une source **Impulsion** qui part de 0 V.
 
 ### Interrupteur et bouton-poussoir
 

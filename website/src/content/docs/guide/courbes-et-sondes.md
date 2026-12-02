@@ -37,7 +37,7 @@ une pile qui débite). Psice ne montre pas ce signe : le tableau du `.op` écrit
 ## Les valeurs du `.op` sur le schéma
 
 Après une analyse `.op`, Psice écrit les résultats directement sur le schéma (la case
-**Afficher les valeurs sur le schéma** du panneau Résultats les masque) :
+**Afficher toutes les valeurs** du panneau Résultats les masque) :
 
 | Ce qui est affiché                                                | Comment le lire                                                                                                  |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -55,6 +55,20 @@ ajoute **V_BE** (ou **V_GS**).
 Le nom de la tension met toujours la borne la plus positive en premier, pour que la valeur soit
 positive : sur un transistor PNP qui conduit, le collecteur est plus bas que l'émetteur, et Psice
 écrit donc **V_EC** et **V_EB**.
+
+Case **Afficher toutes les valeurs** décochée, le schéma reste net, mais tu peux quand même lire
+les valeurs d'un composant : survole-le (ou sélectionne-le) pour voir son courant, sa tension
+à ses bornes et la tension des nœuds de ses broches, et survole un fil ou une broche pour voir
+la tension de son nœud. Les valeurs apparaissent après un court instant de survol, pour que le
+passage de la souris sur le schéma ne fasse rien clignoter. La sélection les garde affichées :
+tu peux ainsi lire plusieurs composants sans tenir la souris dessus. L'image exportée ne
+contient que les valeurs de la case cochée, quels que soient le survol et la sélection.
+
+Chaque flèche et sa valeur se placent à l'endroit qui touche le moins de choses (un nom, un
+fil, un autre composant, une autre valeur) : une flèche de courant peut se trouver sur l'une ou
+l'autre patte du composant, et une tension de chaque côté. Sans obstacle, elles restent à leur
+place habituelle, et survoler ou sélectionner un composant ne déplace pas celles qui sont déjà
+affichées.
 
 Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 
@@ -82,9 +96,11 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
   via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
   (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
   - **Positionnement exact au clavier** : saisis une valeur dans le champ à côté de _Placer C1_ ou
-    _Placer C2_ puis appuie sur **Entrée** (la virgule décimale et les suffixes SPICE sont
-    acceptés) :
-    - une abscisse (`5ms`, `4,5ms`, `2.5u`, `1kHz` ou un nombre sans unité) place le curseur
+    _Placer C2_ puis appuie sur **Entrée** (la virgule décimale est acceptée ; devant une unité comme
+    `5MHz`, `2MV` ou `5ms`, `M` majuscule vaut méga `10⁶` et `m` minuscule vaut milli `10⁻³`, tandis
+    que sans unité comme `2.5u` ou `1meg`, les suffixes SPICE s'appliquent où `M` vaut milli et
+    `meg` méga) :
+    - une abscisse (`5ms`, `4,5ms`, `2.5u`, `1kHz`, `5MHz` ou un nombre sans unité) place le curseur
       exactement à cet instant ou à cette fréquence, en interpolant la valeur des courbes entre deux
       points de simulation ;
     - un niveau (`5V`, `10mA`, `-3dB`, `0,707 V/V`, `-45°`) place le curseur au prochain passage par

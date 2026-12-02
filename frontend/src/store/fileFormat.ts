@@ -3,6 +3,7 @@
 
 import {
   TEXT_MAX_LENGTH,
+  TEXT_STYLE_DEFAULTS,
   type EditorDoc,
   type EditorJunction,
   type EditorText,
@@ -10,6 +11,7 @@ import {
   type GridPoint,
   type PlacedComponent,
   type Rotation,
+  type TextStyle,
   type WireEnd,
 } from "./document";
 
@@ -21,8 +23,11 @@ import { getDef } from "./library";
 const FORMAT = "psice-schematic";
 const VERSION = 1;
 
-/** Name proposed when saving. */
-export const DEFAULT_FILE_NAME = "schema.psice.json";
+/**
+ * Name proposed when saving. The files are named `.psice` (#414), so that a double click in the
+ * Explorer opens them in Psice; older files are named `.psice.json` and still open.
+ */
+export const DEFAULT_FILE_NAME = "schema.psice";
 
 /** The schematic file content for `doc` (readable JSON). */
 export function serializeDoc(doc: EditorDoc): string {
@@ -44,6 +49,28 @@ function point(v: unknown, what: string): GridPoint {
     return fail(`${what} : position invalide`);
   }
   return { x: v.x as number, y: v.y as number };
+}
+
+const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | undefined =>
+  list.includes(v as T) ? (v as T) : undefined;
+
+/**
+ * The style of a free text as a file gives it (#375): only the fields that differ from the
+ * default, and a value that is not in the list is ignored (a file from a newer Psice).
+ */
+function textStyleFields(t: Record<string, unknown>): Partial<TextStyle> {
+  const style: Partial<TextStyle> = {};
+  const size = oneOf(t.size, ["small", "normal", "large", "title"] as const);
+  if (size && size !== TEXT_STYLE_DEFAULTS.size) style.size = size;
+  if (t.bold === true) style.bold = true;
+  if (t.italic === true) style.italic = true;
+  const align = oneOf(t.align, ["left", "center", "right"] as const);
+  if (align && align !== TEXT_STYLE_DEFAULTS.align) style.align = align;
+  const color = oneOf(t.color, ["default", "red", "blue", "green", "gray"] as const);
+  if (color && color !== TEXT_STYLE_DEFAULTS.color) style.color = color;
+  if (t.frame === true) style.frame = true;
+  if (t.rotation === 90) style.rotation = 90;
+  return style;
 }
 
 /** Where a text of a component was moved by hand: absent (or unreadable) means automatic. */
@@ -174,7 +201,12 @@ export function readDoc(raw: unknown): EditorDoc {
       return fail("texte invalide");
     }
     if (t.content.length > TEXT_MAX_LENGTH) return fail(`${t.id} : texte trop long`);
-    return { id: t.id, position: point(t.position, t.id), content: t.content };
+    return {
+      id: t.id,
+      position: point(t.position, t.id),
+      content: t.content,
+      ...textStyleFields(t),
+    };
   });
   const all = [
     ...ids.comps.keys(),

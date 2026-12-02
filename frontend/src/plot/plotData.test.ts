@@ -437,12 +437,18 @@ describe("parseCursorInput (#243)", () => {
     expect(parseCursorInput("1k", "Hz")).toEqual({ kind: "x", value: 1000 });
     expect(parseCursorInput("1,5 kHz", "Hz")).toEqual({ kind: "x", value: 1500 });
     expect(parseCursorInput("1meg", "Hz")).toEqual({ kind: "x", value: 1e6 });
+    expect(parseCursorInput("5MHz", "Hz")).toEqual({ kind: "x", value: 5e6 });
+    expect(parseCursorInput("5mHz", "Hz")).toEqual({ kind: "x", value: 0.005 });
+    expect(parseCursorInput("5MegHz", "Hz")).toEqual({ kind: "x", value: 5e6 });
+    expect(parseCursorInput("5Meg", "Hz")).toEqual({ kind: "x", value: 5e6 });
   });
 
   it("parses Y level targets for voltage, current, gain, and phase", () => {
     expect(parseCursorInput("5V", "s")).toEqual({ kind: "y", value: 5, unit: "V" });
     expect(parseCursorInput("2,5mV", "s")).toEqual({ kind: "y", value: 0.0025, unit: "V" });
     expect(parseCursorInput("10 mA", "s")).toEqual({ kind: "y", value: 0.01, unit: "A" });
+    expect(parseCursorInput("2MV", "s")).toEqual({ kind: "y", value: 2e6, unit: "V" });
+    expect(parseCursorInput("1MA", "s")).toEqual({ kind: "y", value: 1e6, unit: "A" });
     expect(parseCursorInput("-3dB", "Hz")).toEqual({ kind: "y", value: -3, unit: "dB" });
     expect(parseCursorInput("0,707 V/V", "Hz")).toEqual({ kind: "y", value: 0.707, unit: "V/V" });
     expect(parseCursorInput("-45°", "Hz")).toEqual({ kind: "y", value: -45, unit: "°" });
@@ -486,6 +492,68 @@ describe("findCrossing & resolveCursorJump (#243)", () => {
     expect(fall1).toEqual({ status: "found", x: 0.003 });
 
     expect(findCrossing(xs, ys, 12, 0, "next", "both")).toEqual({ status: "never" });
+  });
+
+  it("does not misclassify tangent touches (effleurement) as rising or falling crossings", () => {
+    const xs = [0, 1, 2, 3, 4];
+    const peakTouch = [0, 5, 0, 10, 0];
+
+    // Touching 5 V at x=1 and turning back down is found once with "both", never rising/falling.
+    expect(findCrossing(xs, peakTouch, 5, 0, "next", "both")).toEqual({ status: "found", x: 1 });
+    expect(findCrossing(xs, peakTouch, 5, 1, "next", "both")).toEqual({ status: "found", x: 2.5 });
+    expect(findCrossing(xs, peakTouch, 5, 0, "next", "rising")).toEqual({
+      status: "found",
+      x: 2.5,
+    });
+    expect(findCrossing(xs, peakTouch, 5, 0, "next", "falling")).toEqual({
+      status: "found",
+      x: 3.5,
+    });
+
+    // Pure tangent peaks/valleys never match rising or falling.
+    expect(findCrossing([0, 1, 2], [0, 5, 0], 5, 0, "next", "rising")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2], [0, 5, 0], 5, 0, "next", "falling")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 10], 5, 0, "next", "both")).toEqual({
+      status: "found",
+      x: 1,
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 10], 5, 0, "next", "rising")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 10], 5, 0, "next", "falling")).toEqual({
+      status: "never",
+    });
+
+    // Exact vertex crossing and flat plateau cases.
+    expect(findCrossing([0, 1, 2], [0, 5, 10], 5, 0, "next", "rising")).toEqual({
+      status: "found",
+      x: 1,
+    });
+    expect(findCrossing([0, 1, 2], [0, 5, 10], 5, 0, "next", "falling")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 0], 5, 0, "next", "falling")).toEqual({
+      status: "found",
+      x: 1,
+    });
+    expect(findCrossing([0, 1, 2], [10, 5, 0], 5, 0, "next", "rising")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2, 3], [0, 5, 5, 0], 5, 0, "next", "rising")).toEqual({
+      status: "never",
+    });
+    expect(findCrossing([0, 1, 2, 3], [0, 5, 5, 0], 5, 0, "next", "both")).toEqual({
+      status: "found",
+      x: 1,
+    });
+    expect(findCrossing([0, 1, 2, 3], [0, 5, 5, 10], 5, 0, "next", "rising")).toEqual({
+      status: "found",
+      x: 1,
+    });
   });
 
   it("places cursor at 0.632 * Vfinal ≈ RC (1 ms) on rc_tran", () => {

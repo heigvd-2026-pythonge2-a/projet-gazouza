@@ -3,15 +3,21 @@ alias exit quit
 alias acct rusage all
 set x11lineararcs
 *set rndseed=12
-** ascii rawfile **
-set filetype=ascii
+** binary rawfile **
+set filetype=binary
 ** frontend debug output **
 *set ngdebug
 ** asking after quit **
 *set askquit
 ** set the number of threads in openmp
 ** default (if compiled with --enable-openmp) is: 2
-set num_threads=8
+* Default to 1 thread to avoid OpenMP overhead on small/medium circuits;
+* runner.py sets num_threads dynamically via `-D num_threads=<N>` for larger BSIM3/BSIM4 circuits.
+if $?num_threads
+  set num_threads=$num_threads
+else
+  set num_threads=1
+end
 *set interactive
 
 * comment out if central osdi management is set up
@@ -20,14 +26,16 @@ unset osdi_enabled
 * Load the codemodels
 if $?xspice_enabled
 
-* Load the codemodels
+* Load only spice2poly.cm (required for POLY(...) in op-amp subcircuits);
+* XSPICE A* elements are forbidden by runner.py and skipping the other
+* codemodels avoids per-timestep event-queue overhead.
  codemodel ../lib/ngspice/spice2poly.cm
- codemodel ../lib/ngspice/analog.cm
- codemodel ../lib/ngspice/digital.cm
- codemodel ../lib/ngspice/xtradev.cm
- codemodel ../lib/ngspice/xtraevt.cm
- codemodel ../lib/ngspice/table.cm
- codemodel ../lib/ngspice/tlines.cm
+* codemodel ../lib/ngspice/analog.cm
+* codemodel ../lib/ngspice/digital.cm
+* codemodel ../lib/ngspice/xtradev.cm
+* codemodel ../lib/ngspice/xtraevt.cm
+* codemodel ../lib/ngspice/table.cm
+* codemodel ../lib/ngspice/tlines.cm
 
 end
 

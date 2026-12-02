@@ -549,11 +549,20 @@ def test_successful_run_executes_in_isolated_tempdir_with_create_no_window(
     assert result.errors == []
     assert result.warnings == netlist_result.warnings
     assert [t.name for t in result.traces] == ["v(in)", "v(out)", "i(V1)", "i(R1)", "i(R2)"]
-    assert recorded["cmd"] == [str(fake_exe), "-n", "-b", "circuit.cir", "-r", "output.raw"]
+    assert recorded["cmd"] == [
+        str(fake_exe),
+        "-n",
+        "-D",
+        "num_threads=1",
+        "-b",
+        "circuit.cir",
+        "-r",
+        "output.raw",
+    ]
     assert recorded["stdin"] is subprocess.DEVNULL
     assert DEFAULT_TIMEOUT_SECONDS == 3600.0
     assert recorded["timeout"] == pytest.approx(DEFAULT_TIMEOUT_SECONDS, abs=1.0)
-    assert recorded["env"]["SPICE_ASCIIRAWFILE"] == "1"
+    assert "SPICE_ASCIIRAWFILE" not in recorded["env"]
     assert recorded["creationflags"] == 0x08000000
     assert recorded["shell"] is False
     assert ".save v(in) v(out) i(v1) @r1[i] @r2[i]" in recorded["circuit_text"]
@@ -939,20 +948,20 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
     assert res_missing_diag.errors[0].targets == []
     assert "netlist spice" in res_missing_diag.errors[0].message.lower()
 
-    # Case 3: rawfile unreadable (OSError on read_text).
+    # Case 3: rawfile unreadable (OSError on read_bytes).
     def _write_raw(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
         (Path(kwargs["cwd"]) / "output.raw").write_text(_divider_raw(), encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     _patch_popen_from_run(monkeypatch, _write_raw)
-    orig_read_text = Path.read_text
+    orig_read_bytes = Path.read_bytes
 
-    def _failing_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+    def _failing_read_bytes(self: Path) -> bytes:
         if self.name == "output.raw":
             raise OSError("disk error")
-        return orig_read_text(self, *args, **kwargs)
+        return orig_read_bytes(self)
 
-    monkeypatch.setattr(Path, "read_text", _failing_read_text)
+    monkeypatch.setattr(Path, "read_bytes", _failing_read_bytes)
     res_unreadable = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
     assert len(res_unreadable.errors) == 1
     assert res_unreadable.errors[0].code == "SIMULATION_FAILED"
@@ -994,7 +1003,7 @@ def test_missing_or_unreadable_or_aborted_rawfile_returns_french_diagnostic(
     assert len(res_bad_raw.errors) == 1
     assert res_bad_raw.errors[0].code == "SIMULATION_FAILED"
     assert res_bad_raw.errors[0].targets == []
-    assert "binaire" in res_bad_raw.errors[0].message.lower()
+    assert "variables" in res_bad_raw.errors[0].message.lower()
 
 
 @pytest.mark.ngspice
@@ -1054,6 +1063,39 @@ def test_ngspice_golden_rc_tran() -> None:
     assert validated == result
 
 
+def _assert_simulation_result_approx(
+    actual: SimulationResult,
+    expected: SimulationResult,
+    *,
+    rel: float = 1e-12,
+    abs: float = 1e-15,
+) -> None:
+    """Compare two SimulationResults with exact metadata and tight float tolerance."""
+    assert actual.analysis == expected.analysis
+    assert actual.errors == expected.errors
+    assert actual.warnings == expected.warnings
+    if expected.axis is None:
+        assert actual.axis is None
+    else:
+        assert actual.axis is not None
+        assert actual.axis.name == expected.axis.name
+        assert actual.axis.unit == expected.axis.unit
+        assert actual.axis.values == pytest.approx(expected.axis.values, rel=rel, abs=abs)
+    assert len(actual.traces) == len(expected.traces)
+    for act_trace, exp_trace in zip(actual.traces, expected.traces, strict=True):
+        assert act_trace.name == exp_trace.name
+        assert act_trace.kind == exp_trace.kind
+        assert act_trace.unit == exp_trace.unit
+        assert act_trace.net == exp_trace.net
+        assert act_trace.component_id == exp_trace.component_id
+        assert act_trace.pin == exp_trace.pin
+        assert act_trace.values == pytest.approx(exp_trace.values, rel=rel, abs=abs)
+        if exp_trace.imag is None:
+            assert act_trace.imag is None
+        else:
+            assert act_trace.imag == pytest.approx(exp_trace.imag, rel=rel, abs=abs)
+
+
 @pytest.mark.ngspice
 @pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
 def test_ngspice_golden_loaded_divider_dc() -> None:
@@ -1071,7 +1113,7 @@ def test_ngspice_golden_loaded_divider_dc() -> None:
     result = run_simulation(netlist_result, analysis)
 
     assert result.errors == []
-    assert result == expected
+    _assert_simulation_result_approx(result, expected)
     assert result.axis is not None
     assert result.axis.name == "V1"
     assert result.axis.unit == "V"
@@ -1170,7 +1212,7 @@ def test_ngspice_golden_lowpass_ac() -> None:
     result = run_simulation(netlist_result, analysis)
 
     assert result.errors == []
-    assert result == expected
+    _assert_simulation_result_approx(result, expected)
     assert result.analysis == "ac"
     assert result.axis is not None
     assert result.axis.name == "frequency"
@@ -2161,8 +2203,14 @@ def test_build_ngspice_env_sets_spice_scripts_when_spinit_exists(
     (bin_scripts / "spinit").write_text("* spinit\n", encoding="utf-8")
 
     env_bin = runner_module._build_ngspice_env(bin_exe)
-    assert env_bin["SPICE_ASCIIRAWFILE"] == "1"
+    assert "SPICE_ASCIIRAWFILE" not in env_bin
     assert env_bin["SPICE_SCRIPTS"] == str(bin_scripts.resolve())
+
+    # Inherited SPICE_ASCIIRAWFILE=1 is stripped so ngspice uses binary rawfiles.
+    monkeypatch.setenv("SPICE_ASCIIRAWFILE", "1")
+    env_stripped = runner_module._build_ngspice_env(bin_exe)
+    assert "SPICE_ASCIIRAWFILE" not in env_stripped
+    monkeypatch.delenv("SPICE_ASCIIRAWFILE", raising=False)
 
     # Root layout (vendor/ngspice/ngspice_con.exe)
     vendor_flat_root = tmp_path / "vendor_flat"
@@ -3245,9 +3293,14 @@ def test_ngspice_explicit_save_excludes_subckt_and_sense_nodes_and_supports_100k
     recorded_raw_headers: list[str] = []
     orig_parse = runner_module.parse_ngspice_output
 
-    def _capture_raw(raw_text: str, *args: Any, **kwargs: Any) -> SimulationResult:
-        recorded_raw_headers.append(raw_text.split("Values:", 1)[0])
-        return orig_parse(raw_text, *args, **kwargs)
+    def _capture_raw(raw_output: str | bytes, *args: Any, **kwargs: Any) -> SimulationResult:
+        if isinstance(raw_output, bytes):
+            header_bytes = raw_output.split(b"Binary:", 1)[0].split(b"Values:", 1)[0]
+            header_text = header_bytes.decode("latin-1", errors="replace")
+        else:
+            header_text = raw_output.split("Values:", 1)[0].split("Binary:", 1)[0]
+        recorded_raw_headers.append(header_text)
+        return orig_parse(raw_output, *args, **kwargs)
 
     monkeypatch.setattr(runner_module, "parse_ngspice_output", _capture_raw)
 
@@ -3705,3 +3758,292 @@ def test_run_simulation_timeout_kills_real_subprocess_with_cancel_event(
     assert result.errors[0].code == "SIMULATION_TIMEOUT"
     assert len(seen_cwds) == 1
     assert not seen_cwds[0].exists()
+
+
+_BUNDLED_SPINIT = (
+    Path(__file__).resolve().parents[1]
+    / "vendor"
+    / "ngspice"
+    / "share"
+    / "ngspice"
+    / "scripts"
+    / "spinit"
+)
+
+
+@pytest.mark.skipif(not _BUNDLED_SPINIT.is_file(), reason="bundled spinit not present")
+def test_bundled_spinit_configures_single_thread_binary_and_minimal_codemodels() -> None:
+    active_lines = [
+        line.strip()
+        for line in _BUNDLED_SPINIT.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("*")
+    ]
+
+    assert "set filetype=binary" in active_lines
+    assert [
+        "if $?num_threads",
+        "set num_threads=$num_threads",
+        "else",
+        "set num_threads=1",
+        "end",
+    ] in [active_lines[i : i + 5] for i in range(len(active_lines) - 4)]
+    assert any(
+        line.startswith("codemodel ") and line.endswith("/spice2poly.cm") for line in active_lines
+    )
+
+    unused_codemodels = (
+        "analog.cm",
+        "digital.cm",
+        "xtradev.cm",
+        "xtraevt.cm",
+        "table.cm",
+        "tlines.cm",
+    )
+    for cm in unused_codemodels:
+        assert not any(line.startswith("codemodel ") and cm in line for line in active_lines), (
+            f"unused XSPICE codemodel {cm} must not be loaded in bundled spinit"
+        )
+
+
+def _blocks_for_netlist(netlist: str) -> list[runner_module._SpiceBlock]:
+    return runner_module._parse_body_blocks(netlist.splitlines())
+
+
+def _bsim_chain_netlist(num_inverters: int, *, level: int = 8) -> NetlistResult:
+    """Build a valid CMOS inverter chain netlist with ``2 * num_inverters`` BSIM MOSFETs."""
+    lines = [
+        "* bsim inverter chain",
+        "Vdd vdd 0 DC 1.8",
+        "Vin n0 0 PULSE(0 1.8 1n 100p 100p 5n 10n)",
+    ]
+    nets: dict[str, list[str]] = {"vdd": ["w_vdd"], "0": ["w_gnd"], "n0": ["w_0"]}
+    components: dict[str, str] = {"Vdd": "vdd", "Vin": "vin"}
+    for idx in range(num_inverters):
+        in_node = f"n{idx}"
+        out_node = f"n{idx + 1}"
+        nets[out_node] = [f"w_{idx + 1}"]
+        mp_name = f"Mp{idx}"
+        mn_name = f"Mn{idx}"
+        lines.append(f"{mp_name} {out_node} {in_node} vdd vdd pch L=0.18u W=2u")
+        lines.append(f"{mn_name} {out_node} {in_node} 0 0 nch L=0.18u W=1u")
+        components[mp_name] = f"mp_{idx}"
+        components[mn_name] = f"mn_{idx}"
+    lines.extend(
+        [
+            f".model nch nmos (level={level} version=3.3.0 vth0=0.4)",
+            f".model pch pmos (level={level} version=3.3.0 vth0=-0.4)",
+            ".end",
+        ]
+    )
+    return NetlistResult(netlist="\n".join(lines) + "\n", nets=nets, components=components)
+
+
+def test_select_ngspice_threads_returns_one_for_non_bsim_and_level1_circuits() -> None:
+    rc_blocks = _blocks_for_netlist("* rc\nV1 in 0 DC 5\nR1 in out 1k\nC1 out 0 1u\n.end\n")
+    assert (
+        runner_module._select_ngspice_threads(
+            rc_blocks, TranAnalysis(stop_time=1e-3, points=20_000), cpu_count=16
+        )
+        == 1
+    )
+
+    level1_lines = ["* level1 mosfets", "V1 vdd 0 DC 5"]
+    for idx in range(40):
+        level1_lines.append(f"M{idx} vdd in 0 0 m_lvl1")
+    level1_lines.extend([".model m_lvl1 NMOS(Level=1 Vto=1 Kp=0.1)", ".end"])
+    level1_blocks = _blocks_for_netlist("\n".join(level1_lines))
+    assert (
+        runner_module._select_ngspice_threads(
+            level1_blocks, TranAnalysis(stop_time=1e-3, points=20_000), cpu_count=16
+        )
+        == 1
+    )
+
+
+def test_select_ngspice_threads_returns_one_below_16_bsim_devices() -> None:
+    lines = ["* 15 bsim mosfets", "V1 vdd 0 DC 1.8"]
+    for idx in range(15):
+        lines.append(f"M{idx} vdd in 0 0 nch")
+    lines.extend([".model nch nmos level=8", ".end"])
+    blocks = _blocks_for_netlist("\n".join(lines))
+
+    assert (
+        runner_module._select_ngspice_threads(
+            blocks, TranAnalysis(stop_time=1e-3, points=50_000), cpu_count=16
+        )
+        == 1
+    )
+
+
+def test_select_ngspice_threads_medium_bsim_scales_with_point_count() -> None:
+    # 8 inverters = 16 BSIM4 (level=14 / 54) MOSFETs
+    blocks = _blocks_for_netlist(_bsim_chain_netlist(8, level=14).netlist)
+
+    assert runner_module._select_ngspice_threads(blocks, OpAnalysis(), cpu_count=8) == 1
+    assert (
+        runner_module._select_ngspice_threads(
+            blocks,
+            AcAnalysis(input_source_id="vin", start_frequency=1.0, stop_frequency=1e6),
+            cpu_count=8,
+        )
+        == 1
+    )
+    assert (
+        runner_module._select_ngspice_threads(blocks, TranAnalysis(stop_time=1e-3), cpu_count=8)
+        == 1
+    )
+    assert (
+        runner_module._select_ngspice_threads(
+            blocks, TranAnalysis(stop_time=1e-3, points=4_999), cpu_count=8
+        )
+        == 1
+    )
+    assert (
+        runner_module._select_ngspice_threads(
+            blocks, TranAnalysis(stop_time=1e-3, points=5_000), cpu_count=8
+        )
+        == 2
+    )
+    assert (
+        runner_module._select_ngspice_threads(
+            blocks, TranAnalysis(stop_time=1e-3, max_step=2e-7), cpu_count=8
+        )
+        == 2
+    )
+    assert (
+        runner_module._select_ngspice_threads(
+            blocks, DcAnalysis(source_id="vin", start=0.0, stop=5.0, step=0.01), cpu_count=8
+        )
+        == 1
+    )
+    assert (
+        runner_module._select_ngspice_threads(
+            blocks, DcAnalysis(source_id="vin", start=0.0, stop=5.0, step=1e-3), cpu_count=8
+        )
+        == 2
+    )
+
+
+def test_select_ngspice_threads_scales_for_large_and_subckt_bsim_circuits() -> None:
+    # 16 inverters = 32 BSIM3 (level=49) MOSFETs -> 4 threads regardless of point count
+    blocks_32 = _blocks_for_netlist(_bsim_chain_netlist(16, level=49).netlist)
+    assert runner_module._select_ngspice_threads(blocks_32, OpAnalysis(), cpu_count=8) == 4
+
+    # 64 subckt instantiations * 2 BSIM4 (level=54) MOSFETs = 128 MOSFETs -> 8 threads
+    # Include an uninstantiated subckt to verify unused definitions are not counted.
+    subckt_lines = [
+        "* subckt array",
+        "Vdd vdd 0 DC 1.8",
+        "Vin n0 0 DC 0",
+        ".subckt inv in out vdd 0",
+        "Mp out in vdd vdd pch L=0.18u W=2u",
+        "Mn out in 0 0 nch L=0.18u W=1u",
+        ".model pch pmos level=54",
+        ".model nch nmos level=54",
+        ".ends inv",
+        ".subckt unused_inv in out vdd 0",
+    ]
+    for idx in range(200):
+        subckt_lines.append(f"Mu{idx} out in 0 0 nch")
+    subckt_lines.append(".ends unused_inv")
+    for idx in range(64):
+        subckt_lines.append(f"X{idx} n{idx} n{idx + 1} vdd 0 inv PARAMS: mult=1 ; stage {idx}")
+    subckt_lines.append(".end")
+
+    blocks_128 = _blocks_for_netlist("\n".join(subckt_lines))
+    assert runner_module._select_ngspice_threads(blocks_128, OpAnalysis(), cpu_count=16) == 8
+
+
+def test_select_ngspice_threads_respects_cpu_count_cap() -> None:
+    blocks_16 = _blocks_for_netlist(_bsim_chain_netlist(8, level=8).netlist)
+    blocks_32 = _blocks_for_netlist(_bsim_chain_netlist(16, level=8).netlist)
+    blocks_128 = _blocks_for_netlist(_bsim_chain_netlist(64, level=8).netlist)
+
+    assert (
+        runner_module._select_ngspice_threads(blocks_32, TranAnalysis(stop_time=1e-3), cpu_count=2)
+        == 2
+    )
+    assert (
+        runner_module._select_ngspice_threads(blocks_128, TranAnalysis(stop_time=1e-3), cpu_count=4)
+        == 4
+    )
+    assert (
+        runner_module._select_ngspice_threads(
+            blocks_16, TranAnalysis(stop_time=1e-3, points=10_000), cpu_count=1
+        )
+        == 1
+    )
+    assert (
+        runner_module._select_ngspice_threads(blocks_32, TranAnalysis(stop_time=1e-3), cpu_count=1)
+        == 1
+    )
+    assert (
+        runner_module._select_ngspice_threads(blocks_128, TranAnalysis(stop_time=1e-3), cpu_count=0)
+        == 1
+    )
+
+
+def test_run_simulation_passes_dynamic_num_threads_for_32_bsim3_mosfets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_exe = tmp_path / "ngspice_con.exe"
+    fake_exe.write_bytes(b"")
+    recorded_cmds: list[list[str]] = []
+
+    def _fake_subprocess(cmd: list[str], **kwargs: Any) -> tuple[int, str, str, str | None]:
+        recorded_cmds.append(cmd)
+        (Path(kwargs["cwd"]) / "output.raw").write_text(_divider_raw(), encoding="utf-8")
+        return 0, "", "", None
+
+    monkeypatch.setattr(runner_module, "_run_ngspice_subprocess", _fake_subprocess)
+    monkeypatch.setattr(runner_module.os, "cpu_count", lambda: 8)
+
+    netlist_32 = NetlistResult(
+        netlist=_bsim_chain_netlist(16, level=8).netlist,
+        nets={"in": ["w1"], "out": ["w2"], "0": ["w3"]},
+        components={"V1": "c1", "R1": "c2", "R2": "c3"},
+    )
+    result = run_simulation(netlist_32, OpAnalysis(), ngspice_path=fake_exe)
+
+    assert result.errors == []
+    assert len(recorded_cmds) == 1
+    assert recorded_cmds[0] == [
+        str(fake_exe),
+        "-n",
+        "-D",
+        "num_threads=4",
+        "-b",
+        "circuit.cir",
+        "-r",
+        "output.raw",
+    ]
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
+def test_ngspice_executes_bsim3_circuit_with_adaptive_num_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import os
+
+    real_run = runner_module._run_ngspice_subprocess
+    recorded_cmds: list[list[str]] = []
+
+    def _spy_run(cmd: list[str], **kwargs: Any) -> tuple[int, str, str, str | None]:
+        recorded_cmds.append(cmd)
+        return real_run(cmd, **kwargs)
+
+    monkeypatch.setattr(runner_module, "_run_ngspice_subprocess", _spy_run)
+
+    netlist_32 = _bsim_chain_netlist(16, level=8)
+    result = run_simulation(netlist_32, TranAnalysis(stop_time=20e-9, points=200))
+
+    expected_threads = min(4, max(1, os.cpu_count() or 1))
+    assert len(recorded_cmds) == 1
+    assert "-D" in recorded_cmds[0]
+    assert f"num_threads={expected_threads}" in recorded_cmds[0]
+    assert result.errors == []
+    assert result.axis is not None
+    assert len(result.axis.values) >= 200
+    by_name = {trace.name: trace for trace in result.traces}
+    assert "v(n16)" in by_name

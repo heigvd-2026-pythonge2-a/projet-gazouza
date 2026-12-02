@@ -13,7 +13,7 @@ where `my_circuit.py` does:
     v1 = c.add("voltage_source", 0, 4, name="V1", waveform="dc", dc="5")
     ...
     c.wire(v1["+"], r1["1"])
-    c.save("C:/Users/<me>/Documents/filtre.psice.json")
+    c.save("C:/Users/<me>/Documents/filtre.psice")
 
 For a big circuit, `c.place(type, {pin: net})` puts parts on a grid and ties each pin to a
 label (or a ground for net "0"): no coordinates, no wires to draw.
@@ -35,7 +35,7 @@ from app.models.schematic import Schematic
 from app.models.simulation import OpAnalysis
 from app.netlist.checks import AUTOMATIC_NAME, LABEL_NAME
 from app.netlist.generate import generate_netlist
-from app.netlist.library import get_library
+from app.netlist.library import SUBCIRCUIT_PREFIX, get_library, spice_name
 
 LIBRARY = get_library()
 
@@ -112,7 +112,7 @@ class Circuit:
     ) -> Part:
         """Place a component. Params are strings, as typed in the editor ('4.7k', '10u').
 
-        Without `name`, the next free one is used (R1, R2...; X1 for an op-amp, D1 for a LED).
+        Without `name`, the next free one is used (R1, R2...; U1 for an op-amp, D1 for a LED).
         """
         if ctype not in LIBRARY:
             raise KeyError(f"Unknown type {ctype!r} (types: {sorted(LIBRARY)})")
@@ -121,14 +121,16 @@ class Circuit:
             name = None
         elif name is None:
             name = self._free_name(prefix)
-        elif not name.upper().startswith(prefix) or not LABEL_NAME.fullmatch(name):
+        elif not LABEL_NAME.fullmatch(name) or (
+            prefix != SUBCIRCUIT_PREFIX and not name.upper().startswith(prefix)
+        ):
             raise ValueError(
                 f"Invalid name {name!r} for {ctype}: it must start with {prefix} "
-                "(R, C, L, V, I, D for diode/zener/led, Q, M, X for op-amps, S) "
-                "and hold only letters, digits and _."
+                "(R, C, L, V, I, D for diode/zener/led, Q, M, S; an op-amp's name is free, "
+                "U1 as in LTspice) and hold only letters, digits and _."
             )
-        elif any(p.data.get("name", "").upper() == name.upper() for p in self.parts.values()):
-            raise ValueError(f"Name {name!r} is already used.")
+        elif spice_name(name, prefix).upper() in self._spice_names():
+            raise ValueError(f"Name {name!r} is already used (in the netlist, U1 is XU1).")
         if ctype == "label" and "net" in params:
             check_net(str(params["net"]))
         known = {p.name for p in LIBRARY[ctype].params}
@@ -154,12 +156,22 @@ class Circuit:
         self.parts[cid] = part
         return part
 
+    def _spice_names(self) -> set[str]:
+        """Names of the parts in the netlist, upper case: an op-amp U1 is XU1 (#417)."""
+        return {
+            spice_name(p.data["name"], LIBRARY[p.data["type"]].prefix).upper()
+            for p in self.parts.values()
+            if p.data.get("name")
+        }
+
     def _free_name(self, prefix: str) -> str:
-        used = {p.data.get("name", "").upper() for p in self.parts.values()}
+        """R1, R2...; U1, U2... for an op-amp, as in LTspice and in the editor (#417)."""
+        letter = "U" if prefix == SUBCIRCUIT_PREFIX else prefix
+        used = self._spice_names()
         n = 1
-        while f"{prefix}{n}" in used:
+        while spice_name(f"{letter}{n}", prefix).upper() in used:
             n += 1
-        return f"{prefix}{n}"
+        return f"{letter}{n}"
 
     def place(
         self,

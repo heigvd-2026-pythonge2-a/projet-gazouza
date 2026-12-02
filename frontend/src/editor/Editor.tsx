@@ -19,6 +19,8 @@ import {
   autoLabelDirections,
   nodeIndex,
   currentArrows,
+  focusedValues,
+  valueObstacles,
   operatingPointLabels,
   voltageArrows,
   resolveCaptionDrop,
@@ -61,6 +63,7 @@ import { focusInspector } from "./inspectorFocus";
 import { ComponentHighlight, NodeHighlight } from "./NodeHighlight";
 import { DRAG_TYPE } from "./Palette";
 import { resimulateOperatingPoint } from "./simulationActions";
+import { HOVER_VALUES_DELAY, useRestingValue } from "./useRestingValue";
 import { CanvasColorsContext, COLORS, GRID, MAX_SCALE, MIN_SCALE, UI } from "./theme";
 import { useUnsavedChangesGuard } from "./unsavedGuard";
 import { RecoveryPrompt } from "./RecoveryPrompt";
@@ -75,12 +78,19 @@ const BUTTON_ZOOM_STEP = 1.25;
 /** Radius of the ring drawn around a pin connected to nothing, in grid units. */
 const UNCONNECTED_RADIUS = 0.4;
 const NO_PINS: ReadonlySet<string> = new Set();
-/** Cursor of the probe tool (#105): a probe whose tip, bottom left, is the hot spot. */
+/**
+ * Cursor of the probe tool (#105): a probe whose tip, bottom left, is the hot spot. Drawn at
+ * 32 px with a white halo under the dark outline, so it reads on the light and the dark canvas.
+ */
+const PROBE_BODY = "M14 3l7 7-7.5 7.5-7-7z";
+const PROBE_TIP = "M9.5 14.5L1.5 22.5";
 const PROBE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
-    '<path d="M14 3l7 7-7.5 7.5-7-7z" fill="#f59e0b" stroke="#1f2937" stroke-width="1.5"/>' +
-    '<path d="M9.5 14.5L1.5 22.5" stroke="#1f2937" stroke-width="2"/></svg>',
-)}") 1 23, crosshair`;
+  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" stroke-linejoin="round" stroke-linecap="round">' +
+    `<path d="${PROBE_BODY}" fill="none" stroke="#ffffff" stroke-width="4.5"/>` +
+    `<path d="${PROBE_TIP}" stroke="#ffffff" stroke-width="5"/>` +
+    `<path d="${PROBE_BODY}" fill="#f59e0b" stroke="#1f2937" stroke-width="1.5"/>` +
+    `<path d="${PROBE_TIP}" stroke="#1f2937" stroke-width="2"/></svg>`,
+)}") 2 30, crosshair`;
 /** A right press that moves more than this (screen pixels) pans the view instead of clicking. */
 const DRAG_THRESHOLD = 4;
 /** A left press in the void that moves more than this (screen pixels) draws a selection box. */
@@ -253,16 +263,33 @@ export function SchematicCanvas() {
   const [hoveredComponent, setHoveredComponent] = useState<string | null>(null);
   // Arrows of the currents and voltages of an operating point (#290): the voltage across a
   // component only for the hovered and selected ones (and the one of a hovered table line).
+  // An exported image has the values of "Afficher toutes les valeurs" only: what the pointer or
+  // the selection brings out stays off it (#378).
   const valueArrows = useMemo(() => {
     if (!showValues || !simulation || !nets) return [];
-    const detail = new Set(selection);
-    if (hoveredComponent) detail.add(hoveredComponent);
-    if (reportHighlight && "component" in reportHighlight) detail.add(reportHighlight.component);
+    const detail = new Set(exporting ? [] : selection);
+    if (hoveredComponent && !exporting) detail.add(hoveredComponent);
+    if (reportHighlight && "component" in reportHighlight && !exporting) {
+      detail.add(reportHighlight.component);
+    }
+    // The arrows keep clear of what is on the schematic, of the node voltages and of each other
+    // (#379): the currents and the transistors' voltages first, so hovering moves none of them.
+    const obstacles = valueObstacles(storeDoc, valueLabels);
     return [
-      ...currentArrows(storeDoc, simulation),
-      ...voltageArrows(storeDoc, simulation, nets, detail),
+      ...currentArrows(storeDoc, simulation, obstacles),
+      ...voltageArrows(storeDoc, simulation, nets, detail, obstacles),
     ];
-  }, [showValues, simulation, nets, storeDoc, selection, hoveredComponent, reportHighlight]);
+  }, [
+    showValues,
+    simulation,
+    nets,
+    storeDoc,
+    valueLabels,
+    selection,
+    hoveredComponent,
+    reportHighlight,
+    exporting,
+  ]);
   // What the errors and warnings of the simulation point at (#253).
   const marks = useMemo(
     () => (simulation ? diagnosticMarks(storeDoc, simulation, nets ?? {}) : []),
@@ -329,6 +356,30 @@ export function SchematicCanvas() {
 
   /** Wire or pin under the pointer, whose whole node is highlighted (#278). */
   const [hovered, setHovered] = useState<NodeItem | null>(null);
+  // With the values hidden, the pointer brings out those of what it rests on, after a short
+  // delay so that crossing the schematic shows nothing (#378).
+  const restingComponent = useRestingValue(hoveredComponent, HOVER_VALUES_DELAY);
+  const restingNode = useRestingValue(hovered, HOVER_VALUES_DELAY);
+  const focusedValueSet = useMemo(() => {
+    if (showValues || exporting || !simulation || !nets) return null;
+    const components = new Set(selection);
+    if (restingComponent) components.add(restingComponent);
+    if (reportHighlight && "component" in reportHighlight)
+      components.add(reportHighlight.component);
+    return focusedValues(storeDoc, simulation, nets, { components, node: restingNode });
+  }, [
+    showValues,
+    exporting,
+    simulation,
+    nets,
+    storeDoc,
+    selection,
+    restingComponent,
+    restingNode,
+    reportHighlight,
+  ]);
+  const shownArrows = focusedValueSet?.arrows ?? valueArrows;
+  const shownLabels = focusedValueSet?.labels ?? valueLabels;
   /**
    * Nodes to highlight: those of the selected wires (strong), then the one under the pointer.
    * Only on the schematic as it is in the store (not while dragging) and with the select tool.
@@ -582,24 +633,30 @@ export function SchematicCanvas() {
   };
 
   /**
-   * Left press in the void with the select tool: dragging draws a selection rectangle, which
-   * selects what is entirely inside it, sections of wires included. With Shift, it toggles what
-   * touches it instead (see `selectInRect`). A click without moving clears the selection (not
-   * with Shift). Escape while drawing drops the rectangle.
+   * Left press in the void with the select tool: dragging draws a selection rectangle. Dragged
+   * downwards, it selects what is entirely inside it, sections of wires included; dragged
+   * upwards, everything that touches it (#446), as in most CAD software. With Shift, what it
+   * picks is added to the selection, or removed from it if it was already there (see
+   * `selectInRect`). A click without moving clears the selection (not with Shift). Escape while
+   * drawing drops the rectangle.
    */
   const startBand = (e: MouseEvent) => {
     endPress.current?.();
     const start = pointerAt(e);
     if (!start) return;
-    const touching = e.shiftKey;
+    const toggle = e.shiftKey;
     const from = { x: e.clientX, y: e.clientY };
     let rect: GridRect | null = null;
+    // Where the pointer is above the starting point (the y axis points down), the rectangle
+    // takes what it touches; its look says so while it is drawn.
+    let touching = false;
 
     const onMove = (ev: MouseEvent) => {
       if (!rect && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) <= BAND_THRESHOLD) return;
       const p = pointerAt(ev);
       if (!p) return;
       rect = rectFrom(start, p);
+      touching = p.y < start.y;
       setBand({ rect, touching });
     };
     const onUp = (ev: MouseEvent) => {
@@ -607,10 +664,10 @@ export function SchematicCanvas() {
       stop();
       const s = useEditorStore.getState();
       if (!rect) {
-        if (!touching) s.select([]);
+        if (!toggle) s.select([]);
         return;
       }
-      s.selectInRect(rect, touching ? "touching" : "inside");
+      s.selectInRect(rect, touching ? "touching" : "inside", toggle);
     };
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape") return;
@@ -1010,7 +1067,7 @@ export function SchematicCanvas() {
               />
             ))}
             {!drag &&
-              valueArrows.map((a) => (
+              shownArrows.map((a) => (
                 <Arrow
                   key={a.key}
                   points={[a.from.x * GRID, a.from.y * GRID, a.to.x * GRID, a.to.y * GRID]}
@@ -1023,7 +1080,7 @@ export function SchematicCanvas() {
                 />
               ))}
             {!drag &&
-              [...valueLabels, ...valueArrows.map((a) => a.label)].map((l) => (
+              [...shownLabels, ...shownArrows.map((a) => a.label)].map((l) => (
                 <ValueText key={l.key} label={l} color={valueColor(l.kind)} />
               ))}
             {freePins.map((p) => (

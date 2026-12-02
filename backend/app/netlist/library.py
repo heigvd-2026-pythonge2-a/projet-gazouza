@@ -39,8 +39,10 @@ __all__ = [
     "PinDef",
     "add_models",
     "get_library",
+    "install_model_file",
     "load_library",
     "load_model_files",
+    "safe_file_name",
     "user_models_dir",
 ]
 
@@ -260,6 +262,20 @@ def user_models_dir() -> Path | None:
     return Path(app_data) / "Psice" / "models" if app_data else None
 
 
+# Prefix of the subcircuits (op-amps): their name is free, like 'U1' in LTspice (#417).
+SUBCIRCUIT_PREFIX = "X"
+# A name SPICE reads as one word: a letter, then letters, digits or "_" (net labels, op-amps).
+LABEL_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+
+
+def spice_name(name: str, prefix: str | None) -> str:
+    """The element name in the netlist: the component's name, with 'X' in front for a
+    subcircuit whose name does not start with X ('U1' -> 'XU1', 'X1' -> 'X1')."""
+    if prefix == SUBCIRCUIT_PREFIX and not name.upper().startswith(SUBCIRCUIT_PREFIX):
+        return SUBCIRCUIT_PREFIX + name
+    return name
+
+
 @cache
 def get_library() -> dict[str, ComponentType]:
     """The library, read once and then reused: the bundled one plus the user's model files.
@@ -409,17 +425,20 @@ def read_model_file(path: Path) -> ModelFile:
 
 
 def load_model_files(
-    library: dict[str, ComponentType], directory: Path, *, strict: bool
+    library: dict[str, ComponentType], directory: Path, *, strict: bool, skip: str = ""
 ) -> list[str]:
     """Add the models of every `*.json` file of `directory` to `library` (in place).
 
     Strict (bundled files): the first broken file raises ValueError. Not strict (the user's
     files): a broken file is left out entirely and its problem returned; the others are added.
+    `skip`: a file name left out (case ignored), the one being replaced by install_model_file.
     """
     problems: list[str] = []
     if not directory.is_dir():
         return problems
     for path in sorted(directory.glob("*.json")):
+        if path.name.lower() == skip.lower():
+            continue
         try:
             updated = add_models(library, read_model_file(path), path.name)
         except ValueError as error:
@@ -429,3 +448,57 @@ def load_model_files(
             continue
         library.update(updated)
     return problems
+
+
+# Characters kept in the name of an installed model file; the others become "_".
+SAFE_FILE_CHAR = re.compile(r"[^A-Za-z0-9_.-]")
+# Names Windows refuses for a file, whatever the extension (CON.json cannot be written).
+RESERVED_FILE_STEMS = {"CON", "PRN", "AUX", "NUL"} | {
+    f"{d}{n}" for d in ("COM", "LPT") for n in range(1, 10)
+}
+
+
+def safe_file_name(file_name: str) -> str:
+    """The name an installed model file is saved under: no folder, only safe characters,
+    ending in `.json` ('../x/NJM 4565.JSON' -> 'NJM_4565.json'), on any OS."""
+    name = re.split(r"[\\/]", file_name)[-1].strip()
+    stem = name[:-5] if name.lower().endswith(".json") else name
+    stem = SAFE_FILE_CHAR.sub("_", stem).strip("._") or "modeles"
+    if stem.split(".")[0].upper() in RESERVED_FILE_STEMS:
+        stem = "_" + stem  # 'CON' -> '_CON.json'
+    return stem[:80] + ".json"
+
+
+def install_model_file(text: str, file_name: str) -> tuple[ModelFile, Path]:
+    """Check a model file sent by the editor and write it in the user's model folder (#472).
+
+    The file is checked like at start-up, against the bundled library and the user's other
+    files: a user file with the same name is replaced, so it is left out of the check. Raises
+    ValueError (nothing written) if the file is refused. The cached library is then cleared:
+    the next get_library() has the new models.
+    """
+    directory = user_models_dir()
+    if directory is None:
+        raise ValueError("no user model folder (APPDATA or PSICE_MODELS_DIR)")
+    name = safe_file_name(file_name)
+    if len(text.encode("utf-8")) > MAX_MODEL_FILE_BYTES:
+        raise ValueError(f"{name}: larger than {MAX_MODEL_FILE_BYTES // 1024} kB")
+    try:
+        model_file = ModelFile.model_validate(json.loads(text))
+    except (json.JSONDecodeError, ValidationError) as error:
+        raise ValueError(f"{name}: {error}") from error
+    library = load_library()
+    load_model_files(library, directory, strict=False, skip=name)
+    add_models(library, model_file, name)  # raises ValueError if a model is refused
+    # Replace a file whose name differs only by case, keeping its name, on any OS.
+    existing = directory.is_dir() and [
+        p for p in directory.iterdir() if p.name.lower() == name.lower()
+    ]
+    path = existing[0] if existing else directory / name
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError as error:
+        raise ValueError(f"{name}: cannot write {path}: {error.strerror or error}") from error
+    get_library.cache_clear()
+    return model_file, path
