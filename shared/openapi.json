@@ -436,7 +436,8 @@
               "SIMULATION_FAILED",
               "IMPORT_UNREADABLE",
               "IMPORT_SKIPPED",
-              "IMPORT_CHANGED"
+              "IMPORT_CHANGED",
+              "MODEL_FILE_INVALID"
             ],
             "title": "Code",
             "description": "Stable code, checked by the tests."

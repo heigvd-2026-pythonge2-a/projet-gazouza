@@ -533,6 +533,18 @@ câblé donne donc une erreur `PIN_NOT_CONNECTED` par broche.
 
 L'import est **partiel** : un composant inconnu ne bloque pas le reste du schéma.
 
+**Installation d'un fichier de modèles** (`POST /api/models`, réponse `ModelFileResult`, #472) :
+
+| Code | Type | Quand | Cible |
+| --- | --- | --- | --- |
+| `MODEL_FILE_INVALID` | erreur | Fichier refusé : pas un fichier de modèles valide, type inconnu ou sans liste « Modèle », nom de modèle déjà pris, modèle qui ne remplace pas celui du type, pas de dossier de modèles utilisateur. Rien n'est écrit | aucune |
+
+Le fichier accepté est écrit dans le dossier de modèles de l'utilisateur
+(`%APPDATA%\Psice\models\`, ou `PSICE_MODELS_DIR`) sous le nom choisi, nettoyé ; un fichier du
+même nom y est **remplacé** (mise à jour d'un modèle : le nouveau fichier est vérifié sans
+l'ancien). La bibliothèque est relue : le prochain `GET /api/library` contient les nouveaux
+modèles, sans redémarrer.
+
 Les tableaux forment **une seule liste fermée** de codes.
 
 ### Règles
