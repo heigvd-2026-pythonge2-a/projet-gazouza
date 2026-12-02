@@ -319,7 +319,7 @@ def test_iopin_gives_the_label_direction() -> None:
                             "FLAG 0 80 0", "IOPIN 0 80 In"))  # fmt: skip
     components = result.schematic.components
     assert [c.params.get("direction") for c in components[:5]] == [
-        "input", "output", "bidir", None, None,
+        "input", "output", "bidir", "auto", "auto",
     ]  # fmt: skip
     assert components[5].type == "ground" and components[5].params == {}
     assert result.errors == [] and result.warnings == []
@@ -873,7 +873,7 @@ def test_joined_labels_simulate_as_in_ltspice() -> None:
 def test_label_on_the_ground_becomes_a_ground() -> None:
     result = import_asc(asc(*DIVIDER, "FLAG 0 16 out", "FLAG 160 96 Vee"))
     types = [(c.type, c.params) for c in result.schematic.components]
-    assert ("label", {"net": "out"}) in types
+    assert ("label", {"net": "out", "direction": "auto"}) in types
     assert ("ground", {}) in types and not any(p == {"net": "Vee"} for _, p in types)
     assert "Étiquette « Vee » reliée à la masse : LTspice appelle ce nœud 0" in " ".join(
         result.warnings
@@ -884,5 +884,7 @@ def test_label_on_the_ground_becomes_a_ground() -> None:
 
 def test_labels_alone_on_their_node_are_unchanged() -> None:
     result = import_asc(asc(*DIVIDER, "FLAG 160 16 out"))
-    assert [c.params for c in result.schematic.components if c.type == "label"] == [{"net": "out"}]
+    assert [c.params for c in result.schematic.components if c.type == "label"] == [
+        {"net": "out", "direction": "auto"}
+    ]
     assert not any("même nœud" in w or "masse" in w for w in result.warnings)
