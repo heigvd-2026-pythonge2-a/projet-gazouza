@@ -70,5 +70,5 @@ d'être ignoré en silence. Par exemple :
 ## Après l'import
 
 Le schéma importé est un schéma Psice comme un autre : tu peux le modifier, l'enregistrer en
-`.psice.json` (<kbd>Ctrl+S</kbd> te demande où) et le simuler. Le fichier `.asc` d'origine n'est
+`.psice` (<kbd>Ctrl+S</kbd> te demande où) et le simuler. Le fichier `.asc` d'origine n'est
 jamais modifié.

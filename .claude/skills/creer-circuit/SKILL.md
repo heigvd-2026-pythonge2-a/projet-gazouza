@@ -1,6 +1,6 @@
 ---
 name: creer-circuit
-description: Crée un fichier de schéma Psice (.psice.json) prêt à ouvrir dans l'application (bouton Ouvrir), à partir d'une description de circuit (« un ampli à transistor », « un filtre RC », « une dizaine de composants »). Utiliser dès qu'on demande de générer, dessiner ou fabriquer un circuit ou un fichier de schéma à ouvrir dans Psice.
+description: Crée un fichier de schéma Psice (.psice) prêt à ouvrir dans l'application (bouton Ouvrir), à partir d'une description de circuit (« un ampli à transistor », « un filtre RC », « une dizaine de composants »). Utiliser dès qu'on demande de générer, dessiner ou fabriquer un circuit ou un fichier de schéma à ouvrir dans Psice.
 ---
 
 # Créer un circuit à ouvrir dans Psice
@@ -37,7 +37,7 @@ Ne pas explorer le code : tout ce qu'il faut est ici. Écrire un petit script Py
    c.wire(r1["1"], c1["1"])
    c.wire(v1["-"], gnd["1"])
    c.wire(c1["2"], c.add("ground", 8, 8)["1"])
-   c.save(r"C:/Users/<utilisateur>/Documents/filtre-rc.psice.json")
+   c.save(r"C:/Users/<utilisateur>/Documents/filtre-rc.psice")
    ```
 
 3. Le lancer depuis la racine du dépôt (Windows : `PYTHONIOENCODING=utf-8` pour les accents
@@ -64,7 +64,7 @@ c.place("capacitor", {"1": "in", "2": "b1"}, capacitance="10u")
 c.place("npn", {"C": "c1", "B": "b1", "E": "e1"})
 c.place("opamp", {"-": "vinv", "+": "0", "out": "out"})
 ...
-c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice.json")
+c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice")
 ```
 
 - Une broche par entrée du dictionnaire, toutes obligatoires. Nœud `"0"` = masse, tout autre
