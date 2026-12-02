@@ -30,8 +30,7 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   taille, leur alignement et leur sens (horizontal ou vertical). Leur position est approchée :
   déplace-les si besoin.
 - La **direction** des étiquettes (port `In`, `Out` ou `BiDir` de LTspice) : entrée, sortie ou
-  bidirectionnelle ; sans port, la direction est « Automatique ». Elle ne change que le dessin
-  du drapeau.
+  bidirectionnelle. Elle ne change que le dessin du drapeau.
 - Les **valeurs**, converties au format de Psice. Une valeur écrite avec un paramètre
   (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
   `.param` : un avertissement donne les valeurs utilisées.
@@ -71,5 +70,5 @@ d'être ignoré en silence. Par exemple :
 ## Après l'import
 
 Le schéma importé est un schéma Psice comme un autre : tu peux le modifier, l'enregistrer en
-`.psice.json` (<kbd>Ctrl+S</kbd> te demande où) et le simuler. Le fichier `.asc` d'origine n'est
+`.psice` (<kbd>Ctrl+S</kbd> te demande où) et le simuler. Le fichier `.asc` d'origine n'est
 jamais modifié.
