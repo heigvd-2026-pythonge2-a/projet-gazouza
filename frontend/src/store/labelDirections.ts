@@ -85,9 +85,11 @@ function computeDirections(doc: EditorDoc): Map<string, LabelDirection> {
     }
   }
 
-  // How many pins each piece holds: a label alone on its piece is connected to nothing.
+  // How many pins of parts each piece holds, labels left out: a piece with only labels on it is
+  // connected to nothing.
   const pins = new Map<string, number>();
   for (const c of normalized.components) {
+    if (c.type === "label") continue;
     for (const pin of getDef(c.type).pins) {
       const root = groups.find(pinKey(c.id, pin.name));
       pins.set(root, (pins.get(root) ?? 0) + 1);
@@ -116,7 +118,7 @@ function computeDirections(doc: EditorDoc): Map<string, LabelDirection> {
       continue;
     }
     if (pieces.size < 2) {
-      const wired = (pins.get(root) ?? 0) > 1 && root !== groundRoot;
+      const wired = (pins.get(root) ?? 0) > 0 && root !== groundRoot;
       out.set(label.id, producing.has(root) ? "output" : wired ? "input" : "none");
       continue;
     }

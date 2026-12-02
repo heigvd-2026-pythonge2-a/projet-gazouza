@@ -89,6 +89,14 @@ describe("autoLabelDirections", () => {
     );
     expect(autoLabelDirections(lone).get("L1")).toBe("none");
     expect(autoLabelDirections(lone).get("L2")).toBe("none");
+
+    // Two labels of different names on the same wire, and nothing else: still connected to nothing.
+    const onlyLabels = doc(
+      [label("L1", 0, "a"), label("L2", 1, "b")],
+      [wire("w1", "L1.1", "L2.1")],
+    );
+    expect(autoLabelDirections(onlyLabels).get("L1")).toBe("none");
+    expect(autoLabelDirections(onlyLabels).get("L2")).toBe("none");
   });
 
   it("gives no direction to partners when nothing produces the signal", () => {
