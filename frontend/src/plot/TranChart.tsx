@@ -434,6 +434,8 @@ export function TranChart({
   controlledCursors,
 }: TranChartProps) {
   const defaultHeight = clampChartHeight(height);
+  // `height` is read as the initial height on mount only; prop updates are not
+  // mirrored into state so a user-dragged height is preserved across re-renders.
   const [chartHeight, setChartHeight] = useState<number>(defaultHeight);
   const chartHeightRef = useRef(chartHeight);
   useEffect(() => {
