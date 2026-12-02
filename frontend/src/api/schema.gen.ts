@@ -271,7 +271,8 @@ export interface components {
         | "SIMULATION_FAILED"
         | "IMPORT_UNREADABLE"
         | "IMPORT_SKIPPED"
-        | "IMPORT_CHANGED";
+        | "IMPORT_CHANGED"
+        | "MODEL_FILE_INVALID";
       /**
        * Message
        * @description French message for the student. May change.

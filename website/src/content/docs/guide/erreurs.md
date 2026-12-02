@@ -107,3 +107,12 @@ importé, et chaque adaptation est signalée.
 | `IMPORT_UNREADABLE` | Erreur : le fichier n'est pas un schéma LTspice lisible (autre type de fichier, fichier trop gros, ligne incomplète). Aucun schéma n'est ouvert. | Vérifie que c'est bien le `.asc` enregistré par LTspice, puis réessaie.            |
 | `IMPORT_SKIPPED`    | Avertissement : une partie du fichier est laissée de côté (composant que Psice ne connaît pas, orientation inconnue…).                           | Ajoute à la main un composant équivalent de la palette, ou supprime ce qui manque. |
 | `IMPORT_CHANGED`    | Avertissement : une partie est adaptée (nœud renommé, modèle de diode remplacé, analyse en trop ignorée…).                                       | Relis le message et vérifie que l'adaptation te convient.                          |
+
+## Ajout d'un modèle
+
+Ce message apparaît quand tu ajoutes un fichier de modèles (vrai modèle d'un ampli-op, d'un
+transistor…) à Psice.
+
+| Code                 | Ce que ça veut dire                                                                                                                                                                                  | Que faire                                                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `MODEL_FILE_INVALID` | Erreur : le fichier de modèles est refusé et rien n'est ajouté. Le message dit pourquoi (fichier mal formé, composant inconnu, nom de modèle déjà pris, modèle qui ne correspond pas au composant…). | Corrige le fichier (ou demande à Claude de le refaire avec la skill `ajouter-modele`), puis ajoute-le à nouveau. |
