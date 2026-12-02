@@ -222,7 +222,7 @@ IOPIN_DIRECTIONS = {"in": "input", "out": "output", "bidir": "bidir"}
 
 def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
     """FLAG 0 -> ground ; any other FLAG -> label with that node name, and the direction of the
-    IOPIN at the same point, if any (#234)."""
+    IOPIN at the same point (#234), else "auto" (#471: an absent direction reads as "none")."""
     placed: list[_Placed] = []
     directions = {
         (pin.x, pin.y): IOPIN_DIRECTIONS[pin.direction.lower()]
@@ -243,9 +243,7 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
                     f"Le nœud « {flag.name} » est renommé « {net} » (lettres, chiffres et _ "
                     "seulement)."
                 )
-            params = {"net": net}
-            if (flag.x, flag.y) in directions:
-                params["direction"] = directions[(flag.x, flag.y)]
+            params = {"net": net, "direction": directions.get((flag.x, flag.y), "auto")}
             component = Component(id=comp_id, type="label", position=position, params=params)
         placed.append(_Placed(component, {"1": (flag.x, flag.y)}))
     return placed
