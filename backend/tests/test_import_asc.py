@@ -874,7 +874,7 @@ def test_label_on_the_ground_becomes_a_ground() -> None:
     result = import_asc(asc(*DIVIDER, "FLAG 0 16 out", "FLAG 160 96 Vee"))
     types = [(c.type, c.params) for c in result.schematic.components]
     assert ("label", {"net": "out", "direction": "auto"}) in types
-    assert ("ground", {}) in types and not any(p == {"net": "Vee"} for _, p in types)
+    assert ("ground", {}) in types and not any(p.get("net") == "Vee" for _, p in types)
     assert "Étiquette « Vee » reliée à la masse : LTspice appelle ce nœud 0" in " ".join(
         result.warnings
     )
