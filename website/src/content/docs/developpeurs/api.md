@@ -21,6 +21,7 @@ essayer chaque route depuis le navigateur.
 | `POST`  | `/api/netlist`    | `SimulationRequest`                                   | `NetlistResult`             |
 | `POST`  | `/api/simulate`   | `SimulationRequest`                                   | `SimulationResult`          |
 | `POST`  | `/api/import/asc` | `{ "text": "...", "title": "..." }` (texte du `.asc`) | `ImportResult`              |
+| `POST`  | `/api/models`     | `{ "text": "...", "file_name": "njm4565.json" }`      | `ModelFileResult`           |
 
 ### `GET /api/library`
 
@@ -36,6 +37,15 @@ veut, un titre. La réponse `ImportResult` contient le `schematic` (ou `null` si
 illisible), la première `analysis` du fichier (ou `null`), et des diagnostics : `errors`
 (`IMPORT_UNREADABLE`) et `warnings` (`IMPORT_SKIPPED` pour une partie laissée de côté,
 `IMPORT_CHANGED` pour une partie adaptée). L'import est partiel : toujours HTTP 200.
+
+### `POST /api/models`
+
+Installe un fichier de modèles (vrais modèles d'un ampli-op, d'un transistor… ajoutés à la liste
+« Modèle » d'un composant, voir #416). Le client envoie le **texte** du fichier et son nom. S'il
+est bon, le backend l'écrit dans le dossier de modèles de l'utilisateur (un fichier du même nom
+est remplacé) et relit la bibliothèque : la réponse `ModelFileResult` donne le `type` et les
+`models` ajoutés, et le prochain `GET /api/library` les contient. Sinon rien n'est écrit et
+`errors` contient un `MODEL_FILE_INVALID` qui dit pourquoi. Toujours HTTP 200.
 
 ### `SimulationRequest`
 

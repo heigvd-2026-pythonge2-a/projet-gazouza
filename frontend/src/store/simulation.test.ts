@@ -15,6 +15,7 @@ import {
   toAnalysis,
   tranStep,
   toSchematic,
+  withoutShownPointsWarning,
   DEFAULT_ANALYSIS,
 } from "./simulation";
 import { fixtureDoc, fixtureNames, fixtureResult } from "./testFixtures";
@@ -235,5 +236,22 @@ describe("warning about many points while typing (#409)", () => {
     );
     expect(slowSimulationWarning({ ...dc, dcStep: "1u" }, sources)).toMatch(/augmente le pas/);
     expect(slowSimulationWarning({ ...tran, tranPoints: "x" })).toBeNull(); // invalid: no warning
+  });
+
+  it("drops the backend's warning on the points when the settings already show it (#461)", () => {
+    const many = {
+      code: "SIMULATION_FAILED",
+      message: "La simulation produira au moins…",
+    } as const;
+    const led = { code: "LED_OVERCURRENT", message: "Trop de courant dans D1." } as const;
+    const result = { ...fixtureResult("rc_tran"), warnings: [many, led] };
+    const slow = { ...tran, tranPoints: "1000000" };
+    expect(withoutShownPointsWarning(result, slow).warnings).toEqual([led]);
+    // The editor shows nothing: the backend's warning is the only one, it stays.
+    expect(withoutShownPointsWarning(result, tran)).toBe(result);
+    const noPoints = { ...result, warnings: [led] };
+    expect(withoutShownPointsWarning(noPoints, slow)).toBe(noPoints);
+    const none = { ...result, warnings: undefined };
+    expect(withoutShownPointsWarning(none, slow)).toBe(none);
   });
 });

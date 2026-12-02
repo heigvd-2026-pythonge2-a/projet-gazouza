@@ -466,7 +466,7 @@ export function SimulationReport() {
               checked={showValues}
               onChange={(e) => setShowValues(e.target.checked)}
             />
-            Afficher les valeurs sur le schéma
+            Afficher toutes les valeurs
           </label>
           <OperatingPointTable groups={table} />
         </>

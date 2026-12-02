@@ -9,6 +9,7 @@ from app.engines.parser import (
     map_plot_to_simulation_result,
     parse_ngspice_output,
     parse_raw_ascii,
+    parse_raw_binary,
 )
 from app.engines.runner import (
     DEFAULT_TIMEOUT_SECONDS,
@@ -35,6 +36,7 @@ __all__ = [
     "map_plot_to_simulation_result",
     "parse_ngspice_output",
     "parse_raw_ascii",
+    "parse_raw_binary",
     "prepare_netlist",
     "run_simulation",
     "validate_netlist_safety",

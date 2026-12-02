@@ -372,4 +372,16 @@ describe("files and simulation", () => {
     store().undo();
     expect(freshSimulation(store())).toBe(result);
   });
+
+  it("keeps the warning on the points only when the settings do not show it (#461)", () => {
+    store().openDocument(fixtureDoc("rc_tran"));
+    const many = { code: "SIMULATION_FAILED", message: "Au moins 1 000 000 points" } as const;
+    const result: SimulationResult = { ...fixtureResult("rc_tran"), warnings: [many] };
+    store().setAnalysis({ kind: "tran", stopTime: "10m", tranPoints: "1000000" });
+    store().setSimulation(result);
+    expect(store().simulation?.result.warnings).toEqual([]);
+    store().setAnalysis({ tranPoints: "1000" });
+    store().setSimulation(result);
+    expect(store().simulation?.result.warnings).toEqual([many]);
+  });
 });

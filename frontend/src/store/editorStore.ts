@@ -30,6 +30,7 @@ import {
   straightenWires,
   nudgeFree,
   pasteClip,
+  mergeOverlappingWires,
   removeHiddenWires,
   renameComponent,
   rotateComponents,
@@ -39,6 +40,8 @@ import {
   segmentsInRect,
   setParam,
   setTextContent,
+  setTextStyle,
+  type TextStyle,
   turnClip,
   type Clip,
   type EditorDoc,
@@ -50,7 +53,13 @@ import {
 import { moveCaption, releaseCoveredCaptions, resetCaptions, type CaptionKind } from "./captions";
 import { emptyHistory, record, redo, seal, undo, type History } from "./history";
 import { routeAround } from "./routing";
-import { DEFAULT_ANALYSIS, type AnalysisSettings, type OperatingPointRow } from "./simulation";
+import {
+  analysisSources,
+  DEFAULT_ANALYSIS,
+  withoutShownPointsWarning,
+  type AnalysisSettings,
+  type OperatingPointRow,
+} from "./simulation";
 
 /** Grid units a component placed on top of another one is shifted by, until it is free. */
 export const PASTE_OFFSET: GridPoint = { x: 2, y: 2 };
@@ -221,6 +230,8 @@ interface EditorState {
   placeText: (position: GridPoint) => void;
   /** Changes the content of a free text (one undo step per field edit, like the other fields). */
   setTextContent: (id: string, content: string) => void;
+  /** Sets some style fields of a free text (#375); each call is one step to undo. */
+  setTextStyle: (id: string, patch: Partial<TextStyle>) => void;
   /** Moves the name or the value of a component: `centre` is where the text is drawn. */
   moveCaption: (id: string, kind: CaptionKind, centre: GridPoint) => void;
   /** Puts the texts of the selected components back to their automatic place. */
@@ -250,7 +261,7 @@ interface EditorState {
    * sections of wires (segments) whose two ends do; "touching" (Shift) adds what touches it and
    * removes what touches it and was already selected (#93).
    */
-  selectInRect: (r: GridRect, mode: "inside" | "touching") => void;
+  selectInRect: (r: GridRect, mode: "inside" | "touching", toggle?: boolean) => void;
   /** Selects one bend or segment of a wire (clears the other selection). */
   selectWirePart: (part: WirePart | null) => void;
   /**
@@ -290,7 +301,10 @@ interface EditorState {
    * field gets the focus: Escape can then undo exactly what was typed in it).
    */
   sealHistory: () => void;
-  /** Keeps the result of a simulation of the current document (null: forget it). */
+  /**
+   * Keeps the result of a simulation of the current document (null: forget it), without the
+   * backend's warning on the number of points when the settings already show it (#461).
+   */
   setSimulation: (result: SimulationResult | null, nets?: Record<string, string[]>) => void;
   setAnalysis: (patch: Partial<AnalysisSettings>) => void;
   /** Records that a simulation started (`true`), or ended with this error (or none). */
@@ -317,11 +331,14 @@ export interface CurrentAnimation {
   electrons: boolean;
   /** Transient analysis: time runs (else it is paused). */
   playing: boolean;
-  /** Transient analysis: playback speed, 1 = the whole simulation in `PLAYBACK_SECONDS`. */
+  /** Transient analysis: playback speed, 1 = the usual pace (see `playbackSeconds`). */
   speed: number;
 }
 
-/** Real duration of the playback of a transient simulation at speed 1, in seconds. */
+/**
+ * Real duration of the playback of a transient simulation at speed 1, in seconds, when the circuit
+ * has no sine source to set the pace (see `playbackSeconds`).
+ */
 export const PLAYBACK_SECONDS = 5;
 
 /** Model names of the two states of a switch or a push button (their `state` parameter). */
@@ -408,11 +425,12 @@ function turned(doc: EditorDoc, selection: string[]): EditorDoc {
 
 /**
  * The document after any edit: what touches on the schematic is connected for the simulation
- * (#256), the duplicate wires an edit may leave under others are removed (#259), and the flags of
- * the node labels point away from their wire (#295).
+ * (#256), the duplicate wires an edit may leave under others are removed (#259), the wires that
+ * run over each other on a length are merged (#418), and the flags of the node labels point away
+ * from their wire (#295).
  */
 const tidy = (doc: EditorDoc): EditorDoc =>
-  orientLabels(removeHiddenWires(normalizeContacts(straightenWires(doc))));
+  orientLabels(removeHiddenWires(mergeOverlappingWires(normalizeContacts(straightenWires(doc)))));
 
 /** Why a wire is not added (see `closesWireLoop`), shown in the status bar (#257). */
 export const WIRE_LOOP_NOTICE = "Fil non ajouté : ces deux points sont déjà reliés par des fils.";
@@ -479,12 +497,20 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   moveSelection: (delta, { merge = false, detach = false } = {}) =>
     set((s) => {
       const ids = new Set(s.selection);
-      let doc = freeMove(s.doc, ids, delta, { detach });
+      const key = `move:${s.selection.join(",")}`;
+      // Arrow keys held down: the document before the first step, so that a pin only passed over
+      // on the way is not kept connected and pulled into a long wire (#462).
+      const since = merge
+        ? s.history.lastKey === key
+          ? (s.history.past[s.history.past.length - 1] ?? s.doc)
+          : s.doc
+        : undefined;
+      let doc = freeMove(s.doc, ids, delta, { detach, since });
       // Arrow keys step through the wires: connecting each one passed over would be a trap.
       if (doc !== s.doc && !merge) {
         doc = connectPinsOnWires(connectPinsOnWires(doc, { comps: ids }), { wires: ids });
       }
-      return change(s, doc, merge ? `move:${s.selection.join(",")}` : null);
+      return change(s, doc, merge ? key : null);
     }),
 
   // Typing in a field changes the document on every key: one undo step per field edited.
@@ -534,6 +560,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   setTextContent: (id, content) =>
     set((s) => change(s, setTextContent(s.doc, id, content), `text:${id}`)),
+
+  setTextStyle: (id, patch) => set((s) => change(s, setTextStyle(s.doc, id, patch))),
 
   moveCaption: (id, kind, centre) => set((s) => change(s, moveCaption(s.doc, id, kind, centre))),
 
@@ -650,7 +678,14 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   setSimulation: (result, nets = {}) =>
     set((s) => ({
-      simulation: result ? { result, doc: s.doc, nets } : null,
+      // The warning on the number of points is already next to the settings (#461).
+      simulation: result
+        ? {
+            result: withoutShownPointsWarning(result, s.analysis, analysisSources(s.doc)),
+            doc: s.doc,
+            nets,
+          }
+        : null,
       probes: keptProbes(s.probes, result),
       animation: { ...s.animation, on: false },
     })),
@@ -678,19 +713,20 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   markSaved: (doc) => set({ savedDoc: doc }),
 
-  selectInRect: (r, mode) =>
+  selectInRect: (r, mode, toggle = false) =>
     set((s) => {
-      if (mode === "inside") {
+      const picked = mode === "inside" ? itemsInRect(s.doc, r) : itemsTouchingRect(s.doc, r);
+      if (!toggle) {
         return {
-          selection: itemsInRect(s.doc, r),
-          segments: segmentsInRect(s.doc, r),
+          selection: picked,
+          // Sections of wires only go with a rectangle that holds them (#121).
+          segments: mode === "inside" ? segmentsInRect(s.doc, r) : [],
           wirePart: null,
           history: seal(s.history),
         };
       }
-      const touched = itemsTouchingRect(s.doc, r);
-      const kept = s.selection.filter((id) => !touched.includes(id));
-      const added = touched.filter((id) => !s.selection.includes(id));
+      const kept = s.selection.filter((id) => !picked.includes(id));
+      const added = picked.filter((id) => !s.selection.includes(id));
       return { selection: [...kept, ...added], wirePart: null, history: seal(s.history) };
     }),
 

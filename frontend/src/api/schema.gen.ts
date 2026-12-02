@@ -47,6 +47,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/models": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Install Models
+     * @description A refused file is never written and is not an HTTP error: `errors` says why.
+     */
+    post: operations["install_models_api_models_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/health": {
     parameters: {
       query?: never;
@@ -271,7 +291,8 @@ export interface components {
         | "SIMULATION_FAILED"
         | "IMPORT_UNREADABLE"
         | "IMPORT_SKIPPED"
-        | "IMPORT_CHANGED";
+        | "IMPORT_CHANGED"
+        | "MODEL_FILE_INVALID";
       /**
        * Message
        * @description French message for the student. May change.
@@ -386,6 +407,40 @@ export interface components {
       pins: components["schemas"]["PinDef"][];
       /** Params */
       params?: components["schemas"]["ParamDef"][];
+    };
+    /** ModelFileRequest */
+    ModelFileRequest: {
+      /**
+       * Text
+       * @description Content of the model file (`*.json`), decoded by the client.
+       */
+      text: string;
+      /**
+       * File Name
+       * @description Name of the file the user picked, e.g. `njm4565.json`. The file is saved under this name (cleaned): a user file with the same name is replaced.
+       */
+      file_name: string;
+    };
+    /**
+     * ModelFileResult
+     * @description Installed: `errors` is empty. Refused: nothing is written and `errors` says why.
+     */
+    ModelFileResult: {
+      /**
+       * Type
+       * @description Component type the models were added to. None if refused.
+       */
+      type?: string | null;
+      /**
+       * Models
+       * @description `value` of each model added to the type's « Modèle » list.
+       */
+      models?: string[];
+      /**
+       * Errors
+       * @description MODEL_FILE_INVALID: the file is refused, the message says why (in French).
+       */
+      errors?: components["schemas"]["Diagnostic"][];
     };
     /**
      * NetTarget
@@ -822,6 +877,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ImportResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  install_models_api_models_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ModelFileRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelFileResult"];
         };
       };
       /** @description Validation Error */

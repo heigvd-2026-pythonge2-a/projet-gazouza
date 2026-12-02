@@ -377,6 +377,7 @@ function drawCursors(
     ctx.fillStyle = color;
     ctx.fillRect(tagX, tagY, tagW, tagH);
     ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(label, tagX + padX, tagY + tagH / 2);
 

@@ -10,7 +10,7 @@ import re
 from app.models import AcAnalysis, Analysis, Component, NetlistResult, Schematic
 from app.netlist.checks import check_nodes, check_structure
 from app.netlist.connectivity import build_nodes
-from app.netlist.library import ComponentType, get_library
+from app.netlist.library import ComponentType, get_library, spice_name
 from app.netlist.writer import analysis_line, component_line
 
 # Control characters, \r and \n included, plus the Unicode line breaks. A title containing one
@@ -79,7 +79,13 @@ def generate_netlist(
     if report.errors:
         return NetlistResult(errors=report.errors, warnings=report.warnings)
 
-    names = {c.id: c.name for c in schematic.components if library[c.type].spice is not None}
+    # Names in the netlist: an op-amp "U1" is the element "XU1" (#417). `components` maps them
+    # back to the schematic, so the results of ngspice find their component.
+    names = {
+        c.id: spice_name(c.name or "", library[c.type].prefix)
+        for c in schematic.components
+        if library[c.type].spice is not None
+    }
     ac_input = analysis.input_source_id if isinstance(analysis, AcAnalysis) else None
 
     lines = [header(schematic.title)]

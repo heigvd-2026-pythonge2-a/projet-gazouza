@@ -1,6 +1,6 @@
 ---
 name: creer-circuit
-description: Crée un fichier de schéma Psice (.psice.json) prêt à ouvrir dans l'application (bouton Ouvrir), à partir d'une description de circuit (« un ampli à transistor », « un filtre RC », « une dizaine de composants »). Utiliser dès qu'on demande de générer, dessiner ou fabriquer un circuit ou un fichier de schéma à ouvrir dans Psice.
+description: Crée un fichier de schéma Psice (.psice) prêt à ouvrir dans l'application (bouton Ouvrir), à partir d'une description de circuit (« un ampli à transistor », « un filtre RC », « une dizaine de composants »). Utiliser dès qu'on demande de générer, dessiner ou fabriquer un circuit ou un fichier de schéma à ouvrir dans Psice.
 ---
 
 # Créer un circuit à ouvrir dans Psice
@@ -37,7 +37,7 @@ Ne pas explorer le code : tout ce qu'il faut est ici. Écrire un petit script Py
    c.wire(r1["1"], c1["1"])
    c.wire(v1["-"], gnd["1"])
    c.wire(c1["2"], c.add("ground", 8, 8)["1"])
-   c.save(r"C:/Users/<utilisateur>/Documents/filtre-rc.psice.json")
+   c.save(r"C:/Users/<utilisateur>/Documents/filtre-rc.psice")
    ```
 
 3. Le lancer depuis la racine du dépôt (Windows : `PYTHONIOENCODING=utf-8` pour les accents
@@ -64,7 +64,7 @@ c.place("capacitor", {"1": "in", "2": "b1"}, capacitance="10u")
 c.place("npn", {"C": "c1", "B": "b1", "E": "e1"})
 c.place("opamp", {"-": "vinv", "+": "0", "out": "out"})
 ...
-c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice.json")
+c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice")
 ```
 
 - Une broche par entrée du dictionnaire, toutes obligatoires. Nœud `"0"` = masse, tout autre
@@ -77,8 +77,9 @@ c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice.json")
 
 - **Nom de composant** : laisser `name` vide, `circuit.py` prend le suivant libre (`R1`, `R2`…).
   Si on le donne, il commence par le préfixe SPICE du type : `R` résistance, `C`, `L`, `V`, `I`,
-  `D` pour **diode, zener et led** (pas `LED1`), `Q` npn/pnp, `M` nmos, **`X` pour les
-  ampli-op** (pas `U1`), `S` interrupteur et bouton.
+  `D` pour **diode, zener et led** (pas `LED1`), `Q` npn/pnp, `M` nmos, `S` interrupteur et
+  bouton. Un **ampli-op** a un nom libre, **`U1`** comme dans LTspice (nom par défaut) : la
+  netlist écrit `XU1`, donc `U1` et `XU1` ne peuvent pas exister ensemble.
 - **Nom de nœud** (`net` d'une étiquette) : lettres, chiffres et `_`, commence par une lettre,
   et **jamais `n1`, `n2`…** (réservés aux nœuds automatiques).
 

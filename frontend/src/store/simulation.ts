@@ -245,6 +245,23 @@ export function slowSimulationWarning(
   return `Au moins ${shown} points : la simulation peut être longue (Stop l'arrête). Pour aller plus vite, ${FEWER_POINTS[s.kind]}.`;
 }
 
+/**
+ * The result without the backend's warning on the number of points (`SIMULATION_FAILED`, the
+ * only warning of that code) when `slowSimulationWarning` already shows it next to the settings
+ * (#461): the user reads it once, where it is fixed. Kept when the editor shows nothing, so that
+ * a case its estimate misses still warns.
+ */
+export function withoutShownPointsWarning(
+  result: SimulationResult,
+  s: AnalysisSettings,
+  sources: AnalysisSource[] = [],
+): SimulationResult {
+  const warnings = result.warnings ?? [];
+  if (warnings.length === 0 || slowSimulationWarning(s, sources) === null) return result;
+  const kept = warnings.filter((w) => w.code !== "SIMULATION_FAILED");
+  return kept.length === warnings.length ? result : { ...result, warnings: kept };
+}
+
 function toAc(s: AnalysisSettings, sources: AnalysisSource[]): AnalysisOrError {
   const source = chosenSource(sources, s.acSource);
   if (!source) {
