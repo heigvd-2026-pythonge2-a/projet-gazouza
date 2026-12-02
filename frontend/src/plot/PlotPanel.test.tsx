@@ -734,4 +734,94 @@ describe("PlotPanel", () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it("resizes chart height via drag handle without recreating uPlot and clamps bounds (#419)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+
+    // Zoom in and place C1 before resizing to confirm state is preserved without reconstruction.
+    fireEvent.wheel(chart.over, { deltaY: -100, clientX: 200 });
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 80 });
+    fireEvent.mouseUp(window);
+    const zoomedRange = { ...chart.scales.x! };
+
+    const handle = screen.getByRole("separator", {
+      name: "Redimensionner la hauteur du graphique",
+    });
+    expect(handle).toHaveAttribute("aria-valuenow", "240");
+    chart.setSize.mockClear();
+
+    fireEvent.pointerDown(handle, { button: 0, clientY: 300, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientY: 420, pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+
+    expect(handle).toHaveAttribute("aria-valuenow", "360");
+    expect(chart.setSize).toHaveBeenCalledWith(expect.objectContaining({ height: 360 }));
+    expect(mockInstances).toHaveLength(1);
+    expect(chart.destroy).not.toHaveBeenCalled();
+    expect(chart.scales.x).toEqual(zoomedRange);
+
+    // Dragging well above or below clamps between 140 px and 800 px.
+    fireEvent.pointerDown(handle, { button: 0, clientY: 500, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientY: 0, pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(handle).toHaveAttribute("aria-valuenow", "140");
+    expect(chart.setSize).toHaveBeenLastCalledWith(expect.objectContaining({ height: 140 }));
+
+    fireEvent.pointerDown(handle, { button: 0, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientY: 1100, pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(handle).toHaveAttribute("aria-valuenow", "800");
+    expect(chart.setSize).toHaveBeenLastCalledWith(expect.objectContaining({ height: 800 }));
+
+    // Double-clicking the handle restores the default height, and arrow keys nudge by 16 px.
+    fireEvent.doubleClick(handle);
+    expect(handle).toHaveAttribute("aria-valuenow", "240");
+    expect(chart.setSize).toHaveBeenLastCalledWith(expect.objectContaining({ height: 240 }));
+
+    fireEvent.keyDown(handle, { key: "ArrowDown" });
+    expect(handle).toHaveAttribute("aria-valuenow", "256");
+    fireEvent.keyDown(handle, { key: "ArrowUp" });
+    expect(handle).toHaveAttribute("aria-valuenow", "240");
+    expect(mockInstances).toHaveLength(1);
+  });
+
+  it("resizes Bode Gain and Phase panes independently via their own drag handles (#419)", async () => {
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const [gainChart, phaseChart] = mockInstances;
+    const handles = screen.getAllByRole("separator", {
+      name: "Redimensionner la hauteur du graphique",
+    });
+    expect(handles).toHaveLength(2);
+    expect(handles[0]).toHaveAttribute("aria-valuenow", "175");
+    expect(handles[1]).toHaveAttribute("aria-valuenow", "175");
+
+    gainChart!.setSize.mockClear();
+    phaseChart!.setSize.mockClear();
+
+    fireEvent.pointerDown(handles[0]!, { button: 0, clientY: 200, pointerId: 1 });
+    fireEvent.pointerMove(handles[0]!, { clientY: 275, pointerId: 1 });
+    fireEvent.pointerUp(handles[0]!, { pointerId: 1 });
+
+    expect(handles[0]).toHaveAttribute("aria-valuenow", "250");
+    expect(handles[1]).toHaveAttribute("aria-valuenow", "175");
+    expect(gainChart!.setSize).toHaveBeenCalledWith(expect.objectContaining({ height: 250 }));
+    expect(phaseChart!.setSize).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(handles[1]!, { button: 0, clientY: 400, pointerId: 2 });
+    fireEvent.pointerMove(handles[1]!, { clientY: 375, pointerId: 2 });
+    fireEvent.pointerUp(handles[1]!, { pointerId: 2 });
+
+    expect(handles[1]).toHaveAttribute("aria-valuenow", "150");
+    expect(phaseChart!.setSize).toHaveBeenCalledWith(expect.objectContaining({ height: 150 }));
+    expect(mockInstances).toHaveLength(2);
+  });
 });
