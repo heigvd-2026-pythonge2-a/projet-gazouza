@@ -293,11 +293,31 @@ describe("renderPlotPng & exportPlotImage", () => {
     expect(write).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
 
-    // AbortError must not alert
+    // AbortError must neither alert nor fall back to anchor download
     const alertSpy = vi.fn();
     vi.stubGlobal("alert", alertSpy);
     showSaveFilePicker.mockRejectedValueOnce(new DOMException("aborted", "AbortError"));
     await exportPlotImage([{ id: "tran", plotData }], { format: "svg" });
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledOnce();
+
+    // Non-AbortError falls back to <a download> without alerting
+    showSaveFilePicker.mockRejectedValueOnce(new Error("picker blocked"));
+    await exportPlotImage([{ id: "tran", plotData }], { format: "svg", filenameBase: "repli" });
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledTimes(2);
+    const fallbackAnchor = click.mock.contexts[1] as HTMLAnchorElement;
+    expect(fallbackAnchor.download).toBe("repli.svg");
+  });
+
+  it("returns null without calling window.alert when PNG rendering fails", async () => {
+    const alertSpy = vi.fn();
+    vi.stubGlobal("alert", alertSpy);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const plotData = buildPlotData(rcResult)!;
+    const blob = await exportPlotImage([{ id: "tran", plotData }], { format: "png" });
+    expect(blob).toBeNull();
     expect(alertSpy).not.toHaveBeenCalled();
   });
 });

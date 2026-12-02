@@ -48,6 +48,7 @@ export function PlotExportButton({
   const [background, setBackground] = useState<PlotImageBackground>(loadPlotExportBackground);
   const [chartChoices, setChartChoices] = useState<ChartChoice[]>([]);
   const [deselectedIds, setDeselectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLSpanElement>(null);
   const chosenFormatRef = useRef<HTMLInputElement>(null);
@@ -69,6 +70,7 @@ export function PlotExportButton({
       setOpen(false);
       return;
     }
+    setExportError(null);
     const specs = getCharts();
     setChartChoices(
       specs.map((c) => ({
@@ -104,12 +106,24 @@ export function PlotExportButton({
   const runExport = () => {
     const selected = getCharts().filter((c) => !showChartSelector || !deselectedIds.has(c.id));
     if (selected.length === 0) return;
+    setExportError(null);
     setOpen(false);
-    void exportPlotImage(selected, { format, background, filenameBase });
+    void exportPlotImage(selected, { format, background, filenameBase })
+      .then((blob) => {
+        if (!blob) {
+          setExportError("Impossible de créer l'image des courbes.");
+        }
+      })
+      .catch(() => {
+        setExportError("Impossible d'enregistrer ce fichier.");
+      });
   };
 
   return (
-    <span ref={containerRef} style={{ position: "relative", display: "inline-flex" }}>
+    <span
+      ref={containerRef}
+      style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 6 }}
+    >
       <button
         type="button"
         style={open ? PLOT_ACTIVE_BTN : PLOT_BTN}
@@ -120,6 +134,21 @@ export function PlotExportButton({
       >
         Exporter image
       </button>
+      {exportError && (
+        <span
+          role="alert"
+          style={{
+            padding: "2px 6px",
+            borderRadius: 4,
+            border: `1px solid ${UI.error}`,
+            background: UI.errorBackground,
+            color: UI.error,
+            fontSize: 11,
+          }}
+        >
+          {exportError}
+        </span>
+      )}
       {open && (
         <div
           role="dialog"

@@ -113,6 +113,11 @@ ce qu'il décrit, mets la page à jour **dans la même PR** :
     pré-version. Le tag se pose sur un commit de `main` dont la CI est verte
     (`git tag v0.2.0 origin/main ; git push origin v0.2.0`).
 
+  La version affichée dans la fenêtre « À propos » vient du tag : le workflow la passe à
+  `build.ps1` (variable `PSICE_VERSION`, ou `-Version`), qui la donne au build du frontend
+  (`frontend/vite.config.ts`). Un build sans tag porte la version de `frontend/package.json` avec
+  `-dev` : il n'y a rien à modifier à la main à chaque release.
+
   Une release est publique dès que le tag est poussé : annonce-la à l'équipe avant, et ne pousse
   jamais de tag sans l'accord explicite de l'humain.
 - **Partir des issues ouvertes** : avant de commencer une tâche, cherche une issue ouverte qui

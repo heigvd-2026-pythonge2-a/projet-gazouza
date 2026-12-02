@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import rcAnalysis from "../../../shared/fixtures/rc_tran/analysis.json";
 import rcSchematic from "../../../shared/fixtures/rc_tran/schematic.json";
+import { autoImportedLabels } from "../store/labelDirections";
 import { fixtureDoc, fixtureLibrary } from "../store/testFixtures";
 
 // fileActions remembers the current file in its module: each test loads it (and the store it
@@ -61,7 +62,7 @@ afterEach(() => {
 describe("saving with the system file dialogs", () => {
   it("asks where the first time, then writes to the same file", async () => {
     const f = await load();
-    const handle = fakeHandle("circuit.psice.json");
+    const handle = fakeHandle("circuit.psice");
     const { showSaveFilePicker } = stubPickers(handle);
     f.state().dropComponent("resistor", { x: 0, y: 0 });
 
@@ -81,7 +82,7 @@ describe("saving with the system file dialogs", () => {
 
   it("saves again without changes, and asks where if the file cannot be written (#94)", async () => {
     const f = await load();
-    const first = fakeHandle("circuit.psice.json");
+    const first = fakeHandle("circuit.psice");
     const { showSaveFilePicker } = stubPickers(first);
     f.state().dropComponent("resistor", { x: 0, y: 0 });
     f.saveFile();
@@ -95,7 +96,7 @@ describe("saving with the system file dialogs", () => {
     first.createWritable = async () => {
       throw new DOMException("gone", "NotFoundError");
     };
-    const second = fakeHandle("nouveau.psice.json");
+    const second = fakeHandle("nouveau.psice");
     showSaveFilePicker.mockResolvedValue(second);
     f.saveFile();
     await vi.waitFor(() => expect(second.written).toHaveLength(1));
@@ -105,12 +106,12 @@ describe("saving with the system file dialogs", () => {
 
   it("saves as another file", async () => {
     const f = await load();
-    const first = fakeHandle("a.psice.json");
+    const first = fakeHandle("a.psice");
     const { showSaveFilePicker } = stubPickers(first);
     f.state().dropComponent("resistor", { x: 0, y: 0 });
     f.saveFile();
     await vi.waitFor(() => expect(first.written).toHaveLength(1));
-    const second = fakeHandle("b.psice.json");
+    const second = fakeHandle("b.psice");
     showSaveFilePicker.mockResolvedValue(second);
     f.saveFileAs();
     await vi.waitFor(() => expect(second.written).toHaveLength(1));
@@ -189,7 +190,7 @@ describe("saving with the system file dialogs", () => {
 
   it("tells whether the schematic was saved (#238)", async () => {
     const f = await load();
-    const handle = fakeHandle("circuit.psice.json");
+    const handle = fakeHandle("circuit.psice");
     const { showSaveFilePicker } = stubPickers(handle);
     f.state().dropComponent("resistor", { x: 0, y: 0 });
 
@@ -216,7 +217,7 @@ describe("saving with the system file dialogs", () => {
 
   it("waits for the save in progress instead of saving twice", async () => {
     const f = await load();
-    const handle = fakeHandle("circuit.psice.json");
+    const handle = fakeHandle("circuit.psice");
     const { showSaveFilePicker } = stubPickers(handle);
     let pick: (h: typeof handle) => void = () => {};
     showSaveFilePicker.mockImplementationOnce(() => new Promise((r) => (pick = r)));
@@ -233,13 +234,13 @@ describe("saving with the system file dialogs", () => {
 
   it("saves a rescue copy in a new file, without marking the document saved", async () => {
     const f = await load();
-    const handle = fakeHandle("schema-recupere.psice.json");
+    const handle = fakeHandle("schema-recupere.psice");
     const { showSaveFilePicker } = stubPickers(handle);
     f.state().dropComponent("resistor", { x: 0, y: 0 });
     f.saveRescueCopy();
     await vi.waitFor(() => expect(handle.written).toHaveLength(1));
     expect(showSaveFilePicker).toHaveBeenCalledWith(
-      expect.objectContaining({ suggestedName: "schema-recupere.psice.json" }),
+      expect.objectContaining({ suggestedName: "schema-recupere.psice" }),
     );
     expect(f.isUnsaved(f.state())).toBe(true);
   });
@@ -249,7 +250,7 @@ describe("opening with the system file dialogs", () => {
   it("opens a schematic file", async () => {
     const f = await load();
     const doc = fixtureDoc("divider_op");
-    stubPickers(fakeHandle("x"), fakeHandle("diviseur.psice.json", f.serializeDoc(doc)));
+    stubPickers(fakeHandle("x"), fakeHandle("diviseur.psice", f.serializeDoc(doc)));
     f.openFile();
     await vi.waitFor(() => expect(f.state().doc).toEqual(doc));
     expect(f.isUnsaved(f.state())).toBe(false);
@@ -281,6 +282,25 @@ describe("opening with the system file dialogs", () => {
     expect(f.state().doc).toBe(before);
   });
 
+  it("opens a file saved before as .psice.json, and proposes .psice to save it elsewhere", async () => {
+    const f = await load();
+    const old = fakeHandle("pont.psice.json", f.serializeDoc(fixtureDoc("divider_op")));
+    const { showOpenFilePicker, showSaveFilePicker } = stubPickers(fakeHandle("pont.psice"), old);
+    f.openFile();
+    await vi.waitFor(() => expect(f.currentFileName()).toBe("pont.psice.json"));
+    expect(showOpenFilePicker).toHaveBeenCalledWith({
+      types: [{ description: "Schéma Psice", accept: { "application/json": [".psice", ".json"] } }],
+    });
+
+    // Save writes back to the old file; Save as proposes the new extension.
+    await f.saveFile();
+    expect(old.written).toHaveLength(1);
+    await f.saveFileAs();
+    expect(showSaveFilePicker).toHaveBeenCalledWith(
+      expect.objectContaining({ suggestedName: "pont.psice" }),
+    );
+  });
+
   it("does not ask about a file it cannot open", async () => {
     const f = await load();
     stubPickers(fakeHandle("x"), fakeHandle("y", "{}"));
@@ -310,6 +330,63 @@ describe("without the file dialogs (other browsers)", () => {
     const link = click.mock.contexts[0] as HTMLAnchorElement;
     expect(link.download).toBe(f.DEFAULT_FILE_NAME);
     expect(f.isUnsaved(f.state())).toBe(false);
+  });
+});
+
+describe("names of the schematic files (#414)", () => {
+  it("gives the .psice extension, also to the files saved before as .psice.json", async () => {
+    const f = await load();
+    expect(f.schematicFileName("pont.psice.json")).toBe("pont.psice");
+    expect(f.schematicFileName("pont.PSICE.JSON")).toBe("pont.psice");
+    expect(f.schematicFileName("pont.json")).toBe("pont.psice");
+    expect(f.schematicFileName("pont.psice")).toBe("pont.psice");
+    expect(f.schematicFileName("pont")).toBe("pont.psice");
+    expect(f.schematicFileName(".psice.json")).toBe("schema.psice");
+  });
+
+  it("knows a schematic by its extension, old or new", async () => {
+    const f = await load();
+    expect(f.droppedFileKind("pont.psice")).toBe("schematic");
+    expect(f.droppedFileKind("Pont.PSICE")).toBe("schematic");
+    expect(f.droppedFileKind("pont.psice.json")).toBe("schematic");
+    expect(f.droppedFileKind("pont.asc")).toBe("ltspice");
+    expect(f.droppedFileKind("pont.psice.txt")).toBe("other");
+  });
+});
+
+describe("opening a file given to the desktop launcher (#414)", () => {
+  it("opens it, and the first save asks where with its name", async () => {
+    const f = await load();
+    await f.openLaunchedFile("pont.psice", f.serializeDoc(fixtureDoc("divider_op")));
+    expect(f.state().doc).toEqual(fixtureDoc("divider_op"));
+    expect(f.isUnsaved(f.state())).toBe(false);
+    expect(f.currentFileName()).toBe("pont.psice");
+
+    const target = fakeHandle("pont.psice");
+    const { showSaveFilePicker } = stubPickers(target);
+    expect(await f.saveFile()).toBe(true);
+    expect(showSaveFilePicker).toHaveBeenCalledWith(
+      expect.objectContaining({ suggestedName: "pont.psice" }),
+    );
+    expect(target.written).toHaveLength(1);
+  });
+
+  it("asks before dropping unsaved changes", async () => {
+    const f = await load();
+    f.state().dropComponent("resistor", { x: 0, y: 0 });
+    const before = f.state().doc;
+    const opening = f.openLaunchedFile("pont.psice", f.serializeDoc(fixtureDoc("divider_op")));
+    await vi.waitFor(() => expect(f.question()).toMatchObject({ title: "Ouvrir un schéma" }));
+    f.answerUnsavedQuestion(false);
+    await opening;
+    expect(f.state().doc).toBe(before);
+  });
+
+  it("tells why a broken file cannot be opened", async () => {
+    const f = await load();
+    await f.openLaunchedFile("cassé.psice", "not json");
+    expect(alert).toHaveBeenCalledOnce();
+    expect(f.currentFileName()).toBeNull();
   });
 });
 
@@ -416,13 +493,14 @@ describe("importing an LTspice schematic (#225)", () => {
     await vi.waitFor(() => expect(f.state().doc.components.length).toBeGreaterThan(0));
     const body = JSON.parse(fetch.mock.calls[0]![1]!.body as string);
     expect(body).toEqual({ text: "Version 4\n", title: "filtre" });
-    expect(f.state().doc).toEqual(fixtureDoc("rc_tran"));
+    // The labels imported without a direction are on Automatique (#471).
+    expect(f.state().doc).toEqual(autoImportedLabels(fixtureDoc("rc_tran")));
     expect(f.isUnsaved(f.state())).toBe(true);
     expect(f.state().analysis).toMatchObject({ kind: "tran", stopTime: "5m" });
     expect(alert).not.toHaveBeenCalled();
 
     // Saving asks where: the .asc file is never written over.
-    const target = fakeHandle("filtre.psice.json");
+    const target = fakeHandle("filtre.psice");
     const { showSaveFilePicker } = stubPickers(target);
     await f.saveFile();
     expect(showSaveFilePicker).toHaveBeenCalledOnce();

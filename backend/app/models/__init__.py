@@ -2,6 +2,7 @@
 
 from app.models.imports import AscImportRequest, ImportResult
 from app.models.library import LibraryComponent, ParamDef, ParamOption, PinDef
+from app.models.model_files import ModelFileRequest, ModelFileResult
 from app.models.netlist import (
     ComponentTarget,
     Diagnostic,
@@ -56,6 +57,8 @@ __all__ = [
     "JunctionEnd",
     "JunctionTarget",
     "LibraryComponent",
+    "ModelFileRequest",
+    "ModelFileResult",
     "NetTarget",
     "NetlistResult",
     "OpAnalysis",

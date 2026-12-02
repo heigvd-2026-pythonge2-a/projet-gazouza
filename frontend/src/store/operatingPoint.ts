@@ -5,11 +5,23 @@
 // V_CE / V_DS of the transistors are computed here from the node voltages (ground = 0 V).
 
 import type { SimulationResult } from "../api/client";
-import { pinPosition, type EditorDoc, type GridPoint, type PlacedComponent } from "./document";
+import { captionRect, layoutCaptions, Obstacles, symbolRect } from "./captions";
+import {
+  pinPosition,
+  type EditorDoc,
+  type GridPoint,
+  type GridRect,
+  type PlacedComponent,
+} from "./document";
 import { getDef } from "./library";
 import { netItem } from "./netNames";
-import { nodeIndex } from "./nodes";
-import { formatSI, type OperatingPointLabel, type OperatingPointRow } from "./simulation";
+import { nodeIndex, type NodeItem } from "./nodes";
+import {
+  formatSI,
+  operatingPointLabels,
+  type OperatingPointLabel,
+  type OperatingPointRow,
+} from "./simulation";
 
 /** An arrow with its value, in grid units. */
 export interface ValueArrow {
@@ -80,41 +92,146 @@ const TRANSISTOR_VOLTAGE_OFFSET = 0.6;
 const SLANTED_TEXT_GAP = 0.5;
 /** Distance between an arrow and its value, in grid units. */
 const TEXT_GAP = 0.15;
+/** Estimated size of a value written on the schematic (11 px bold), in grid units. */
+const VALUE_CHAR_WIDTH = 0.33;
+const VALUE_TEXT_HEIGHT = 0.65;
+/**
+ * A place is only given up for another one when that touches this much less (grid units squared):
+ * the values do not change side for a stray wire.
+ */
+const MIN_GAIN = 0.05;
+
+/** Box of a value as `Editor.tsx` draws it, from its anchor and its side. */
+export function valueTextRect(l: OperatingPointLabel): GridRect {
+  const w = Math.max(1, l.text.length) * VALUE_CHAR_WIDTH;
+  const h = VALUE_TEXT_HEIGHT;
+  const { x, y } = l.position;
+  if (l.angle !== undefined) {
+    return { min: { x: x - w / 2, y: y - h / 2 }, max: { x: x + w / 2, y: y + h / 2 } };
+  }
+  switch (l.side) {
+    case "above":
+      return { min: { x: x - w / 2, y: y - 0.8 }, max: { x: x + w / 2, y: y - 0.8 + h } };
+    case "below":
+      return { min: { x: x - w / 2, y: y + 0.2 }, max: { x: x + w / 2, y: y + 0.2 + h } };
+    case "right":
+      return { min: { x: x + 0.3, y: y - 0.3 }, max: { x: x + 0.3 + w, y: y - 0.3 + h } };
+    case "left":
+      return { min: { x: x - 0.1 - w, y: y - 0.3 }, max: { x: x - 0.1, y: y - 0.3 + h } };
+  }
+}
+
+/** Thin box round an arrow. */
+const arrowRect = (a: { from: GridPoint; to: GridPoint }): GridRect => ({
+  min: { x: Math.min(a.from.x, a.to.x) - 0.1, y: Math.min(a.from.y, a.to.y) - 0.1 },
+  max: { x: Math.max(a.from.x, a.to.x) + 0.1, y: Math.max(a.from.y, a.to.y) + 0.1 },
+});
+
+/**
+ * What the values of an operating point must not cover (#379): the symbols, wires and free texts,
+ * the names and values of the components, and the voltages of the nodes `labels`. Each arrow
+ * placed with it is added to it, so the next ones keep clear of it.
+ */
+export function valueObstacles(doc: EditorDoc, labels: readonly OperatingPointLabel[]): Obstacles {
+  const obstacles = new Obstacles(doc);
+  for (const captions of layoutCaptions(doc).values()) {
+    for (const caption of captions) obstacles.add(captionRect(caption.text, caption.centre));
+  }
+  for (const label of labels) obstacles.add(valueTextRect(label));
+  return obstacles;
+}
+
+/**
+ * The candidate that touches the least of `obstacles`, the first one (the usual place) unless
+ * another one is clearly better, and records it as an obstacle. The first one without obstacles.
+ */
+function place(
+  candidates: ValueArrow[],
+  obstacles: Obstacles | undefined,
+  own: PlacedComponent,
+): ValueArrow {
+  const first = candidates[0] as ValueArrow;
+  if (!obstacles) return first;
+  // The component's own symbol is not in the way of its values, and an arrow lies along the
+  // wires of its pins.
+  const skip = symbolRect(own);
+  const touched = (a: ValueArrow) =>
+    obstacles.overlapArea(arrowRect(a), { skip, wires: false }) +
+    obstacles.overlapArea(valueTextRect(a.label), { skip });
+  let best = first;
+  let bestTouched = touched(first);
+  for (const candidate of candidates.slice(1)) {
+    const t = touched(candidate);
+    if (t < bestTouched - MIN_GAIN) {
+      best = candidate;
+      bestTouched = t;
+    }
+  }
+  obstacles.add(arrowRect(best));
+  obstacles.add(valueTextRect(best.label));
+  return best;
+}
 
 /**
  * Current arrow of each two-pin component: a head on the lead of its first pin, in the actual
  * direction of the current, with the value without sign beside it (on the side away from the
  * caption). A positive SPICE current goes from the first pin to the second through the component.
  */
-export function currentArrows(doc: EditorDoc, result: SimulationResult): ValueArrow[] {
+export function currentArrows(
+  doc: EditorDoc,
+  result: SimulationResult,
+  obstacles?: Obstacles,
+  only?: ReadonlySet<string>,
+): ValueArrow[] {
   if (result.analysis !== "op") return [];
   const arrows: ValueArrow[] = [];
   for (const trace of result.traces ?? []) {
     const value = trace.values[0];
     if (trace.kind !== "current" || !trace.component_id || value === undefined) continue;
+    if (only && !only.has(trace.component_id)) continue;
     const c = doc.components.find((x) => x.id === trace.component_id);
     const [first, second] = c ? getDef(c.type).pins : [];
     if (!c || !first || !second || getDef(c.type).pins.length !== 2) continue;
     const p1 = pinPosition(c, first.name);
     const p2 = pinPosition(c, second.name);
-    const inward = unit(sub(p2, p1));
-    const outer = add(p1, scale(inward, 0.2));
-    const inner = add(p1, scale(inward, 0.9));
-    const [from, to] = value >= 0 ? [outer, inner] : [inner, outer];
-    const side = freeSide(p1, p2);
-    arrows.push({
-      key: `i:${c.id}`,
-      kind: "current",
-      from,
-      to,
-      label: {
+    const usual = freeSide(p1, p2);
+    // On the lead of the first pin (the usual place) or of the second one, the text on either
+    // side; the arrow keeps the real direction of the current wherever it is.
+    const candidate = (onFirst: boolean, side: GridPoint): ValueArrow => {
+      const [pin, other] = onFirst ? [p1, p2] : [p2, p1];
+      const inward = unit(sub(other, pin));
+      const outer = add(pin, scale(inward, 0.2));
+      const inner = add(pin, scale(inward, 0.9));
+      // Positive: from the first pin to the second through the component.
+      const flowsInward = onFirst === value >= 0;
+      const [from, to] = flowsInward ? [outer, inner] : [inner, outer];
+      return {
         key: `i:${c.id}`,
         kind: "current",
-        text: formatSI(Math.abs(value), "A"),
-        position: add(lerp(outer, inner, 0.5), scale(side, TEXT_GAP + 0.15)),
-        side: sideOf(side),
-      },
-    });
+        from,
+        to,
+        label: {
+          key: `i:${c.id}`,
+          kind: "current",
+          text: formatSI(Math.abs(value), "A"),
+          position: add(lerp(outer, inner, 0.5), scale(side, TEXT_GAP + 0.15)),
+          side: sideOf(side),
+        },
+      };
+    };
+    const opposite = scale(usual, -1);
+    arrows.push(
+      place(
+        [
+          candidate(true, usual),
+          candidate(true, opposite),
+          candidate(false, usual),
+          candidate(false, opposite),
+        ],
+        obstacles,
+        c,
+      ),
+    );
   }
   return arrows;
 }
@@ -159,7 +276,11 @@ function voltageArrow(
   pins: { plus: string; minus: string; named?: boolean },
   potentials: ReadonlyMap<string, number>,
   side: GridPoint,
-  { offset = VOLTAGE_OFFSET, textAtPlus = false }: { offset?: number; textAtPlus?: boolean } = {},
+  {
+    offset = VOLTAGE_OFFSET,
+    textAtPlus = false,
+    textAtMinus = false,
+  }: { offset?: number; textAtPlus?: boolean; textAtMinus?: boolean } = {},
 ): ValueArrow | null {
   const vPlus = potentials.get(pinKey(c.id, pins.plus));
   const vMinus = potentials.get(pinKey(c.id, pins.minus));
@@ -204,7 +325,10 @@ function voltageArrow(
       key,
       kind: "voltage",
       text: pins.named ? `${voltageName(pins.plus, pins.minus, u)} = ${text}` : text,
-      position: add(textAtPlus ? nearPlus : lerp(nearPlus, nearMinus, 0.5), scale(side, TEXT_GAP)),
+      position: add(
+        textAtMinus ? nearMinus : textAtPlus ? nearPlus : lerp(nearPlus, nearMinus, 0.5),
+        scale(side, TEXT_GAP),
+      ),
       side: sideOf(side),
     },
   };
@@ -222,50 +346,72 @@ function awayFrom(a: GridPoint, b: GridPoint, p: GridPoint): GridPoint {
  * Voltage arrows of the operating point: V_CE (or V_DS) of every transistor, always; and for the
  * components of `detail` (hovered or selected), the voltage across a two-pin component, or V_BE
  * (V_GS) of a transistor. Nothing for a component whose pin potentials are unknown.
+ *
+ * With `obstacles` (see `valueObstacles`, #379), each arrow takes the place that touches the least:
+ * a two-pin component's voltage on either side of it; a transistor's arrow stays where it is
+ * and only its text moves, to the collector (drain) end or the emitter (source) end, or to either
+ * side of the diagonal of V_BE (V_GS). The transistors' main voltages are placed first, then the
+ * voltages of `detail`, which fit around the others without moving them. With `only`, the other
+ * components get no arrow (and so take no room).
  */
 export function voltageArrows(
   doc: EditorDoc,
   result: SimulationResult,
   nets: Record<string, string[]>,
   detail: ReadonlySet<string> = new Set(),
+  obstacles?: Obstacles,
+  only?: ReadonlySet<string>,
 ): ValueArrow[] {
   if (result.analysis !== "op") return [];
   const potentials = pinPotentials(doc, result, nets);
   const arrows: ValueArrow[] = [];
+  const sideOf2 = (c: PlacedComponent, pair: PinPair) =>
+    awayFrom(pinPosition(c, pair.plus), pinPosition(c, pair.minus), pinPosition(c, pair.away));
+  const candidatesOf = (list: (ValueArrow | null)[]): ValueArrow[] =>
+    list.filter((a): a is ValueArrow => a !== null);
+
+  // 1. V_CE / V_DS of every transistor, always shown.
   for (const c of doc.components) {
     const main = MAIN_VOLTAGE[c.type];
-    const pins = getDef(c.type).pins;
-    if (main) {
-      const side = awayFrom(
-        pinPosition(c, main.plus),
-        pinPosition(c, main.minus),
-        pinPosition(c, main.away),
-      );
-      // Close to the transistor, its text at the collector (drain) end: the transistor's name and
-      // model are written on the same side, level with its middle.
-      const arrow = voltageArrow(c, { ...main, named: true }, potentials, side, {
-        offset: TRANSISTOR_VOLTAGE_OFFSET,
-        textAtPlus: true,
-      });
-      if (arrow) arrows.push(arrow);
-      const control = CONTROL_VOLTAGE[c.type];
-      if (control && detail.has(c.id)) {
-        const side = awayFrom(
-          pinPosition(c, control.plus),
-          pinPosition(c, control.minus),
-          pinPosition(c, control.away),
-        );
-        const arrow = voltageArrow(c, { ...control, named: true }, potentials, side);
-        if (arrow) arrows.push(arrow);
-      }
+    if (!main || (only && !only.has(c.id))) continue;
+    const side = sideOf2(c, main);
+    // Close to the transistor, its text at the collector (drain) end: the transistor's name and
+    // model are written on the same side, level with its middle. The other place is the end of
+    // the emitter (source).
+    const options = { offset: TRANSISTOR_VOLTAGE_OFFSET };
+    const found = candidatesOf([
+      voltageArrow(c, { ...main, named: true }, potentials, side, { ...options, textAtPlus: true }),
+      voltageArrow(c, { ...main, named: true }, potentials, side, {
+        ...options,
+        textAtMinus: true,
+      }),
+    ]);
+    if (found.length > 0) arrows.push(place(found, obstacles, c));
+  }
+  // 2. What the hovered and selected components add.
+  for (const c of doc.components) {
+    if (!detail.has(c.id)) continue;
+    const control = CONTROL_VOLTAGE[c.type];
+    if (control) {
+      const side = sideOf2(c, control);
+      const found = candidatesOf([
+        voltageArrow(c, { ...control, named: true }, potentials, side),
+        voltageArrow(c, { ...control, named: true }, potentials, scale(side, -1)),
+      ]);
+      if (found.length > 0) arrows.push(place(found, obstacles, c));
       continue;
     }
+    const pins = getDef(c.type).pins;
     const [first, second] = pins;
-    if (!detail.has(c.id) || pins.length !== 2 || !first || !second) continue;
+    if (MAIN_VOLTAGE[c.type] || pins.length !== 2 || !first || !second) continue;
     if (c.type === "ground" || c.type === "label") continue;
-    const side = freeSide(pinPosition(c, first.name), pinPosition(c, second.name));
-    const arrow = voltageArrow(c, { plus: first.name, minus: second.name }, potentials, side);
-    if (arrow) arrows.push({ ...arrow, ...pushedAside(arrow, side) });
+    const usual = freeSide(pinPosition(c, first.name), pinPosition(c, second.name));
+    const aside = (side: GridPoint): ValueArrow | null => {
+      const arrow = voltageArrow(c, { plus: first.name, minus: second.name }, potentials, side);
+      return arrow && { ...arrow, ...pushedAside(arrow, side) };
+    };
+    const found = candidatesOf([aside(usual), aside(scale(usual, -1))]);
+    if (found.length > 0) arrows.push(place(found, obstacles, c));
   }
   return arrows;
 }
@@ -315,4 +461,50 @@ export function terminalVoltageRows(
     }
   }
   return rows;
+}
+
+/** What the values shown without "Afficher toutes les valeurs" are about (#378). */
+export interface ValueFocus {
+  /** Hovered or selected components: their current, voltage and node voltages are shown. */
+  components: ReadonlySet<string>;
+  /** Hovered wire or pin: the voltage of its node is shown. */
+  node?: NodeItem | null;
+}
+
+/**
+ * The values of an operating point that concern `focus` only, for a schematic whose values are
+ * hidden: for each component, its current arrow, the voltage across it (V_CE / V_DS and V_BE /
+ * V_GS for a transistor) and the voltage of the node of each of its pins; for a hovered wire or
+ * pin, the voltage of its node. Nothing for a result that is not an operating point.
+ */
+export function focusedValues(
+  doc: EditorDoc,
+  result: SimulationResult,
+  nets: Record<string, string[]>,
+  focus: ValueFocus,
+): { arrows: ValueArrow[]; labels: OperatingPointLabel[] } {
+  if (result.analysis !== "op") return { arrows: [], labels: [] };
+  const index = nodeIndex(doc);
+  const nodes = new Set<ReturnType<typeof index>>();
+  for (const id of focus.components) {
+    const c = doc.components.find((x) => x.id === id);
+    if (!c) continue;
+    for (const pin of getDef(c.type).pins) nodes.add(index({ comp: c.id, pin: pin.name }));
+  }
+  if (focus.node) nodes.add(index(focus.node));
+  nodes.delete(null);
+  const labels = operatingPointLabels(doc, result, nets).filter((label) => {
+    const net = label.key.slice(2);
+    const item = netItem(doc, nets[net] ?? []);
+    const node = item && index(item);
+    return node !== null && nodes.has(node);
+  });
+  // The arrows keep clear of the node voltages shown and of each other (#379).
+  const obstacles = valueObstacles(doc, labels);
+  const owner = (key: string) => key.split(":")[1] ?? "";
+  const arrows = [
+    ...currentArrows(doc, result, obstacles, focus.components),
+    ...voltageArrows(doc, result, nets, focus.components, obstacles, focus.components),
+  ].filter((a) => focus.components.has(owner(a.key)));
+  return { arrows, labels };
 }

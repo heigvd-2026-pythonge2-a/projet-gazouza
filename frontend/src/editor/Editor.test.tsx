@@ -306,6 +306,53 @@ describe("SchematicCanvas selection", () => {
     expect(editorState().selection).toEqual([a.id]);
   });
 
+  describe("direction of the selection rectangle (#446)", () => {
+    /** A resistor at the origin, a rectangle that only cuts through it. */
+    function drag(from: [number, number], to: [number, number], init?: MouseEventInit) {
+      const a = dropComponent("resistor", { x: 0, y: 0 });
+      act(() => editorState().select([]));
+      const { stage } = renderCanvas();
+      fire(stage, "mousedown", from[0], from[1], init);
+      windowMouse("mousemove", to[0], to[1]);
+      const rects = content(stage).find<Konva.Rect>("Rect");
+      windowMouse("mouseup", to[0], to[1]);
+      return { a, rects };
+    }
+
+    it("downwards takes only what is entirely inside, without Shift", () => {
+      const { a } = drag([-3, -1], [3, 1]);
+      expect(editorState().selection).not.toContain(a.id);
+      const { a: b } = drag([-3, -4], [3, 4]);
+      expect(editorState().selection).toContain(b.id);
+    });
+
+    it("upwards takes everything that touches it, and is drawn dashed in another colour", () => {
+      const { a, rects } = drag([-3, 1], [3, -1]);
+      expect(editorState().selection).toEqual([a.id]);
+      expect(rects.some((r) => (r.dash() ?? []).length > 0)).toBe(true);
+    });
+
+    it("is drawn solid when going down", () => {
+      const { rects } = drag([-3, -1], [3, 1]);
+      expect(rects.some((r) => r.width() === 6 * GRID && (r.dash() ?? []).length === 0)).toBe(true);
+    });
+
+    it("with Shift adds what it picks, or removes it if it was selected", () => {
+      const a = dropComponent("resistor", { x: 0, y: 0 });
+      const b = dropComponent("resistor", { x: 20, y: 0 });
+      act(() => editorState().select([b.id]));
+      const { stage } = renderCanvas();
+      fire(stage, "mousedown", -3, 1, { shiftKey: true });
+      windowMouse("mousemove", 3, -1);
+      windowMouse("mouseup", 3, -1);
+      expect(editorState().selection).toEqual([b.id, a.id]);
+      fire(stage, "mousedown", -3, 1, { shiftKey: true });
+      windowMouse("mousemove", 3, -1);
+      windowMouse("mouseup", 3, -1);
+      expect(editorState().selection).toEqual([b.id]);
+    });
+  });
+
   it("drops the rectangle on Escape", () => {
     const a = dropComponent("resistor", { x: 0, y: 0 });
     const { stage } = renderCanvas();

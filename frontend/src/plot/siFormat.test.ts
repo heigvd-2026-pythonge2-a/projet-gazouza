@@ -46,4 +46,11 @@ describe("formatAxisTick", () => {
   it("uses compact precision for axis ticks", () => {
     expect(formatAxisTick(0.002346, "s")).toMatch(/^2[.,]35 ms$/);
   });
+
+  it("returns an empty string for nullish or non-finite placeholders", () => {
+    expect(formatAxisTick(null, "Hz")).toBe("");
+    expect(formatAxisTick(undefined, "Hz")).toBe("");
+    expect(formatAxisTick(Number.NaN, "Hz")).toBe("");
+    expect(formatAxisTick(Number.POSITIVE_INFINITY, "Hz")).toBe("");
+  });
 });

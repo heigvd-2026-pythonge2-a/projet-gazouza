@@ -4,6 +4,7 @@
 import type { SimulationResult } from "../api/client";
 import { pinPosition, wirePath, type EditorDoc, type GridPoint } from "./document";
 import { getDef } from "./library";
+import { parseSpiceNumber } from "./simulation";
 
 /**
  * Something current flows through, from node `from` to node `to`. A positive current flows
@@ -181,6 +182,43 @@ export function solveFlows(
 /** Analyses whose currents can be animated: a steady state, or currents that vary with time. */
 export const animatable = (r: SimulationResult): boolean =>
   r.analysis === "op" || (r.analysis === "tran" && r.axis !== null && r.axis !== undefined);
+
+/** On-screen time of one period of a sine source, at playback speed 1 (#342). */
+export const SECONDS_PER_PERIOD = 1;
+/** The playback of a sine circuit is kept between these durations, however many periods. */
+export const MIN_PLAYBACK_SECONDS = 2;
+export const MAX_PLAYBACK_SECONDS = 30;
+
+/**
+ * Lowest frequency of the sine sources of `doc` (Hz), or null when there is none (or it cannot
+ * be read): the period the animation follows.
+ */
+export function sineFrequency(doc: EditorDoc): number | null {
+  let lowest: number | null = null;
+  for (const c of doc.components) {
+    if (c.type !== "voltage_source" && c.type !== "current_source") continue;
+    if (c.params.waveform !== "sin") continue;
+    const f = parseSpiceNumber(c.params.frequency ?? "");
+    if (f !== null && Number.isFinite(f) && f > 0 && (lowest === null || f < lowest)) lowest = f;
+  }
+  return lowest;
+}
+
+/**
+ * Real duration of the playback of a transient simulation at speed 1, in seconds (#342). With a
+ * sine source, about `SECONDS_PER_PERIOD` per period of the source, so each alternation goes by at
+ * the same pace whatever the frequency, between `MIN_PLAYBACK_SECONDS` and `MAX_PLAYBACK_SECONDS`.
+ * Without one (pulses, a simulation of a few edges), `fallback`.
+ */
+export function playbackSeconds(doc: EditorDoc, [start, end]: [number, number], fallback: number) {
+  const f = sineFrequency(doc);
+  if (f === null || !(end > start)) return fallback;
+  const periods = (end - start) * f;
+  return Math.min(
+    MAX_PLAYBACK_SECONDS,
+    Math.max(MIN_PLAYBACK_SECONDS, periods * SECONDS_PER_PERIOD),
+  );
+}
 
 /** Simulated time span of a transient result, in seconds ([0, 0] for an operating point). */
 export function timeSpan(r: SimulationResult): [number, number] {

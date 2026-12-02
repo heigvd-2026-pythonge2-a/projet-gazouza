@@ -3,6 +3,7 @@
 // in reports, regardless of the active application theme.
 
 import { PALETTES } from "../store";
+import { savePlotBlob, type PlotPickerType } from "./csvExport";
 import {
   CURSOR_COLORS,
   computeCursorReadout,
@@ -34,11 +35,6 @@ export interface PlotExportOptions {
   background?: PlotImageBackground;
   width?: number;
   chartHeight?: number;
-}
-
-export interface PlotPickerType {
-  description: string;
-  accept: Record<string, string[]>;
 }
 
 const LIGHT = PALETTES.light;
@@ -1156,52 +1152,7 @@ export function renderPlotPng(
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
-interface SavePickerWindow {
-  showSaveFilePicker(options: {
-    types: PlotPickerType[];
-    suggestedName?: string;
-  }): Promise<FileSystemFileHandle>;
-}
-
-function isAbortError(error: unknown): boolean {
-  return (
-    (error instanceof DOMException && error.name === "AbortError") ||
-    (typeof error === "object" &&
-      error !== null &&
-      "name" in error &&
-      (error as { name?: unknown }).name === "AbortError")
-  );
-}
-
-/** Save a generated `Blob` via the File System Access API when available, or browser download. */
-export async function savePlotBlob(
-  filename: string,
-  content: Blob,
-  types: PlotPickerType[],
-): Promise<void> {
-  if (typeof window !== "undefined" && "showSaveFilePicker" in window) {
-    try {
-      const api = window as unknown as SavePickerWindow;
-      const handle = await api.showSaveFilePicker({ types, suggestedName: filename });
-      const writable = await handle.createWritable();
-      await writable.write(content);
-      await writable.close();
-      return;
-    } catch (error: unknown) {
-      if (!isAbortError(error) && typeof window.alert === "function") {
-        window.alert("Impossible d'enregistrer ce fichier.");
-      }
-      return;
-    }
-  }
-
-  const url = URL.createObjectURL(content);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+export { savePlotBlob, type PlotPickerType };
 
 /**
  * Render `charts` as PNG or SVG and trigger the save dialog / file download.
@@ -1218,9 +1169,6 @@ export async function exportPlotImage(
       ? new Blob([buildPlotSvg(charts, options)], { type: "image/svg+xml" })
       : await renderPlotPng(charts, options);
   if (!blob) {
-    if (typeof window !== "undefined" && typeof window.alert === "function") {
-      window.alert("Impossible de créer l'image des courbes.");
-    }
     return null;
   }
   await savePlotBlob(filename, blob, IMAGE_TYPES[format]);

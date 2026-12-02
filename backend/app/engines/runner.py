@@ -75,6 +75,8 @@ _ANALYSIS_KIND_TO_DIRECTIVE: dict[str, str] = {
     "dc": ".dc",
 }
 _MODEL_TYPE_RE = re.compile(r"^[a-z0-9_]+")
+_BSIM_OPENMP_LEVELS: frozenset[int] = frozenset({8, 14, 49, 54})
+_MODEL_LEVEL_RE = re.compile(r"\blevel\s*=\s*(\d+)\b")
 _AC_EXCITATION_TOKEN_RE = re.compile(r"\bac\b", re.IGNORECASE)
 _NGSPICE_DEFAULT_PARAM_WARNING = "warning, ngspice assumes default parameter(s)"
 _SPICE_SUFFIX_MULTIPLIERS: dict[str, float] = {
@@ -504,6 +506,147 @@ def _collect_top_level_directives(blocks: list[_SpiceBlock]) -> list[tuple[str, 
     return directives
 
 
+def _extract_bsim_model_name(tokens: list[str]) -> str | None:
+    """Return the lowercased model name if ``tokens`` defines a BSIM3/BSIM4 MOSFET model."""
+    if len(tokens) < 3:
+        return None
+    model_name = tokens[1].lower().split(";", 1)[0]
+    if not model_name:
+        return None
+    rest = " ".join(tokens[2:]).split(";", 1)[0].lower().lstrip(" \t\r\n(")
+    type_match = _MODEL_TYPE_RE.match(rest)
+    if type_match is None or type_match.group(0) not in {"nmos", "pmos"}:
+        return None
+    level_match = _MODEL_LEVEL_RE.search(rest)
+    if level_match is None or int(level_match.group(1)) not in _BSIM_OPENMP_LEVELS:
+        return None
+    return model_name
+
+
+def _extract_subckt_call_name(tokens: list[str]) -> str | None:
+    """Return the lowercased subcircuit name from an ``X*`` instantiation statement."""
+    call_tokens: list[str] = []
+    for tok in tokens[1:]:
+        head, sep, _ = tok.partition(";")
+        if head:
+            lowered = head.lower()
+            if lowered == "params:" or "=" in lowered:
+                break
+            call_tokens.append(lowered)
+        if sep:
+            break
+    if not call_tokens:
+        return None
+    return call_tokens[-1]
+
+
+def _estimate_analysis_points(analysis: Analysis) -> int:
+    """Estimate the number of simulation points for OpenMP thread selection."""
+    if isinstance(analysis, OpAnalysis):
+        return 1
+    if isinstance(analysis, TranAnalysis):
+        estimates = [analysis.points] if analysis.points is not None else []
+        if analysis.max_step is not None:
+            estimates.append(math.ceil(analysis.stop_time / analysis.max_step))
+        return max(estimates, default=1000)
+    if isinstance(analysis, DcAnalysis):
+        return int(abs(analysis.stop - analysis.start) / analysis.step) + 1
+    return 100
+
+
+def _select_ngspice_threads(
+    blocks: list[_SpiceBlock],
+    analysis: Analysis,
+    *,
+    cpu_count: int | None = None,
+) -> int:
+    """Choose the ngspice OpenMP thread count for BSIM3/BSIM4 workloads.
+
+    In ngspice-47, OpenMP only accelerates BSIM3 (levels 8/49) and BSIM4 (levels 14/54)
+    MOSFET evaluation; smaller or non-BSIM circuits run faster single-threaded.
+    """
+    bsim_models: set[str] = set()
+    top_mosfet_models: list[str] = []
+    top_subckt_calls: dict[str, int] = {}
+    subckt_mosfet_models: dict[str, list[str]] = {}
+    subckt_calls: dict[str, dict[str, int]] = {}
+    subckt_stack: list[str] = []
+
+    for block in blocks:
+        if not block.tokens:
+            continue
+        tokens = block.tokens
+        base = tokens[0].lower().split(";", 1)[0]
+
+        if base == ".model":
+            bsim_name = _extract_bsim_model_name(tokens)
+            if bsim_name is not None:
+                bsim_models.add(bsim_name)
+            continue
+
+        if base == ".subckt":
+            if len(tokens) >= 2:
+                subckt_name = tokens[1].lower().split(";", 1)[0]
+                if subckt_name:
+                    subckt_stack.append(subckt_name)
+                    subckt_mosfet_models.setdefault(subckt_name, [])
+                    subckt_calls.setdefault(subckt_name, {})
+            continue
+
+        if base == ".ends":
+            if subckt_stack:
+                subckt_stack.pop()
+            continue
+
+        if base.startswith("m") and len(tokens) >= 6:
+            model_ref = tokens[5].lower().split(";", 1)[0]
+            if subckt_stack:
+                subckt_mosfet_models[subckt_stack[-1]].append(model_ref)
+            else:
+                top_mosfet_models.append(model_ref)
+            continue
+
+        if base.startswith("x"):
+            called_subckt = _extract_subckt_call_name(tokens)
+            if called_subckt is not None:
+                if subckt_stack:
+                    caller_calls = subckt_calls[subckt_stack[-1]]
+                    caller_calls[called_subckt] = caller_calls.get(called_subckt, 0) + 1
+                else:
+                    top_subckt_calls[called_subckt] = top_subckt_calls.get(called_subckt, 0) + 1
+
+    if not bsim_models:
+        return 1
+
+    cached_subckt_counts: dict[str, int] = {}
+
+    def _count_subckt_bsim(name: str, visiting: set[str]) -> int:
+        if name in cached_subckt_counts:
+            return cached_subckt_counts[name]
+        if name in visiting:
+            return 0
+        visiting.add(name)
+        count = sum(1 for model in subckt_mosfet_models.get(name, ()) if model in bsim_models)
+        for callee, mult in subckt_calls.get(name, {}).items():
+            count += mult * _count_subckt_bsim(callee, visiting)
+        visiting.remove(name)
+        cached_subckt_counts[name] = count
+        return count
+
+    bsim_count = sum(1 for model in top_mosfet_models if model in bsim_models)
+    for subckt_name, calls in top_subckt_calls.items():
+        bsim_count += calls * _count_subckt_bsim(subckt_name, set())
+
+    available_cpus = max(1, (os.cpu_count() or 1) if cpu_count is None else cpu_count)
+    if bsim_count < 16:
+        return 1
+    if bsim_count < 32:
+        return min(2, available_cpus) if _estimate_analysis_points(analysis) >= 5_000 else 1
+    if bsim_count < 128:
+        return min(4, available_cpus)
+    return min(8, available_cpus)
+
+
 def _validate_analysis_parameters(analysis: Analysis) -> str | None:
     """Validate numeric bounds of an Analysis model before preparing or invoking ngspice."""
     if isinstance(analysis, TranAnalysis):
@@ -729,12 +872,14 @@ def _prepare_netlist_for_execution(
     *,
     _raw_lines: list[str] | None = None,
     _blocks: list[_SpiceBlock] | None = None,
+    _already_validated: bool = False,
 ) -> tuple[str, dict[str, str], dict[str, str]]:
     """Prepare a netlist and return (prepared_text, current_aliases, node_aliases)."""
     if not netlist_result.netlist.strip():
         raise ValueError("Cannot prepare an empty netlist.")
 
-    _validate_netlist_and_components_safety(netlist_result)
+    if not _already_validated:
+        _validate_netlist_and_components_safety(netlist_result)
 
     if _raw_lines is None or _blocks is None:
         normalized = netlist_result.netlist.replace("\r\n", "\n").replace("\r", "\n")
@@ -1325,7 +1470,8 @@ def _find_spice_scripts_dir(executable: Path) -> Path | None:
 
 def _build_ngspice_env(executable: Path) -> dict[str, str]:
     """Build subprocess environment variables for batch ngspice execution."""
-    env = {**os.environ, "SPICE_ASCIIRAWFILE": "1"}
+    env = dict(os.environ)
+    env.pop("SPICE_ASCIIRAWFILE", None)
     if not env.get("SPICE_SCRIPTS"):
         scripts_dir = _find_spice_scripts_dir(executable)
         if scripts_dir is not None:
@@ -1536,6 +1682,7 @@ def run_simulation(
             analysis=analysis,
             _raw_lines=raw_lines,
             _blocks=blocks,
+            _already_validated=True,
         )
     except UnsafeNetlistError as exc:
         return _error_result(
@@ -1561,6 +1708,7 @@ def run_simulation(
 
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     env = _build_ngspice_env(executable)
+    num_threads = _select_ngspice_threads(blocks, analysis)
 
     with tempfile.TemporaryDirectory(prefix="psice_ngspice_") as tmp_dir:
         tmp_path = Path(tmp_dir)
@@ -1570,7 +1718,16 @@ def run_simulation(
 
         try:
             returncode, stdout_text, stderr_text, failure_kind = _run_ngspice_subprocess(
-                [str(executable), "-n", "-b", _CIRCUIT_FILENAME, "-r", _RAWFILE_FILENAME],
+                [
+                    str(executable),
+                    "-n",
+                    "-D",
+                    f"num_threads={num_threads}",
+                    "-b",
+                    _CIRCUIT_FILENAME,
+                    "-r",
+                    _RAWFILE_FILENAME,
+                ],
                 cwd=tmp_path,
                 env=env,
                 creationflags=creationflags,
@@ -1677,7 +1834,7 @@ def run_simulation(
             )
 
         try:
-            raw_text = raw_path.read_text(encoding="utf-8", errors="replace")
+            raw_bytes = raw_path.read_bytes()
         except OSError as exc:
             return _error_result(
                 analysis,
@@ -1687,7 +1844,7 @@ def run_simulation(
             )
 
     parsed = parse_ngspice_output(
-        raw_text,
+        raw_bytes,
         netlist_result,
         analysis,
         max_points=max_points,

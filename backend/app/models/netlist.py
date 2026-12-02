@@ -45,6 +45,8 @@ DiagnosticCode = Literal[
     "IMPORT_UNREADABLE",
     "IMPORT_SKIPPED",
     "IMPORT_CHANGED",
+    # Model file installed from the editor (Damien, #472)
+    "MODEL_FILE_INVALID",
 ]
 
 
