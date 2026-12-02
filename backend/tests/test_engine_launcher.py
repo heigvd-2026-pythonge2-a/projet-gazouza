@@ -1746,6 +1746,7 @@ def test_main_cli_success_and_validation_errors(
         frontend_dist: Path | None = None,
         port: int | None = None,
         debug: bool = False,
+        open_file: Path | None = None,
     ) -> None:
         captured.append(
             {
@@ -1753,10 +1754,12 @@ def test_main_cli_success_and_validation_errors(
                 "frontend_dist": frontend_dist,
                 "port": port,
                 "debug": debug,
+                "open_file": open_file,
             }
         )
 
     monkeypatch.setattr(launcher, "launch", fake_launch)
+    sample_psice = tmp_path / "circuit.psice"
     assert launcher.main([]) == 0
     assert (
         launcher.main(
@@ -1771,19 +1774,35 @@ def test_main_cli_success_and_validation_errors(
         == 0
     )
     assert launcher.main(["--dev-url", "http://127.0.0.1:5173", "--debug"]) == 0
+    assert launcher.main([str(sample_psice)]) == 0
     assert captured == [
-        {"dev_url": None, "frontend_dist": None, "port": None, "debug": False},
+        {
+            "dev_url": None,
+            "frontend_dist": None,
+            "port": None,
+            "debug": False,
+            "open_file": None,
+        },
         {
             "dev_url": None,
             "frontend_dist": tmp_path,
             "port": 8123,
             "debug": True,
+            "open_file": None,
         },
         {
             "dev_url": "http://127.0.0.1:5173",
             "frontend_dist": None,
             "port": None,
             "debug": True,
+            "open_file": None,
+        },
+        {
+            "dev_url": None,
+            "frontend_dist": None,
+            "port": None,
+            "debug": False,
+            "open_file": sample_psice,
         },
     ]
 
@@ -2073,10 +2092,12 @@ def test_run_self_check_auto_resolves_frontend_and_validates_failures(
     with pytest.raises(RuntimeError, match="tension finale incohérente"):
         launcher.run_self_check(frontend_dist=dist_dir)
 
-    # CLI rejects --self-check combined with --dev-url or --port with exit code 2.
+    # CLI rejects --self-check combined with --dev-url, --port or a file with exit code 2.
     assert launcher.main(["--self-check", "--port", "8000"]) == 2
     assert "--self-check" in capsys.readouterr().err
     assert launcher.main(["--self-check", "--dev-url", "http://127.0.0.1:5173"]) == 2
+    assert "--self-check" in capsys.readouterr().err
+    assert launcher.main(["--self-check", str(tmp_path / "circuit.psice")]) == 2
     assert "--self-check" in capsys.readouterr().err
 
     # CLI returns exit code 1 when self-check fails at runtime.
@@ -2173,3 +2194,356 @@ def test_run_self_check_real_ngspice_with_temp_frontend_dist(tmp_path: Path) -> 
     summary = launcher.run_self_check(frontend_dist=dist_dir)
     assert "Self-check OK:" in summary
     assert "v_out_final=4.96" in summary
+
+
+def test_read_launch_file_handles_valid_and_invalid_inputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    valid = _touch(tmp_path / "pont.psice", '{"format":"psice-schematic","version":1}')
+    payload, error = launcher._read_launch_file(valid)
+    assert error is None
+    assert payload == ("pont.psice", '{"format":"psice-schematic","version":1}')
+
+    bom_file = tmp_path / "bom.psice"
+    bom_file.write_bytes(b'\xef\xbb\xbf{"hello": true}')
+    payload, error = launcher._read_launch_file(bom_file)
+    assert error is None
+    assert payload == ("bom.psice", '{"hello": true}')
+
+    missing = tmp_path / "absent.psice"
+    payload, error = launcher._read_launch_file(missing)
+    assert payload is None
+    assert error is not None
+    assert "introuvable" in error
+
+    folder = tmp_path / "dossier.psice"
+    folder.mkdir()
+    payload, error = launcher._read_launch_file(folder)
+    assert payload is None
+    assert error is not None
+    assert "dossier" in error
+
+    oversized = _touch(tmp_path / "huge.psice", "x" * 32)
+    payload, error = launcher._read_launch_file(oversized, max_bytes=16)
+    assert payload is None
+    assert error is not None
+    assert "taille maximale" in error
+
+    invalid_utf8 = tmp_path / "binary.psice"
+    invalid_utf8.write_bytes(b"\xff\xfe\x00\x01")
+    payload, error = launcher._read_launch_file(invalid_utf8)
+    assert payload is None
+    assert error is not None
+    assert "UTF-8" in error
+
+    def raise_permission_error(*_args: object, **_kwargs: object) -> object:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "open", raise_permission_error)
+    payload, error = launcher._read_launch_file(valid)
+    assert payload is None
+    assert error is not None
+    assert "accès refusé" in error
+
+
+def test_build_open_file_js_escapes_special_characters() -> None:
+    name = 'mon "circuit"\\test.psice'
+    text = '{"label": "R1\\nΩ", "quote": "\'ok\'"}'
+    script = launcher._build_open_file_js(name, text)
+    assert script.startswith("void window.psiceOpenFile(")
+    assert json.dumps(name) in script
+    assert json.dumps(text) in script
+
+
+def test_deliver_launch_file_polls_and_handles_errors() -> None:
+    # 1. Polls until window.psiceOpenFile is registered, then invokes it.
+    checks = 0
+    delivered_scripts: list[str] = []
+
+    def eval_ready_on_third(script: str) -> object:
+        nonlocal checks
+        if script == launcher.OPEN_FILE_CHECK_JS:
+            checks += 1
+            if checks == 1:
+                raise RuntimeError("page still loading")
+            return checks >= 3
+        delivered_scripts.append(script)
+        return None
+
+    window = SimpleNamespace(evaluate_js=eval_ready_on_third)
+    stop_event = threading.Event()
+    assert (
+        launcher._deliver_launch_file(
+            window,
+            "pont.psice",
+            '{"ok":1}',
+            stop_event=stop_event,
+            timeout=1.0,
+            poll_interval=0.005,
+        )
+        is True
+    )
+    assert checks == 3
+    assert len(delivered_scripts) == 1
+    assert 'window.psiceOpenFile("pont.psice", "{\\"ok\\":1}")' in delivered_scripts[0]
+
+    # 2. Timeout shows an error banner instead of crashing.
+    timeout_scripts: list[str] = []
+    timeout_window = SimpleNamespace(
+        evaluate_js=lambda script: (
+            False if script == launcher.OPEN_FILE_CHECK_JS else timeout_scripts.append(script)
+        )
+    )
+    assert (
+        launcher._deliver_launch_file(
+            timeout_window,
+            "pont.psice",
+            "{}",
+            stop_event=threading.Event(),
+            timeout=0.02,
+            poll_interval=0.005,
+        )
+        is False
+    )
+    assert len(timeout_scripts) == 1
+    assert launcher._OPEN_FILE_ERROR_BANNER_ID in timeout_scripts[0]
+
+    # 3. Pre-set stop_event aborts without displaying an error banner.
+    aborted_scripts: list[str] = []
+    aborted_window = SimpleNamespace(evaluate_js=aborted_scripts.append)
+    pre_stopped = threading.Event()
+    pre_stopped.set()
+    assert (
+        launcher._deliver_launch_file(
+            aborted_window,
+            "pont.psice",
+            "{}",
+            stop_event=pre_stopped,
+            timeout=1.0,
+        )
+        is False
+    )
+    assert aborted_scripts == []
+
+    # 4. JS evaluation failure when calling psiceOpenFile displays an error banner.
+    failing_scripts: list[str] = []
+
+    def eval_fail_on_open(script: str) -> object:
+        if script == launcher.OPEN_FILE_CHECK_JS:
+            return True
+        if script.startswith("void window.psiceOpenFile"):
+            raise RuntimeError("boom")
+        failing_scripts.append(script)
+        return None
+
+    failing_window = SimpleNamespace(evaluate_js=eval_fail_on_open)
+    assert (
+        launcher._deliver_launch_file(
+            failing_window,
+            "pont.psice",
+            "{}",
+            stop_event=threading.Event(),
+            timeout=1.0,
+        )
+        is False
+    )
+    assert len(failing_scripts) == 1
+    assert launcher._OPEN_FILE_ERROR_BANNER_ID in failing_scripts[0]
+
+
+def test_launch_with_open_file_normal_and_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dist_dir = tmp_path / "dist"
+    _touch(dist_dir / "index.html", "<!doctype html><html><body>Psice</body></html>")
+    psice_file = _touch(tmp_path / "diviseur.psice", '{"format":"psice-schematic","version":1}')
+
+    # 1. Valid file in normal mode is delivered after app_url_requested and loaded.
+    delivered_done = threading.Event()
+    evaluated: list[str] = []
+    fake_window = _make_fake_window()
+
+    def fake_eval(script: str) -> object:
+        evaluated.append(script)
+        if script == launcher.OPEN_FILE_CHECK_JS:
+            return True
+        if script.startswith("void window.psiceOpenFile"):
+            delivered_done.set()
+        return None
+
+    fake_window.evaluate_js = fake_eval
+
+    def fake_start(
+        *,
+        func: Callable[[], None] | None = None,
+        debug: bool = False,
+        icon: str | None = None,
+        **_kwargs: object,
+    ) -> None:
+        del debug, icon
+        assert func is not None
+        fake_window.events.loaded.fire()  # splash loaded
+        func()
+        fake_window.events.loaded.fire()  # app loaded
+        assert delivered_done.wait(2.0)
+        fake_window.events.closed.fire()
+
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: fake_window)
+    monkeypatch.setattr(launcher.webview, "start", fake_start)
+
+    launcher.launch(frontend_dist=dist_dir, open_file=psice_file)
+    assert any('window.psiceOpenFile("diviseur.psice"' in s for s in evaluated)
+
+    # 2. Missing file still opens the app and shows an error banner.
+    banner_done = threading.Event()
+    error_scripts: list[str] = []
+    err_window = _make_fake_window()
+
+    def fake_error_eval(script: str) -> object:
+        error_scripts.append(script)
+        if launcher._OPEN_FILE_ERROR_BANNER_ID in script:
+            banner_done.set()
+        return None
+
+    err_window.evaluate_js = fake_error_eval
+
+    def fake_error_start(
+        *,
+        func: Callable[[], None] | None = None,
+        debug: bool = False,
+        icon: str | None = None,
+        **_kwargs: object,
+    ) -> None:
+        del debug, icon
+        assert func is not None
+        err_window.events.loaded.fire()
+        func()
+        err_window.events.loaded.fire()
+        assert banner_done.wait(2.0)
+        err_window.events.closed.fire()
+
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: err_window)
+    monkeypatch.setattr(launcher.webview, "start", fake_error_start)
+
+    launcher.launch(frontend_dist=dist_dir, open_file=tmp_path / "introuvable.psice")
+    assert len(error_scripts) == 1
+    assert launcher._OPEN_FILE_ERROR_BANNER_ID in error_scripts[0]
+    assert "introuvable" in error_scripts[0]
+
+
+def test_launch_dev_url_delivers_open_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    psice_file = _touch(tmp_path / "rc.psice", '{"format":"psice-schematic","version":1}')
+    delivered_done = threading.Event()
+    evaluated: list[str] = []
+    fake_window = _make_fake_window()
+
+    def fake_eval(script: str) -> object:
+        evaluated.append(script)
+        if script == launcher.OPEN_FILE_CHECK_JS:
+            return True
+        if script.startswith("void window.psiceOpenFile"):
+            delivered_done.set()
+        return None
+
+    fake_window.evaluate_js = fake_eval
+
+    def fake_start(**_kwargs: object) -> None:
+        fake_window.events.loaded.fire()
+        assert delivered_done.wait(2.0)
+        fake_window.events.closed.fire()
+
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: fake_window)
+    monkeypatch.setattr(launcher.webview, "start", fake_start)
+
+    launcher.launch(dev_url="http://127.0.0.1:5173", open_file=psice_file)
+    assert any('window.psiceOpenFile("rc.psice"' in s for s in evaluated)
+
+
+def test_register_file_association_platforms_and_winreg(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Skipped outside Windows and when not frozen.
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert launcher.register_file_association() is False
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    assert launcher.register_file_association() is False
+
+    # 2. Frozen Windows writes HKCU\Software\Classes entries and notifies Explorer.
+    fake_exe = _touch(tmp_path / "Psice" / "Psice.exe")
+    fake_ico = _touch(tmp_path / "Psice" / "assets" / "brand" / "psice.ico")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+    monkeypatch.setattr(launcher, "resolve_app_icon", lambda: str(fake_ico))
+
+    written: dict[str, tuple[str, int, str]] = {}
+
+    class _FakeKey:
+        def __init__(self, subkey: str) -> None:
+            self.subkey = subkey
+
+        def __enter__(self) -> "_FakeKey":
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+    fake_winreg = ModuleType("winreg")
+    fake_winreg.HKEY_CURRENT_USER = object()  # type: ignore[attr-defined]
+    fake_winreg.KEY_SET_VALUE = 0x0002  # type: ignore[attr-defined]
+    fake_winreg.REG_SZ = 1  # type: ignore[attr-defined]
+    fake_winreg.CreateKeyEx = lambda root, subkey, _res, _sam: _FakeKey(subkey)  # type: ignore[attr-defined]
+    fake_winreg.SetValueEx = (  # type: ignore[attr-defined]
+        lambda key, name, _res, reg_type, value: written.__setitem__(
+            key.subkey, (name, reg_type, value)
+        )
+    )
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+
+    notify_calls: list[tuple[int, int, object, object]] = []
+    fake_ctypes = ModuleType("ctypes")
+    fake_ctypes.windll = SimpleNamespace(  # type: ignore[attr-defined]
+        shell32=SimpleNamespace(
+            SHChangeNotify=lambda event_id, flags, item1, item2: notify_calls.append(
+                (event_id, flags, item1, item2)
+            )
+        )
+    )
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+
+    assert launcher.register_file_association() is True
+    resolved_exe = str(fake_exe.resolve())
+    assert written == {
+        r"Software\Classes\.psice": ("", 1, "Psice.Schema"),
+        r"Software\Classes\Psice.Schema": ("", 1, "Schéma Psice"),
+        r"Software\Classes\Psice.Schema\DefaultIcon": ("", 1, f'"{fake_ico}"'),
+        r"Software\Classes\Psice.Schema\shell\open\command": ("", 1, f'"{resolved_exe}" "%1"'),
+    }
+    assert notify_calls == [(launcher._SHCNE_ASSOCCHANGED, launcher._SHCNF_IDLIST, None, None)]
+
+    # 3. Falls back to "<exe>,0" when resolve_app_icon() returns None,
+    # and tolerates SHChangeNotify errors.
+    written.clear()
+    monkeypatch.setattr(launcher, "resolve_app_icon", lambda: None)
+    fake_ctypes.windll = SimpleNamespace(  # type: ignore[attr-defined]
+        shell32=SimpleNamespace(
+            SHChangeNotify=lambda *_args: (_ for _ in ()).throw(RuntimeError("shell error"))
+        )
+    )
+    assert launcher.register_file_association() is True
+    assert written[r"Software\Classes\Psice.Schema\DefaultIcon"] == ("", 1, f'"{resolved_exe}",0')
+
+    # 4. Registry failure logs warning and returns False without raising.
+    def fail_create_key(*_args: object) -> object:
+        raise OSError("registry denied")
+
+    fake_winreg.CreateKeyEx = fail_create_key  # type: ignore[attr-defined]
+    assert launcher.register_file_association() is False
