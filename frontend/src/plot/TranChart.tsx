@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import type uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import "./plot.css";
@@ -28,6 +36,15 @@ export type InteractionMode = "zoom" | "c1" | "c2";
 export interface XRange {
   min: number;
   max: number;
+}
+
+export const MIN_CHART_HEIGHT = 140;
+export const MAX_CHART_HEIGHT = 800;
+const KEY_HEIGHT_STEP = 16;
+
+function clampChartHeight(height: number): number {
+  if (!Number.isFinite(height)) return MIN_CHART_HEIGHT;
+  return Math.min(MAX_CHART_HEIGHT, Math.max(MIN_CHART_HEIGHT, Math.round(height)));
 }
 
 /** Shared zoom / cursor toolbar used above single and Bode charts. */
@@ -205,7 +222,7 @@ export function CursorReadoutTable({
   );
 }
 
-function MeasurementsTable({
+export function MeasurementsTable({
   measurements,
   showRiseTime,
   scope,
@@ -421,11 +438,26 @@ export function TranChart({
   onXRangeChange,
   controlledCursors,
 }: TranChartProps) {
+  const defaultHeight = clampChartHeight(height);
+  // `height` is read as the initial height on mount only; prop updates are not
+  // mirrored into state so a user-dragged height is preserved across re-renders.
+  const [chartHeight, setChartHeight] = useState<number>(defaultHeight);
+  const chartHeightRef = useRef(chartHeight);
+  useEffect(() => {
+    chartHeightRef.current = chartHeight;
+  }, [chartHeight]);
+
   const [boxRef, boxSize] = useElementSize<HTMLDivElement>();
   const chartHostRef = useRef<HTMLDivElement>(null);
   const uplotRef = useRef<uPlot | null>(null);
+  const lastSizeRef = useRef<{ width: number; height: number } | null>(null);
   const syncingScaleRef = useRef(false);
   const theme = useThemeStore((s) => s.theme);
+
+  const [hoveredHandle, setHoveredHandle] = useState(false);
+  const [draggingHandle, setDraggingHandle] = useState(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => dragCleanupRef.current?.(), []);
 
   const pointCount = plotData.xValues.length;
   const defaultC1 = Math.floor(pointCount * 0.2);
@@ -471,12 +503,14 @@ export function TranChart({
     onXRangeChange,
     onCursorChange: controlledCursors?.onCursorChange,
   });
+  const xRangeRef = useRef(xRange);
   useEffect(() => {
     stateRef.current = { plotData, visibleNames, showCursors, mode, c1Index, c2Index };
     callbacksRef.current = {
       onXRangeChange,
       onCursorChange: controlledCursors?.onCursorChange,
     };
+    xRangeRef.current = xRange;
   });
 
   useEffect(() => {
@@ -491,6 +525,7 @@ export function TranChart({
 
       const palette = PALETTES[theme];
       const width = Math.max(260, Math.floor(boxSize.width || host.clientWidth || 480));
+      const initialHeight = chartHeightRef.current;
 
       const scales: Record<string, uPlot.Scale> = {
         x: plotData.xLog ? { time: false, distr: 3, log: 10 } : { time: false },
@@ -550,7 +585,7 @@ export function TranChart({
 
       const opts: uPlot.Options = {
         width,
-        height,
+        height: initialHeight,
         legend: { show: false },
         padding: [10, 12, 0, 4],
         cursor: {
@@ -594,11 +629,13 @@ export function TranChart({
 
       const instance = new UPlot(opts, plotData.data, host);
       uplotRef.current = instance;
+      lastSizeRef.current = { width, height: initialHeight };
 
-      if (xRange) {
+      const initialRange = xRangeRef.current;
+      if (initialRange) {
         syncingScaleRef.current = true;
         try {
-          instance.setScale("x", xRange);
+          instance.setScale("x", initialRange);
         } finally {
           syncingScaleRef.current = false;
         }
@@ -708,6 +745,7 @@ export function TranChart({
         over.removeEventListener("dblclick", onDblClick);
         instance.destroy();
         uplotRef.current = null;
+        lastSizeRef.current = null;
       };
     });
 
@@ -715,9 +753,9 @@ export function TranChart({
       cancelled = true;
       teardown?.();
     };
-    // Rebuild uPlot only when dataset, height, or theme changes so toggling traces preserves zoom.
+    // Rebuild uPlot only when dataset or theme changes so resizing and toggling traces preserve zoom.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plotData, height, theme]);
+  }, [plotData, theme]);
 
   // Synchronize external X zoom (used to link Bode Gain and Phase charts).
   useEffect(() => {
@@ -734,12 +772,24 @@ export function TranChart({
     }
   }, [xRange]);
 
-  // Resize existing uPlot instance smoothly without losing zoom state.
+  // Resize existing uPlot instance smoothly without losing zoom state or cursors.
   useEffect(() => {
     const instance = uplotRef.current;
-    if (!instance || boxSize.width <= 0) return;
-    instance.setSize({ width: Math.max(260, Math.floor(boxSize.width)), height });
-  }, [boxSize.width, height]);
+    if (!instance) return;
+    const width = Math.max(
+      260,
+      Math.floor(boxSize.width || chartHostRef.current?.clientWidth || 480),
+    );
+    if (
+      lastSizeRef.current &&
+      lastSizeRef.current.width === width &&
+      lastSizeRef.current.height === chartHeight
+    ) {
+      return;
+    }
+    lastSizeRef.current = { width, height: chartHeight };
+    instance.setSize({ width, height: chartHeight });
+  }, [boxSize.width, chartHeight]);
 
   // Toggle individual series and Y-axis visibility, and redraw cursors without losing zoom.
   useEffect(() => {
@@ -803,6 +853,45 @@ export function TranChart({
     ];
   };
 
+  const startResizeDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Synthetic pointer events in tests may not map to an active pointer id.
+    }
+    const startY = e.clientY;
+    const startHeight = chartHeight;
+    setDraggingHandle(true);
+
+    const onMove = (moveEvent: PointerEvent) => {
+      setChartHeight(clampChartHeight(startHeight + (moveEvent.clientY - startY)));
+    };
+    const endDrag = () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+      setDraggingHandle(false);
+    };
+
+    dragCleanupRef.current?.();
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", endDrag);
+    window.addEventListener("pointercancel", endDrag);
+    dragCleanupRef.current = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", endDrag);
+      window.removeEventListener("pointercancel", endDrag);
+    };
+  };
+
+  const onHandleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    const delta = e.key === "ArrowDown" ? KEY_HEIGHT_STEP : -KEY_HEIGHT_STEP;
+    setChartHeight((prev) => clampChartHeight(prev + delta));
+  };
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {showControls && (
@@ -825,18 +914,65 @@ export function TranChart({
         />
       )}
 
-      <div
-        ref={boxRef}
-        style={{
-          width: "100%",
-          minHeight: height,
-          border: `1px solid ${UI.border}`,
-          borderRadius: 6,
-          background: UI.surface,
-          overflow: "hidden",
-        }}
-      >
-        <div ref={chartHostRef} />
+      <div>
+        <div
+          ref={boxRef}
+          style={{
+            width: "100%",
+            minHeight: chartHeight,
+            borderWidth: "1px 1px 0 1px",
+            borderStyle: "solid",
+            borderColor: UI.border,
+            borderRadius: "6px 6px 0 0",
+            background: UI.surface,
+            overflow: "hidden",
+          }}
+        >
+          <div ref={chartHostRef} />
+        </div>
+        <div
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Redimensionner la hauteur du graphique"
+          aria-valuemin={MIN_CHART_HEIGHT}
+          aria-valuemax={MAX_CHART_HEIGHT}
+          aria-valuenow={chartHeight}
+          tabIndex={0}
+          title="Glisser pour ajuster la hauteur · Double-clic : hauteur par défaut"
+          onPointerDown={startResizeDrag}
+          onDoubleClick={() => setChartHeight(defaultHeight)}
+          onKeyDown={onHandleKeyDown}
+          onPointerEnter={() => setHoveredHandle(true)}
+          onPointerLeave={() => setHoveredHandle(false)}
+          style={{
+            height: 12,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "ns-resize",
+            touchAction: "none",
+            userSelect: "none",
+            borderWidth: 1,
+            borderStyle: "solid",
+            borderColor: draggingHandle
+              ? UI.splitterHover
+              : hoveredHandle
+                ? UI.activeBorder
+                : UI.border,
+            borderRadius: "0 0 6px 6px",
+            background: draggingHandle ? UI.activeBackground : hoveredHandle ? UI.handle : UI.panel,
+          }}
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              width: 36,
+              height: 3,
+              borderRadius: 999,
+              background: draggingHandle || hoveredHandle ? UI.splitterHover : UI.faint,
+            }}
+          />
+        </div>
       </div>
 
       {showReadout && showCursors && (

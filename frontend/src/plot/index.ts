@@ -1,6 +1,7 @@
 // Public API of the plot module. Other modules import from "../plot" or "./plot".
 
 export { BodeChart } from "./BodeChart";
+export { MultiTranChart } from "./MultiTranChart";
 export { PlotPanel } from "./PlotPanel";
 export {
   CursorReadoutTable,
@@ -12,6 +13,7 @@ export {
 export {
   MAX_DEFAULT_TRACES,
   activeProbeNames,
+  addChartGroup,
   buildBodeCsv,
   buildBodePlotData,
   buildOpCsv,
@@ -21,17 +23,24 @@ export {
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
+  createInitialChartGroups,
   dbToLinear,
   defaultVisibleTraceNames,
   linearToDb,
+  moveTraceToChart,
   nearestIndex,
   pruneTraceChoices,
+  reconcileChartGroups,
+  removeChartGroup,
+  slicePlotDataForGroup,
+  splitChartGroups,
   type BodeGainUnit,
   type BodePlotData,
   type CursorReadout,
   type CursorTraceDelta,
   type MeasurementRange,
   type PlotAxisMeta,
+  type PlotChartGroup,
   type PlotSeriesMeta,
   type PlotUnit,
   type TraceMeasurement,
