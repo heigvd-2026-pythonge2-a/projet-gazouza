@@ -110,9 +110,15 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 
 ## Export
 
-- Les **courbes** en CSV (bouton **Exporter CSV** dans le panneau Résultats) : exporte l'axe
-  des abscisses et les traces actuellement affichées (avec leurs unités, ou le tableau du `.op`)
-  dans un fichier ouvrable directement dans Excel, LibreOffice Calc ou Python.
+- Les **courbes** en CSV (bouton **Exporter CSV** et son menu **▾** dans le panneau Résultats) :
+  - **Courbes affichées** (clic direct sur **Exporter CSV**) : exporte l'axe des abscisses et les
+    traces cochées dans la légende (avec leurs unités ; Gain et Phase en `.ac`, ou le tableau
+    complet du `.op`).
+  - **Toutes les valeurs brutes** (via le menu **▾** à droite de **Exporter CSV**) : exporte
+    **toutes** les traces calculées par la simulation, même celles masquées dans la légende ; en
+    `.ac`, chaque trace est exportée avec ses parties réelle et imaginaire (`Re` et `Im`) afin de
+    pouvoir refaire n'importe quel calcul complexe dans Excel, LibreOffice Calc ou Python
+    (`pandas.read_csv`).
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.
 

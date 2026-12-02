@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import "./plot.css";
 
 import { useElementSize } from "../layout";
-import { PALETTES, UI, useThemeStore } from "../store";
+import { COLORS, PALETTES, UI, useThemeStore } from "../store";
 import { saveCsvFile } from "./csvExport";
 import {
   CURSOR_COLORS,
@@ -28,6 +28,52 @@ export interface XRange {
   max: number;
 }
 
+function CsvExportMenuItem({
+  buttonRef,
+  label,
+  description,
+  disabled = false,
+  onClick,
+}: {
+  buttonRef: (el: HTMLButtonElement | null) => void;
+  label: string;
+  description: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const [active, setActive] = useState(false);
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      disabled={disabled}
+      onClick={onClick}
+      onMouseEnter={(e) => {
+        if (!disabled) e.currentTarget.focus();
+      }}
+      onFocus={() => setActive(true)}
+      onBlur={() => setActive(false)}
+      style={{
+        padding: "6px 8px",
+        border: 0,
+        borderRadius: 4,
+        background: active && !disabled ? UI.activeBackground : "transparent",
+        color: disabled ? UI.muted : COLORS.text,
+        font: "inherit",
+        textAlign: "left",
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.6 : 1,
+        outline: "none",
+      }}
+    >
+      <span style={{ display: "block", fontWeight: 500 }}>{label}</span>
+      <span style={{ display: "block", fontSize: 11, color: UI.muted }}>{description}</span>
+    </button>
+  );
+}
+
 /** Shared zoom / cursor toolbar used above single and Bode charts. */
 export function PlotToolbar({
   mode,
@@ -37,6 +83,9 @@ export function PlotToolbar({
   onToggleCursors,
   onExportCsv,
   exportCsvDisabled = false,
+  onExportRawCsv,
+  exportRawCsvDisabled = false,
+  rawExportHint = "Toutes les traces de la simulation",
   resetTitle = "Revenir à la vue complète",
   extraControls,
 }: {
@@ -47,9 +96,46 @@ export function PlotToolbar({
   onToggleCursors: () => void;
   onExportCsv?: () => void;
   exportCsvDisabled?: boolean;
+  onExportRawCsv?: () => void;
+  exportRawCsvDisabled?: boolean;
+  rawExportHint?: string;
   resetTitle?: string;
   extraControls?: ReactNode;
 }) {
+  const [csvMenuOpen, setCsvMenuOpen] = useState(false);
+  const csvMenuRef = useRef<HTMLSpanElement>(null);
+  const csvMenuItemsRef = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    if (!csvMenuOpen) return;
+    csvMenuItemsRef.current.find((item) => item && !item.disabled)?.focus();
+    const onPointerDown = (e: Event) => {
+      if (!csvMenuRef.current?.contains(e.target as Node)) {
+        setCsvMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [csvMenuOpen]);
+
+  const onCsvMenuKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      setCsvMenuOpen(false);
+      csvMenuRef.current?.querySelector<HTMLButtonElement>("button[aria-haspopup]")?.focus();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const enabled = csvMenuItemsRef.current.filter(
+      (item): item is HTMLButtonElement => item !== null && !item.disabled,
+    );
+    if (enabled.length === 0) return;
+    e.preventDefault();
+    const idx = enabled.findIndex((item) => item === document.activeElement);
+    const next = (idx + (e.key === "ArrowDown" ? 1 : -1) + enabled.length) % enabled.length;
+    enabled[next]?.focus();
+  };
+
   return (
     <div
       style={{
@@ -99,25 +185,119 @@ export function PlotToolbar({
       <button type="button" style={PLOT_BTN} onClick={onResetZoom} title={resetTitle}>
         Réinitialiser le zoom
       </button>
-      {onExportCsv && (
-        <button
-          type="button"
-          style={{
-            ...PLOT_BTN,
-            opacity: exportCsvDisabled ? 0.5 : 1,
-            cursor: exportCsvDisabled ? "not-allowed" : "pointer",
-          }}
-          disabled={exportCsvDisabled}
-          onClick={onExportCsv}
-          title={
-            exportCsvDisabled
-              ? "Affiche au moins une courbe pour exporter en CSV"
-              : "Exporter les courbes affichées au format CSV"
-          }
-        >
-          Exporter CSV
-        </button>
-      )}
+      {onExportCsv &&
+        (onExportRawCsv ? (
+          <span ref={csvMenuRef} style={{ position: "relative", display: "inline-flex" }}>
+            <button
+              type="button"
+              style={{
+                ...PLOT_BTN,
+                borderTopRightRadius: 0,
+                borderBottomRightRadius: 0,
+                opacity: exportCsvDisabled ? 0.5 : 1,
+                cursor: exportCsvDisabled ? "not-allowed" : "pointer",
+              }}
+              disabled={exportCsvDisabled}
+              onClick={() => {
+                setCsvMenuOpen(false);
+                onExportCsv();
+              }}
+              title={
+                exportCsvDisabled
+                  ? "Affiche au moins une courbe pour exporter en CSV"
+                  : "Exporter les courbes affichées au format CSV"
+              }
+            >
+              Exporter CSV
+            </button>
+            <button
+              type="button"
+              aria-label="Options d'export CSV"
+              aria-haspopup="menu"
+              aria-expanded={csvMenuOpen}
+              style={{
+                ...PLOT_BTN,
+                borderLeft: 0,
+                borderTopLeftRadius: 0,
+                borderBottomLeftRadius: 0,
+                padding: "0 6px",
+              }}
+              onClick={() => setCsvMenuOpen((o) => !o)}
+              title="Choisir entre courbes affichées et toutes les valeurs brutes"
+            >
+              ▾
+            </button>
+            {csvMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Options d'export CSV"
+                onKeyDown={onCsvMenuKeyDown}
+                onBlur={(e) => {
+                  if (!csvMenuRef.current?.contains(e.relatedTarget)) {
+                    setCsvMenuOpen(false);
+                  }
+                }}
+                style={{
+                  position: "absolute",
+                  top: "calc(100% + 4px)",
+                  left: 0,
+                  zIndex: 20,
+                  display: "flex",
+                  flexDirection: "column",
+                  width: 240,
+                  padding: 4,
+                  background: UI.surface,
+                  border: `1px solid ${UI.border}`,
+                  borderRadius: 6,
+                  boxShadow: `0 4px 12px ${UI.shadow}`,
+                }}
+              >
+                <CsvExportMenuItem
+                  buttonRef={(el) => {
+                    csvMenuItemsRef.current[0] = el;
+                  }}
+                  label="Courbes affichées"
+                  description="Traces cochées dans la légende"
+                  disabled={exportCsvDisabled}
+                  onClick={() => {
+                    setCsvMenuOpen(false);
+                    onExportCsv();
+                  }}
+                />
+                <CsvExportMenuItem
+                  buttonRef={(el) => {
+                    csvMenuItemsRef.current[1] = el;
+                  }}
+                  label="Toutes les valeurs brutes"
+                  description={rawExportHint}
+                  disabled={exportRawCsvDisabled}
+                  onClick={() => {
+                    setCsvMenuOpen(false);
+                    onExportRawCsv();
+                  }}
+                />
+              </div>
+            )}
+          </span>
+        ) : (
+          <button
+            type="button"
+            style={{
+              ...PLOT_BTN,
+              opacity: exportCsvDisabled ? 0.5 : 1,
+              cursor: exportCsvDisabled ? "not-allowed" : "pointer",
+            }}
+            disabled={exportCsvDisabled}
+            onClick={onExportCsv}
+            title={
+              exportCsvDisabled
+                ? "Affiche au moins une courbe pour exporter en CSV"
+                : "Exporter les courbes affichées au format CSV"
+            }
+          >
+            Exporter CSV
+          </button>
+        ))}
       {extraControls}
       <button
         type="button"
@@ -393,6 +573,8 @@ interface TranChartProps {
   showReadout?: boolean;
   xRange?: XRange | null;
   onXRangeChange?: (range: XRange) => void;
+  onExportRawCsv?: () => void;
+  rawExportHint?: string;
   controlledCursors?: {
     showCursors: boolean;
     mode: InteractionMode;
@@ -414,6 +596,8 @@ export function TranChart({
   showReadout = true,
   xRange = null,
   onXRangeChange,
+  onExportRawCsv,
+  rawExportHint,
   controlledCursors,
 }: TranChartProps) {
   const [boxRef, boxSize] = useElementSize<HTMLDivElement>();
@@ -787,6 +971,9 @@ export function TranChart({
           onExportCsv={() =>
             void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
           }
+          onExportRawCsv={onExportRawCsv}
+          exportRawCsvDisabled={plotData.series.length === 0 || plotData.xValues.length === 0}
+          rawExportHint={rawExportHint}
           onToggleCursors={() =>
             setLocalShowCursors((prev) => {
               if (prev) setLocalMode("zoom");

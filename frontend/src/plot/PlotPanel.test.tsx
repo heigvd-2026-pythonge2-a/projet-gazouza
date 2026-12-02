@@ -734,4 +734,71 @@ describe("PlotPanel", () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it("exports all raw traces even when hidden and exports Re/Im in .ac (#487)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(rcResult));
+      const { rerender } = render(<PlotPanel />);
+
+      // Uncheck every trace so "Exporter CSV" (visible curves) is disabled.
+      const legend = screen.getByRole("group", { name: "Traces affichées" });
+      for (const box of within(legend).getAllByRole("checkbox") as HTMLInputElement[]) {
+        if (box.checked) await user.click(box);
+      }
+      expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+
+      const optionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+      expect(optionsBtn).toBeEnabled();
+      await user.click(optionsBtn);
+
+      expect(screen.getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+      await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      const tranBytes = new Uint8Array(await savedBlob!.arrayBuffer());
+      expect(Array.from(tranBytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const tranText = await savedBlob!.text();
+      expect(
+        tranText.startsWith("Temps (s),v(in) (V),v(out) (V),i(V1) (A),i(R1) (A),i(C1) (A)\n"),
+      ).toBe(true);
+
+      // Escape closes the dropdown menu.
+      await user.click(optionsBtn);
+      expect(screen.getByRole("menu", { name: "Options d'export CSV" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+
+      // Switch to .ac and export raw Re/Im values.
+      act(() => {
+        editorState().openDocument(fixtureDoc("lowpass_ac"));
+        editorState().setSimulation(acResult);
+      });
+      rerender(<PlotPanel />);
+
+      await user.click(screen.getByRole("button", { name: "Options d'export CSV" }));
+      await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+      const acText = await savedBlob!.text();
+      const acLines = acText.trimEnd().split("\n");
+      expect(acLines[0]).toBe(
+        "Fréquence (Hz),v(in) Re (V),v(in) Im (V),v(out) Re (V),v(out) Im (V),i(V1) Re (A),i(V1) Im (A),i(R1) Re (A),i(R1) Im (A),i(C1) Re (A),i(C1) Im (A)",
+      );
+      expect(acLines).toHaveLength(acResult.axis!.values.length + 1);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
 });

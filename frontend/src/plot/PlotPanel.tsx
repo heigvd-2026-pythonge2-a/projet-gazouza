@@ -10,6 +10,7 @@ import {
   buildBodePlotData,
   buildOpCsv,
   buildPlotData,
+  buildRawCsv,
   type BodeGainUnit,
   computeVisibleTraceNames,
   pruneTraceChoices,
@@ -266,6 +267,7 @@ function TraceLegend({
 }
 
 function CurveSection({
+  result,
   series,
   plotData,
   bodeData,
@@ -277,6 +279,7 @@ function CurveSection({
   onUserChoice,
   onClearProbes,
 }: {
+  result: SimulationResult;
   series: readonly PlotSeriesMeta[];
   plotData: TranPlotData | null;
   bodeData: BodePlotData | null;
@@ -324,6 +327,13 @@ function CurveSection({
     onUserChoice(name, !visibleNames.has(name));
   };
 
+  const handleExportRawCsv = () =>
+    void saveCsvFile(buildRawCsv(result), `psice-${result.analysis}-brut.csv`);
+  const rawExportHint =
+    result.analysis === "ac"
+      ? "Toutes les traces, parties Re/Im incluses"
+      : "Toutes les traces, même masquées";
+
   return (
     <>
       <TraceLegend
@@ -340,12 +350,16 @@ function CurveSection({
           visibleNames={visibleNames}
           gainUnit={gainUnit}
           onGainUnitChange={onGainUnitChange}
+          onExportRawCsv={handleExportRawCsv}
+          rawExportHint={rawExportHint}
         />
       ) : plotData ? (
         <TranChart
           key={`${plotData.xValues.length}:${plotData.xMin}:${plotData.xMax}`}
           plotData={plotData}
           visibleNames={visibleNames}
+          onExportRawCsv={handleExportRawCsv}
+          rawExportHint={rawExportHint}
         />
       ) : null}
     </>
@@ -457,6 +471,7 @@ export function PlotPanel() {
 
       {result.analysis !== "op" && (plotData || bodeData) && (
         <CurveSection
+          result={result}
           series={series}
           plotData={plotData}
           bodeData={bodeData}
