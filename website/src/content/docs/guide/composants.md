@@ -87,6 +87,15 @@ ancien schéma s'ouvre avec ses drapeaux d'origine.
 
 Survoler une étiquette **allume tout son nœud**, avec les autres étiquettes du même nom.
 
+### Bobine
+
+Comme dans LTspice, chaque bobine a une petite **résistance série de 1 mΩ**, ajoutée par Psice
+dans la netlist (elle n'apparaît ni dans le panneau Propriétés ni dans les courbes). Une bobine
+branchée directement sur une source de tension simule donc : le courant y croît de V/L par
+seconde (5 V sur 10 mH : 0,5 A par ms) au lieu de donner l'erreur « boucle de sources ». En
+continu (`.op`), la bobine est presque un court-circuit : 5 V donnent 5000 A, comme dans
+LTspice. Pour voir la rampe, utilise une source **Impulsion** qui part de 0 V.
+
 ### Interrupteur et bouton-poussoir
 
 **Clique** sur un interrupteur pour le fermer, clique encore pour l'ouvrir : le symbole montre la
