@@ -125,7 +125,24 @@ describe("tidyImportedLayout", () => {
     }
   });
 
-  it("does not put a ground where its symbol would cover a wire (#488)", () => {
+  // A loose wire through the point just under the place the ground would take (`under`, where the
+  // tip of its triangle is): straight, or diagonal as the wires of an import are.
+  it.each([
+    [
+      "straight",
+      (u: GridPoint): [GridPoint, GridPoint] => [
+        { x: u.x - 3, y: u.y },
+        { x: u.x + 2, y: u.y },
+      ],
+    ],
+    [
+      "diagonal",
+      (u: GridPoint): [GridPoint, GridPoint] => [
+        { x: u.x - 2, y: u.y + 2 },
+        { x: u.x + 2, y: u.y - 2 },
+      ],
+    ],
+  ] as const)("does not put a ground where its symbol would cover a %s wire (#488)", (_, ends) => {
     const doc = imported();
     const u1 = named(doc, "U1");
     const plus = pinPosition(u1, "+");
@@ -139,21 +156,19 @@ describe("tidyImportedLayout", () => {
               [w.from, w.to].some((e) => "comp" in e && e.comp === c.id),
           ),
       ) as PlacedComponent;
-    // A loose wire just under the place the ground would take: its triangle would cover it.
+    // Without it, the ground goes to `plus.x - 1, plus.y + 2` (see the test above).
     const under = { x: plus.x - 1, y: plus.y + 3 };
+    const [from, to] = ends(under);
     const withWire: EditorDoc = {
       ...doc,
-      wires: [
-        ...doc.wires,
-        { id: "loose", from: { x: under.x - 3, y: under.y }, to: { x: under.x + 2, y: under.y } },
-      ].map((w) => ({ points: [], ...w })),
+      wires: [...doc.wires, { id: "loose", from, to, points: [] }],
     };
     const before = groundOf(withWire);
     const after = tidyImportedLayout(withWire);
     expect(connections(after)).toBe(connections(withWire));
+    // Both places under the pin cover the wire: the ground stays where it was.
     const ground = after.components.find((c) => c.id === before.id) as PlacedComponent;
-    expect(ground.position).not.toEqual({ x: plus.x - 1, y: plus.y + 2 });
-    expect(ground.position).not.toEqual(under);
+    expect(ground.position).toEqual(before.position);
   });
 
   it("tidies a big schematic: the filter five times, side by side", () => {
