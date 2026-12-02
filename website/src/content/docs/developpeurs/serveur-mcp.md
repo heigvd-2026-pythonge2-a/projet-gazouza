@@ -16,16 +16,16 @@ n'utilise aucune nouvelle dépendance.
 
 ## Outils
 
-| Outil             | Route équivalente      | Ce qu'il fait                                                                           |
-| ----------------- | ---------------------- | --------------------------------------------------------------------------------------- |
-| `list_components` | `GET /api/library`     | Les types de composants, leurs broches (positions sur la grille) et leurs paramètres    |
-| `build_netlist`   | `POST /api/netlist`    | Vérifie un schéma et donne sa netlist SPICE, avec les erreurs et avertissements         |
-| `simulate`        | `POST /api/simulate`   | Simule avec ngspice et renvoie un **résumé** de chaque courbe (voir ci-dessous)         |
-| `import_asc`      | `POST /api/import/asc` | Convertit un schéma LTspice `.asc` en schéma Psice, prêt à enregistrer en `.psice.json` |
+| Outil             | Route équivalente      | Ce qu'il fait                                                                        |
+| ----------------- | ---------------------- | ------------------------------------------------------------------------------------ |
+| `list_components` | `GET /api/library`     | Les types de composants, leurs broches (positions sur la grille) et leurs paramètres |
+| `build_netlist`   | `POST /api/netlist`    | Vérifie un schéma et donne sa netlist SPICE, avec les erreurs et avertissements      |
+| `simulate`        | `POST /api/simulate`   | Simule avec ngspice et renvoie un **résumé** de chaque courbe (voir ci-dessous)      |
+| `import_asc`      | `POST /api/import/asc` | Convertit un schéma LTspice `.asc` en schéma Psice, prêt à enregistrer en `.psice`   |
 
-Un schéma se donne soit en JSON (`schematic` : le contenu d'un fichier `.psice.json`, avec ou
+Un schéma se donne soit en JSON (`schematic` : le contenu d'un fichier `.psice`, avec ou
 sans l'enveloppe de l'éditeur), soit par son chemin (`path`). Un `.asc` se donne par son texte
-(`text`) ou son chemin (`path`). Seuls les fichiers `.psice.json` / `.json` (2 Mo au plus) et
+(`text`) ou son chemin (`path`). Seuls les fichiers `.psice` / `.json` (2 Mo au plus, anciens `.psice.json` compris) et
 `.asc` (1 Mo au plus) sont lus.
 
 ### Résumé d'une simulation

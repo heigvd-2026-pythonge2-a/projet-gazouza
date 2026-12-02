@@ -164,7 +164,7 @@ class Wire(BaseModel):
 
     # `from` is a Python keyword, so the field is called `from_` in Python and `from` in JSON.
     # `serialize_by_alias` makes every dump write "from", even without `by_alias=True`
-    # (e.g. when the LTspice importer saves a `.psice.json` itself).
+    # (e.g. when the LTspice importer saves a `.psice` file itself).
     model_config = ConfigDict(extra="ignore", populate_by_name=True, serialize_by_alias=True)
 
     id: str
@@ -177,7 +177,7 @@ class Wire(BaseModel):
 
 
 class Schematic(BaseModel):
-    """Root document, saved as-is on disk (`.psice.json`)."""
+    """Root document, saved as-is on disk (`.psice`; older files: `.psice.json`)."""
 
     model_config = ConfigDict(extra="ignore")
 

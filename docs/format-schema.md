@@ -63,8 +63,10 @@ garantit qu'elles n'ont qu'une seule forme.
 
 ### Fichier enregistré par l'éditeur
 
-Le fichier `.psice.json` que l'éditeur enregistre et ouvre (boutons Enregistrer et Ouvrir) met le
-schéma ci-dessus dans une **enveloppe** :
+Le fichier `.psice` que l'éditeur enregistre et ouvre (boutons Enregistrer et Ouvrir, ou
+double-clic dans l'explorateur Windows, #414) met le schéma ci-dessus dans une **enveloppe**. C'est
+du JSON, malgré l'extension. Les fichiers plus anciens, enregistrés en `.psice.json` (ou `.json`),
+ont exactement le même contenu et s'ouvrent toujours :
 
 ```json
 {
