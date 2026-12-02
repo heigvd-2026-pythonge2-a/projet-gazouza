@@ -21,6 +21,13 @@ declare global {
      * happen. Called by the desktop launcher.
      */
     psiceRequestClose?: () => Promise<boolean>;
+    /**
+     * Opens the schematic file `name` whose content is `text` (#414), like a dropped file: asks
+     * first if there are unsaved changes. Called by the desktop launcher with the file given on
+     * its command line (double click on a `.psice` file). Resolves once the file is open, or
+     * refused (the user was told why) or the user cancelled.
+     */
+    psiceOpenFile?: (name: string, text: string) => Promise<void>;
   }
 }
 

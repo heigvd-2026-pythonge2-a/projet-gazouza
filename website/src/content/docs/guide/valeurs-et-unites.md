@@ -60,5 +60,5 @@ simplement `10`.
 ## Dans les fichiers
 
 Les valeurs sont enregistrées **telles que tu les as tapées** (`"10k"`) dans le fichier
-`.psice.json`. Les analyses et les résultats, eux, utilisent des nombres en **unités SI**
+`.psice`. Les analyses et les résultats, eux, utilisent des nombres en **unités SI**
 (secondes, hertz, volts, ampères).

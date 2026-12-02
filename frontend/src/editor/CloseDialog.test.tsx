@@ -4,10 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { CloseDialog } from "./CloseDialog";
-import { saveFile } from "./fileActions";
+import { openLaunchedFile, saveFile } from "./fileActions";
 import { answerUnsavedQuestion, askBeforeDroppingChanges, NATIVE_QUESTION } from "./unsavedDialog";
 
-vi.mock("./fileActions", () => ({ saveFile: vi.fn() }));
+vi.mock("./fileActions", () => ({ saveFile: vi.fn(), openLaunchedFile: vi.fn() }));
 
 const save = vi.mocked(saveFile);
 
@@ -143,6 +143,13 @@ describe("CloseDialog", () => {
     view.unmount();
     expect(await answer).toBe(false);
     expect(window.psiceRequestClose).toBeUndefined();
+  });
+
+  it("lets the launcher open a file while the editor is shown (#414)", () => {
+    const view = render(<CloseDialog />);
+    expect(window.psiceOpenFile).toBe(openLaunchedFile);
+    view.unmount();
+    expect(window.psiceOpenFile).toBeUndefined();
   });
 
   it("removes the recovery copy when the window may close, not when cancelled (#274)", async () => {
