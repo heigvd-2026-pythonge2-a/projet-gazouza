@@ -61,7 +61,7 @@ def test_a_file_with_the_same_name_is_replaced(user_dir: Path) -> None:
     assert "already used" in refusal(post(model_file("npn", model("Q_TEST", NPN_TEXT)), "b.json"))
     result = post(model_file("opamp_real", model("OA_TEST", OPAMP_TEXT)), "mine.json")
     assert result.errors == [] and result.models == ["OA_TEST"]
-    assert [p.name for p in user_dir.iterdir()] == ["Mine.json"]  # Windows: same file
+    assert [p.name for p in user_dir.iterdir()] == ["Mine.json"]  # same file, on any OS
     assert "Q_TEST" not in options(get_library(), "npn")
     assert "OA_TEST" in options(get_library(), "opamp_real")
 
@@ -109,6 +109,10 @@ def test_cannot_write(user_dir: Path) -> None:
         ("", "modeles.json"),
         ("é" * 3 + ".json", "modeles.json"),
         ("a" * 200, "a" * 80 + ".json"),
+        ("CON.json", "_CON.json"),
+        ("nul", "_nul.json"),
+        ("com1.models.json", "_com1.models.json"),
+        ("console.json", "console.json"),
     ],
 )
 def test_safe_file_name(file_name: str, expected: str) -> None:

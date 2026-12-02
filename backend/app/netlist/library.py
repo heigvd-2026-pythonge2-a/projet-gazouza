@@ -452,6 +452,10 @@ def load_model_files(
 
 # Characters kept in the name of an installed model file; the others become "_".
 SAFE_FILE_CHAR = re.compile(r"[^A-Za-z0-9_.-]")
+# Names Windows refuses for a file, whatever the extension (CON.json cannot be written).
+RESERVED_FILE_STEMS = {"CON", "PRN", "AUX", "NUL"} | {
+    f"{d}{n}" for d in ("COM", "LPT") for n in range(1, 10)
+}
 
 
 def safe_file_name(file_name: str) -> str:
@@ -460,6 +464,8 @@ def safe_file_name(file_name: str) -> str:
     name = re.split(r"[\\/]", file_name)[-1].strip()
     stem = name[:-5] if name.lower().endswith(".json") else name
     stem = SAFE_FILE_CHAR.sub("_", stem).strip("._") or "modeles"
+    if stem.split(".")[0].upper() in RESERVED_FILE_STEMS:
+        stem = "_" + stem  # 'CON' -> '_CON.json'
     return stem[:80] + ".json"
 
 
@@ -484,7 +490,11 @@ def install_model_file(text: str, file_name: str) -> tuple[ModelFile, Path]:
     library = load_library()
     load_model_files(library, directory, strict=False, skip=name)
     add_models(library, model_file, name)  # raises ValueError if a model is refused
-    path = directory / name
+    # Replace a file whose name differs only by case, keeping its name, on any OS.
+    existing = directory.is_dir() and [
+        p for p in directory.iterdir() if p.name.lower() == name.lower()
+    ]
+    path = existing[0] if existing else directory / name
     try:
         directory.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
