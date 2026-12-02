@@ -78,11 +78,12 @@ function ChartPaneHeader({
             <button
               key={s.name}
               type="button"
+              disabled={assigned}
               aria-pressed={assigned}
               onClick={() => onMoveTrace(s.name, group.id)}
               title={
                 assigned
-                  ? `${s.name} est affichée sur ce graphique`
+                  ? `${s.name} est déjà affichée sur ce graphique`
                   : `Déplacer ${s.name} vers le graphique ${chartIndex + 1}`
               }
               style={{
@@ -101,7 +102,7 @@ function ChartPaneHeader({
                 color: assigned ? COLORS.text : UI.muted,
                 fontWeight: assigned ? 600 : 400,
                 opacity: isVisible ? 1 : 0.55,
-                cursor: "pointer",
+                cursor: assigned ? "default" : "pointer",
               }}
             >
               <span
@@ -201,7 +202,6 @@ export function MultiTranChart({
     setXRange({ min: plotData.xMin, max: plotData.xMax });
   };
 
-  const chartHeight = groups.length > 1 ? 175 : 240;
   const canSplit = plotData.series.length >= 2;
   const splitTitle =
     plotData.hasVoltage && plotData.hasCurrent
@@ -250,7 +250,6 @@ export function MultiTranChart({
           <TranChart
             plotData={groupPlot}
             visibleNames={visibleNames}
-            height={chartHeight}
             showControls={false}
             showReadout={false}
             xRange={xRange}
@@ -277,27 +276,27 @@ export function MultiTranChart({
           </div>
         );
 
-        if (groups.length === 1) {
-          return <div key={group.id}>{chartBody}</div>;
-        }
-
+        const showHeader = groups.length > 1;
         return (
-          <section
+          <div
             key={group.id}
-            aria-label={`Graphique ${idx + 1}`}
-            style={{ display: "flex", flexDirection: "column", gap: 4 }}
+            role={showHeader ? "region" : undefined}
+            aria-label={showHeader ? `Graphique ${idx + 1}` : undefined}
+            style={showHeader ? { display: "flex", flexDirection: "column", gap: 4 } : undefined}
           >
-            <ChartPaneHeader
-              chartIndex={idx}
-              group={group}
-              series={plotData.series}
-              visibleNames={visibleNames}
-              canClose={idx > 0}
-              onMoveTrace={onMoveTrace}
-              onRemoveChart={onRemoveChart}
-            />
+            {showHeader && (
+              <ChartPaneHeader
+                chartIndex={idx}
+                group={group}
+                series={plotData.series}
+                visibleNames={visibleNames}
+                canClose={idx > 0}
+                onMoveTrace={onMoveTrace}
+                onRemoveChart={onRemoveChart}
+              />
+            )}
             {chartBody}
-          </section>
+          </div>
         );
       })}
 

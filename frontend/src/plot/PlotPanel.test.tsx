@@ -762,14 +762,12 @@ describe("PlotPanel", () => {
     await user.click(within(chart2Region).getByRole("button", { name: "i(R1)" }));
     await waitFor(() => expect(activeCharts()).toHaveLength(2));
 
-    expect(within(chart2Region).getByRole("button", { name: "i(R1)" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(within(chart1Region).getByRole("button", { name: "i(R1)" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    const activeChart2Btn = within(chart2Region).getByRole("button", { name: "i(R1)" });
+    expect(activeChart2Btn).toHaveAttribute("aria-pressed", "true");
+    expect(activeChart2Btn).toBeDisabled();
+    const inactiveChart1Btn = within(chart1Region).getByRole("button", { name: "i(R1)" });
+    expect(inactiveChart1Btn).toHaveAttribute("aria-pressed", "false");
+    expect(inactiveChart1Btn).not.toBeDisabled();
 
     const [chart1, chart2] = activeCharts() as [
       (typeof mockInstances)[number],
