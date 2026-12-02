@@ -329,6 +329,31 @@ def _defaults(psice_type: str) -> dict[str, str]:
     return {p.name: p.default for p in entry.params} if entry else {}
 
 
+# Series resistance Psice writes in every inductor (library/inductor.json, #392), like LTspice.
+INDUCTOR_RSER = 1e-3
+
+
+def _inductor_spice_line(spice_line: str, name: str, result: AscImport) -> str:
+    """The SpiceLine of an inductor without its 'Rser=' (#392): Psice already puts 1 mOhm in
+    series, LTspice's default, so 'Rser=1m' needs no warning; another value gets its own."""
+    kept = []
+    for token in spice_line.split():
+        key, _, value = token.partition("=")
+        if key.lower() != "rser":
+            kept.append(token)
+            continue
+        try:
+            same = math.isclose(parse_value(_spice_text(value)), INDUCTOR_RSER)
+        except InvalidValueError:
+            same = False
+        if not same:
+            result.warnings.append(
+                f"{name} : la résistance série « {token} » est remplacée par 1 mΩ, celle que "
+                "Psice met dans toutes les bobines (comme LTspice par défaut)."
+            )
+    return " ".join(kept)
+
+
 def _values(
     definition: SymbolDef, symbol: AscSymbol, name: str, result: AscImport
 ) -> dict[str, str]:
@@ -336,10 +361,11 @@ def _values(
     attributes = symbol.attributes
     params = _defaults(definition.psice_type)
     value = _spice_text(attributes.get("Value", "").strip('"'))
-    if attributes.get("SpiceLine"):
-        result.warnings.append(
-            f"{name} : les paramètres LTspice « {attributes['SpiceLine']} » sont ignorés."
-        )
+    spice_line = attributes.get("SpiceLine", "")
+    if definition.psice_type == "inductor":
+        spice_line = _inductor_spice_line(spice_line, name, result)
+    if spice_line.strip():
+        result.warnings.append(f"{name} : les paramètres LTspice « {spice_line} » sont ignorés.")
 
     if definition.psice_type in ("voltage_source", "current_source"):
         params.update(_source(f"{value} {attributes.get('Value2', '')}", definition, name, result))

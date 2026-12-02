@@ -35,6 +35,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
   `.param` : un avertissement donne les valeurs utilisées.
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, continu).
+- La **résistance série** des bobines : `Rser=1m`, la valeur par défaut de LTspice, est
+  justement celle que Psice met dans toutes les bobines, sans avertissement. Une autre valeur
+  est remplacée par 1 mΩ, avec un avertissement.
 - La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`). Un balayage `.ac` par
   octave (`oct`) ou linéaire (`lin`) devient un nombre de points par décade, avec un
   avertissement. Pour `.dc`, seul le premier balayage d'une source est gardé (pas de balayage
