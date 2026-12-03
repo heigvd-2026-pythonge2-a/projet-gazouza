@@ -208,12 +208,12 @@ export function readDoc(raw: unknown): EditorDoc {
       ...textStyleFields(t),
     };
   });
-  const all = [
-    ...ids.comps.keys(),
-    ...ids.junctions,
-    ...wires.map((w) => w.id),
-    ...texts.map((t) => t.id),
-  ];
-  if (new Set(all).size !== all.length) return fail("identifiants en double");
+  // From the lists, not from `ids`: a Map or a Set would hide two components (or junctions) with
+  // the same id (#502).
+  const seen = new Set<string>();
+  for (const item of [...components, ...junctions, ...wires, ...texts]) {
+    if (seen.has(item.id)) return fail(`identifiant en double : ${item.id}`);
+    seen.add(item.id);
+  }
   return { components, wires, junctions, texts };
 }
