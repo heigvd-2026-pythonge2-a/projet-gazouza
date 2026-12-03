@@ -6,7 +6,7 @@ import {
   TEXT_LINE_HEIGHT,
   TEXT_PAD as PAD,
   TEXT_SIZES,
-  textBounds,
+  textLayout,
   textStyle,
   type EditorText,
   type GridPoint,
@@ -72,14 +72,16 @@ export function FreeText({
 }: FreeTextProps) {
   const colors = useCanvasColors();
   const empty = t.content === "";
-  // The box before the turn: everything is drawn in it, in a group turned round the corner.
-  const box = textBounds({ ...(empty ? { ...t, content: EMPTY } : t), rotation: 0 });
+  // Everything is drawn in the block before the turn, in a group put on the turned box: lying
+  // across it (the lines going up) or along it, never upside down (#517).
+  const layout = textLayout(empty ? { ...t, content: EMPTY } : t);
+  const { box } = layout;
   const style = textStyle(t);
   const fill = textFill(style.color, colors);
   // A frame is drawn on the box; the selection ring then goes a little outside it.
   const ring = style.frame ? PAD + FRAME_GAP : PAD;
-  const width = (box.max.x - box.min.x + 2 * ring) * GRID;
-  const height = (box.max.y - box.min.y + 2 * ring) * GRID;
+  const width = (layout.width + 2 * ring) * GRID;
+  const height = (layout.height + 2 * ring) * GRID;
   const toGrid = (v: number) => Math.round(v / GRID);
 
   return (
@@ -109,7 +111,11 @@ export function FreeText({
         onMove?.(position, e.evt.ctrlKey || e.evt.metaKey);
       }}
     >
-      <Group rotation={-(style.rotation ?? 0)}>
+      <Group
+        x={(box.min.x - t.position.x) * GRID}
+        y={((layout.vertical ? box.max.y : box.min.y) - t.position.y) * GRID}
+        rotation={layout.vertical ? -90 : 0}
+      >
         {/* Clickable area (the letters alone are hard to hit), and the selection box. */}
         <Rect
           x={-ring * GRID}
@@ -125,8 +131,8 @@ export function FreeText({
           <Rect
             x={-PAD * GRID}
             y={-PAD * GRID}
-            width={(box.max.x - box.min.x + 2 * PAD) * GRID}
-            height={(box.max.y - box.min.y + 2 * PAD) * GRID}
+            width={(layout.width + 2 * PAD) * GRID}
+            height={(layout.height + 2 * PAD) * GRID}
             stroke={selected ? colors.selected : fill}
             strokeWidth={1.25}
             listening={false}
@@ -135,9 +141,9 @@ export function FreeText({
         <Text
           text={empty ? EMPTY : t.content}
           // The box is estimated, so the text must neither wrap nor be cut at its edge.
-          width={(box.max.x - box.min.x) * GRID}
+          width={layout.width * GRID}
           wrap="none"
-          align={style.align}
+          align={layout.align}
           fontSize={TEXT_SIZES[style.size] * GRID}
           lineHeight={TEXT_LINE_HEIGHT / TEXT_FONT_SIZE}
           fill={selected ? colors.selected : fill}

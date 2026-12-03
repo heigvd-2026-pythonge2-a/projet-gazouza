@@ -1,16 +1,19 @@
-// Actions of the menu opened by a right click on a component.
+// Actions of the menu opened by a right click on a component or a free text.
 
 import { useEditorStore } from "../store";
 import type { MenuItem } from "./ContextMenu";
 import { focusInspector } from "./inspectorFocus";
 
-/** Items of the component menu; they apply to the selection, of `selectionSize` items. */
-export function componentMenu(selectionSize: number): MenuItem[] {
+/**
+ * Items of the component menu; they apply to the selection, of `selectionSize` items. With only
+ * free texts selected, Maj+R turns them the other way (#517): a text does not turn by 45°.
+ */
+export function componentMenu(selectionSize: number, onlyTexts = false): MenuItem[] {
   const s = () => useEditorStore.getState();
   return [
     { label: "Tourner", shortcut: "R", keys: ["r"], onSelect: () => s().rotate() },
     {
-      label: "Tourner de 45°",
+      label: onlyTexts ? "Tourner dans l'autre sens" : "Tourner de 45°",
       shortcut: "Maj+R",
       keys: ["R"],
       onSelect: () => s().rotate(45),
