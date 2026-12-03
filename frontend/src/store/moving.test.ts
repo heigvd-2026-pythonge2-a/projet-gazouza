@@ -251,6 +251,38 @@ describe("pins on wires (#89)", () => {
     doc = addWire(doc, [pinPosition(c, "1"), p(-5, 0)])!.doc;
     expect(connectPinsOnWires(doc)).toBe(doc);
   });
+
+  it("stays fast with many pins and wires (#499)", () => {
+    // 400 resistors in a chain, as after dropping a large selection: pin 2 of each wired to pin 1
+    // of the next, and one free wire laid over pin 1 of the first.
+    const n = 400;
+    const doc: EditorDoc = { ...emptyDoc(), wires: [] };
+    for (let i = 0; i < n; i++) {
+      const x = i * 10;
+      doc.components.push({
+        id: `r${i}`,
+        type: "resistor",
+        position: p(x, 0),
+        rotation: 0,
+        mirror: false,
+        params: {},
+      });
+      if (i + 1 < n) {
+        doc.wires.push({
+          id: `w${i}`,
+          from: { comp: `r${i}`, pin: "2" },
+          to: { comp: `r${i + 1}`, pin: "1" },
+          points: [p(x + 5, 2), p(x + 5, -2)],
+        });
+      }
+    }
+    doc.wires.push({ id: "free", from: p(0, -6), to: p(0, -1), points: [] });
+    const start = performance.now();
+    const after = connectPinsOnWires(doc, { comps: new Set(doc.components.map((c) => c.id)) });
+    expect(performance.now() - start).toBeLessThan(200);
+    // Only the end of the chain is left; the free wire was attached to pin 1 of the first.
+    expect(unconnectedPins(after).map((u) => `${u.comp}.${u.pin}`)).toEqual(["r399.2"]);
+  });
 });
 
 describe("re-routing around components (#125)", () => {
