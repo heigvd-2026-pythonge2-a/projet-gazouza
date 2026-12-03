@@ -29,6 +29,16 @@ simulation fonctionne **hors ligne**.
 
 </Steps>
 
+## Ouvrir un schéma par double-clic (`.psice`)
+
+Dès le premier lancement de `Psice.exe`, Windows associe l'extension `.psice` à Psice (sans droits
+d'administrateur). Tu peux ensuite **double-cliquer sur un fichier `.psice`** dans l'explorateur
+Windows pour l'ouvrir directement dans l'application (Windows peut te demander une confirmation la
+première fois).
+
+Si tu déplaces le dossier de Psice vers un autre emplacement, lance `Psice.exe` une fois pour mettre
+à jour le chemin automatiquement.
+
 ## Avertissement Windows SmartScreen
 
 L'exécutable n'est pas signé numériquement. Au premier lancement, Windows peut afficher
@@ -52,4 +62,14 @@ d'erreur parle de `Python.Runtime`. Les versions suivantes corrigent ce problèm
 ## Désinstaller
 
 Il suffit de supprimer le dossier de Psice. Tes schémas, enregistrés
-où tu l'as choisi (fichiers `.psice.json`), ne sont pas touchés.
+où tu l'as choisi (fichiers `.psice` ou `.psice.json`), ne sont pas touchés.
+
+Pour l'ouverture des fichiers `.psice` par double-clic, le premier lancement enregistre deux clés
+dans le registre utilisateur Windows (`HKCU\Software\Classes\.psice` et
+`HKCU\Software\Classes\Psice.Schema`, sans droits d'administrateur). Pour les supprimer également,
+tu peux exécuter dans PowerShell ou l'invite de commandes :
+
+```powershell
+reg delete "HKCU\Software\Classes\.psice" /f
+reg delete "HKCU\Software\Classes\Psice.Schema" /f
+```

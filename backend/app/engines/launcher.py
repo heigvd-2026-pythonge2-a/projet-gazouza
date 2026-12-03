@@ -1463,6 +1463,38 @@ def _deliver_launch_file(
     return True
 
 
+def _handle_launch_file(
+    window: Any,
+    payload: tuple[str, str] | None,
+    error: str | None,
+    stop_event: threading.Event,
+) -> bool:
+    """Spawn a background thread to deliver the launch file or show its read error."""
+    if payload is not None:
+        file_name, file_text = payload
+        threading.Thread(
+            target=_deliver_launch_file,
+            args=(window, file_name, file_text),
+            kwargs={"stop_event": stop_event},
+            name="psice-open-file",
+            daemon=True,
+        ).start()
+        return True
+    if error is not None:
+        threading.Thread(
+            target=_display_notice_banner,
+            args=(window, error),
+            kwargs={
+                "element_id": _OPEN_FILE_ERROR_BANNER_ID,
+                "variant": "error",
+            },
+            name="psice-open-file-error",
+            daemon=True,
+        ).start()
+        return True
+    return False
+
+
 def register_file_association() -> bool:
     """Register ``.psice`` in ``HKCU\\Software\\Classes`` for frozen Windows builds."""
     if sys.platform != "win32" or not getattr(sys, "frozen", False) or not sys.executable:
@@ -1524,6 +1556,10 @@ def launch(
     ``http://127.0.0.1:8000``; run ``uv run uvicorn app.main:app --reload`` (port 8000)
     alongside ``pnpm dev``. Combining ``port`` with ``dev_url`` or ``PSICE_DEV_URL`` raises
     ``ValueError``.
+
+    When ``open_file`` is provided, the launcher reads the schematic file and passes its
+    name and text to ``window.psiceOpenFile(name, text)`` once the frontend is ready, or
+    displays an error banner if the file cannot be read.
     """
     resolved_dev_url = resolve_dev_url(dev_url)
     if resolved_dev_url is not None and port is not None:
@@ -1553,28 +1589,12 @@ def launch(
                 nonlocal dev_file_handled
                 if dev_file_handled or dev_closed_event.is_set():
                     return
-                dev_file_handled = True
-                if launch_file_payload is not None:
-                    file_name, file_text = launch_file_payload
-                    threading.Thread(
-                        target=_deliver_launch_file,
-                        args=(window, file_name, file_text),
-                        kwargs={"stop_event": dev_closed_event},
-                        name="psice-open-file",
-                        daemon=True,
-                    ).start()
-                elif launch_file_error is not None:
-                    error_text = launch_file_error
-                    threading.Thread(
-                        target=_display_notice_banner,
-                        args=(window, error_text),
-                        kwargs={
-                            "element_id": _OPEN_FILE_ERROR_BANNER_ID,
-                            "variant": "error",
-                        },
-                        name="psice-open-file-error",
-                        daemon=True,
-                    ).start()
+                dev_file_handled = _handle_launch_file(
+                    window,
+                    launch_file_payload,
+                    launch_file_error,
+                    dev_closed_event,
+                )
 
             def _on_dev_closed() -> None:
                 dev_closed_event.set()
@@ -1645,29 +1665,12 @@ def launch(
                 daemon=True,
             ).start()
         if app_url_requested and not launch_file_handled and not closed_event.is_set():
-            if launch_file_payload is not None:
-                launch_file_handled = True
-                file_name, file_text = launch_file_payload
-                threading.Thread(
-                    target=_deliver_launch_file,
-                    args=(window, file_name, file_text),
-                    kwargs={"stop_event": closed_event},
-                    name="psice-open-file",
-                    daemon=True,
-                ).start()
-            elif launch_file_error is not None:
-                launch_file_handled = True
-                error_text = launch_file_error
-                threading.Thread(
-                    target=_display_notice_banner,
-                    args=(window, error_text),
-                    kwargs={
-                        "element_id": _OPEN_FILE_ERROR_BANNER_ID,
-                        "variant": "error",
-                    },
-                    name="psice-open-file-error",
-                    daemon=True,
-                ).start()
+            launch_file_handled = _handle_launch_file(
+                window,
+                launch_file_payload,
+                launch_file_error,
+                closed_event,
+            )
 
     def _on_closed() -> None:
         closed_event.set()
