@@ -704,7 +704,7 @@ describe("adding a model file (#416)", () => {
     const fetch = stubModels({ models: [], errors: [{ code: "MODEL_FILE_INVALID", message }] });
     stubPickers(fakeHandle("unused"), fakeHandle("faux.json", "{}"));
     f.addModelFile();
-    await vi.waitFor(() => expect(alert).toHaveBeenCalledWith(`• ${message}`));
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledWith(message));
     expect(fetch).toHaveBeenCalledOnce(); // the library is not fetched again
     expect(modelOptions(f)).not.toContain("NJM4565");
   });

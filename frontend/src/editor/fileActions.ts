@@ -337,7 +337,9 @@ async function installModelContent(file: File) {
   }
   const errors = result.errors ?? [];
   if (errors.length > 0) {
-    window.alert(bulletList(errors));
+    // One reason (the usual case) is shown as is, several as a list.
+    const [only] = errors;
+    window.alert(errors.length === 1 && only ? only.message : bulletList(errors));
     return;
   }
   try {
