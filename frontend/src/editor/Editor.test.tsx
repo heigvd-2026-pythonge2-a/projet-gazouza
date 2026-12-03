@@ -498,8 +498,11 @@ describe("SchematicCanvas view", () => {
       expect(content(stage).listening()).toBe(false);
       act(() => vi.advanceTimersByTime(HIT_PAUSE_MS - 1));
       expect(content(stage).listening()).toBe(false);
+      // The next redraw of the layer draws the hit canvas again.
+      const batchDraw = vi.spyOn(content(stage), "batchDraw");
       act(() => vi.advanceTimersByTime(1));
       expect(content(stage).listening()).toBe(true);
+      expect(batchDraw).toHaveBeenCalled();
     });
 
     it("draws it again at once when a button is pressed", () => {
