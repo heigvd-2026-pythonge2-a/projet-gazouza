@@ -1959,6 +1959,47 @@ function cutWire(
   };
 }
 
+/**
+ * The wires of `doc` (those of `only`, if given) by the rows and columns their segments lie on,
+ * so that finding the wires that may pass over a point does not trace every wire. `near(p)` tells
+ * whether a wire has a segment on the row or the column of `p`, or a diagonal one (always kept: a
+ * diagonal is rare). `split(id, piece)` records that `piece` was cut from wire `id`: it lies on
+ * the same lines.
+ */
+function wiresByLine(doc: EditorDoc, only: ReadonlySet<string> | null) {
+  const lines = new Map<string, Set<string>>();
+  const linesOf = new Map<string, string[]>();
+  const add = (line: string, id: string) => {
+    lines.set(line, (lines.get(line) ?? new Set()).add(id));
+    linesOf.set(id, [...(linesOf.get(id) ?? []), line]);
+  };
+  for (const w of doc.wires) {
+    if (only && !only.has(w.id)) continue;
+    const path = wirePath(doc, w);
+    const keys = new Set<string>();
+    for (let i = 0; i + 1 < path.length; i++) {
+      const a = path[i] as GridPoint;
+      const b = path[i + 1] as GridPoint;
+      if (a.y === b.y) keys.add(`h${a.y}`);
+      if (a.x === b.x) keys.add(`v${a.x}`);
+      if (a.x !== b.x && a.y !== b.y) keys.add("diagonal");
+    }
+    for (const key of keys) add(key, w.id);
+  }
+  const none = new Set<string>();
+  return {
+    near(p: GridPoint) {
+      const row = lines.get(`h${p.y}`) ?? none;
+      const column = lines.get(`v${p.x}`) ?? none;
+      const diagonal = lines.get("diagonal") ?? none;
+      return (id: string) => row.has(id) || column.has(id) || diagonal.has(id);
+    },
+    split(id: string, piece: string) {
+      for (const line of linesOf.get(id) ?? []) add(line, piece);
+    },
+  };
+}
+
 /** Which pins and wires `connectPinsOnWires` looks at (all of them when left out). */
 export interface PinsOnWiresScope {
   comps?: ReadonlySet<string>;
@@ -1977,20 +2018,38 @@ export function connectPinsOnWires(doc: EditorDoc, scope: PinsOnWiresScope = {})
   const wireIds = scope.wires ? new Set(scope.wires) : null;
   let out = doc;
   const onComp = (e: WireEnd, comp: string) => "comp" in e && e.comp === comp;
+  // Wires drawn from each component before: one crossing its own body must not short it. The
+  // pieces cut below are not among them, so a wire laid over two pins is cut at both.
+  const attachedTo = new Map<string, Set<string>>();
+  for (const w of doc.wires) {
+    for (const e of [w.from, w.to]) {
+      if ("comp" in e) attachedTo.set(e.comp, (attachedTo.get(e.comp) ?? new Set()).add(w.id));
+    }
+  }
+  const lines = wiresByLine(doc, wireIds);
+  // The components do not move here, so a wire keeps its path until it is cut (which makes new
+  // wire objects): trace each one once, not once per pin (#499).
+  const paths = new WeakMap<EditorWire, GridPoint[]>();
+  const pathOf = (w: EditorWire) => {
+    const known = paths.get(w);
+    if (known) return known;
+    const path = wirePath(out, w);
+    paths.set(w, path);
+    return path;
+  };
   for (const c of doc.components) {
     if (scope.comps && !scope.comps.has(c.id)) continue;
-    // Wires drawn from this component before: one crossing its own body must not short it. The
-    // pieces cut below are not among them, so a wire laid over two pins is cut at both.
-    const attached = new Set(
-      doc.wires.filter((w) => onComp(w.from, c.id) || onComp(w.to, c.id)).map((w) => w.id),
-    );
+    const attached = attachedTo.get(c.id) ?? new Set<string>();
     for (const pin of getDef(c.type).pins) {
       const p = toWorld(pin, c);
       const end = { comp: c.id, pin: pin.name };
+      const near = lines.near(p);
       // Each cut adds a piece: look again until nothing changes (a wire may cross a pin twice).
       for (let changed = true; changed;) {
         changed = false;
         for (const w of out.wires) {
+          // Only the wires with a segment on the pin's row or column can pass over it (#499).
+          if (!near(w.id)) continue;
           if (wireIds && !wireIds.has(w.id)) continue;
           if (attached.has(w.id)) continue;
           const isFreeAtP = (e: WireEnd) => !("comp" in e) && !("junction" in e) && samePoint(e, p);
@@ -2005,7 +2064,7 @@ export function connectPinsOnWires(doc: EditorDoc, scope: PinsOnWiresScope = {})
             changed = true;
             break;
           }
-          const path = wirePath(out, w);
+          const path = pathOf(w);
           const inside = path.some(
             (a, i) => i + 1 < path.length && onSegment(p, a, path[i + 1] as GridPoint),
           );
@@ -2019,6 +2078,7 @@ export function connectPinsOnWires(doc: EditorDoc, scope: PinsOnWiresScope = {})
           const cut = cutWire(out, w.id, p, end);
           out = cut.doc;
           wireIds?.add(cut.second);
+          lines.split(w.id, cut.second);
           changed = true;
           break;
         }
