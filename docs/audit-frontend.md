@@ -12,7 +12,7 @@ corriger a sa propre issue, citée dans le tableau ci-dessous.
 | 2 | Important | Chaque modification du schéma réoriente toutes les étiquettes (`orientLabels`) : 1,2 à 2,8 s par modification sur ladder-500 | `store/` | #498 |
 | 3 | Important | Déposer une grande sélection relie ses broches aux fils (`connectPinsOnWires`) en 7 s par passe sur ladder-500 | `store/` | #499 |
 | 4 | Important | Zoom, déplacement de la vue et annulation refont le rendu de tous les composants : 330 ms par image sur ladder-500 | `editor/` | #500 |
-| 5 | Moyen | Pas de limite d'erreur autour de toute l'application : une exception hors des panneaux laisse l'écran blanc | `main.tsx`, `App.tsx` | à créer (propriétaire à décider) |
+| 5 | Moyen | Pas de limite d'erreur autour de toute l'application : une exception hors des panneaux laisse l'écran blanc | `main.tsx`, `App.tsx` | #505 |
 | 6 | Moyen | Très longs transitoires : 2,2 s d'affichage et 540 Mo de mémoire pour 8 traces de 1 000 000 de points | `plot/` | #501 |
 | 7 | Mineur | Un fichier dont deux éléments ont le même identifiant est accepté | `store/` | #502 |
 | 8 | Mineur | Avertissement React `border` / `borderColor` sur le bouton « Animer le courant » (même mélange dans `plot/` et `App.tsx`) | `editor/`, `plot/` | #503 |
