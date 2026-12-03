@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 
 import { isUnsaved, useEditorStore, useThemeStore } from "../store";
 import {
+  addModelFile,
   exportFormat,
   exportImage,
   exportTransparent,
@@ -30,6 +31,8 @@ const ICONS = {
   import: "M8 1.5v8 M5 6.5l3 3 3-3 M2.5 10.5v3h11v-3",
   export: "M8 9.5v-8 M5 4.5l3-3 3 3 M2.5 10.5v3h11v-3",
   netlist: "M3.5 1.5h6l3 3v10h-9z M5.5 7.5h5 M5.5 9.5h5 M5.5 11.5h3",
+  model:
+    "M4.5 3.5h7v9h-7z M2 5.5h2.5 M2 8h2.5 M2 10.5h2.5 M11.5 5.5H14 M11.5 8H14 M11.5 10.5H14 M8 6v4 M6 8h4",
   undo: "M5.5 3.5l-3 3 3 3 M2.5 6.5H10a3.5 3.5 0 0 1 0 7H7",
   redo: "M10.5 3.5l3 3-3 3 M13.5 6.5H6a3.5 3.5 0 0 0 0 7h3",
   delete: "M2.5 4h11 M6 4V2.5h4V4 M4 4l.8 9.5h6.4L12 4 M6.8 6.5V11 M9.2 6.5V11",
@@ -463,6 +466,11 @@ export function EditorToolbar() {
           label="Importer un schéma LTspice (.asc)"
           icon="import"
           onClick={importLtspice}
+        />
+        <ToolButton
+          label="Ajouter un modèle de composant (fichier .json de modèles)"
+          icon="model"
+          onClick={addModelFile}
         />
         <ExportButton />
         <ToolButton

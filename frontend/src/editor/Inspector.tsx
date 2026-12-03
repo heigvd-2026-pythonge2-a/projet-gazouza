@@ -7,6 +7,7 @@ import {
   nameProblem,
   netNameProblem,
   useEditorStore,
+  useLibraryRevision,
   valueProblem,
   visibleParams,
   type EditorText,
@@ -157,6 +158,8 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
   const doc = useEditorStore((s) => s.doc);
   const renameComponent = useEditorStore((s) => s.renameComponent);
   const setParam = useEditorStore((s) => s.setParam);
+  // Drawn again when the library changes: an added model file shows in the « Modèle » list (#416).
+  useLibraryRevision((s) => s.revision);
   const def = getDef(c.type);
   const params = visibleParams(def, c.params);
   const mainValue = params.find((p) => p.kind === "value");

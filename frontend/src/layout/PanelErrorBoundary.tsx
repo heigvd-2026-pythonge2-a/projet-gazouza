@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
-import { COLORS, UI } from "../store";
+import { UI } from "../store";
+import { ERROR_BUTTON } from "./errorButton";
 
 type Props = {
   /** Panel name in the message, e.g. "le schéma". */
@@ -13,17 +14,6 @@ type Props = {
 };
 
 type State = { error: Error | null };
-
-const BUTTON = {
-  padding: "4px 10px",
-  border: `1px solid ${UI.inputBorder}`,
-  borderRadius: 5,
-  background: UI.surface,
-  color: COLORS.text,
-  font: "inherit",
-  fontSize: 12,
-  cursor: "pointer",
-} as const;
 
 /**
  * Catches an error thrown while rendering a panel: the panel shows a message instead of the whole
@@ -46,11 +36,11 @@ export class PanelErrorBoundary extends Component<Props, State> {
     const { panel, onRescue, compact = false } = this.props;
     const buttons = (
       <>
-        <button type="button" style={BUTTON} onClick={() => this.setState({ error: null })}>
+        <button type="button" style={ERROR_BUTTON} onClick={() => this.setState({ error: null })}>
           Réessayer
         </button>
         {onRescue && (
-          <button type="button" style={BUTTON} onClick={onRescue}>
+          <button type="button" style={ERROR_BUTTON} onClick={onRescue}>
             Enregistrer une copie du schéma
           </button>
         )}

@@ -85,9 +85,10 @@ ne crée ni nouveau composant ni nouveau symbole. Format complet : section 5 de
 
    `OK` : le fichier est accepté. `REFUSÉ` : lire la raison, corriger, relancer.
 
-6. **Dire à l'utilisateur** où copier le fichier : `%APPDATA%\Psice\models\` (le créer s'il
-   n'existe pas), puis redémarrer Psice ; le modèle apparaît dans la liste « Modèle » du
-   composant, panneau Propriétés. Rappeler la source utilisée et, si le modèle a été approché
+6. **Dire à l'utilisateur** comment l'installer : bouton « Ajouter un modèle » de la barre
+   d'outils (groupe Fichier), qui l'installe sans redémarrer ; ou le copier dans
+   `%APPDATA%\Psice\models\` (le créer s'il n'existe pas) puis redémarrer Psice. Le modèle
+   apparaît dans la liste « Modèle » du composant, panneau Propriétés. Rappeler la source utilisée et, si le modèle a été approché
    depuis la datasheet, ce qui n'est pas modélisé. Pour l'essayer, le skill `creer-circuit`
    peut générer un montage de test (ampli-op en suiveur, NPN en émetteur commun) avec
    `model="<NOM>"` ; ce montage ne simule qu'une fois le fichier installé.

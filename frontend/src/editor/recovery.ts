@@ -116,12 +116,16 @@ function syncRecovery() {
 /** Stops the copies started by `startRecovery`, if they run. */
 let stopRecovery: (() => void) | null = null;
 
+/** Copies were started, and the window has not closed normally since (see `keepRecoveryCopy`). */
+let copying = false;
+
 /**
  * Starts keeping the copy, until the returned function is called. Once the user has answered
  * about a copy found at startup, not before: that copy must not be replaced meanwhile.
  */
 export function startRecovery(): () => void {
   stopRecovery?.();
+  copying = true;
   let timer: number | undefined;
   const schedule = () => {
     window.clearTimeout(timer);
@@ -158,5 +162,18 @@ export function startRecovery(): () => void {
  */
 export function endRecovery() {
   stopRecovery?.();
+  copying = false;
   clearRecovery();
+}
+
+/**
+ * The interface crashed (#505): writes the copy now, with the last changes the delay had not
+ * copied yet, and stops the copies, so that neither reloading nor closing the window removes it.
+ * The next start offers it. Does nothing before the copies start (a copy found at startup and
+ * not answered yet is kept as it is) or after a normal close.
+ */
+export function keepRecoveryCopy() {
+  if (!copying) return;
+  stopRecovery?.();
+  syncRecovery();
 }

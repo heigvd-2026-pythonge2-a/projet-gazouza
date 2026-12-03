@@ -44,11 +44,20 @@ const fail = (detail: string): never => {
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/**
+ * The largest coordinate a file may hold, in grid units (200 000 pixels at zoom 1): far beyond
+ * any drawing, but a damaged file with a position of 10⁷ no longer freezes the page (#497).
+ */
+export const MAX_COORDINATE = 10_000;
+
+const inRange = (n: unknown): n is number =>
+  Number.isInteger(n) && Math.abs(n as number) <= MAX_COORDINATE;
+
 function point(v: unknown, what: string): GridPoint {
-  if (!isObject(v) || !Number.isInteger(v.x) || !Number.isInteger(v.y)) {
+  if (!isObject(v) || !inRange(v.x) || !inRange(v.y)) {
     return fail(`${what} : position invalide`);
   }
-  return { x: v.x as number, y: v.y as number };
+  return { x: v.x, y: v.y };
 }
 
 const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | undefined =>
@@ -77,6 +86,7 @@ function textStyleFields(t: Record<string, unknown>): Partial<TextStyle> {
 function offset(v: unknown): GridPoint | undefined {
   if (!isObject(v) || typeof v.x !== "number" || typeof v.y !== "number") return undefined;
   if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) return undefined;
+  if (Math.abs(v.x) > MAX_COORDINATE || Math.abs(v.y) > MAX_COORDINATE) return undefined;
   return { x: v.x, y: v.y };
 }
 
@@ -208,12 +218,12 @@ export function readDoc(raw: unknown): EditorDoc {
       ...textStyleFields(t),
     };
   });
-  const all = [
-    ...ids.comps.keys(),
-    ...ids.junctions,
-    ...wires.map((w) => w.id),
-    ...texts.map((t) => t.id),
-  ];
-  if (new Set(all).size !== all.length) return fail("identifiants en double");
+  // From the lists, not from `ids`: a Map or a Set would hide two components (or junctions) with
+  // the same id (#502).
+  const seen = new Set<string>();
+  for (const item of [...components, ...junctions, ...wires, ...texts]) {
+    if (seen.has(item.id)) return fail(`identifiant en double : ${item.id}`);
+    seen.add(item.id);
+  }
   return { components, wires, junctions, texts };
 }

@@ -588,7 +588,7 @@ export interface components {
     };
     /**
      * Schematic
-     * @description Root document, saved as-is on disk (`.psice.json`).
+     * @description Root document, saved as-is on disk (`.psice`; older files: `.psice.json`).
      */
     Schematic: {
       /**

@@ -58,6 +58,7 @@ WINDOW_TITLE = "Psice"
 UNSAVED_CHANGES_JS = "Boolean(window.psiceHasUnsavedChanges?.())"
 CLOSE_REQUEST_CHECK_JS = "typeof window.psiceRequestClose === 'function'"
 CLOSE_REQUEST_JS = "window.psiceRequestClose()"
+OPEN_FILE_CHECK_JS = "typeof window.psiceOpenFile === 'function'"
 UNSAVED_CHANGES_PROMPT = (
     "Le schéma contient des modifications non enregistrées. Fermer quand même ?"
 )
@@ -72,6 +73,17 @@ SPLASH_READY_TIMEOUT_S = 10.0
 SPLASH_MIN_DISPLAY_S = 0.6
 HEALTH_POLL_INTERVAL_S = 0.02
 JS_EVAL_TIMEOUT_S = 2.0
+OPEN_FILE_READY_TIMEOUT_S = 10.0
+OPEN_FILE_POLL_INTERVAL_S = 0.05
+MAX_LAUNCH_FILE_BYTES = 10 * 1024 * 1024
+
+PSICE_FILE_EXTENSION = ".psice"
+PSICE_PROG_ID = "Psice.Schema"
+PSICE_FILE_TYPE_DESCRIPTION = "Schéma Psice"
+_PORT_FALLBACK_BANNER_ID = "psice-port-fallback-banner"
+_OPEN_FILE_ERROR_BANNER_ID = "psice-open-file-error-banner"
+_SHCNE_ASSOCCHANGED = 0x08000000
+_SHCNF_IDLIST = 0x0000
 
 _ICON_RELATIVE_PATH = Path("assets") / "brand" / "psice.ico"
 # pywebview's Windows backend: importing it loads pythonnet and the WebView2 assemblies.
@@ -1244,20 +1256,45 @@ def _wait_for_health_endpoint(
             time.sleep(HEALTH_POLL_INTERVAL_S)
 
 
-def _build_port_fallback_banner_js(message: str) -> str:
-    """Build safe JS code that displays a dismissible warning banner in the webview."""
+def _build_notice_banner_js(
+    message: str,
+    *,
+    element_id: str,
+    variant: str = "warning",
+) -> str:
+    """Build safe JS code that displays a dismissible notice banner in the webview."""
+    encoded_id = json.dumps(element_id)
     encoded_message = json.dumps(message)
+    if variant == "error":
+        border_color = "#dc2626"
+        background = "#fef2f2"
+        text_color = "#991b1b"
+    else:
+        border_color = "#d97706"
+        background = "#fffbeb"
+        text_color = "#92400e"
+
     return (
         "(() => {"
-        "if (document.getElementById('psice-port-fallback-banner')) return;"
+        f"const bannerId = {encoded_id};"
+        "if (document.getElementById(bannerId)) return;"
+        "let container = document.getElementById('psice-launcher-notices');"
+        "if (!container) {"
+        "container = document.createElement('div');"
+        "container.id = 'psice-launcher-notices';"
+        "Object.assign(container.style, {"
+        "position: 'fixed', bottom: '36px', right: '16px', zIndex: '99999',"
+        "display: 'flex', flexDirection: 'column', gap: '8px', maxWidth: '420px'"
+        "});"
+        "document.body?.appendChild(container);"
+        "}"
         "const banner = document.createElement('div');"
-        "banner.id = 'psice-port-fallback-banner';"
+        "banner.id = bannerId;"
         "banner.setAttribute('role', 'alert');"
         "Object.assign(banner.style, {"
-        "position: 'fixed', bottom: '36px', right: '16px', zIndex: '99999',"
-        "maxWidth: '420px', display: 'flex', alignItems: 'flex-start', gap: '10px',"
-        "padding: '10px 12px', borderRadius: '8px', border: '1px solid #d97706',"
-        "background: '#fffbeb', color: '#92400e', fontSize: '13px', lineHeight: '1.4',"
+        "display: 'flex', alignItems: 'flex-start', gap: '10px',"
+        f"padding: '10px 12px', borderRadius: '8px', border: '1px solid {border_color}',"
+        f"background: '{background}', color: '{text_color}', fontSize: '13px', lineHeight: '1.4',"
         "boxShadow: '0 4px 14px rgba(15, 23, 42, 0.16)',"
         "fontFamily: '-apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif'"
         "});"
@@ -1269,22 +1306,239 @@ def _build_port_fallback_banner_js(message: str) -> str:
         "closeBtn.textContent = '×';"
         "closeBtn.setAttribute('aria-label', 'Fermer l\\u2019avertissement');"
         "Object.assign(closeBtn.style, {"
-        "border: 'none', background: 'transparent', color: '#92400e',"
+        f"border: 'none', background: 'transparent', color: '{text_color}',"
         "fontSize: '18px', lineHeight: '1', cursor: 'pointer', padding: '0 2px'"
         "});"
-        "closeBtn.addEventListener('click', () => banner.remove());"
+        "closeBtn.addEventListener('click', () => {"
+        "banner.remove();"
+        "if (container && container.childElementCount === 0) container.remove();"
+        "});"
         "banner.append(text, closeBtn);"
-        "document.body?.appendChild(banner);"
+        "container.appendChild(banner);"
         "})();"
     )
 
 
+def _build_port_fallback_banner_js(message: str) -> str:
+    """Build safe JS code that displays a dismissible port-fallback warning banner."""
+    return _build_notice_banner_js(
+        message,
+        element_id=_PORT_FALLBACK_BANNER_ID,
+        variant="warning",
+    )
+
+
+def _display_notice_banner(
+    window: Any,
+    message: str,
+    *,
+    element_id: str,
+    variant: str = "warning",
+) -> None:
+    """Inject a dismissible notice banner into the loaded window without blocking."""
+    try:
+        window.evaluate_js(_build_notice_banner_js(message, element_id=element_id, variant=variant))
+    except Exception:
+        logger.debug("Failed to display notice banner %s in window.", element_id, exc_info=True)
+
+
 def _display_port_fallback_notice(window: Any, message: str) -> None:
     """Inject the port fallback warning banner into the loaded window without blocking."""
+    _display_notice_banner(
+        window,
+        message,
+        element_id=_PORT_FALLBACK_BANNER_ID,
+        variant="warning",
+    )
+
+
+def _read_launch_file(
+    path: Path,
+    *,
+    max_bytes: int = MAX_LAUNCH_FILE_BYTES,
+) -> tuple[tuple[str, str] | None, str | None]:
+    """Read a UTF-8 schematic file passed on the CLI, returning ``((name, text), error)``."""
+    display_name = path.name or str(path)
+    if path.is_dir():
+        return None, f"Impossible d'ouvrir « {display_name} » : le chemin désigne un dossier."
+
     try:
-        window.evaluate_js(_build_port_fallback_banner_js(message))
+        with path.open("rb") as handle:
+            raw = handle.read(max_bytes + 1)
+    except FileNotFoundError:
+        return None, f"Impossible d'ouvrir « {display_name} » : le fichier est introuvable."
+    except IsADirectoryError:
+        return None, f"Impossible d'ouvrir « {display_name} » : le chemin désigne un dossier."
+    except PermissionError:
+        return None, f"Impossible d'ouvrir « {display_name} » : accès refusé."
+    except OSError as exc:
+        detail = exc.strerror or str(exc)
+        return None, f"Impossible de lire « {display_name} » : {detail}."
+
+    if len(raw) > max_bytes:
+        limit_mb = max_bytes // (1024 * 1024)
+        return (
+            None,
+            f"Impossible d'ouvrir « {display_name} » : le fichier dépasse la taille maximale "
+            f"autorisée ({limit_mb} Mo).",
+        )
+
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return (
+            None,
+            f"Impossible d'ouvrir « {display_name} » : le fichier n'est pas un texte UTF-8 valide.",
+        )
+
+    return (display_name, text), None
+
+
+def _build_open_file_js(name: str, text: str) -> str:
+    """Build safe JS code invoking ``window.psiceOpenFile(name, text)``."""
+    return f"void window.psiceOpenFile({json.dumps(name)}, {json.dumps(text)})"
+
+
+def _wait_for_open_file_handler(
+    window: Any,
+    *,
+    stop_event: threading.Event,
+    timeout: float = OPEN_FILE_READY_TIMEOUT_S,
+    poll_interval: float = OPEN_FILE_POLL_INTERVAL_S,
+) -> bool:
+    """Poll until ``window.psiceOpenFile`` is registered on the page or ``stop_event`` is set."""
+    deadline = time.monotonic() + timeout
+    while not stop_event.is_set():
+        try:
+            if window.evaluate_js(OPEN_FILE_CHECK_JS) is True:
+                return True
+        except Exception:
+            logger.debug("Waiting for window.psiceOpenFile failed; retrying.", exc_info=True)
+        if time.monotonic() >= deadline:
+            return False
+        stop_event.wait(poll_interval)
+    return False
+
+
+def _deliver_launch_file(
+    window: Any,
+    name: str,
+    text: str,
+    *,
+    stop_event: threading.Event,
+    timeout: float = OPEN_FILE_READY_TIMEOUT_S,
+    poll_interval: float = OPEN_FILE_POLL_INTERVAL_S,
+) -> bool:
+    """Wait for ``window.psiceOpenFile`` and pass the launched file contents to the page."""
+    if not _wait_for_open_file_handler(
+        window,
+        stop_event=stop_event,
+        timeout=timeout,
+        poll_interval=poll_interval,
+    ):
+        if stop_event.is_set():
+            return False
+        logger.warning("Timed out waiting for window.psiceOpenFile to open %s.", name)
+        _display_notice_banner(
+            window,
+            f"Impossible d'ouvrir « {name} » : l'éditeur n'est pas prêt.",
+            element_id=_OPEN_FILE_ERROR_BANNER_ID,
+            variant="error",
+        )
+        return False
+
+    try:
+        window.evaluate_js(_build_open_file_js(name, text))
     except Exception:
-        logger.debug("Failed to display port fallback notice in window.", exc_info=True)
+        logger.warning(
+            "Failed to deliver launch file %s to window.psiceOpenFile.", name, exc_info=True
+        )
+        _display_notice_banner(
+            window,
+            f"Impossible d'ouvrir « {name} » dans l'éditeur.",
+            element_id=_OPEN_FILE_ERROR_BANNER_ID,
+            variant="error",
+        )
+        return False
+    return True
+
+
+def _handle_launch_file(
+    window: Any,
+    payload: tuple[str, str] | None,
+    error: str | None,
+    stop_event: threading.Event,
+) -> bool:
+    """Spawn a background thread to deliver the launch file or show its read error."""
+    if payload is not None:
+        file_name, file_text = payload
+        threading.Thread(
+            target=_deliver_launch_file,
+            args=(window, file_name, file_text),
+            kwargs={"stop_event": stop_event},
+            name="psice-open-file",
+            daemon=True,
+        ).start()
+        return True
+    if error is not None:
+        threading.Thread(
+            target=_display_notice_banner,
+            args=(window, error),
+            kwargs={
+                "element_id": _OPEN_FILE_ERROR_BANNER_ID,
+                "variant": "error",
+            },
+            name="psice-open-file-error",
+            daemon=True,
+        ).start()
+        return True
+    return False
+
+
+def register_file_association() -> bool:
+    """Register ``.psice`` in ``HKCU\\Software\\Classes`` for frozen Windows builds."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False) or not sys.executable:
+        return False
+
+    try:
+        import winreg
+    except ImportError:
+        logger.debug("winreg is unavailable; skipping .psice file association.")
+        return False
+
+    exe_path = str(Path(sys.executable).resolve())
+    icon_path = resolve_app_icon()
+    default_icon = f'"{icon_path}"' if icon_path else f'"{exe_path}",0'
+    entries = (
+        (rf"Software\Classes\{PSICE_FILE_EXTENSION}", PSICE_PROG_ID),
+        (rf"Software\Classes\{PSICE_PROG_ID}", PSICE_FILE_TYPE_DESCRIPTION),
+        (rf"Software\Classes\{PSICE_PROG_ID}\DefaultIcon", default_icon),
+        (rf"Software\Classes\{PSICE_PROG_ID}\shell\open\command", f'"{exe_path}" "%1"'),
+    )
+
+    try:
+        for subkey, value in entries:
+            with winreg.CreateKeyEx(
+                winreg.HKEY_CURRENT_USER,
+                subkey,
+                0,
+                winreg.KEY_SET_VALUE,
+            ) as key:
+                winreg.SetValueEx(key, "", 0, winreg.REG_SZ, value)
+    except Exception:
+        logger.warning("Failed to register .psice file association in HKCU.", exc_info=True)
+        return False
+
+    try:
+        import ctypes
+
+        windll = getattr(ctypes, "windll", None)
+        if windll is not None:
+            windll.shell32.SHChangeNotify(_SHCNE_ASSOCCHANGED, _SHCNF_IDLIST, None, None)
+    except Exception:
+        logger.debug("Failed to notify Windows Explorer of file association change.", exc_info=True)
+
+    return True
 
 
 def launch(
@@ -1293,6 +1547,7 @@ def launch(
     frontend_dist: Path | None = None,
     port: int | None = None,
     debug: bool = False,
+    open_file: Path | None = None,
 ) -> None:
     """Open the pywebview desktop window, starting a local backend unless dev_url is set.
 
@@ -1301,23 +1556,67 @@ def launch(
     ``http://127.0.0.1:8000``; run ``uv run uvicorn app.main:app --reload`` (port 8000)
     alongside ``pnpm dev``. Combining ``port`` with ``dev_url`` or ``PSICE_DEV_URL`` raises
     ``ValueError``.
+
+    When ``open_file`` is provided, the launcher reads the schematic file and passes its
+    name and text to ``window.psiceOpenFile(name, text)`` once the frontend is ready, or
+    displays an error banner if the file cannot be read.
     """
     resolved_dev_url = resolve_dev_url(dev_url)
-    if resolved_dev_url is not None:
-        if port is not None:
-            raise ValueError(
-                f"L'option --port ne peut pas être utilisée avec --dev-url ou {DEV_URL_ENV_VAR} : "
-                "aucun serveur backend n'est démarré dans ce mode "
-                "(lancez `uv run uvicorn app.main:app --reload` sur le port 8000)."
-            )
-        storage_path = resolve_storage_path()
-        _create_app_window(resolved_dev_url)
-        webview.start(
-            debug=debug,
-            icon=resolve_app_icon(),
-            private_mode=False,
-            storage_path=storage_path,
+    if resolved_dev_url is not None and port is not None:
+        raise ValueError(
+            f"L'option --port ne peut pas être utilisée avec --dev-url ou {DEV_URL_ENV_VAR} : "
+            "aucun serveur backend n'est démarré dans ce mode "
+            "(lancez `uv run uvicorn app.main:app --reload` sur le port 8000)."
         )
+
+    register_file_association()
+
+    launch_file_payload: tuple[str, str] | None = None
+    launch_file_error: str | None = None
+    if open_file is not None:
+        launch_file_payload, launch_file_error = _read_launch_file(open_file)
+        if launch_file_error is not None:
+            logger.warning("Unable to open launch file %s: %s", open_file, launch_file_error)
+
+    if resolved_dev_url is not None:
+        storage_path = resolve_storage_path()
+        window = _create_app_window(resolved_dev_url)
+        if launch_file_payload is not None or launch_file_error is not None:
+            dev_closed_event = threading.Event()
+            dev_file_handled = False
+
+            def _on_dev_loaded() -> None:
+                nonlocal dev_file_handled
+                if dev_file_handled or dev_closed_event.is_set():
+                    return
+                dev_file_handled = _handle_launch_file(
+                    window,
+                    launch_file_payload,
+                    launch_file_error,
+                    dev_closed_event,
+                )
+
+            def _on_dev_closed() -> None:
+                dev_closed_event.set()
+
+            window.events.loaded += _on_dev_loaded
+            window.events.closed += _on_dev_closed
+            try:
+                webview.start(
+                    debug=debug,
+                    icon=resolve_app_icon(),
+                    private_mode=False,
+                    storage_path=storage_path,
+                )
+            finally:
+                dev_closed_event.set()
+        else:
+            webview.start(
+                debug=debug,
+                icon=resolve_app_icon(),
+                private_mode=False,
+                storage_path=storage_path,
+            )
         return
 
     storage_path = resolve_storage_path()
@@ -1343,10 +1642,11 @@ def launch(
     splash_loaded_at: float | None = None
     app_url_requested = False
     notice_shown = False
+    launch_file_handled = False
     startup_error: Exception | None = None
 
     def _on_loaded() -> None:
-        nonlocal splash_loaded_at, notice_shown
+        nonlocal splash_loaded_at, notice_shown, launch_file_handled
         if splash_loaded_at is None:
             splash_loaded_at = time.monotonic()
         splash_ready_or_closed.set()
@@ -1364,6 +1664,13 @@ def launch(
                 name="psice-port-notice",
                 daemon=True,
             ).start()
+        if app_url_requested and not launch_file_handled and not closed_event.is_set():
+            launch_file_handled = _handle_launch_file(
+                window,
+                launch_file_payload,
+                launch_file_error,
+                closed_event,
+            )
 
     def _on_closed() -> None:
         closed_event.set()
@@ -1643,6 +1950,14 @@ def _build_parser() -> argparse.ArgumentParser:
             "an offline RC simulation and the window's .NET runtime without opening a GUI window."
         ),
     )
+    parser.add_argument(
+        "file",
+        nargs="?",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="Optional schematic file (.psice or .json) to open on startup.",
+    )
     return parser
 
 
@@ -1707,9 +2022,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
         if args.self_check:
-            if args.dev_url is not None or args.port is not None:
+            if args.dev_url is not None or args.port is not None or args.file is not None:
                 raise ValueError(
-                    "L'option --self-check ne peut pas être utilisée avec --dev-url ou --port."
+                    "L'option --self-check ne peut pas être utilisée avec "
+                    "--dev-url, --port ou un fichier."
                 )
             summary = run_self_check(frontend_dist=args.frontend_dist)
             if sys.stdout is not None:
@@ -1721,6 +2037,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             frontend_dist=args.frontend_dist,
             port=args.port,
             debug=args.debug,
+            open_file=args.file,
         )
     except ValueError as exc:
         _report_error(exc, _format_launch_error(exc, port=args.port))
