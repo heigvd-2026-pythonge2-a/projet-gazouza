@@ -519,7 +519,6 @@ export default function App() {
   );
 }
 
-/** Look of a toggle button of the toolbar while it is on. */
 /** A pressed toolbar button: the whole `border`, as `TOOL_BUTTON` sets it (#503). */
 const PRESSED: CSSProperties = {
   background: UI.activeBackground,
