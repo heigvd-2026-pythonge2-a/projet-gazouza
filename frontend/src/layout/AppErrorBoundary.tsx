@@ -6,6 +6,8 @@ import { ERROR_BUTTON } from "./errorButton";
 type Props = {
   /** Saves a copy of the user's work: the store is still in memory after the error. */
   onRescue: () => void;
+  /** Called once the error is caught, e.g. to keep the crash recovery copy. */
+  onError?: () => void;
   /** Starts the application again; reloads the page by default. */
   onReload?: () => void;
   children: ReactNode;
@@ -28,6 +30,7 @@ export class AppErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("Erreur dans l'application :", error, info.componentStack);
+    this.props.onError?.();
   }
 
   render() {

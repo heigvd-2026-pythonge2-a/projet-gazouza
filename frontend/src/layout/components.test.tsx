@@ -225,11 +225,13 @@ describe("AppErrorBoundary", () => {
     const user = userEvent.setup();
     const onRescue = vi.fn();
     const onReload = vi.fn();
+    const onError = vi.fn();
     render(
-      <AppErrorBoundary onRescue={onRescue} onReload={onReload}>
+      <AppErrorBoundary onRescue={onRescue} onReload={onReload} onError={onError}>
         <Bomb />
       </AppErrorBoundary>,
     );
+    expect(onError).toHaveBeenCalledOnce();
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Une erreur empêche d'afficher Psice.");
     expect(alert).toHaveTextContent("Boum");

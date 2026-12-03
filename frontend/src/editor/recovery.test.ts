@@ -9,6 +9,7 @@ import {
   RECOVERY_KEY,
   clearRecovery,
   endRecovery,
+  keepRecoveryCopy,
   readRecovery,
   startRecovery,
 } from "./recovery";
@@ -145,5 +146,32 @@ describe("restoring the copy", () => {
     expect(editorState().doc).toEqual(doc);
     expect(isUnsaved(editorState())).toBe(true);
     expect(editorState().history.past).toHaveLength(0);
+  });
+});
+
+describe("keepRecoveryCopy (#505)", () => {
+  it("writes the last changes at once and keeps the copy through a reload", () => {
+    const stop = startRecovery();
+    dropComponent("resistor");
+    // The interface crashes before the delay: the app unmounts (its effects stop the copies).
+    stop();
+    keepRecoveryCopy();
+    expect(readRecovery()?.doc).toEqual(editorState().doc);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(readRecovery()?.doc).toEqual(editorState().doc);
+  });
+
+  it("leaves alone a copy found at startup, before the copies start", () => {
+    window.localStorage.setItem(RECOVERY_KEY, copy(serializeDoc(fixtureDoc("divider_op"))));
+    keepRecoveryCopy();
+    expect(readRecovery()?.doc).toEqual(fixtureDoc("divider_op"));
+  });
+
+  it("does nothing after a normal close", () => {
+    startRecovery();
+    dropComponent("resistor");
+    endRecovery();
+    keepRecoveryCopy();
+    expect(stored()).toBeNull();
   });
 });
