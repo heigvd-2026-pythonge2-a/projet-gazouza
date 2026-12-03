@@ -25,6 +25,11 @@ appuie sur <kbd>P</kbd> (ou le bouton **Sonder** de la barre d'outils), puis cli
 Un nouveau clic sur le même nœud (fil, jonction ou étiquette) ou le même composant retire la sonde
 et enlève sa courbe du graphique.
 
+Avant de cliquer, une bulle près du pointeur dit ce que le clic ferait : la grandeur mesurée et
+le nom de sa courbe (« Tension du nœud out — v(out) », « Courant dans R1 — i(R1) »), « Retirer
+v(out) » si la sonde est déjà posée, ou pourquoi le clic ne donnerait rien (la masse, un élément
+ajouté après la simulation…). Le nœud ou le composant visé est mis en évidence.
+
 Chaque sonde est marquée sur le schéma avec le nom de sa courbe, dans la couleur de cette courbe
 sur le graphique : un point sur le fil (ou l'étiquette) cliqué pour une tension, un anneau sur la première broche du
 composant pour un courant (le sens où il est compté positif).
@@ -37,7 +42,8 @@ second le point `−`, et Psice trace `v(a) - v(b)`. Les deux points portent le 
 schéma, précédé de `+` et `−`. On ne soustrait que deux grandeurs du même genre (deux tensions
 ou deux courants), et seulement en transitoire (`.tran`) et en balayage DC (`.dc`) : en `.ac`,
 la barre d'état explique pourquoi. Un clic simple sur l'un des deux points retire la différence,
-et un clic simple avant le second point abandonne le premier.
+et un clic simple avant le second point abandonne le premier. Une fois le point `+` posé, la bulle
+montre au survol la différence complète que donnerait le second <kbd>Ctrl</kbd> + clic.
 
 Dès qu'au moins une sonde est posée sur le schéma, le panneau **Résultats** n'affiche sur le
 graphique que les courbes sondées (pour `.tran`, `.ac` et `.dc`) et met en avant les grandeurs
