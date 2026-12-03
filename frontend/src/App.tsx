@@ -519,11 +519,11 @@ export default function App() {
   );
 }
 
-/** Look of a toggle button of the toolbar while it is on. */
+/** A pressed toolbar button: the whole `border`, as `TOOL_BUTTON` sets it (#503). */
 const PRESSED: CSSProperties = {
   background: UI.activeBackground,
   color: COLORS.selected,
-  borderColor: UI.activeBorder,
+  border: `1px solid ${UI.activeBorder}`,
 };
 
 /** Small × button in a panel's corner, to hide the panel. */

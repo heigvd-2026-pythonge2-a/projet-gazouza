@@ -66,9 +66,11 @@ export function AnimateButton({ style }: { style?: CSSProperties }) {
       style={{
         ...style,
         ...(enabled ? {} : { opacity: 0.5, cursor: "not-allowed" }),
+        // The whole `border`, not `borderColor` over the toolbar's `border`: React warns when the
+        // two are mixed and one is then removed (#503).
         ...(active
           ? {
-              borderColor: COLORS.selected,
+              border: `1px solid ${COLORS.selected}`,
               background: UI.activeBackground,
               color: COLORS.selected,
             }
