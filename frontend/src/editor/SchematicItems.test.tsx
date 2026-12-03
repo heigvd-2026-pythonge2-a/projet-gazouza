@@ -54,10 +54,30 @@ describe("SchematicItems (#500)", () => {
     expect(renders.symbols).toBe(0);
   });
 
-  it("draws the components again when the document or the selection changes", () => {
+  it("draws again only the component whose selection changes", () => {
     setup();
     const components = editorState().doc.components;
     act(() => editorState().select([components[0]!.id]));
-    expect(renders.symbols).toBe(components.length);
+    expect(renders.symbols).toBe(1);
+  });
+
+  it("draws again only the component an edit or an undo changes", () => {
+    setup();
+    const resistor = editorState().doc.components.find((c) => c.type === "resistor")!;
+    act(() => editorState().setParam(resistor.id, "resistance", "47k"));
+    expect(renders.symbols).toBe(1);
+    renders.symbols = 0;
+    act(() => editorState().undo());
+    expect(renders.symbols).toBe(1);
+    expect(editorState().doc.components.find((c) => c.id === resistor.id)).toBe(resistor);
+  });
+
+  it("draws again the components given as new objects (a file opened)", () => {
+    setup();
+    const doc = editorState().doc;
+    act(() =>
+      editorState().openDocument({ ...doc, components: doc.components.map((c) => ({ ...c })) }),
+    );
+    expect(renders.symbols).toBe(doc.components.length);
   });
 });

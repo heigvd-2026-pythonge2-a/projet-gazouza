@@ -21,6 +21,7 @@ import {
   getDef,
   isSwitch,
   layoutCaptions,
+  resolveCaptionDrop,
   mainParam,
   moveItems,
   moveWirePart,
@@ -920,6 +921,7 @@ export function SchematicCanvas() {
       },
       componentHover: (id, over) =>
         setHoveredComponent((current) => (over ? id : current === id ? null : current)),
+      captionDrag: (id, kind, centre) => resolveCaptionDrop(doc, id, kind, centre),
       captionMove: (id, kind, centre) => {
         if (!selection.includes(id)) select([id]);
         moveCaption(id, kind, centre);

@@ -9,6 +9,7 @@ import {
   captionTexts,
   layoutCaptions,
   moveCaption,
+  Obstacles,
   releaseCoveredCaptions,
   resetCaptions,
   resolveCaptionDrop,
@@ -178,6 +179,51 @@ describe("layoutCaptions: automatic placement", () => {
         expect(overlapping(boxes[i]!, boxes[j]!)).toBe(false);
       }
     }
+  });
+});
+
+describe("Obstacles index (#500)", () => {
+  const rect = (x0: number, y0: number, x1: number, y1: number): GridRect => ({
+    min: { x: x0, y: y0 },
+    max: { x: x1, y: y1 },
+  });
+  const overlap = (a: GridRect, b: GridRect) =>
+    a.min.x < b.max.x - 1e-6 &&
+    b.min.x < a.max.x - 1e-6 &&
+    a.min.y < b.max.y - 1e-6 &&
+    b.min.y < a.max.y - 1e-6;
+
+  it("finds the same boxes as a check against all of them", () => {
+    // A fixed pseudo-random sequence: boxes of all sizes, on both sides of 0, over cell edges.
+    let seed = 7;
+    const next = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const box = () => {
+      const x = (next() - 0.5) * 60;
+      const y = (next() - 0.5) * 60;
+      return rect(x, y, x + next() * (next() < 0.1 ? 30 : 3), y + next() * 3);
+    };
+    const boxes = Array.from({ length: 200 }, box);
+    const obstacles = new Obstacles(emptyDoc());
+    for (const b of boxes) obstacles.add(b);
+    for (let i = 0; i < 2000; i++) {
+      const r = box();
+      expect(obstacles.hits(r)).toBe(boxes.some((b) => overlap(b, r)));
+    }
+  });
+
+  it("finds a wire lying on the edge of a cell", () => {
+    const doc: EditorDoc = {
+      ...emptyDoc(),
+      wires: [{ id: "w", from: { x: 8, y: -10 }, to: { x: 8, y: 10 }, points: [] }],
+    };
+    const obstacles = new Obstacles(doc);
+    expect(obstacles.hits(rect(7.5, 0, 8.5, 1))).toBe(true);
+    expect(obstacles.hits(rect(-8.5, 0, 7.9, 1))).toBe(false);
+    // Along the wire, without crossing it: not covered.
+    expect(obstacles.hits(rect(8, 0, 9, 1))).toBe(false);
   });
 });
 
