@@ -279,7 +279,9 @@ describe("pins on wires (#89)", () => {
     doc.wires.push({ id: "free", from: p(0, -6), to: p(0, -1), points: [] });
     const start = performance.now();
     const after = connectPinsOnWires(doc, { comps: new Set(doc.components.map((c) => c.id)) });
-    expect(performance.now() - start).toBeLessThan(200);
+    // About 35 ms here, against some 400 ms before #499; the CI runner with coverage is several
+    // times slower, so the bound leaves room for it while still catching the old cost there.
+    expect(performance.now() - start).toBeLessThan(1000);
     // Only the end of the chain is left; the free wire was attached to pin 1 of the first.
     expect(unconnectedPins(after).map((u) => `${u.comp}.${u.pin}`)).toEqual(["r399.2"]);
   });
