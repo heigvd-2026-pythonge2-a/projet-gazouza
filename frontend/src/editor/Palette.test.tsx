@@ -145,4 +145,14 @@ describe("folding the groups of the palette (#331)", () => {
       `repeat(auto-fill, minmax(${TILE_MIN_WIDTH}px, 1fr))`,
     );
   });
+
+  it("keeps a long name inside its tile, cut on two lines (#516)", () => {
+    render(<Palette />);
+    const button = tile("Condensateur");
+    // Without this, the tile would be as wide as "Condensateur" and go over the next one.
+    expect(button.style.minWidth).toBe("0px");
+    const label = screen.getByText("Condensateur");
+    expect(label.style.overflowWrap).toBe("anywhere");
+    expect(label.style.maxWidth).toBe("100%");
+  });
 });
