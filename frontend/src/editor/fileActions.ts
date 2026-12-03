@@ -6,13 +6,21 @@
 // that was opened or saved before, like a desktop app. Elsewhere (Firefox…) Open uses a file input
 // and Save downloads the file.
 
-import { ApiError, importAsc, type ImportResult } from "../api/client";
+import {
+  ApiError,
+  importAsc,
+  installModelFile,
+  type ImportResult,
+  type ModelFileResult,
+} from "../api/client";
 import {
   autoImportedLabels,
   DEFAULT_FILE_NAME,
   FileFormatError,
+  getDef,
   parseDoc,
   readDoc,
+  reloadLibrary,
   serializeDoc,
   tidyImportedLayout,
   useEditorStore,
@@ -50,6 +58,11 @@ export function schematicFileName(name: string): string {
 /** File types of the LTspice schematics (#225). */
 const ASC_TYPES: PickerType[] = [
   { description: "Schéma LTspice", accept: { "application/octet-stream": [".asc"] } },
+];
+
+/** File type of the model files (#416). */
+const MODEL_TYPES: PickerType[] = [
+  { description: "Fichier de modèles Psice", accept: { "application/json": [".json"] } },
 ];
 
 /** File type of an exported image, by format. */
@@ -281,6 +294,88 @@ export function importLtspice() {
   input.addEventListener("change", () => {
     const file = input.files?.[0];
     if (file) void importContent(file);
+  });
+  input.click();
+}
+
+/** Label of a component type for a message, or the type itself if the editor does not know it. */
+function typeLabel(type: string): string {
+  try {
+    return getDef(type).label;
+  } catch {
+    return type;
+  }
+}
+
+/** What to tell the user once a model file was installed. */
+function installedMessage(result: ModelFileResult): string {
+  const models = result.models ?? [];
+  const list = models.map((m) => `• ${m}`).join("\n");
+  const where = result.type
+    ? `la liste « Modèle » de « ${typeLabel(result.type)} »`
+    : "la liste « Modèle »";
+  return models.length === 1
+    ? `Modèle ajouté à ${where} :\n${list}`
+    : `${models.length} modèles ajoutés à ${where} :\n${list}`;
+}
+
+/**
+ * Sends a model file to the backend, which checks it and keeps it in the user's model folder,
+ * then fetches the library again: the models are in the « Modèle » list right away (#416).
+ */
+async function installModelContent(file: File) {
+  let result: ModelFileResult;
+  try {
+    result = await installModelFile({ text: await file.text(), file_name: file.name });
+  } catch (error: unknown) {
+    window.alert(
+      error instanceof ApiError
+        ? `Impossible d'ajouter ce fichier de modèles : ${error.message}`
+        : "Impossible de lire ce fichier.",
+    );
+    return;
+  }
+  const errors = result.errors ?? [];
+  if (errors.length > 0) {
+    window.alert(bulletList(errors));
+    return;
+  }
+  try {
+    await reloadLibrary();
+  } catch {
+    window.alert(
+      "Le fichier de modèles est installé, mais la bibliothèque n'a pas pu être rechargée : " +
+        "les nouveaux modèles apparaîtront au prochain démarrage de Psice.",
+    );
+    return;
+  }
+  window.alert(installedMessage(result));
+}
+
+/**
+ * Lets the user pick a model file (`*.json`, written from a datasheet, for instance with the
+ * `ajouter-modele` skill) and adds its models to the « Modèle » list of their component (#416).
+ */
+export function addModelFile() {
+  const api = pickers();
+  if (api) {
+    api
+      .showOpenFilePicker({ types: MODEL_TYPES })
+      .then(async (handles) => {
+        const handle = handles[0];
+        if (handle) await installModelContent(await handle.getFile());
+      })
+      .catch((error: unknown) => {
+        if (!isCancel(error)) window.alert("Impossible d'ouvrir ce fichier.");
+      });
+    return;
+  }
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".json,application/json";
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (file) void installModelContent(file);
   });
   input.click();
 }

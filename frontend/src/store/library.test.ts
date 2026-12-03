@@ -9,9 +9,11 @@ import {
   loadLibrary,
   mainParam,
   paletteGroups,
+  reloadLibrary,
   setLibrary,
   symbolBounds,
   symbolOf,
+  useLibraryRevision,
 } from "./library";
 import { fixtureLibrary } from "./testFixtures";
 
@@ -265,6 +267,30 @@ describe("loadLibrary", () => {
     await Promise.all([loadLibrary(working), loadLibrary(working)]);
     expect(working).toHaveBeenCalledTimes(1);
     expect(isLibraryLoaded()).toBe(true);
+    expect(getDef("capacitor").label).toBe("Condensateur");
+  });
+});
+
+describe("reloadLibrary (#416)", () => {
+  it("fetches the library again, even once loaded, and tells the views", async () => {
+    const library = fixtureLibrary();
+    const model = library.find((c) => c.type === "npn")?.params?.find((p) => p.name === "model");
+    model?.options?.push({ value: "BC547B", label: "BC547B" });
+    const fetchLibrary = vi.fn(async () => library);
+    const revision = useLibraryRevision.getState().revision;
+
+    await reloadLibrary(fetchLibrary);
+    expect(fetchLibrary).toHaveBeenCalledOnce();
+    const options = getDef("npn").params.find((p) => p.name === "model")?.options;
+    expect(options?.map((o) => o.value)).toContain("BC547B");
+    expect(useLibraryRevision.getState().revision).toBe(revision + 1);
+  });
+
+  it("keeps the library when the backend fails", async () => {
+    const failing = vi.fn(async (): Promise<LibraryComponent[]> => {
+      throw new Error("backend down");
+    });
+    await expect(reloadLibrary(failing)).rejects.toThrow("backend down");
     expect(getDef("capacitor").label).toBe("Condensateur");
   });
 });

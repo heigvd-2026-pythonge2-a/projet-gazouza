@@ -2,6 +2,8 @@
 // `LibraryComponent`); the editor adds what only it needs: the palette group and the symbol
 // drawing. `loadLibrary()` merges both once at startup; until then `getDef` knows no type.
 
+import { create } from "zustand";
+
 import { getLibrary, type LibraryComponent } from "../api/client";
 import type { GridPoint } from "./document";
 
@@ -354,7 +356,14 @@ export function setLibrary(components: readonly LibraryComponent[]): void {
     });
   }
   library = defs;
+  useLibraryRevision.setState((s) => ({ revision: s.revision + 1 }));
 }
+
+/**
+ * Number of times the library was replaced: a view that shows its lists (the « Modèle » choices
+ * of the inspector) reads it to be drawn again when a model file is added (#416).
+ */
+export const useLibraryRevision = create<{ revision: number }>(() => ({ revision: 0 }));
 
 /** True once the library has been received from the backend. */
 export const isLibraryLoaded = (): boolean => library.size > 0;
@@ -370,6 +379,11 @@ export function loadLibrary(fetchLibrary = getLibrary): Promise<void> {
       loading = null; // a failed request can be retried
     });
   return loading;
+}
+
+/** Fetch the library again, after a model file was added to it (#416). */
+export async function reloadLibrary(fetchLibrary = getLibrary): Promise<void> {
+  setLibrary(await fetchLibrary());
 }
 
 /** Library components grouped as in the palette: categories in order, empty ones left out. */
