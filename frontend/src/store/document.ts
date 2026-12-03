@@ -1328,32 +1328,81 @@ export function normalizeContacts(doc: EditorDoc): EditorDoc {
   );
 }
 
+/** A stretch of wire on a line: from `lo` to `hi` along it. */
+interface Stretch {
+  line: string;
+  lo: number;
+  hi: number;
+}
+
 /**
- * The unit steps of a wire's path, as keys that do not depend on the direction. A segment that is
- * neither horizontal nor vertical (`straightenWires` adds a bend to it, #346) is one step: walking
- * it one grid step at a time would never reach its end.
+ * The stretches a wire's path covers, each line once (a wire that runs twice over the same stretch
+ * covers it once). A horizontal segment lies on its row, a vertical one on its column. A segment
+ * that is neither (`straightenWires` adds a bend to it, #346) is a line of its own, which only
+ * the same segment covers. Working on stretches rather than grid steps keeps the cost independent
+ * of the wires' lengths (#497).
  */
-function unitSteps(doc: EditorDoc, w: EditorWire): string[] {
-  const steps: string[] = [];
+function wireStretches(doc: EditorDoc, w: EditorWire): Stretch[] {
+  const byLine = new Map<string, [number, number][]>();
   const path = wirePath(doc, w);
   for (let i = 0; i + 1 < path.length; i++) {
     const a = path[i] as GridPoint;
     const b = path[i + 1] as GridPoint;
+    if (samePoint(a, b)) continue;
+    let line: string;
+    let range: [number, number];
     if (isDiagonal(a, b)) {
-      const [u, v] = a.x < b.x || (a.x === b.x && a.y < b.y) ? [a, b] : [b, a];
-      steps.push(`${u.x},${u.y}-${v.x},${v.y}`);
-      continue;
+      const [u, v] = a.x < b.x ? [a, b] : [b, a];
+      line = `d${u.x},${u.y}-${v.x},${v.y}`;
+      range = [0, 1];
+    } else if (a.y === b.y) {
+      line = `h${a.y}`;
+      range = [Math.min(a.x, b.x), Math.max(a.x, b.x)];
+    } else {
+      line = `v${a.x}`;
+      range = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
     }
-    const dx = Math.sign(b.x - a.x);
-    const dy = Math.sign(b.y - a.y);
-    for (let p = a; !samePoint(p, b);) {
-      const q = { x: p.x + dx, y: p.y + dy };
-      const [u, v] = p.x < q.x || (p.x === q.x && p.y < q.y) ? [p, q] : [q, p];
-      steps.push(`${u.x},${u.y}-${v.x},${v.y}`);
-      p = q;
-    }
+    byLine.set(line, [...(byLine.get(line) ?? []), range]);
   }
-  return steps;
+  const out: Stretch[] = [];
+  for (const [line, ranges] of byLine) {
+    ranges.sort((r, s) => r[0] - s[0]);
+    let [lo, hi] = ranges[0] as [number, number];
+    for (const [l, h] of ranges.slice(1)) {
+      if (l > hi) {
+        out.push({ line, lo, hi });
+        lo = l;
+      }
+      hi = Math.max(hi, h);
+    }
+    out.push({ line, lo, hi });
+  }
+  return out;
+}
+
+/**
+ * How many wires cover each piece of each line: `cuts` are the ends of all the stretches on the
+ * line, sorted, and `count[i]` is the number of wires covering the piece from `cuts[i]` to
+ * `cuts[i + 1]`.
+ */
+function lineCoverage(stretches: Iterable<Stretch[]>) {
+  const lines = new Map<string, Stretch[]>();
+  for (const list of stretches) {
+    for (const s of list) lines.set(s.line, [...(lines.get(s.line) ?? []), s]);
+  }
+  const coverage = new Map<string, { index: Map<number, number>; count: number[] }>();
+  for (const [line, list] of lines) {
+    const cuts = [...new Set(list.flatMap((s) => [s.lo, s.hi]))].sort((a, b) => a - b);
+    const index = new Map(cuts.map((c, i) => [c, i]));
+    const count = cuts.map(() => 0);
+    for (const s of list) {
+      count[index.get(s.lo) as number]! += 1;
+      count[index.get(s.hi) as number]! -= 1;
+    }
+    for (let i = 1; i < count.length; i++) count[i]! += count[i - 1]!;
+    coverage.set(line, { index, count });
+  }
+  return coverage;
 }
 
 /**
@@ -1365,13 +1414,18 @@ function unitSteps(doc: EditorDoc, w: EditorWire): string[] {
  * nothing to remove.
  */
 export function removeHiddenWires(doc: EditorDoc): EditorDoc {
-  const steps = new Map(doc.wires.map((w) => [w.id, unitSteps(doc, w)]));
-  const count = new Map<string, number>();
-  for (const list of steps.values()) {
-    for (const step of new Set(list)) count.set(step, (count.get(step) ?? 0) + 1);
-  }
-  const hidden = (w: EditorWire) =>
-    (steps.get(w.id) ?? []).every((step) => (count.get(step) ?? 0) >= 2);
+  const stretches = new Map(doc.wires.map((w) => [w.id, wireStretches(doc, w)]));
+  const coverage = lineCoverage(stretches.values());
+  // Hidden: every piece of the wire is covered by at least one other wire as well.
+  const covered = (s: Stretch) => {
+    const { index, count } = coverage.get(s.line)!;
+    for (let i = index.get(s.lo)!; i < index.get(s.hi)!; i++) if (count[i]! < 2) return false;
+    return true;
+  };
+  const hiddenIds = new Set(
+    doc.wires.filter((w) => (stretches.get(w.id) ?? []).every(covered)).map((w) => w.id),
+  );
+  const hidden = (w: EditorWire) => hiddenIds.has(w.id);
   // The wires that can be seen first: a hidden one goes when they already join its ends.
   const groups = new WireGroups();
   const dropped = new Set<string>();

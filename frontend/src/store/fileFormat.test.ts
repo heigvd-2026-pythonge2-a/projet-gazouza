@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { addComponent, addWire, emptyDoc, pinPosition } from "./document";
-import { FileFormatError, parseDoc, serializeDoc } from "./fileFormat";
+import { FileFormatError, MAX_COORDINATE, parseDoc, serializeDoc } from "./fileFormat";
 import { fixtureDoc, fixtureNames } from "./testFixtures";
 
 /** A file content with `doc` replaced by `patch` applied to a valid document. */
@@ -138,5 +138,29 @@ describe("parseDoc rejects invalid files", () => {
       /: w9\)/,
     );
     expectInvalid(twice("texts", { id: "t9", position: { x: 0, y: 40 }, content: "a" }), /: t9\)/);
+  });
+});
+
+describe("parseDoc rejects coordinates out of range (#497)", () => {
+  const withFirst = (patch: object) =>
+    fileWith((d) => {
+      const [first, ...rest] = d.components as object[];
+      return { ...d, components: [{ ...first, ...patch }, ...rest] };
+    });
+
+  it("refuses a position beyond MAX_COORDINATE", () => {
+    expectInvalid(withFirst({ position: { x: 10_000_000, y: -10_000_000 } }), /position invalide/);
+    expectInvalid(withFirst({ position: { x: 0, y: -MAX_COORDINATE - 1 } }), /position invalide/);
+    expect(() => parseDoc(withFirst({ position: { x: MAX_COORDINATE, y: 0 } }))).not.toThrow();
+  });
+
+  it("refuses a wire point beyond it, and ignores a text offset beyond it", () => {
+    const farPoint = fileWith((d) => {
+      const [first, ...rest] = d.wires as { points: object[] }[];
+      return { ...d, wires: [{ ...first, points: [{ x: 1e8, y: 0 }] }, ...rest] };
+    });
+    expectInvalid(farPoint, /position invalide/);
+    const doc = parseDoc(withFirst({ name_offset: { x: 1e8, y: 0 } }));
+    expect(doc.components[0]!.name_offset).toBeUndefined();
   });
 });
