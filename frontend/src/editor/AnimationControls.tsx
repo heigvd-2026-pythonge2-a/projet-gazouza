@@ -1,4 +1,4 @@
-﻿import { useSyncExternalStore, type CSSProperties } from "react";
+import { useSyncExternalStore, type CSSProperties } from "react";
 
 import { animatable, freshSimulation, timeSpan, useEditorStore } from "../store";
 import { getAnimationTime, subscribeAnimationTime } from "./animationClock";
