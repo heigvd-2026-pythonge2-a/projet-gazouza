@@ -33,6 +33,7 @@ import {
   operatingPointLabels,
   voltageArrows,
   pinPosition,
+  probeMarks,
   rectFrom,
   samePoint,
   unconnectedPins,
@@ -67,6 +68,8 @@ import { useFileDrop } from "./fileDrop";
 import { useKeyboardShortcuts } from "./keyboard";
 import { CurrentLayer } from "./CurrentLayer";
 import { LedGlow } from "./LedGlow";
+import { PROBE_MARK_COLOR, ProbeMarks } from "./ProbeMarks";
+import { colorForTrace } from "../plot";
 import { focusInspector } from "./inspectorFocus";
 import { ComponentHighlight, NodeHighlight } from "./NodeHighlight";
 import { DRAG_TYPE } from "./Palette";
@@ -251,6 +254,7 @@ export function SchematicCanvas() {
   const toggleSelected = useEditorStore((s) => s.toggleSelected);
   const toggleSwitch = useEditorStore((s) => s.toggleSwitch);
   const probeAt = useEditorStore((s) => s.probeAt);
+  const probes = useEditorStore((s) => s.probes);
   const pressButton = useEditorStore((s) => s.pressButton);
   const pressedButton = useEditorStore((s) => s.pressedButton);
   const moveSelection = useEditorStore((s) => s.moveSelection);
@@ -334,6 +338,18 @@ export function SchematicCanvas() {
     : partTarget && wirePart
       ? moveWirePart(storeDoc, wirePart, partTarget.target, partTarget.grab)
       : storeDoc;
+  // The probes on the schematic (#167), following what is dragged.
+  const probePlus = tool.kind === "probe" ? (tool.plus ?? null) : null;
+  const shownProbeMarks = useMemo(
+    () => probeMarks(doc, probes, probePlus),
+    [doc, probes, probePlus],
+  );
+  // Each mark takes the colour of its curve in the results panel.
+  const probeResult = useEditorStore((s) => s.simulation?.result ?? null);
+  const probeColor = useCallback(
+    (name: string) => (probeResult ? colorForTrace(probeResult, probes, name) : PROBE_MARK_COLOR),
+    [probeResult, probes],
+  );
   // While dragging, the free pins are those left once dropped: a pin landing on a wire is cut in
   // as the drop would do, and what touches is connected (see `unconnectedPins`).
   const freePins = useMemo(() => {
@@ -896,13 +912,16 @@ export function SchematicCanvas() {
   const itemHandlers = useRef<SchematicItemHandlers | null>(null);
   useLayoutEffect(() => {
     itemHandlers.current = {
-      wireSelect: (id, e) => (tool.kind === "probe" ? probeAt({ wire: id }) : selectItem(id, e)),
+      wireSelect: (id, e) =>
+        tool.kind === "probe"
+          ? probeAt({ wire: id }, e.evt.ctrlKey || e.evt.metaKey)
+          : selectItem(id, e),
       wirePress: startWirePartPress,
       wireDoubleClick: (id) => select([id]),
       wireHover: (id) => setHovered(id === null ? null : { wire: id }),
       componentPress: (c, e) =>
         tool.kind === "probe"
-          ? probeAt({ component: c.id })
+          ? probeAt({ component: c.id }, e.evt.ctrlKey || e.evt.metaKey)
           : tool.kind === "select" && isSwitch(c.type) && !e.evt.shiftKey
             ? pressSwitch(c)
             : selectItem(c.id, e),
@@ -1039,6 +1058,7 @@ export function SchematicCanvas() {
               segments={tool.kind === "select" && !exporting ? segments : NO_SEGMENTS}
               handlers={itemHandlers}
             />
+            {!exporting && <ProbeMarks marks={shownProbeMarks} colorOf={probeColor} />}
             {!drag &&
               shownArrows.map((a) => (
                 <Arrow

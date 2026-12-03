@@ -4,7 +4,14 @@
 import { create } from "zustand";
 
 import type { SimulationResult } from "../api/client";
-import { keptProbes, toggleProbe, type Probe, type ProbeTarget } from "./probes";
+import {
+  keptProbes,
+  pairProbe,
+  PROBE_DIFF_PLUS,
+  toggleProbe,
+  type Probe,
+  type ProbeTarget,
+} from "./probes";
 import {
   addComponent,
   addText,
@@ -75,8 +82,11 @@ export type Tool =
   | { kind: "paste"; clip: Clip }
   /** Click on the schematic to write a free text there (#123). */
   | { kind: "text" }
-  /** Click on a wire or a component to probe its voltage or its current (#105). */
-  | { kind: "probe" };
+  /**
+   * Click on a wire or a component to probe its voltage or its current (#105). `plus`: the first
+   * point of a differential probe, placed with Ctrl + click, waiting for the second one (#167).
+   */
+  | { kind: "probe"; plus?: Probe };
 
 /** Why Shift+R did nothing (#161). */
 export const DIAGONAL_NOTICE = "Seuls les composants à deux broches se tournent de 45°.";
@@ -218,9 +228,10 @@ interface EditorState {
   /**
    * Click with the probe tool on a wire or a component: adds the probe of its voltage or current,
    * or removes it if it is already there. When there is nothing to probe (no simulation, the
-   * ground...), says why in `notice`.
+   * ground...), says why in `notice`. With `differential` (Ctrl held, #167), the first click
+   * places the `+` point and the second one adds the difference of the two (see `pairProbe`).
    */
-  probeAt: (target: ProbeTarget) => void;
+  probeAt: (target: ProbeTarget, differential?: boolean) => void;
   /** Removes every probe. */
   clearProbes: () => void;
   /**
@@ -537,11 +548,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   startProbe: () =>
     set({ tool: { kind: "probe" }, selection: [], wirePart: null, segments: [], draft: null }),
 
-  probeAt: (target) =>
+  probeAt: (target, differential = false) =>
     set((s) => {
       if (s.tool.kind !== "probe") return {};
+      if (differential) {
+        const next = pairProbe(s.probes, s.simulation, target, s.tool.plus ?? null);
+        if ("error" in next) return { notice: next.error };
+        return {
+          probes: next.probes,
+          tool: next.plus ? { kind: "probe", plus: next.plus } : { kind: "probe" },
+          notice: next.plus ? PROBE_DIFF_PLUS : null,
+        };
+      }
+      // A plain click forgets a `+` point still waiting for its pair.
       const next = toggleProbe(s.probes, s.simulation, target);
-      return "error" in next ? { notice: next.error } : { probes: next.probes, notice: null };
+      return "error" in next
+        ? { notice: next.error }
+        : { probes: next.probes, tool: { kind: "probe" }, notice: null };
     }),
 
   clearProbes: () => set({ probes: [] }),

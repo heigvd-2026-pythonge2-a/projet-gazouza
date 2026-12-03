@@ -1,14 +1,24 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { editorState, resetEditorStore } from "../test/editorStore";
+import { partPath, pinPosition } from "./document";
 import { useEditorStore } from "./editorStore";
+import { getDef } from "./library";
 import {
   keptProbes,
+  pairProbe,
+  type Probe,
+  PROBE_DIFF_ANALYSIS,
+  PROBE_DIFF_KIND,
+  PROBE_DIFF_PLUS,
   PROBE_GROUND,
   PROBE_NEW_ITEM,
   PROBE_NO_SIMULATION,
   PROBE_NO_TRACE,
   probeFor,
+  probeMarks,
+  probeName,
+  probeTraces,
   toggleProbe,
 } from "./probes";
 import { fixtureDoc, fixtureResult } from "./testFixtures";
@@ -57,6 +67,104 @@ describe("toggleProbe (#105)", () => {
   });
 });
 
+// v(in) - v(out): the voltage across R1, clicked on w1 then w2.
+const DIFF: Probe = {
+  trace: "v(in)",
+  kind: "voltage",
+  at: { wire: "w1" },
+  minus: { trace: "v(out)", at: { wire: "w2" } },
+};
+
+describe("probeName and probeTraces (#167)", () => {
+  it("names a differential probe after its two traces", () => {
+    expect(probeName({ trace: "v(out)", kind: "voltage", at: { wire: "w2" } })).toBe("v(out)");
+    expect(probeName(DIFF)).toBe("v(in) - v(out)");
+    expect(probeTraces(DIFF)).toEqual(["v(in)", "v(out)"]);
+  });
+});
+
+describe("pairProbe (#167)", () => {
+  it("keeps the first point, then adds the difference with the second", () => {
+    const first = pairProbe([], simulation(), { wire: "w1" }, null);
+    if ("error" in first) throw new Error(first.error);
+    expect(first).toEqual({
+      probes: [],
+      plus: { trace: "v(in)", kind: "voltage", at: { wire: "w1" } },
+    });
+    expect(pairProbe([], simulation(), { wire: "w2" }, first.plus)).toEqual({
+      probes: [DIFF],
+      plus: null,
+    });
+  });
+
+  it("removes a difference already there, forgets the first point when clicked again", () => {
+    const plus = { trace: "v(in)", kind: "voltage", at: { wire: "w5" } } as const;
+    expect(pairProbe([DIFF], simulation(), { wire: "w6" }, plus)).toEqual({
+      probes: [],
+      plus: null,
+    });
+    expect(pairProbe([DIFF], simulation(), { wire: "w1" }, plus)).toEqual({
+      probes: [DIFF],
+      plus: null,
+    });
+  });
+
+  it("subtracts only two probes of the same kind, in transient or DC sweep", () => {
+    const plus = { trace: "v(in)", kind: "voltage", at: { wire: "w1" } } as const;
+    expect(pairProbe([], simulation(), { component: "c2" }, plus)).toEqual({
+      error: PROBE_DIFF_KIND,
+    });
+    const ac = {
+      ...simulation(),
+      result: { ...fixtureResult("rc_tran"), analysis: "ac" } as const,
+    };
+    expect(pairProbe([], ac, { wire: "w1" }, null)).toEqual({ error: PROBE_DIFF_ANALYSIS });
+    const dc = {
+      ...simulation(),
+      result: { ...fixtureResult("rc_tran"), analysis: "dc" } as const,
+    };
+    expect(pairProbe([], dc, { wire: "w1" }, null)).not.toHaveProperty("error");
+    expect(pairProbe([], simulation(), { wire: "w3" }, plus)).toEqual({ error: PROBE_GROUND });
+  });
+});
+
+describe("toggleProbe on a differential probe (#167)", () => {
+  it("removes it with a click on either of its points", () => {
+    expect(toggleProbe([DIFF], simulation(), { wire: "w6" })).toEqual({ probes: [] });
+    expect(toggleProbe([DIFF], simulation(), { wire: "w5" })).toEqual({ probes: [] });
+  });
+});
+
+describe("probeMarks (#167)", () => {
+  const doc = fixtureDoc("rc_tran");
+  const current = { trace: "i(R1)", kind: "current", at: { component: "c2" } } as const;
+
+  it("marks a wire in the middle of its longest segment, a current on the first pin", () => {
+    const [w1] = doc.wires.filter((w) => w.id === "w1");
+    const path = partPath(doc, w1!);
+    const marks = probeMarks(doc, [DIFF, current]);
+    expect(marks.map((m) => [m.name, m.kind, m.sign])).toEqual([
+      ["v(in) - v(out)", "voltage", "+"],
+      ["v(in) - v(out)", "voltage", "-"],
+      ["i(R1)", "current", null],
+    ]);
+    // On the wire: between its two ends, on one of its segments.
+    const { x, y } = marks[0]!.at;
+    expect(path.some((p, i) => i > 0 && (p.x === x || p.y === y))).toBe(true);
+    const r1 = doc.components.find((c) => c.id === "c2")!;
+    expect(marks[2]!.at).toEqual(pinPosition(r1, getDef(r1.type).pins[0]!.name));
+  });
+
+  it("marks the + point waiting for its pair, not a probe on an item deleted since", () => {
+    const plus = { trace: "v(in)", kind: "voltage", at: { wire: "w1" } } as const;
+    const gone = { trace: "v(x)", kind: "voltage", at: { wire: "w99" } } as const;
+    const lost = { trace: "i(X)", kind: "current", at: { component: "c99" } } as const;
+    expect(probeMarks(doc, [gone, lost], plus).map((m) => [m.name, m.sign])).toEqual([
+      ["v(in)", "+"],
+    ]);
+  });
+});
+
 describe("keptProbes (#105)", () => {
   const probes = [
     { trace: "v(out)", kind: "voltage", at: { wire: "w2" } },
@@ -65,6 +173,17 @@ describe("keptProbes (#105)", () => {
 
   it("keeps the probes whose trace is still in the new result", () => {
     expect(keptProbes(probes, fixtureResult("rc_tran"))).toEqual([probes[0]]);
+  });
+
+  it("keeps a differential probe while both its traces are there, out of AC (#167)", () => {
+    const result = fixtureResult("rc_tran");
+    expect(keptProbes([DIFF], result)).toEqual([DIFF]);
+    expect(keptProbes([DIFF], { ...result, analysis: "ac" })).toEqual([]);
+    const withoutOut = {
+      ...result,
+      traces: (result.traces ?? []).filter((t) => t.name !== "v(out)"),
+    };
+    expect(keptProbes([DIFF], withoutOut)).toEqual([]);
   });
 
   it("keeps them all after a simulation that gave no trace", () => {
@@ -116,5 +235,33 @@ describe("the probe tool in the store (#105)", () => {
     expect(editorState().probes).toHaveLength(1);
     editorState().newDocument();
     expect(editorState().probes).toEqual([]);
+  });
+});
+
+describe("differential probes in the store (#167)", () => {
+  beforeEach(resetEditorStore);
+
+  it("pairs two Ctrl + clicks, and a plain click forgets the first point", () => {
+    useEditorStore.setState({ doc: fixtureDoc("rc_tran") });
+    editorState().setSimulation(fixtureResult("rc_tran"), NETS);
+    editorState().startProbe();
+    editorState().probeAt({ wire: "w1" }, true);
+    expect(editorState().tool).toEqual({
+      kind: "probe",
+      plus: { trace: "v(in)", kind: "voltage", at: { wire: "w1" } },
+    });
+    expect(editorState().notice).toBe(PROBE_DIFF_PLUS);
+    expect(editorState().probes).toEqual([]);
+    editorState().probeAt({ wire: "w2" }, true);
+    expect(editorState().probes).toEqual([DIFF]);
+    expect(editorState().tool).toEqual({ kind: "probe" });
+    expect(editorState().notice).toBeNull();
+
+    editorState().probeAt({ component: "c2" }, true);
+    editorState().probeAt({ wire: "w1" }, true);
+    expect(editorState().notice).toBe(PROBE_DIFF_KIND);
+    editorState().probeAt({ component: "c3" });
+    expect(editorState().tool).toEqual({ kind: "probe" });
+    expect(editorState().probes.map(probeName)).toEqual(["v(in) - v(out)", "i(C1)"]);
   });
 });

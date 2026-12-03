@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SimulationResult } from "../api/client";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
-import { diagnosticMarks } from "../store";
+import rcNetlist from "../../../shared/fixtures/rc_tran/netlist.json";
+import { colorForTrace } from "../plot";
+import { diagnosticMarks, probeName } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
@@ -245,6 +247,38 @@ describe("SchematicCanvas tools", () => {
     fire(wireLines(stage)[0]!, "mousedown");
     expect(editorState().probes).toHaveLength(2);
     expect(editorState().probes[1]!.trace).toMatch(/^v\(/);
+  });
+
+  it("probes a difference with Ctrl + two clicks, and marks it on the schematic (#167)", () => {
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => {
+      editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets);
+      editorState().startProbe();
+    });
+    const { stage } = renderCanvas();
+    const wire = (id: string) =>
+      wireLines(stage)[editorState().doc.wires.findIndex((w) => w.id === id)]!;
+    fire(wire("w1"), "mousedown", 0, 0, { ctrlKey: true });
+    expect(editorState().probes).toEqual([]);
+    expect(texts(stage)).toContain("+ v(in)");
+    fire(wire("w2"), "mousedown", 0, 0, { ctrlKey: true });
+    expect(editorState().probes.map(probeName)).toEqual(["v(in) - v(out)"]);
+    expect(texts(stage)).toEqual(expect.arrayContaining(["+ v(in) - v(out)", "− v(in) - v(out)"]));
+    // The marks take the colour of the difference curve in the results panel.
+    const curveColor = colorForTrace(
+      fixtureResult("rc_tran"),
+      editorState().probes,
+      "v(in) - v(out)",
+    );
+    const markFills = stage
+      .find("Text")
+      .filter((t) => (t as Konva.Text).text().endsWith("v(in) - v(out)"))
+      .map((t) => (t as Konva.Text).fill());
+    expect(markFills).toEqual([curveColor, curveColor]);
+    // A plain click on either point removes the difference, and its marks.
+    fire(wire("w6"), "mousedown");
+    expect(editorState().probes).toEqual([]);
+    expect(texts(stage).some((t) => t.includes("v(out)"))).toBe(false);
   });
 
   it("drops a component dragged from the palette", () => {

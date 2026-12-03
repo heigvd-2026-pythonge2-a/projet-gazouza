@@ -13,6 +13,7 @@ import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { PLOT_EXPORT_BACKGROUND_KEY, PLOT_EXPORT_FORMAT_KEY } from "./imageExport";
 import { PlotPanel } from "./PlotPanel";
+import { colorForTrace } from "./plotData";
 
 interface MockOpts {
   scales?: { x?: { time?: boolean; distr?: number; log?: number } };
@@ -1062,6 +1063,56 @@ describe("PlotPanel", () => {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it("plots differential probes (v(in) - v(out)) with matching colorForTrace and subtracted data (#167)", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ wire: "w1" }, true);
+      editorState().probeAt({ wire: "w2" }, true);
+    });
+    render(<PlotPanel />);
+
+    const probes = editorState().probes;
+    expect(probes).toHaveLength(1);
+    const diffName = "v(in) - v(out)";
+    const expectedColor = colorForTrace(rcResult, probes, diffName);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText(diffName)).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+    const diffSeries = chart.opts.series!.find(
+      (s): s is { label: string; stroke: string; show: boolean } =>
+        typeof s === "object" && s !== null && "label" in s && s.label === diffName,
+    );
+    expect(diffSeries).toBeDefined();
+    expect(diffSeries!.show).toBe(true);
+    expect(diffSeries!.stroke).toBe(expectedColor);
+
+    const vIn = rcResult.traces!.find((t) => t.name === "v(in)")!.values;
+    const vOut = rcResult.traces!.find((t) => t.name === "v(out)")!.values;
+    const diffData = (chart.data as number[][])[6]!;
+    expect(diffData).toHaveLength(vIn.length);
+    expect(diffData[0]).toBeCloseTo(vIn[0]! - vOut[0]!, 10);
+    expect(diffData[diffData.length - 1]).toBeCloseTo(
+      vIn[vIn.length - 1]! - vOut[vOut.length - 1]!,
+      10,
+    );
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText(diffName)).toBeInTheDocument();
+
+    // Clearing probes removes the synthetic differential curve and restores default traces.
+    await user.click(screen.getByRole("button", { name: "Effacer les sondes" }));
+    expect(within(legend).queryByLabelText(diffName)).not.toBeInTheDocument();
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
   });
 
   it("supports adding charts, moving traces, syncing zoom/cursors, and closing secondary charts (#420)", async () => {
