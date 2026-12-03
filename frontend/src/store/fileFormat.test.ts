@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { addComponent, addWire, emptyDoc, pinPosition } from "./document";
 import { FileFormatError, MAX_COORDINATE, parseDoc, serializeDoc } from "./fileFormat";

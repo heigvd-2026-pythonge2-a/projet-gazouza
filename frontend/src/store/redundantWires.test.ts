@@ -1,4 +1,4 @@
-﻿// Wires that connect nothing new: refused when drawn (#257), removed when an edit leaves them
+// Wires that connect nothing new: refused when drawn (#257), removed when an edit leaves them
 // hidden under other wires (#259).
 
 import { beforeEach, describe, expect, it } from "vitest";
