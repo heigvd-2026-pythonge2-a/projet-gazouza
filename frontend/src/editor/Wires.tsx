@@ -37,8 +37,11 @@ interface WiresProps {
   onWirePress?: (id: string, e: KonvaEventObject<MouseEvent>) => void;
   /** Double click on a wire. */
   onWireDoubleClick?: (id: string) => void;
-  /** The pointer enters a wire (its id) or leaves it (null). */
-  onWireHover?: (id: string | null) => void;
+  /**
+   * The pointer enters a wire (its id) or leaves it (null). On a junction dot: one of its wires,
+   * and the junction (`junction`).
+   */
+  onWireHover?: (id: string | null, junction?: string) => void;
 }
 
 /** What a wire does when worked, as `Wires` was last given it. */
@@ -169,6 +172,14 @@ export function Wires({
           hitStrokeWidth={WIRE_HIT}
           listening={onSelect !== undefined && d.junction !== undefined}
           onMouseDown={press(d.id)}
+          // Hovering a junction is hovering its node: through a wire that ends on it (#522).
+          onMouseEnter={() => {
+            const wire = doc.wires.find((w) =>
+              [w.from, w.to].some((end) => "junction" in end && end.junction === d.junction),
+            );
+            onWireHover?.(wire?.id ?? null, wire ? d.junction : undefined);
+          }}
+          onMouseLeave={() => onWireHover?.(null)}
         />
       ))}
       {partPoints?.length === 1 && partPoints[0] && (

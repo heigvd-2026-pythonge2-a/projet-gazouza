@@ -34,6 +34,7 @@ import {
   voltageArrows,
   pinPosition,
   probeMarks,
+  probePreview,
   rectFrom,
   samePoint,
   unconnectedPins,
@@ -49,6 +50,7 @@ import {
   type NodeItem,
   type OperatingPointLabel,
   type PlacedComponent,
+  type ProbeTarget,
   type WirePart,
   NEW_TEXT,
 } from "../store";
@@ -69,6 +71,7 @@ import { useKeyboardShortcuts } from "./keyboard";
 import { CurrentLayer } from "./CurrentLayer";
 import { LedGlow } from "./LedGlow";
 import { PROBE_MARK_COLOR, ProbeMarks } from "./ProbeMarks";
+import { ProbePreviewBubble } from "./ProbePreview";
 import { colorForTrace } from "../plot";
 import { focusInspector } from "./inspectorFocus";
 import { ComponentHighlight, NodeHighlight } from "./NodeHighlight";
@@ -255,6 +258,7 @@ export function SchematicCanvas() {
   const toggleSwitch = useEditorStore((s) => s.toggleSwitch);
   const probeAt = useEditorStore((s) => s.probeAt);
   const probes = useEditorStore((s) => s.probes);
+  const probedSimulation = useEditorStore((s) => s.simulation);
   const pressButton = useEditorStore((s) => s.pressButton);
   const pressedButton = useEditorStore((s) => s.pressedButton);
   const moveSelection = useEditorStore((s) => s.moveSelection);
@@ -382,6 +386,8 @@ export function SchematicCanvas() {
 
   /** Wire or pin under the pointer, whose whole node is highlighted (#278). */
   const [hovered, setHovered] = useState<NodeItem | null>(null);
+  /** The junction under the pointer, if `hovered` is the wire it stands for (#522). */
+  const [hoveredJunction, setHoveredJunction] = useState<string | null>(null);
   // With the values hidden, the pointer brings out those of what it rests on, after a short
   // delay so that crossing the schematic shows nothing (#378).
   const restingComponent = useRestingValue(hoveredComponent, HOVER_VALUES_DELAY);
@@ -407,16 +413,50 @@ export function SchematicCanvas() {
   const shownArrows = focusedValueSet?.arrows ?? valueArrows;
   const shownLabels = focusedValueSet?.labels ?? valueLabels;
   /**
+   * With the probe tool, what a click would do on the item under the pointer (#522), and the
+   * component whose current it would measure, highlighted like a node. A junction is previewed by
+   * its own id, as it is clicked: its wires are those of the simulated document (#523).
+   */
+  const probeTarget: ProbeTarget | null =
+    tool.kind !== "probe" || exporting || drag
+      ? null
+      : hoveredComponent
+        ? { component: hoveredComponent }
+        : hovered && "wire" in hovered
+          ? { wire: hoveredJunction ?? hovered.wire }
+          : null;
+  const shownProbePreview = probeTarget
+    ? probePreview(probes, probedSimulation, probeTarget, probePlus)
+    : null;
+  // Nothing is highlighted where the click would probe nothing.
+  const probeWouldMeasure = shownProbePreview !== null && shownProbePreview.kind !== "error";
+  const probedComponent =
+    probeWouldMeasure && probeTarget && "component" in probeTarget
+      ? storeDoc.components.find(
+          (c) => c.id === probeTarget.component && c.type !== "label" && c.type !== "ground",
+        )
+      : undefined;
+
+  /**
    * Nodes to highlight: those of the selected wires (strong), then the one under the pointer.
    * Only on the schematic as it is in the store (not while dragging) and with the select tool.
    */
   const highlightedNodes = useMemo((): { node: CircuitNode; strong: boolean }[] => {
-    if (exporting || doc !== storeDoc || tool.kind !== "select") return [];
+    if (exporting || doc !== storeDoc || (tool.kind !== "select" && tool.kind !== "probe"))
+      return [];
     const index = nodeIndex(storeDoc);
     const out: { node: CircuitNode; strong: boolean }[] = [];
     const add = (node: CircuitNode | null, strong: boolean) => {
       if (node && !out.some((n) => n.node === node)) out.push({ node, strong });
     };
+    if (tool.kind === "probe") {
+      // What a click would probe (#522): the node of the wire or of the label under the pointer.
+      if (!probeWouldMeasure) return out;
+      const component = storeDoc.components.find((c) => c.id === hoveredComponent);
+      if (component?.type === "label") add(index({ comp: component.id, pin: "1" }), false);
+      else if (!component && hovered && "wire" in hovered) add(index(hovered), false);
+      return out;
+    }
     const wireIds = new Set(selection.filter((id) => storeDoc.wires.some((w) => w.id === id)));
     if (wirePart) wireIds.add(wirePart.wire);
     for (const wire of wireIds) add(index({ wire }), true);
@@ -438,6 +478,7 @@ export function SchematicCanvas() {
     hovered,
     hoveredComponent,
     reportHighlight,
+    probeWouldMeasure,
   ]);
 
   /** Directions of the labels on "Automatique", from the circuit as drawn (#295). */
@@ -918,7 +959,10 @@ export function SchematicCanvas() {
           : selectItem(id, e),
       wirePress: startWirePartPress,
       wireDoubleClick: (id) => select([id]),
-      wireHover: (id) => setHovered(id === null ? null : { wire: id }),
+      wireHover: (id, junction) => {
+        setHovered(id === null ? null : { wire: id });
+        setHoveredJunction(id === null ? null : (junction ?? null));
+      },
       componentPress: (c, e) =>
         tool.kind === "probe"
           ? probeAt({ component: c.id }, e.evt.ctrlKey || e.evt.metaKey)
@@ -1043,6 +1087,7 @@ export function SchematicCanvas() {
                 />
               )}
             {highlightedComponent && <ComponentHighlight component={highlightedComponent} />}
+            {probedComponent && <ComponentHighlight component={probedComponent} />}
             {highlightedNodes.map(({ node, strong }, i) => (
               <NodeHighlight key={i} doc={storeDoc} node={node} strong={strong} />
             ))}
@@ -1121,6 +1166,15 @@ export function SchematicCanvas() {
             )}
             {tool.kind === "wire" && !exporting && (
               <WireDraft doc={doc} points={draft?.points ?? null} pointer={pointer} />
+            )}
+            {shownProbePreview && pointer && (
+              <ProbePreviewBubble
+                preview={shownProbePreview}
+                at={pointer}
+                scale={viewport.scale}
+                screenX={viewport.x + pointer.x * GRID * viewport.scale}
+                canvasWidth={size.width}
+              />
             )}
           </Layer>
           {animation.on && simulation && animatable(simulation) && (

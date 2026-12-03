@@ -156,6 +156,52 @@ export function pairProbe(
     : { probes: [...probes, pair], plus: null };
 }
 
+/** What a click would do, shown near the pointer before it (#522). */
+export interface ProbePreview {
+  /** In French: what would be measured, or removed, or why nothing would be. */
+  text: string;
+  /** `error`: the click would probe nothing (the text says why). */
+  kind: "add" | "remove" | "error";
+}
+
+/**
+ * The preview of a click on `target` with the probe tool (#522), worked out by the same
+ * functions as the click (`toggleProbe`, `pairProbe`), so that they cannot disagree. With a `+`
+ * point waiting for its pair (`plus`), it is the difference a Ctrl + click would give.
+ */
+export function probePreview(
+  probes: readonly Probe[],
+  simulation: ProbedSimulation | null,
+  target: ProbeTarget,
+  plus: Probe | null = null,
+): ProbePreview {
+  if (plus) {
+    const next = pairProbe(probes, simulation, target, plus);
+    if ("error" in next) return { text: next.error, kind: "error" };
+    if (next.plus === null && next.probes.length === probes.length)
+      return { text: `Ctrl + clic : oublier le point + ${plus.trace}`, kind: "remove" };
+    const removed = probes.find((p) => !next.probes.includes(p));
+    if (removed) return { text: `Ctrl + clic : retirer ${probeName(removed)}`, kind: "remove" };
+    const added = next.probes[next.probes.length - 1]!;
+    return { text: `Ctrl + clic : ${probeName(added)}`, kind: "add" };
+  }
+  const next = toggleProbe(probes, simulation, target);
+  if ("error" in next) return { text: next.error, kind: "error" };
+  const removed = probes.filter((p) => !next.probes.includes(p));
+  if (removed.length > 0)
+    return { text: `Retirer ${removed.map(probeName).join(", ")}`, kind: "remove" };
+  const added = next.probes[next.probes.length - 1]!;
+  const trace = simulation?.result.traces?.find((t) => t.name === added.trace);
+  if (added.kind === "voltage") {
+    const net = trace?.net ?? null;
+    return { text: `${net ? `Tension du nœud ${net}` : "Tension"} — ${added.trace}`, kind: "add" };
+  }
+  const id = "component" in added.at ? added.at.component : null;
+  const component = simulation?.doc.components.find((c) => c.id === id);
+  const name = component?.name ?? id;
+  return { text: `${name ? `Courant dans ${name}` : "Courant"} — ${added.trace}`, kind: "add" };
+}
+
 /**
  * The probes still meaningful for a new result: those whose traces are all still in it (both for
  * a differential probe, which also needs a transient or a DC sweep). A result without any trace
