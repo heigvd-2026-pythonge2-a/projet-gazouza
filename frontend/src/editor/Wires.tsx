@@ -169,6 +169,15 @@ export function Wires({
           hitStrokeWidth={WIRE_HIT}
           listening={onSelect !== undefined && d.junction !== undefined}
           onMouseDown={press(d.id)}
+          // Hovering a junction is hovering its node: through a wire that ends on it (#522).
+          onMouseEnter={() =>
+            onWireHover?.(
+              doc.wires.find((w) =>
+                [w.from, w.to].some((end) => "junction" in end && end.junction === d.junction),
+              )?.id ?? null,
+            )
+          }
+          onMouseLeave={() => onWireHover?.(null)}
         />
       ))}
       {partPoints?.length === 1 && partPoints[0] && (

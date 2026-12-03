@@ -249,6 +249,38 @@ describe("SchematicCanvas tools", () => {
     expect(editorState().probes[1]!.trace).toMatch(/^v\(/);
   });
 
+  it("says near the pointer what the probe would measure, before the click (#522)", () => {
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets));
+    const { stage } = renderCanvas();
+    const wire = (id: string) =>
+      wireLines(stage)[editorState().doc.wires.findIndex((w) => w.id === id)]!;
+    // Nothing with the select tool.
+    fire(stage, "mousemove", 8, -2);
+    fire(wire("w6"), "mouseenter");
+    expect(texts(stage)).not.toContain("Tension du nœud out — v(out)");
+    fire(wire("w6"), "mouseleave");
+
+    act(() => editorState().startProbe());
+    fire(stage, "mousemove", 8, -2);
+    const lines = () => content(stage).find("Line").length;
+    const before = lines();
+    fire(wire("w6"), "mouseenter");
+    expect(texts(stage)).toContain("Tension du nœud out — v(out)");
+    expect(lines()).toBeGreaterThan(before); // its node is highlighted
+    // The click does what the bubble said; the bubble now offers to remove it.
+    fire(wire("w6"), "mousedown");
+    expect(editorState().probes.map(probeName)).toEqual(["v(out)"]);
+    expect(texts(stage)).toContain("Retirer v(out)");
+    fire(wire("w6"), "mouseleave");
+    expect(texts(stage).some((t) => t.startsWith("Retirer"))).toBe(false);
+
+    fire(componentNode(stage, { x: 4, y: -2 }), "mouseenter");
+    expect(texts(stage)).toContain("Courant dans R1 — i(R1)");
+    fire(componentNode(stage, { x: 4, y: -2 }), "mouseleave");
+    expect(texts(stage).some((t) => t.startsWith("Courant"))).toBe(false);
+  });
+
   it("probes the node of a junction dot (#523)", () => {
     // Node "out" drawn through a junction j1, with a third wire so that its dot is drawn.
     const doc = fixtureDoc("rc_tran");

@@ -18,6 +18,7 @@ import {
   probeFor,
   probeMarks,
   probeName,
+  probePreview,
   probeTraces,
   toggleProbe,
 } from "./probes";
@@ -201,6 +202,71 @@ describe("probing a label (#524)", () => {
     expect(probeMarks(doc, [probe]).map((m) => m.at)).toEqual([
       pinPosition(label, getDef(label.type).pins[0]!.name),
     ]);
+  });
+});
+
+describe("probePreview (#522)", () => {
+  const vOut: Probe = { trace: "v(out)", kind: "voltage", at: { wire: "w2" } };
+  const vIn: Probe = { trace: "v(in)", kind: "voltage", at: { wire: "w1" } };
+
+  it("says what a click would measure: the voltage of a node, the current in a component", () => {
+    expect(probePreview([], simulation(), { wire: "w6" })).toEqual({
+      text: "Tension du nœud out — v(out)",
+      kind: "add",
+    });
+    expect(probePreview([], simulation(), { component: "c7" })).toEqual({
+      text: "Tension du nœud out — v(out)",
+      kind: "add",
+    });
+    expect(probePreview([], simulation(), { component: "c2" })).toEqual({
+      text: "Courant dans R1 — i(R1)",
+      kind: "add",
+    });
+  });
+
+  it("says when a click would remove a probe, or probe nothing", () => {
+    expect(probePreview([vOut], simulation(), { wire: "w6" })).toEqual({
+      text: "Retirer v(out)",
+      kind: "remove",
+    });
+    expect(probePreview([], simulation(), { wire: "w3" })).toEqual({
+      text: PROBE_GROUND,
+      kind: "error",
+    });
+    expect(probePreview([], null, { wire: "w1" })).toEqual({
+      text: PROBE_NO_SIMULATION,
+      kind: "error",
+    });
+    expect(probePreview([], simulation(), { wire: "w99" })).toEqual({
+      text: PROBE_NEW_ITEM,
+      kind: "error",
+    });
+  });
+
+  it("shows the whole difference once the + point is placed", () => {
+    expect(probePreview([], simulation(), { wire: "w2" }, vIn)).toEqual({
+      text: "Ctrl + clic : v(in) - v(out)",
+      kind: "add",
+    });
+    expect(probePreview([DIFF], simulation(), { wire: "w6" }, vIn)).toEqual({
+      text: "Ctrl + clic : retirer v(in) - v(out)",
+      kind: "remove",
+    });
+    expect(probePreview([], simulation(), { wire: "w5" }, vIn)).toEqual({
+      text: "Ctrl + clic : oublier le point + v(in)",
+      kind: "remove",
+    });
+    expect(probePreview([], simulation(), { component: "c2" }, vIn)).toEqual({
+      text: PROBE_DIFF_KIND,
+      kind: "error",
+    });
+  });
+
+  it("does not change the probes", () => {
+    const probes = [vOut];
+    probePreview(probes, simulation(), { wire: "w6" });
+    probePreview(probes, simulation(), { wire: "w1" }, vIn);
+    expect(probes).toEqual([vOut]);
   });
 });
 

@@ -34,6 +34,7 @@ import {
   voltageArrows,
   pinPosition,
   probeMarks,
+  probePreview,
   rectFrom,
   samePoint,
   unconnectedPins,
@@ -49,6 +50,7 @@ import {
   type NodeItem,
   type OperatingPointLabel,
   type PlacedComponent,
+  type ProbeTarget,
   type WirePart,
   NEW_TEXT,
 } from "../store";
@@ -69,6 +71,7 @@ import { useKeyboardShortcuts } from "./keyboard";
 import { CurrentLayer } from "./CurrentLayer";
 import { LedGlow } from "./LedGlow";
 import { PROBE_MARK_COLOR, ProbeMarks } from "./ProbeMarks";
+import { ProbePreviewBubble } from "./ProbePreview";
 import { colorForTrace } from "../plot";
 import { focusInspector } from "./inspectorFocus";
 import { ComponentHighlight, NodeHighlight } from "./NodeHighlight";
@@ -255,6 +258,7 @@ export function SchematicCanvas() {
   const toggleSwitch = useEditorStore((s) => s.toggleSwitch);
   const probeAt = useEditorStore((s) => s.probeAt);
   const probes = useEditorStore((s) => s.probes);
+  const probedSimulation = useEditorStore((s) => s.simulation);
   const pressButton = useEditorStore((s) => s.pressButton);
   const pressedButton = useEditorStore((s) => s.pressedButton);
   const moveSelection = useEditorStore((s) => s.moveSelection);
@@ -411,12 +415,20 @@ export function SchematicCanvas() {
    * Only on the schematic as it is in the store (not while dragging) and with the select tool.
    */
   const highlightedNodes = useMemo((): { node: CircuitNode; strong: boolean }[] => {
-    if (exporting || doc !== storeDoc || tool.kind !== "select") return [];
+    if (exporting || doc !== storeDoc || (tool.kind !== "select" && tool.kind !== "probe"))
+      return [];
     const index = nodeIndex(storeDoc);
     const out: { node: CircuitNode; strong: boolean }[] = [];
     const add = (node: CircuitNode | null, strong: boolean) => {
       if (node && !out.some((n) => n.node === node)) out.push({ node, strong });
     };
+    if (tool.kind === "probe") {
+      // What a click would probe (#522): the node of the wire or of the label under the pointer.
+      const component = storeDoc.components.find((c) => c.id === hoveredComponent);
+      if (component?.type === "label") add(index({ comp: component.id, pin: "1" }), false);
+      else if (!component && hovered && "wire" in hovered) add(index(hovered), false);
+      return out;
+    }
     const wireIds = new Set(selection.filter((id) => storeDoc.wires.some((w) => w.id === id)));
     if (wirePart) wireIds.add(wirePart.wire);
     for (const wire of wireIds) add(index({ wire }), true);
@@ -447,6 +459,28 @@ export function SchematicCanvas() {
   const highlightedComponent =
     !exporting && doc === storeDoc && reportHighlight && "component" in reportHighlight
       ? storeDoc.components.find((c) => c.id === reportHighlight.component)
+      : undefined;
+
+  /**
+   * With the probe tool, what a click would do on the item under the pointer (#522), and the
+   * component whose current it would measure, highlighted like a node.
+   */
+  const probeTarget: ProbeTarget | null =
+    tool.kind !== "probe" || exporting || drag
+      ? null
+      : hoveredComponent
+        ? { component: hoveredComponent }
+        : hovered && "wire" in hovered
+          ? { wire: hovered.wire }
+          : null;
+  const shownProbePreview = probeTarget
+    ? probePreview(probes, probedSimulation, probeTarget, probePlus)
+    : null;
+  const probedComponent =
+    probeTarget && "component" in probeTarget
+      ? storeDoc.components.find(
+          (c) => c.id === probeTarget.component && c.type !== "label" && c.type !== "ground",
+        )
       : undefined;
 
   /** Dragging `c` moves the whole selection if `c` is part of it, else only `c`. */
@@ -1043,6 +1077,7 @@ export function SchematicCanvas() {
                 />
               )}
             {highlightedComponent && <ComponentHighlight component={highlightedComponent} />}
+            {probedComponent && <ComponentHighlight component={probedComponent} />}
             {highlightedNodes.map(({ node, strong }, i) => (
               <NodeHighlight key={i} doc={storeDoc} node={node} strong={strong} />
             ))}
@@ -1121,6 +1156,15 @@ export function SchematicCanvas() {
             )}
             {tool.kind === "wire" && !exporting && (
               <WireDraft doc={doc} points={draft?.points ?? null} pointer={pointer} />
+            )}
+            {shownProbePreview && pointer && (
+              <ProbePreviewBubble
+                preview={shownProbePreview}
+                at={pointer}
+                scale={viewport.scale}
+                screenX={viewport.x + pointer.x * GRID * viewport.scale}
+                canvasWidth={size.width}
+              />
             )}
           </Layer>
           {animation.on && simulation && animatable(simulation) && (
