@@ -222,7 +222,7 @@ IOPIN_DIRECTIONS = {"in": "input", "out": "output", "bidir": "bidir"}
 
 def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
     """FLAG 0 -> ground ; any other FLAG -> label with that node name, and the direction of the
-    IOPIN at the same point, if any (#234)."""
+    IOPIN at the same point (#234), else "auto" (#471: an absent direction reads as "none")."""
     placed: list[_Placed] = []
     directions = {
         (pin.x, pin.y): IOPIN_DIRECTIONS[pin.direction.lower()]
@@ -243,9 +243,7 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
                     f"Le nœud « {flag.name} » est renommé « {net} » (lettres, chiffres et _ "
                     "seulement)."
                 )
-            params = {"net": net}
-            if (flag.x, flag.y) in directions:
-                params["direction"] = directions[(flag.x, flag.y)]
+            params = {"net": net, "direction": directions.get((flag.x, flag.y), "auto")}
             component = Component(id=comp_id, type="label", position=position, params=params)
         placed.append(_Placed(component, {"1": (flag.x, flag.y)}))
     return placed
@@ -329,6 +327,31 @@ def _defaults(psice_type: str) -> dict[str, str]:
     return {p.name: p.default for p in entry.params} if entry else {}
 
 
+# Series resistance Psice writes in every inductor (library/inductor.json, #392), like LTspice.
+INDUCTOR_RSER = 1e-3
+
+
+def _inductor_spice_line(spice_line: str, name: str, result: AscImport) -> str:
+    """The SpiceLine of an inductor without its 'Rser=' (#392): Psice already puts 1 mOhm in
+    series, LTspice's default, so 'Rser=1m' needs no warning; another value gets its own."""
+    kept = []
+    for token in spice_line.split():
+        key, _, value = token.partition("=")
+        if key.lower() != "rser":
+            kept.append(token)
+            continue
+        try:
+            same = math.isclose(parse_value(_spice_text(value)), INDUCTOR_RSER)
+        except InvalidValueError:
+            same = False
+        if not same:
+            result.warnings.append(
+                f"{name} : la résistance série « {token} » est remplacée par 1 mΩ, celle que "
+                "Psice met dans toutes les bobines (comme LTspice par défaut)."
+            )
+    return " ".join(kept)
+
+
 def _values(
     definition: SymbolDef, symbol: AscSymbol, name: str, result: AscImport
 ) -> dict[str, str]:
@@ -336,10 +359,11 @@ def _values(
     attributes = symbol.attributes
     params = _defaults(definition.psice_type)
     value = _spice_text(attributes.get("Value", "").strip('"'))
-    if attributes.get("SpiceLine"):
-        result.warnings.append(
-            f"{name} : les paramètres LTspice « {attributes['SpiceLine']} » sont ignorés."
-        )
+    spice_line = attributes.get("SpiceLine", "")
+    if definition.psice_type == "inductor":
+        spice_line = _inductor_spice_line(spice_line, name, result)
+    if spice_line.strip():
+        result.warnings.append(f"{name} : les paramètres LTspice « {spice_line} » sont ignorés.")
 
     if definition.psice_type in ("voltage_source", "current_source"):
         params.update(_source(f"{value} {attributes.get('Value2', '')}", definition, name, result))

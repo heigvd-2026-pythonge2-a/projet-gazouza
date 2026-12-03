@@ -62,14 +62,4 @@ d'erreur parle de `Python.Runtime`. Les versions suivantes corrigent ce problèm
 ## Désinstaller
 
 Il suffit de supprimer le dossier de Psice. Tes schémas, enregistrés
-où tu l'as choisi (fichiers `.psice` ou `.psice.json`), ne sont pas touchés.
-
-Pour l'ouverture des fichiers `.psice` par double-clic, le premier lancement enregistre deux clés
-dans le registre utilisateur Windows (`HKCU\Software\Classes\.psice` et
-`HKCU\Software\Classes\Psice.Schema`, sans droits d'administrateur). Pour les supprimer également,
-tu peux exécuter dans PowerShell ou l'invite de commandes :
-
-```powershell
-reg delete "HKCU\Software\Classes\.psice" /f
-reg delete "HKCU\Software\Classes\Psice.Schema" /f
-```
+où tu l'as choisi (fichiers `.psice`, ou `.psice.json` pour les plus anciens), ne sont pas touchés.

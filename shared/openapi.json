@@ -67,6 +67,45 @@
         }
       }
     },
+    "/api/models": {
+      "post": {
+        "summary": "Install Models",
+        "description": "A refused file is never written and is not an HTTP error: `errors` says why.",
+        "operationId": "install_models_api_models_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelFileResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "summary": "Health",
@@ -436,7 +475,8 @@
               "SIMULATION_FAILED",
               "IMPORT_UNREADABLE",
               "IMPORT_SKIPPED",
-              "IMPORT_CHANGED"
+              "IMPORT_CHANGED",
+              "MODEL_FILE_INVALID"
             ],
             "title": "Code",
             "description": "Stable code, checked by the tests."
@@ -679,6 +719,61 @@
         ],
         "title": "LibraryComponent",
         "description": "One component type, as the editor sees it."
+      },
+      "ModelFileRequest": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "Content of the model file (`*.json`), decoded by the client."
+          },
+          "file_name": {
+            "type": "string",
+            "title": "File Name",
+            "description": "Name of the file the user picked, e.g. `njm4565.json`. The file is saved under this name (cleaned): a user file with the same name is replaced."
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "file_name"
+        ],
+        "title": "ModelFileRequest"
+      },
+      "ModelFileResult": {
+        "properties": {
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type",
+            "description": "Component type the models were added to. None if refused."
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Models",
+            "description": "`value` of each model added to the type's « Modèle » list."
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/Diagnostic"
+            },
+            "type": "array",
+            "title": "Errors",
+            "description": "MODEL_FILE_INVALID: the file is refused, the message says why (in French)."
+          }
+        },
+        "type": "object",
+        "title": "ModelFileResult",
+        "description": "Installed: `errors` is empty. Refused: nothing is written and `errors` says why."
       },
       "NetTarget": {
         "properties": {
@@ -970,7 +1065,7 @@
         },
         "type": "object",
         "title": "Schematic",
-        "description": "Root document, saved as-is on disk (`.psice.json`)."
+        "description": "Root document, saved as-is on disk (`.psice`; older files: `.psice.json`)."
       },
       "SimulationRequest": {
         "properties": {

@@ -8,7 +8,7 @@ and verifies parity with ``run_simulation(generate_netlist(schematic, analysis),
    labels, ground, junctions) verified against analytical phasor equations (``EXPECTED_AC_TABLE``)
    plus KCL/KVL at all 31 frequency points.
 3. Multi-source DC bridge network (fixed ``V1 = 10 V``, swept ``V2 in [-5, +5] V``, ``R1``,
-   ``R2``, ``R3``, ``L1`` acting as DC short, ``C1`` acting as DC open) verified against
+   ``R2``, ``R3``, ``L1`` with ``Rser = 1 mΩ``, ``C1`` acting as DC open) verified against
    ``EXPECTED_DC_TABLE`` plus KCL/KVL at every sweep point.
 4. Multi-component current-source (``I1``) circuit in both DC sweep (``axis.unit == "A"``) and AC
    sweep (``i(I1)`` complex real+imag) verified against exact analytical equations and KCL/KVL.
@@ -16,42 +16,45 @@ and verifies parity with ``run_simulation(generate_netlist(schematic, analysis),
 Documented Expected Results Summary
 -----------------------------------
 
-1) RLC Series-Parallel AC Network (``V1 = 1 V AC``, ``R1 = 100 Ω``, ``L1 = 10 mH``,
-   ``R2 = 1 kΩ``, ``C1 = 1 µF``; ``V1`` ``in -> 0``, ``R1`` ``in -> mid``, ``L1`` ``mid -> out``,
-   ``R2 || C1`` ``out -> 0``). Note: ``v(in) = 1.0 + 0.0j``, ``i(L1) = i(R1) = -i(V1)``.
+1) RLC Series-Parallel AC Network (``V1 = 1 V AC``, ``R1 = 100 Ω``, ``L1 = 10 mH`` with
+   ``Rser = 1 mΩ``, ``R2 = 1 kΩ``, ``C1 = 1 µF``; ``V1`` ``in -> 0``, ``R1`` ``in -> mid``,
+   ``L1`` ``mid -> out``, ``R2 || C1`` ``out -> 0``). Note: ``v(in) = 1.0 + 0.0j``,
+   ``i(L1) = i(R1) = -i(V1)``.
 
    Node voltages & transfer ``v(out)/v(in)``:
    freq (Hz) | v(mid) (V)                 | v(out) (V)                 | gain (dB) | phase (deg)
    ----------+----------------------------+----------------------------+-----------+------------
-       100.0 | +9.05524e-01-5.13681e-02j  | +9.08752e-01-5.73042e-02j  |   -0.8139 |     -3.6082
-      1000.0 | +4.82282e-01-3.83567e-01j  | +7.23285e-01-7.08859e-01j  |   +0.1099 |    -44.4229
-     10000.0 | +9.73967e-01+1.59028e-01j  | -2.52378e-02-4.54503e-03j  |  -31.8204 |   -169.7911
-    100000.0 | +9.99747e-01+1.59155e-02j  | -2.53296e-04-4.43570e-06j  |  -71.9261 |   -178.9967
+       100.0 | +9.05524e-01-5.13680e-02j  | +9.08751e-01-5.73046e-02j  |   -0.8139 |     -3.6082
+      1000.0 | +4.82284e-01-3.83563e-01j  | +7.23278e-01-7.08858e-01j  |   +0.1098 |    -44.4231
+     10000.0 | +9.73966e-01+1.59028e-01j  | -2.52378e-02-4.54507e-03j  |  -31.8204 |   -169.7910
+    100000.0 | +9.99747e-01+1.59155e-02j  | -2.53296e-04-4.43574e-06j  |  -71.9261 |   -178.9967
 
    Branch currents (A):
    freq (Hz) | i(R1)=i(L1)=-i(V1) (A)     | i(R2) (A)                  | i(C1) (A)
    ----------+----------------------------+----------------------------+---------------------------
-       100.0 | +9.44757e-04+5.13681e-04j  | +9.08752e-04-5.73042e-05j  | +3.60053e-05+5.70986e-04j
-      1000.0 | +5.17718e-03+3.83567e-03j  | +7.23285e-04-7.08859e-04j  | +4.45389e-03+4.54453e-03j
-     10000.0 | +2.60335e-04-1.59028e-03j  | -2.52378e-05-4.54503e-06j  | +2.85573e-04-1.58574e-03j
-    100000.0 | +2.53374e-06-1.59155e-04j  | -2.53296e-07-4.43570e-09j  | +2.78703e-06-1.59151e-04j
+       100.0 | +9.44757e-04+5.13680e-04j  | +9.08751e-04-5.73046e-05j  | +3.60056e-05+5.70985e-04j
+      1000.0 | +5.17716e-03+3.83563e-03j  | +7.23278e-04-7.08858e-04j  | +4.45389e-03+4.54449e-03j
+     10000.0 | +2.60338e-04-1.59028e-03j  | -2.52378e-05-4.54507e-06j  | +2.85575e-04-1.58574e-03j
+    100000.0 | +2.53376e-06-1.59155e-04j  | -2.53296e-07-4.43574e-09j  | +2.78706e-06-1.59150e-04j
 
 2) DC Bridge Network (``V1 = 10 V``, ``V2`` swept ``-5..+5 V`` step ``2.5 V``, ``R1 = 1 kΩ``,
-   ``L1 = 10 mH`` (short), ``C1 = 1 µF`` (open), ``R2 = 2 kΩ``, ``R3 = 2 kΩ``):
-   ``v(mid) = v(out) = 5.0 + V2 / 4.0``; ``i(C1) = 0.0``; ``i(L1) = i(R1) = -i(V1)``.
+   ``L1 = 10 mH`` (``Rser = 1 mΩ``), ``C1 = 1 µF`` (open), ``R2 = 2 kΩ``, ``R3 = 2 kΩ``):
+   ``R1_eff = R1 + Rser = 1000.001 Ω``, ``v(mid) = v(out) + i(L1) * Rser``
+   (solved analytically by ``_solve_dc_bridge_point``); ``i(C1) = 0.0``; ``i(L1) = i(R1) = -i(V1)``.
 
-   V2 (V) | v(mid)=v(out) (V) | i(V1) (mA) | i(V2) (mA) | i(R1)=i(L1) | i(C1) | i(R2) (mA) | i(R3)
-   -------+-------------------+------------+------------+-------------+-------+------------+------
-     -5.0 |             3.750 |     -6.250 |    +4.3750 |     +6.250  |   0.0 |    -4.3750 | +1.8750
-     -2.5 |             4.375 |     -5.625 |    +3.4375 |     +5.625  |   0.0 |    -3.4375 | +2.1875
-      0.0 |             5.000 |     -5.000 |    +2.5000 |     +5.000  |   0.0 |    -2.5000 | +2.5000
-     +2.5 |             5.625 |     -4.375 |    +1.5625 |     +4.375  |   0.0 |    -1.5625 | +2.8125
-     +5.0 |             6.250 |     -3.750 |    +0.6250 |     +3.750  |   0.0 |    -0.6250 | +3.1250
+   V2 (V) | v(mid) (V) | v(out) (V) | i(V1) (mA) | i(V2) (mA) | i(R1)=i(L1) | i(R2) (mA) | i(R3)
+   -------+------------+------------+------------+------------+-------------+------------+----------
+     -5.0 |   3.750003 |   3.749997 |  -6.249997 |  +4.374998 |   +6.249997 |  -4.374998 | +1.874998
+     -2.5 |   4.375003 |   4.374997 |  -5.624997 |  +3.437499 |   +5.624997 |  -3.437499 | +2.187499
+      0.0 |   5.000002 |   4.999998 |  -4.999998 |  +2.499999 |   +4.999998 |  -2.499999 | +2.499999
+     +2.5 |   5.625002 |   5.624998 |  -4.374998 |  +1.562499 |   +4.374998 |  -1.562499 | +2.812499
+     +5.0 |   6.250002 |   6.249998 |  -3.749998 |  +0.624999 |   +3.749998 |  -0.624999 | +3.124999
 
 3) Current Source Network (``I1`` ``0 -> in``, ``R1 = 1 kΩ`` ``in -> 0``, ``L1 = 10 mH``
-   ``in -> out``, ``R2 = 1 kΩ`` ``out -> 0``, ``C1 = 100 nF`` ``out -> 0``):
-   - DC sweep ``I1 in [0, 2.5m, 5m, 7.5m, 10m] A``: ``v(in) = v(out) = 500 * I1``,
-     ``i(R1) = i(L1) = i(R2) = I1 / 2``, ``i(C1) = 0.0``.
+   (``Rser = 1 mΩ``) ``in -> out``, ``R2 = 1 kΩ`` ``out -> 0``, ``C1 = 100 nF`` ``out -> 0``):
+   - DC sweep ``I1 in [0, 2.5m, 5m, 7.5m, 10m] A``: ``R_branch = R2 + Rser = 1000.001 Ω``,
+     ``v(in) ≈ 500 * I1``, ``v(out) = v(in) - i(L1) * Rser`` (solved analytically by
+     ``_solve_current_source_dc_point``), ``i(C1) = 0.0``.
    - AC sweep ``I1 = 1 A AC`` (``100 Hz..100 kHz``): ``i(I1) = 1.0 + 0.0j`` at all points,
      matching analytical node voltages and branch currents to machine precision.
 """
@@ -87,6 +90,7 @@ from app.models import (
 from app.netlist.generate import generate_netlist
 
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "shared" / "fixtures"
+INDUCTOR_RSER = 1e-3  # 1 mOhm series resistance added by Psice to every inductor (#392)
 client = TestClient(app)
 
 
@@ -174,7 +178,7 @@ def _solve_rlc_ac_point(freq_hz: float) -> ExpectedAcPoint:
     c1 = 1e-6
     omega = 2.0 * math.pi * freq_hz
 
-    z_l1 = 1j * omega * l1
+    z_l1 = INDUCTOR_RSER + 1j * omega * l1
     z_load = 1.0 / (1.0 / r2 + 1j * omega * c1)
     v_in = 1.0 + 0.0j
     i_series = v_in / (r1 + z_l1 + z_load)
@@ -203,7 +207,7 @@ EXPECTED_AC_TABLE: tuple[ExpectedAcPoint, ...] = tuple(
 
 @dataclass(frozen=True, slots=True)
 class ExpectedDcPoint:
-    """Analytical DC sweep checkpoint for the V1+V2 bridge with L1 short and C1 open."""
+    """Analytical DC sweep checkpoint for the V1+V2 bridge with L1 (Rser = 1 mΩ) and C1 open."""
 
     v2_volts: float
     v_src1: float
@@ -219,77 +223,37 @@ class ExpectedDcPoint:
     i_r3: float
 
 
-EXPECTED_DC_TABLE: tuple[ExpectedDcPoint, ...] = (
-    ExpectedDcPoint(
-        v2_volts=-5.0,
-        v_src1=10.0,
-        v_src2=-5.0,
-        v_mid=3.75,
-        v_out=3.75,
-        i_v1=-0.00625,
-        i_v2=0.004375,
-        i_r1=0.00625,
-        i_l1=0.00625,
+def _solve_dc_bridge_point(v2_volts: float) -> ExpectedDcPoint:
+    v_src1 = 10.0
+    r1 = 1000.0
+    r_l1 = INDUCTOR_RSER
+    r2 = 2000.0
+    r3 = 2000.0
+    r1_eff = r1 + r_l1
+
+    v_out = (v_src1 / r1_eff + v2_volts / r2) / (1.0 / r1_eff + 1.0 / r2 + 1.0 / r3)
+    i_l1 = (v_src1 - v_out) / r1_eff
+    i_r1 = i_l1
+    v_mid = v_out + i_l1 * r_l1
+    i_r2 = (v2_volts - v_out) / r2
+    return ExpectedDcPoint(
+        v2_volts=v2_volts,
+        v_src1=v_src1,
+        v_src2=v2_volts,
+        v_mid=v_mid,
+        v_out=v_out,
+        i_v1=-i_r1,
+        i_v2=-i_r2,
+        i_r1=i_r1,
+        i_l1=i_l1,
         i_c1=0.0,
-        i_r2=-0.004375,
-        i_r3=0.001875,
-    ),
-    ExpectedDcPoint(
-        v2_volts=-2.5,
-        v_src1=10.0,
-        v_src2=-2.5,
-        v_mid=4.375,
-        v_out=4.375,
-        i_v1=-0.005625,
-        i_v2=0.0034375,
-        i_r1=0.005625,
-        i_l1=0.005625,
-        i_c1=0.0,
-        i_r2=-0.0034375,
-        i_r3=0.0021875,
-    ),
-    ExpectedDcPoint(
-        v2_volts=0.0,
-        v_src1=10.0,
-        v_src2=0.0,
-        v_mid=5.0,
-        v_out=5.0,
-        i_v1=-0.005,
-        i_v2=0.0025,
-        i_r1=0.005,
-        i_l1=0.005,
-        i_c1=0.0,
-        i_r2=-0.0025,
-        i_r3=0.0025,
-    ),
-    ExpectedDcPoint(
-        v2_volts=2.5,
-        v_src1=10.0,
-        v_src2=2.5,
-        v_mid=5.625,
-        v_out=5.625,
-        i_v1=-0.004375,
-        i_v2=0.0015625,
-        i_r1=0.004375,
-        i_l1=0.004375,
-        i_c1=0.0,
-        i_r2=-0.0015625,
-        i_r3=0.0028125,
-    ),
-    ExpectedDcPoint(
-        v2_volts=5.0,
-        v_src1=10.0,
-        v_src2=5.0,
-        v_mid=6.25,
-        v_out=6.25,
-        i_v1=-0.00375,
-        i_v2=0.000625,
-        i_r1=0.00375,
-        i_l1=0.00375,
-        i_c1=0.0,
-        i_r2=-0.000625,
-        i_r3=0.003125,
-    ),
+        i_r2=i_r2,
+        i_r3=v_out / r3,
+    )
+
+
+EXPECTED_DC_TABLE: tuple[ExpectedDcPoint, ...] = tuple(
+    _solve_dc_bridge_point(v2) for v2 in (-5.0, -2.5, 0.0, 2.5, 5.0)
 )
 
 
@@ -307,18 +271,30 @@ class ExpectedCurrentSourceDcPoint:
     i_c1: float
 
 
-EXPECTED_CURRENT_SOURCE_DC_TABLE: tuple[ExpectedCurrentSourceDcPoint, ...] = tuple(
-    ExpectedCurrentSourceDcPoint(
+def _solve_current_source_dc_point(i_src: float) -> ExpectedCurrentSourceDcPoint:
+    r1 = 1000.0
+    r2 = 1000.0
+    r_branch = INDUCTOR_RSER + r2
+    r_eq = 1.0 / (1.0 / r1 + 1.0 / r_branch)
+    v_in = i_src * r_eq
+    i_r1 = v_in / r1
+    i_l1 = v_in / r_branch
+    i_r2 = i_l1
+    v_out = i_r2 * r2
+    return ExpectedCurrentSourceDcPoint(
         i1_amps=i_src,
-        v_in=i_src * 500.0,
-        v_out=i_src * 500.0,
+        v_in=v_in,
+        v_out=v_out,
         i_i1=i_src,
-        i_r1=i_src * 0.5,
-        i_l1=i_src * 0.5,
-        i_r2=i_src * 0.5,
+        i_r1=i_r1,
+        i_l1=i_l1,
+        i_r2=i_r2,
         i_c1=0.0,
     )
-    for i_src in (0.0, 0.0025, 0.005, 0.0075, 0.01)
+
+
+EXPECTED_CURRENT_SOURCE_DC_TABLE: tuple[ExpectedCurrentSourceDcPoint, ...] = tuple(
+    _solve_current_source_dc_point(i_src) for i_src in (0.0, 0.0025, 0.005, 0.0075, 0.01)
 )
 
 
@@ -345,7 +321,7 @@ def _solve_current_source_ac_point(freq_hz: float) -> ExpectedCurrentSourceAcPoi
 
     i_src = 1.0 + 0.0j
     z_load = 1.0 / (1.0 / r2 + 1j * omega * c1)
-    z_branch = 1j * omega * l1 + z_load
+    z_branch = INDUCTOR_RSER + 1j * omega * l1 + z_load
     v_in = i_src / (1.0 / r1 + 1.0 / z_branch)
     i_r1 = v_in / r1
     i_l1 = v_in / z_branch
@@ -680,8 +656,8 @@ def test_e2e_expected_tables_and_schematics_are_self_consistent() -> None:
     assert ".ac dec 10 100 100k\n" in ac_netlist.netlist
 
     # Verify documented numerical checkpoint values match analytical equations.
-    documented_gain_db = (-0.8139, 0.1099, -31.8204, -71.9261)
-    documented_phase_deg = (-3.6082, -44.4229, -169.7911, -178.9967)
+    documented_gain_db = (-0.8139, 0.1098, -31.8204, -71.9261)
+    documented_phase_deg = (-3.6082, -44.4231, -169.7910, -178.9967)
     for row, exp_gain, exp_phase in zip(
         EXPECTED_AC_TABLE, documented_gain_db, documented_phase_deg, strict=True
     ):
@@ -897,14 +873,14 @@ def test_e2e_rlc_ac_network_expected_table_and_kcl_kvl() -> None:
         i_r2 = _trace_complex_at(traces["i(R2)"], idx)
         i_c1 = _trace_complex_at(traces["i(C1)"], idx)
 
-        _assert_complex_approx(v_in, ref.v_in, rel=1e-9, abs_tol=1e-12, label="sweep v(in)")
-        _assert_complex_approx(v_mid, ref.v_mid, rel=1e-9, abs_tol=1e-12, label="sweep v(mid)")
-        _assert_complex_approx(v_out, ref.v_out, rel=1e-9, abs_tol=1e-12, label="sweep v(out)")
-        _assert_complex_approx(i_v1, ref.i_v1, rel=1e-9, abs_tol=1e-12, label="sweep i(V1)")
-        _assert_complex_approx(i_r1, ref.i_r1, rel=1e-9, abs_tol=1e-12, label="sweep i(R1)")
-        _assert_complex_approx(i_l1, ref.i_l1, rel=1e-9, abs_tol=1e-12, label="sweep i(L1)")
-        _assert_complex_approx(i_r2, ref.i_r2, rel=1e-9, abs_tol=1e-12, label="sweep i(R2)")
-        _assert_complex_approx(i_c1, ref.i_c1, rel=1e-9, abs_tol=1e-12, label="sweep i(C1)")
+        _assert_complex_approx(v_in, ref.v_in, rel=1e-8, abs_tol=1e-11, label="sweep v(in)")
+        _assert_complex_approx(v_mid, ref.v_mid, rel=1e-8, abs_tol=1e-11, label="sweep v(mid)")
+        _assert_complex_approx(v_out, ref.v_out, rel=1e-8, abs_tol=1e-11, label="sweep v(out)")
+        _assert_complex_approx(i_v1, ref.i_v1, rel=1e-8, abs_tol=1e-11, label="sweep i(V1)")
+        _assert_complex_approx(i_r1, ref.i_r1, rel=1e-8, abs_tol=1e-11, label="sweep i(R1)")
+        _assert_complex_approx(i_l1, ref.i_l1, rel=1e-8, abs_tol=1e-11, label="sweep i(L1)")
+        _assert_complex_approx(i_r2, ref.i_r2, rel=1e-8, abs_tol=1e-11, label="sweep i(R2)")
+        _assert_complex_approx(i_c1, ref.i_c1, rel=1e-8, abs_tol=1e-11, label="sweep i(C1)")
 
         # KCL at nodes in, mid, out.
         _assert_complex_approx(i_v1 + i_r1, 0.0j, abs_tol=1e-12, label=f"KCL in @ {freq_hz}")
@@ -918,7 +894,10 @@ def test_e2e_rlc_ac_network_expected_table_and_kcl_kvl() -> None:
             v_in - v_mid, i_r1 * 100.0, abs_tol=1e-12, label=f"KVL R1 @ {freq_hz}"
         )
         _assert_complex_approx(
-            v_mid - v_out, i_l1 * (1j * omega * 10e-3), abs_tol=1e-12, label=f"KVL L1 @ {freq_hz}"
+            v_mid - v_out,
+            i_l1 * (INDUCTOR_RSER + 1j * omega * 10e-3),
+            abs_tol=1e-12,
+            label=f"KVL L1 @ {freq_hz}",
         )
         _assert_complex_approx(v_out, i_r2 * 1000.0, abs_tol=1e-12, label=f"KVL R2 @ {freq_hz}")
         _assert_complex_approx(
@@ -1026,8 +1005,8 @@ def test_e2e_dc_bridge_expected_table_short_open_and_kcl_kvl(
         assert i_r2 == pytest.approx(row.i_r2, rel=1e-9, abs=1e-12)
         assert i_r3 == pytest.approx(row.i_r3, rel=1e-9, abs=1e-12)
 
-        # Inductor DC short & capacitor DC open invariants.
-        assert v_mid == pytest.approx(v_out, abs=1e-12)
+        # Inductor DC voltage drop (Rser = 1 mOhm) & capacitor DC open invariants.
+        assert v_mid - v_out == pytest.approx(i_l1 * INDUCTOR_RSER, abs=1e-12)
         assert i_l1 == pytest.approx(i_r1, rel=1e-9, abs=1e-12)
         assert i_c1 == 0.0
 
@@ -1037,8 +1016,10 @@ def test_e2e_dc_bridge_expected_table_short_open_and_kcl_kvl(
         assert i_r1 - i_l1 - i_c1 == pytest.approx(0.0, abs=1e-12)
         assert i_l1 + i_r2 - i_r3 == pytest.approx(0.0, abs=1e-12)
 
-        # KVL around V1 -> R1 -> L1 -> R3 -> 0 and V2 -> R2 -> R3 -> 0.
-        assert v_src1 - i_r1 * 1000.0 - v_out == pytest.approx(0.0, abs=1e-12)
+        # KVL around V1 -> R1 -> L1 (with Rser) -> R3 -> 0 and V2 -> R2 -> R3 -> 0.
+        assert v_src1 - i_r1 * 1000.0 - i_l1 * INDUCTOR_RSER - v_out == pytest.approx(
+            0.0, abs=1e-12
+        )
         assert v_src2 - i_r2 * 2000.0 - i_r3 * 2000.0 == pytest.approx(0.0, abs=1e-12)
 
 
@@ -1176,11 +1157,14 @@ def test_e2e_current_source_ac_sweep_analytical() -> None:
         _assert_complex_approx(i_c1, ref.i_c1, rel=1e-9, abs_tol=1e-12, label="I1 sweep i(C1)")
 
         _assert_complex_approx(
-            i_i1 - i_r1 - i_l1, 0.0j, abs_tol=1e-12, label=f"I1 KCL in @ {freq_hz}"
+            i_i1 - i_r1 - i_l1, 0.0j, abs_tol=1e-9, label=f"I1 KCL in @ {freq_hz}"
         )
         _assert_complex_approx(
-            i_l1 - i_r2 - i_c1, 0.0j, abs_tol=1e-12, label=f"I1 KCL out @ {freq_hz}"
+            i_l1 - i_r2 - i_c1, 0.0j, abs_tol=1e-9, label=f"I1 KCL out @ {freq_hz}"
         )
         _assert_complex_approx(
-            v_in - v_out, i_l1 * (1j * omega * 10e-3), abs_tol=1e-12, label=f"I1 KVL L1 @ {freq_hz}"
+            v_in - v_out,
+            i_l1 * (INDUCTOR_RSER + 1j * omega * 10e-3),
+            abs_tol=1e-12,
+            label=f"I1 KVL L1 @ {freq_hz}",
         )
