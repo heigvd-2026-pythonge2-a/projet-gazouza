@@ -28,8 +28,9 @@ const tileStyle = (active: boolean): CSSProperties => ({
 });
 
 /**
- * Name under the icon: a long one ("Condensateur", "Interrupteur") is cut with a hyphen when the
- * tile is narrow, rather than going over the next tile (#516).
+ * Name under the icon: a long one ("Condensateur", "Interrupteur") goes on two lines when the
+ * tile is narrow, rather than over the next tile (#516). Cut with a hyphen where the browser
+ * hyphenates French; Chromium (WebView2) cuts it without one.
  */
 const tileLabelStyle: CSSProperties = {
   fontSize: 11,
