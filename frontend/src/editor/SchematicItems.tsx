@@ -4,21 +4,23 @@ import { memo, type RefObject } from "react";
 import {
   autoLabelDirections,
   layoutCaptions,
-  resolveCaptionDrop,
   simulatedDoc,
+  type Caption,
   type EditorDoc,
   type EditorText,
   type GridPoint,
+  type LabelDirection,
   type PlacedComponent,
   type WirePart,
 } from "../store";
 import { ComponentSymbol } from "./ComponentSymbol";
 import { FreeText } from "./FreeText";
+import { sameCaptions, samePins } from "./sameDrawing";
 import { Wires } from "./Wires";
 
 const NO_PINS: ReadonlySet<string> = new Set();
 
-type CaptionKind = Parameters<typeof resolveCaptionDrop>[2];
+type CaptionKind = Caption["kind"];
 
 /**
  * What the items of the schematic do when the user works them. The canvas sets these on every
@@ -35,6 +37,8 @@ export interface SchematicItemHandlers {
   componentDrop: (c: PlacedComponent, position: GridPoint, detach: boolean) => void;
   componentDoubleClick: (c: PlacedComponent) => void;
   componentHover: (id: string, over: boolean) => void;
+  /** While a text is dragged: where it would land, or null if nowhere free nearby. */
+  captionDrag: (id: string, kind: CaptionKind, centre: GridPoint) => GridPoint | null;
   captionMove: (id: string, kind: CaptionKind, centre: GridPoint) => void;
   pinHover: (id: string, pin: string | null) => void;
   pinPress: (c: PlacedComponent, pin: string) => void;
@@ -62,6 +66,69 @@ interface SchematicItemsProps {
   segments: readonly WirePart[];
   handlers: RefObject<SchematicItemHandlers | null>;
 }
+
+interface SchematicComponentProps {
+  component: PlacedComponent;
+  autoDirection: LabelDirection | undefined;
+  selected: boolean;
+  markedPins: ReadonlySet<string>;
+  captions: Caption[] | undefined;
+  selecting: boolean;
+  handlers: RefObject<SchematicItemHandlers | null>;
+}
+
+/**
+ * Whether a component would be drawn the same. Its texts and free pins are worked out again for
+ * each new document, as new objects: they are compared by value (#500).
+ */
+function sameComponentProps(a: SchematicComponentProps, b: SchematicComponentProps) {
+  return (
+    a.component === b.component &&
+    a.autoDirection === b.autoDirection &&
+    a.selected === b.selected &&
+    a.selecting === b.selecting &&
+    a.handlers === b.handlers &&
+    samePins(a.markedPins, b.markedPins) &&
+    sameCaptions(a.captions, b.captions)
+  );
+}
+
+/**
+ * One component of the schematic. Memoized: an edit or an undo only draws again the components
+ * it changes, not all of them (#500). Its callbacks go through `handlers`.
+ */
+const SchematicComponent = memo(function SchematicComponent({
+  component: c,
+  autoDirection,
+  selected,
+  markedPins,
+  captions,
+  selecting,
+  handlers,
+}: SchematicComponentProps) {
+  // Called from events only, once the canvas has set the handlers.
+  const h = () => handlers.current as SchematicItemHandlers;
+  return (
+    <ComponentSymbol
+      component={c}
+      autoDirection={autoDirection}
+      selected={selected}
+      markedPins={markedPins}
+      captions={captions}
+      onCaptionDrag={(kind, centre) => h().captionDrag(c.id, kind, centre)}
+      onCaptionMove={(kind, centre) => h().captionMove(c.id, kind, centre)}
+      draggable={selecting}
+      onSelect={(e) => h().componentPress(c, e)}
+      onContextPress={() => h().contextPress(c.id)}
+      onDrag={(position, detach) => h().componentDrag(c, position, detach)}
+      onMove={(position, detach) => h().componentDrop(c, position, detach)}
+      onDoubleClick={selecting ? () => h().componentDoubleClick(c) : undefined}
+      onPinHover={(pin) => h().pinHover(c.id, pin)}
+      onHover={(over) => h().componentHover(c.id, over)}
+      onPinMouseDown={selecting ? (pin) => h().pinPress(c, pin) : undefined}
+    />
+  );
+}, sameComponentProps);
 
 /**
  * The wires, components and free texts of the schematic. Memoized: zooming, moving the view or
@@ -96,7 +163,7 @@ export const SchematicItems = memo(function SchematicItems({
         onWireHover={(id) => h().wireHover(id)}
       />
       {doc.components.map((c) => (
-        <ComponentSymbol
+        <SchematicComponent
           key={c.id}
           // A push button held down is drawn closed (#43).
           component={
@@ -108,17 +175,8 @@ export const SchematicItems = memo(function SchematicItems({
           selected={selection.includes(c.id)}
           markedPins={freePinsByComp.get(c.id) ?? NO_PINS}
           captions={captions.get(c.id)}
-          onCaptionDrag={(kind, centre) => resolveCaptionDrop(doc, c.id, kind, centre)}
-          onCaptionMove={(kind, centre) => h().captionMove(c.id, kind, centre)}
-          draggable={selecting}
-          onSelect={(e) => h().componentPress(c, e)}
-          onContextPress={() => h().contextPress(c.id)}
-          onDrag={(position, detach) => h().componentDrag(c, position, detach)}
-          onMove={(position, detach) => h().componentDrop(c, position, detach)}
-          onDoubleClick={selecting ? () => h().componentDoubleClick(c) : undefined}
-          onPinHover={(pin) => h().pinHover(c.id, pin)}
-          onHover={(over) => h().componentHover(c.id, over)}
-          onPinMouseDown={selecting ? (pin) => h().pinPress(c, pin) : undefined}
+          selecting={selecting}
+          handlers={handlers}
         />
       ))}
       {doc.texts.map((t) => (
