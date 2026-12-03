@@ -1860,12 +1860,13 @@ export function rotateComponents(
       updateComponents(doc, turning, (c) => ({ ...c, rotation: rotateCw(c.rotation, 45) })),
     );
   }
+  const blockedOf = labelBlockedDirections(doc);
   const rotated = updateComponents(doc, ids, (c) => {
     // A node label skips the directions where its flag would lie on what it is connected to
     // (see `orientLabels`): pressing R goes round the free ones.
     let rotation = rotateCw(c.rotation);
     if (c.type === "label") {
-      const taken = labelBlockedDirections(doc, c);
+      const taken = blockedOf(c);
       for (let i = 0; i < 3 && taken.has(dirKey(flagDirection({ ...c, rotation }))); i++) {
         rotation = rotateCw(rotation);
       }
@@ -1887,38 +1888,66 @@ function flagDirection(c: Pick<PlacedComponent, "position" | "rotation" | "mirro
 }
 
 /**
- * Directions (keys of unit steps) a label's flag must not point to: those its wires leave its
- * pin by, and those of the components whose pin touches it (towards their middle).
+ * Directions (keys of unit steps) the flag of a label of `doc` must not point to: those its wires
+ * leave its pin by, and those of the components whose pin touches it (towards their middle).
+ * Built once for all the labels: the wires attached to a label and the pins of the other
+ * components are each looked at once, so the cost grows with the size of the schematic, not with
+ * the number of labels times that size (#498).
  */
-function labelBlockedDirections(doc: EditorDoc, label: PlacedComponent): Set<string> {
-  const pin = label.position;
-  const taken = new Set<string>();
-  const onLabel = (end: WireEnd) => "comp" in end && end.comp === label.id;
+function labelBlockedDirections(doc: EditorDoc): (label: PlacedComponent) => Set<string> {
+  const labels = new Map(doc.components.filter((c) => c.type === "label").map((c) => [c.id, c]));
+  const fromWires = new Map<string, Set<string>>();
+  const fromPins = new Map<string, Set<string>>();
+  const add = (map: Map<string, Set<string>>, key: string, dir: GridPoint) => {
+    const set = map.get(key) ?? new Set<string>();
+    set.add(dirKey(dir));
+    map.set(key, set);
+  };
+  if (labels.size === 0) return () => new Set();
+  const labelOf = (end: WireEnd) => ("comp" in end ? labels.get(end.comp) : undefined);
   for (const w of doc.wires) {
+    const from = labelOf(w.from);
+    const to = labelOf(w.to);
+    if (!from && !to) continue;
     const path = simplifyPath(wirePath(doc, w));
     if (path.length < 2) continue;
-    if (onLabel(w.from)) {
-      taken.add(
-        dirKey({ x: (path[1] as GridPoint).x - pin.x, y: (path[1] as GridPoint).y - pin.y }),
-      );
+    if (from) {
+      const next = path[1] as GridPoint;
+      add(fromWires, from.id, { x: next.x - from.position.x, y: next.y - from.position.y });
     }
-    if (onLabel(w.to)) {
+    if (to) {
       const prev = path[path.length - 2] as GridPoint;
-      taken.add(dirKey({ x: prev.x - pin.x, y: prev.y - pin.y }));
+      add(fromWires, to.id, { x: prev.x - to.position.x, y: prev.y - to.position.y });
     }
   }
+  const pointKey = (p: GridPoint) => `${p.x},${p.y}`;
+  const labelPoints = new Set([...labels.values()].map((l) => pointKey(l.position)));
   for (const other of doc.components) {
-    if (other.id === label.id || other.type === "label") continue;
-    const touches = getDef(other.type).pins.some((p) => samePoint(toWorld(p, other), pin));
-    if (!touches) continue;
+    if (other.type === "label") continue;
+    const pins = getDef(other.type)
+      .pins.map((p) => toWorld(p, other))
+      .filter((p) => labelPoints.has(pointKey(p)));
+    if (pins.length === 0) continue;
     const box = componentBox(other);
     const middle = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 };
-    const d = { x: middle.x - pin.x, y: middle.y - pin.y };
-    // Along the main axis only: a pin is at the end of its component.
-    taken.add(dirKey(Math.abs(d.x) >= Math.abs(d.y) ? { x: d.x, y: 0 } : { x: 0, y: d.y }));
+    for (const pin of pins) {
+      const d = { x: middle.x - pin.x, y: middle.y - pin.y };
+      // Along the main axis only: a pin is at the end of its component.
+      add(
+        fromPins,
+        pointKey(pin),
+        Math.abs(d.x) >= Math.abs(d.y) ? { x: d.x, y: 0 } : { x: 0, y: d.y },
+      );
+    }
   }
-  taken.delete("0,0");
-  return taken;
+  return (label) => {
+    const taken = new Set([
+      ...(fromWires.get(label.id) ?? []),
+      ...(fromPins.get(pointKey(label.position)) ?? []),
+    ]);
+    taken.delete("0,0");
+    return taken;
+  };
 }
 
 /**
@@ -1931,9 +1960,10 @@ function labelBlockedDirections(doc: EditorDoc, label: PlacedComponent): Set<str
  */
 export function orientLabels(doc: EditorDoc): EditorDoc {
   let changed = false;
+  const blockedOf = labelBlockedDirections(doc);
   const components = doc.components.map((c) => {
     if (c.type !== "label") return c;
-    const taken = labelBlockedDirections(doc, c);
+    const taken = blockedOf(c);
     if (!taken.has(dirKey(flagDirection(c)))) return c;
     const [blocked] = taken;
     const opposite = blocked
