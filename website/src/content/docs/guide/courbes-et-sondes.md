@@ -16,15 +16,17 @@ bas du schéma, et peut passer en plein écran.
 C'est le cœur de Psice : pas besoin de connaître le nom SPICE d'un nœud. Après une simulation,
 appuie sur <kbd>P</kbd> (ou le bouton **Sonder** de la barre d'outils), puis clique :
 
-| Tu cliques sur…  | Psice affiche…                                                          |
-| ---------------- | ----------------------------------------------------------------------- |
-| un **fil**       | la **tension** de son nœud par rapport à la masse, par exemple `v(out)` |
-| un **composant** | le **courant** qui le traverse, par exemple `i(R1)`                     |
+| Tu cliques sur…                        | Psice affiche…                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| un **fil** ou un **point de jonction** | la **tension** de son nœud par rapport à la masse, par exemple `v(out)` |
+| une **étiquette** de nœud              | la **tension** du nœud qu'elle nomme, comme un clic sur un de ses fils  |
+| un **composant**                       | le **courant** qui le traverse, par exemple `i(R1)`                     |
 
-Un nouveau clic sur le même nœud ou le même composant retire la sonde et enlève sa courbe du graphique.
+Un nouveau clic sur le même nœud (fil, jonction ou étiquette) ou le même composant retire la sonde
+et enlève sa courbe du graphique.
 
 Chaque sonde est marquée sur le schéma avec le nom de sa courbe, dans la couleur de cette courbe
-sur le graphique : un point sur le fil cliqué pour une tension, un anneau sur la première broche du
+sur le graphique : un point sur le fil (ou l'étiquette) cliqué pour une tension, un anneau sur la première broche du
 composant pour un courant (le sens où il est compté positif).
 
 ### La différence de deux sondes

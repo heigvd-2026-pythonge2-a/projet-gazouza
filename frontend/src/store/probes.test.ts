@@ -158,6 +158,52 @@ describe("toggleProbe on a differential probe (#167)", () => {
   });
 });
 
+describe("probing a label (#524)", () => {
+  // c6 is the label "in", c7 the label "out"; c4 and c5 are grounds.
+  it("gives the voltage of its node, not a current", () => {
+    expect(probeFor(simulation(), { component: "c7" })).toEqual({
+      probe: { trace: "v(out)", kind: "voltage", at: { component: "c7" } },
+    });
+    expect(probeFor(simulation(), { component: "c4" })).toEqual({ error: PROBE_GROUND });
+  });
+
+  it("finds the node by the name of a label with no wire", () => {
+    const doc = fixtureDoc("rc_tran");
+    doc.wires = doc.wires.filter((w) => w.id !== "w6");
+    expect(probeFor({ ...simulation(), doc }, { component: "c7" })).toEqual({
+      probe: { trace: "v(out)", kind: "voltage", at: { component: "c7" } },
+    });
+    doc.components = doc.components.map((c) =>
+      c.id === "c7" ? { ...c, params: { net: "nowhere" } } : c,
+    );
+    expect(probeFor({ ...simulation(), doc }, { component: "c7" })).toEqual({
+      error: PROBE_NO_TRACE,
+    });
+  });
+
+  it("is the same probe as a click on a wire of its node, and pairs with Ctrl", () => {
+    const first = toggleProbe([], simulation(), { component: "c7" });
+    if (!("probes" in first)) throw new Error(first.error);
+    expect(first.probes.map(probeName)).toEqual(["v(out)"]);
+    expect(toggleProbe(first.probes, simulation(), { wire: "w2" })).toEqual({ probes: [] });
+
+    const plus = pairProbe([], simulation(), { component: "c6" }, null);
+    if (!("plus" in plus)) throw new Error(plus.error);
+    const pair = pairProbe([], simulation(), { wire: "w2" }, plus.plus);
+    if (!("probes" in pair)) throw new Error(pair.error);
+    expect(pair.probes.map(probeName)).toEqual(["v(in) - v(out)"]);
+  });
+
+  it("is marked on the pin of the label", () => {
+    const doc = fixtureDoc("rc_tran");
+    const label = doc.components.find((c) => c.id === "c7")!;
+    const probe = { trace: "v(out)", kind: "voltage", at: { component: "c7" } } as const;
+    expect(probeMarks(doc, [probe]).map((m) => m.at)).toEqual([
+      pinPosition(label, getDef(label.type).pins[0]!.name),
+    ]);
+  });
+});
+
 describe("probeMarks (#167)", () => {
   const doc = fixtureDoc("rc_tran");
   const current = { trace: "i(R1)", kind: "current", at: { component: "c2" } } as const;

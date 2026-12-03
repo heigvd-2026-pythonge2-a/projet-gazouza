@@ -275,6 +275,19 @@ describe("SchematicCanvas tools", () => {
     expect(editorState().probes.map(probeName)).toEqual(["v(out)"]);
   });
 
+  it("probes the voltage of the node of a label (#524)", () => {
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => {
+      editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets);
+      editorState().startProbe();
+    });
+    const { stage } = renderCanvas();
+    // c7, the label "out".
+    fire(componentNode(stage, { x: 8, y: -3 }), "mousedown", 8, -3);
+    expect(editorState().probes.map(probeName)).toEqual(["v(out)"]);
+    expect(texts(stage)).toContain("v(out)");
+  });
+
   it("probes a difference with Ctrl + two clicks, and marks it on the schematic (#167)", () => {
     editorState().openDocument(fixtureDoc("rc_tran"));
     act(() => {
