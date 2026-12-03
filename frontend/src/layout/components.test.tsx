@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AppErrorBoundary } from "./AppErrorBoundary";
 import { MaximizeButton } from "./MaximizeButton";
 import { PanelErrorBoundary } from "./PanelErrorBoundary";
 import { PanelHandle } from "./PanelHandle";
@@ -197,5 +198,44 @@ describe("PanelHandle", () => {
     expect(onOpen).toHaveBeenCalledOnce();
     fireEvent.pointerMove(handle, { clientX: 80, clientY: 0 });
     expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("AppErrorBoundary", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function Bomb(): never {
+    throw new Error("Boum");
+  }
+
+  it("shows the application when nothing fails", () => {
+    render(
+      <AppErrorBoundary onRescue={() => {}}>
+        <p>Application</p>
+      </AppErrorBoundary>,
+    );
+    expect(screen.getByText("Application")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("replaces a blank window by a message, a rescue copy and a reload (#505)", async () => {
+    const user = userEvent.setup();
+    const onRescue = vi.fn();
+    const onReload = vi.fn();
+    render(
+      <AppErrorBoundary onRescue={onRescue} onReload={onReload}>
+        <Bomb />
+      </AppErrorBoundary>,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Une erreur empêche d'afficher Psice.");
+    expect(alert).toHaveTextContent("Boum");
+    await user.click(screen.getByRole("button", { name: "Enregistrer une copie du schéma" }));
+    expect(onRescue).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Recharger" }));
+    expect(onReload).toHaveBeenCalledOnce();
   });
 });

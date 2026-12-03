@@ -2,7 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
-import { LibraryGate } from "./editor";
+import { LibraryGate, saveRescueCopy } from "./editor";
+import { AppErrorBoundary } from "./layout";
 import { installTheme } from "./store";
 
 // Before the first render, so the night-blue theme never flashes white.
@@ -13,9 +14,12 @@ if (!root) throw new Error("#root element not found");
 
 createRoot(root).render(
   <StrictMode>
-    {/* The app is shown once the component library has come from the backend. */}
-    <LibraryGate>
-      <App />
-    </LibraryGate>
+    {/* Outside the panels, an error shows a message with a rescue copy, not a blank window. */}
+    <AppErrorBoundary onRescue={saveRescueCopy}>
+      {/* The app is shown once the component library has come from the backend. */}
+      <LibraryGate>
+        <App />
+      </LibraryGate>
+    </AppErrorBoundary>
   </StrictMode>,
 );
