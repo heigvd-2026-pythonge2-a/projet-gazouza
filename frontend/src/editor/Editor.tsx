@@ -1,6 +1,14 @@
 import type Konva from "konva";
 import type { KonvaEventObject } from "konva/lib/Node";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import { Arrow, Circle, Group, Layer, Rect, Stage, Text } from "react-konva";
 
 import {
@@ -23,11 +31,9 @@ import {
   valueObstacles,
   operatingPointLabels,
   voltageArrows,
-  resolveCaptionDrop,
   pinPosition,
   rectFrom,
   samePoint,
-  simulatedDoc,
   unconnectedPins,
   PALETTES,
   useEditorStore,
@@ -67,6 +73,7 @@ import { HOVER_VALUES_DELAY, useRestingValue } from "./useRestingValue";
 import { CanvasColorsContext, COLORS, GRID, MAX_SCALE, MIN_SCALE, UI } from "./theme";
 import { useUnsavedChangesGuard } from "./unsavedGuard";
 import { RecoveryPrompt } from "./RecoveryPrompt";
+import { SchematicItems, type SchematicItemHandlers } from "./SchematicItems";
 import { ValuePopover } from "./ValuePopover";
 import { layerToSvg } from "./svgExport";
 import { registerViewCommands, type ImageOptions } from "./viewCommands";
@@ -77,7 +84,7 @@ const ZOOM_STEP = 1.1;
 const BUTTON_ZOOM_STEP = 1.25;
 /** Radius of the ring drawn around a pin connected to nothing, in grid units. */
 const UNCONNECTED_RADIUS = 0.4;
-const NO_PINS: ReadonlySet<string> = new Set();
+const NO_SEGMENTS: readonly WirePart[] = [];
 /**
  * Cursor of the probe tool (#105): a probe whose tip, bottom left, is the hot spot. Drawn at
  * 32 px with a white halo under the dark outline, so it reads on the light and the dark canvas.
@@ -881,6 +888,57 @@ export function SchematicCanvas() {
     if (p) dropComponent(type, p);
   };
 
+  // What the wires, components and texts do, read through a ref by `SchematicItems` so that it is
+  // not drawn again when only the view or the pointer changes (#500).
+  const itemHandlers = useRef<SchematicItemHandlers | null>(null);
+  useLayoutEffect(() => {
+    itemHandlers.current = {
+      wireSelect: (id, e) => (tool.kind === "probe" ? probeAt({ wire: id }) : selectItem(id, e)),
+      wirePress: startWirePartPress,
+      wireDoubleClick: (id) => select([id]),
+      wireHover: (id) => setHovered(id === null ? null : { wire: id }),
+      componentPress: (c, e) =>
+        tool.kind === "probe"
+          ? probeAt({ component: c.id })
+          : tool.kind === "select" && isSwitch(c.type) && !e.evt.shiftKey
+            ? pressSwitch(c)
+            : selectItem(c.id, e),
+      componentDrag: (c, position, detach) => {
+        const delta = deltaFrom(storeComponent(c), position);
+        switchDragged(c, delta);
+        dragTo(c, delta, detach);
+      },
+      componentDrop: (c, position, detach) =>
+        dropAt(c, deltaFrom(storeComponent(c), position), detach),
+      componentDoubleClick: (c) => {
+        select([c.id]);
+        // A component with no value to type (ground) goes to the panel instead.
+        if (mainParam(getDef(c.type), c.params)) setEditing(c.id);
+        else focusInspector();
+      },
+      componentHover: (id, over) =>
+        setHoveredComponent((current) => (over ? id : current === id ? null : current)),
+      captionMove: (id, kind, centre) => {
+        if (!selection.includes(id)) select([id]);
+        moveCaption(id, kind, centre);
+      },
+      pinHover: (comp, pin) => setHovered(pin === null ? null : { comp, pin }),
+      pinPress: (c, pin) => {
+        startWireFrom(pinPosition(c, pin));
+        trackPointer();
+      },
+      textPress: (t, e) => selectItem(t.id, e),
+      textDrag: (t, position, detach) => dragTo(t, deltaFrom(storeText(t), position), detach),
+      textDrop: (t, position, detach) => dropAt(t, deltaFrom(storeText(t), position), detach),
+      textDoubleClick: (t) => {
+        select([t.id]);
+        focusInspector();
+      },
+      contextPress: (id) => {
+        rightPressed.current = id;
+      },
+    };
+  });
   const ghost: PlacedComponent | null =
     tool.kind === "place" && pointer
       ? {
@@ -965,107 +1023,18 @@ export function SchematicCanvas() {
             {highlightedNodes.map(({ node, strong }, i) => (
               <NodeHighlight key={i} doc={storeDoc} node={node} strong={strong} />
             ))}
-            <Wires
+            <SchematicItems
               doc={doc}
               selection={shownSelection}
+              pressedButton={pressedButton}
+              labelDirections={labelDirections}
+              freePinsByComp={freePinsByComp}
+              captions={captions}
+              toolKind={tool.kind}
               part={tool.kind === "select" && !exporting ? wirePart : null}
-              segments={tool.kind === "select" && !exporting ? segments : []}
-              onSelect={
-                tool.kind === "select"
-                  ? selectItem
-                  : tool.kind === "probe"
-                    ? (id) => probeAt({ wire: id })
-                    : undefined
-              }
-              onWirePress={tool.kind === "select" ? startWirePartPress : undefined}
-              onWireDoubleClick={tool.kind === "select" ? (id) => select([id]) : undefined}
-              onWireHover={(id) => setHovered(id === null ? null : { wire: id })}
+              segments={tool.kind === "select" && !exporting ? segments : NO_SEGMENTS}
+              handlers={itemHandlers}
             />
-            {doc.components.map((c) => (
-              <ComponentSymbol
-                key={c.id}
-                // A push button held down is drawn closed (#43).
-                component={
-                  pressedButton === c.id
-                    ? (simulatedDoc(doc, c.id).components.find((x) => x.id === c.id) ?? c)
-                    : c
-                }
-                autoDirection={labelDirections.get(c.id)}
-                selected={shownSelection.includes(c.id)}
-                markedPins={freePinsByComp.get(c.id) ?? NO_PINS}
-                captions={captions.get(c.id)}
-                onCaptionDrag={(kind, centre) => resolveCaptionDrop(doc, c.id, kind, centre)}
-                onCaptionMove={(kind, centre) => {
-                  if (!selection.includes(c.id)) select([c.id]);
-                  moveCaption(c.id, kind, centre);
-                }}
-                draggable={tool.kind === "select"}
-                onSelect={(e) =>
-                  tool.kind === "probe"
-                    ? probeAt({ component: c.id })
-                    : tool.kind === "select" && isSwitch(c.type) && !e.evt.shiftKey
-                      ? pressSwitch(c)
-                      : selectItem(c.id, e)
-                }
-                onContextPress={() => {
-                  rightPressed.current = c.id;
-                }}
-                onDrag={(position, detach) => {
-                  const delta = deltaFrom(storeComponent(c), position);
-                  switchDragged(c, delta);
-                  dragTo(c, delta, detach);
-                }}
-                onMove={(position, detach) =>
-                  dropAt(c, deltaFrom(storeComponent(c), position), detach)
-                }
-                onDoubleClick={
-                  tool.kind === "select"
-                    ? () => {
-                        select([c.id]);
-                        // A component with no value to type (ground) goes to the panel instead.
-                        if (mainParam(getDef(c.type), c.params)) setEditing(c.id);
-                        else focusInspector();
-                      }
-                    : undefined
-                }
-                onPinHover={(pin) => setHovered(pin === null ? null : { comp: c.id, pin })}
-                onHover={(over) =>
-                  setHoveredComponent((current) =>
-                    over ? c.id : current === c.id ? null : current,
-                  )
-                }
-                onPinMouseDown={
-                  tool.kind === "select"
-                    ? (pin) => {
-                        startWireFrom(pinPosition(c, pin));
-                        trackPointer();
-                      }
-                    : undefined
-                }
-              />
-            ))}
-            {doc.texts.map((t) => (
-              <FreeText
-                key={t.id}
-                text={t}
-                selected={shownSelection.includes(t.id)}
-                draggable={tool.kind === "select"}
-                onSelect={(e) => selectItem(t.id, e)}
-                onContextPress={() => {
-                  rightPressed.current = t.id;
-                }}
-                onDrag={(position, detach) => dragTo(t, deltaFrom(storeText(t), position), detach)}
-                onMove={(position, detach) => dropAt(t, deltaFrom(storeText(t), position), detach)}
-                onDoubleClick={
-                  tool.kind === "select"
-                    ? () => {
-                        select([t.id]);
-                        focusInspector();
-                      }
-                    : undefined
-                }
-              />
-            ))}
             {!drag &&
               shownArrows.map((a) => (
                 <Arrow

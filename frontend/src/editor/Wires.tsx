@@ -63,12 +63,15 @@ export function Wires({
     else onSelect?.(id, e);
   };
   const partPoints = part ? wirePartPoints(doc, part) : null;
+  // Traced once per document, not on every render: a new selection only changes the colours.
+  const paths = useMemo(() => new Map(doc.wires.map((w) => [w.id, flat(wirePath(doc, w))])), [doc]);
+  const dots = useMemo(() => connectionDots(doc), [doc]);
   return (
     <Group>
       {doc.wires.map((w) => (
         <Line
           key={w.id}
-          points={flat(wirePath(doc, w))}
+          points={paths.get(w.id)}
           stroke={color(w.id)}
           strokeWidth={WIRE_WIDTH}
           hitStrokeWidth={WIRE_HIT}
@@ -105,7 +108,7 @@ export function Wires({
           listening={false}
         />
       )}
-      {connectionDots(doc).map((d) => (
+      {dots.map((d) => (
         <Circle
           key={d.id}
           x={d.position.x * GRID}
