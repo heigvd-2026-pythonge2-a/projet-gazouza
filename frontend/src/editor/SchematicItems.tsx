@@ -31,7 +31,8 @@ export interface SchematicItemHandlers {
   wireSelect: (id: string, e: KonvaEventObject<MouseEvent>) => void;
   wirePress: (id: string, e: KonvaEventObject<MouseEvent>) => void;
   wireDoubleClick: (id: string) => void;
-  wireHover: (id: string | null) => void;
+  /** The pointer enters a wire, or a junction dot through one of its wires (`junction`). */
+  wireHover: (id: string | null, junction?: string) => void;
   componentPress: (c: PlacedComponent, e: KonvaEventObject<MouseEvent>) => void;
   componentDrag: (c: PlacedComponent, position: GridPoint, detach: boolean) => void;
   componentDrop: (c: PlacedComponent, position: GridPoint, detach: boolean) => void;
@@ -160,7 +161,7 @@ export const SchematicItems = memo(function SchematicItems({
         onSelect={selecting || toolKind === "probe" ? (id, e) => h().wireSelect(id, e) : undefined}
         onWirePress={selecting ? (id, e) => h().wirePress(id, e) : undefined}
         onWireDoubleClick={selecting ? (id) => h().wireDoubleClick(id) : undefined}
-        onWireHover={(id) => h().wireHover(id)}
+        onWireHover={(id, junction) => h().wireHover(id, junction)}
       />
       {doc.components.map((c) => (
         <SchematicComponent

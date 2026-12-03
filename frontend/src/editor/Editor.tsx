@@ -386,6 +386,8 @@ export function SchematicCanvas() {
 
   /** Wire or pin under the pointer, whose whole node is highlighted (#278). */
   const [hovered, setHovered] = useState<NodeItem | null>(null);
+  /** The junction under the pointer, if `hovered` is the wire it stands for (#522). */
+  const [hoveredJunction, setHoveredJunction] = useState<string | null>(null);
   // With the values hidden, the pointer brings out those of what it rests on, after a short
   // delay so that crossing the schematic shows nothing (#378).
   const restingComponent = useRestingValue(hoveredComponent, HOVER_VALUES_DELAY);
@@ -411,6 +413,31 @@ export function SchematicCanvas() {
   const shownArrows = focusedValueSet?.arrows ?? valueArrows;
   const shownLabels = focusedValueSet?.labels ?? valueLabels;
   /**
+   * With the probe tool, what a click would do on the item under the pointer (#522), and the
+   * component whose current it would measure, highlighted like a node. A junction is previewed by
+   * its own id, as it is clicked: its wires are those of the simulated document (#523).
+   */
+  const probeTarget: ProbeTarget | null =
+    tool.kind !== "probe" || exporting || drag
+      ? null
+      : hoveredComponent
+        ? { component: hoveredComponent }
+        : hovered && "wire" in hovered
+          ? { wire: hoveredJunction ?? hovered.wire }
+          : null;
+  const shownProbePreview = probeTarget
+    ? probePreview(probes, probedSimulation, probeTarget, probePlus)
+    : null;
+  // Nothing is highlighted where the click would probe nothing.
+  const probeWouldMeasure = shownProbePreview !== null && shownProbePreview.kind !== "error";
+  const probedComponent =
+    probeWouldMeasure && probeTarget && "component" in probeTarget
+      ? storeDoc.components.find(
+          (c) => c.id === probeTarget.component && c.type !== "label" && c.type !== "ground",
+        )
+      : undefined;
+
+  /**
    * Nodes to highlight: those of the selected wires (strong), then the one under the pointer.
    * Only on the schematic as it is in the store (not while dragging) and with the select tool.
    */
@@ -424,6 +451,7 @@ export function SchematicCanvas() {
     };
     if (tool.kind === "probe") {
       // What a click would probe (#522): the node of the wire or of the label under the pointer.
+      if (!probeWouldMeasure) return out;
       const component = storeDoc.components.find((c) => c.id === hoveredComponent);
       if (component?.type === "label") add(index({ comp: component.id, pin: "1" }), false);
       else if (!component && hovered && "wire" in hovered) add(index(hovered), false);
@@ -450,6 +478,7 @@ export function SchematicCanvas() {
     hovered,
     hoveredComponent,
     reportHighlight,
+    probeWouldMeasure,
   ]);
 
   /** Directions of the labels on "Automatique", from the circuit as drawn (#295). */
@@ -459,28 +488,6 @@ export function SchematicCanvas() {
   const highlightedComponent =
     !exporting && doc === storeDoc && reportHighlight && "component" in reportHighlight
       ? storeDoc.components.find((c) => c.id === reportHighlight.component)
-      : undefined;
-
-  /**
-   * With the probe tool, what a click would do on the item under the pointer (#522), and the
-   * component whose current it would measure, highlighted like a node.
-   */
-  const probeTarget: ProbeTarget | null =
-    tool.kind !== "probe" || exporting || drag
-      ? null
-      : hoveredComponent
-        ? { component: hoveredComponent }
-        : hovered && "wire" in hovered
-          ? { wire: hovered.wire }
-          : null;
-  const shownProbePreview = probeTarget
-    ? probePreview(probes, probedSimulation, probeTarget, probePlus)
-    : null;
-  const probedComponent =
-    probeTarget && "component" in probeTarget
-      ? storeDoc.components.find(
-          (c) => c.id === probeTarget.component && c.type !== "label" && c.type !== "ground",
-        )
       : undefined;
 
   /** Dragging `c` moves the whole selection if `c` is part of it, else only `c`. */
@@ -952,7 +959,10 @@ export function SchematicCanvas() {
           : selectItem(id, e),
       wirePress: startWirePartPress,
       wireDoubleClick: (id) => select([id]),
-      wireHover: (id) => setHovered(id === null ? null : { wire: id }),
+      wireHover: (id, junction) => {
+        setHovered(id === null ? null : { wire: id });
+        setHoveredJunction(id === null ? null : (junction ?? null));
+      },
       componentPress: (c, e) =>
         tool.kind === "probe"
           ? probeAt({ component: c.id }, e.evt.ctrlKey || e.evt.metaKey)

@@ -7,7 +7,14 @@ import type { SimulationResult } from "../api/client";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import rcNetlist from "../../../shared/fixtures/rc_tran/netlist.json";
 import { colorForTrace } from "../plot";
-import { diagnosticMarks, probeName, useEditorStore } from "../store";
+import {
+  diagnosticMarks,
+  probeName,
+  PROBE_GROUND,
+  PROBE_NEW_ITEM,
+  PROBE_NO_SIMULATION,
+  useEditorStore,
+} from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
@@ -305,6 +312,59 @@ describe("SchematicCanvas tools", () => {
     const dot = stage.find("Circle").find((c) => c.isListening())!;
     fire(dot, "mousedown");
     expect(editorState().probes.map(probeName)).toEqual(["v(out)"]);
+  });
+
+  it("previews a junction dot as it is clicked, by the junction (#522)", () => {
+    // Simulated without the junction, then w2 cut at j1 (it keeps its id) by a new wire w7.
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets));
+    const doc = structuredClone(editorState().doc);
+    doc.junctions = [{ id: "j1", position: { x: 12, y: -8 } }];
+    doc.wires = [
+      ...doc.wires.map((w) =>
+        w.id === "w2"
+          ? { ...w, to: { junction: "j1" } }
+          : w.id === "w6"
+            ? { ...w, from: { junction: "j1" } }
+            : w,
+      ),
+      { id: "w7", from: { junction: "j1" }, to: { comp: "c3", pin: "1" }, points: [] },
+    ];
+    act(() => {
+      useEditorStore.setState({ doc });
+      editorState().startProbe();
+    });
+    const { stage } = renderCanvas();
+    fire(stage, "mousemove", 12, -8);
+    const dot = stage.find("Circle").find((c) => c.isListening())!;
+    fire(dot, "mouseenter");
+    // Not "Tension du nœud out" through w2: the junction is not in the simulated document.
+    expect(texts(stage)).toContain(PROBE_NEW_ITEM);
+    fire(dot, "mousedown");
+    expect(editorState().probes).toEqual([]);
+    expect(editorState().notice).toBe(PROBE_NEW_ITEM);
+  });
+
+  it("highlights nothing where the probe would measure nothing (#522)", () => {
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => editorState().startProbe());
+    const { stage } = renderCanvas();
+    const shapes = () => content(stage).find("Line").length + content(stage).find("Rect").length;
+    fire(stage, "mousemove", 4, -2);
+    const before = shapes();
+    // No simulation yet: the bubble says so, R1 is not highlighted.
+    fire(componentNode(stage, { x: 4, y: -2 }), "mouseenter");
+    expect(texts(stage)).toContain(PROBE_NO_SIMULATION);
+    expect(shapes()).toBe(before);
+    fire(componentNode(stage, { x: 4, y: -2 }), "mouseleave");
+
+    // A wire of the ground: nothing to measure, its node is not highlighted.
+    act(() => editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets));
+    const wire = wireLines(stage)[editorState().doc.wires.findIndex((w) => w.id === "w3")]!;
+    const lines = content(stage).find("Line").length;
+    fire(wire, "mouseenter");
+    expect(texts(stage)).toContain(PROBE_GROUND);
+    expect(content(stage).find("Line")).toHaveLength(lines);
   });
 
   it("probes the voltage of the node of a label (#524)", () => {
