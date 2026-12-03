@@ -123,7 +123,20 @@ describe("parseDoc rejects invalid files", () => {
           { id: "c1", from: { x: 20, y: 0 }, to: { x: 25, y: 0 }, points: [] },
         ],
       })),
-      /en double/,
+      /identifiant en double : c1/,
     );
+  });
+
+  it("two components, junctions, wires or texts with the same id (#502)", () => {
+    const twice = (list: "components" | "junctions" | "wires" | "texts", item: object) =>
+      fileWith((d) => ({ ...d, [list]: [...((d[list] as object[]) ?? []), item, item] }));
+    const doc = fixtureDoc("divider_op");
+    expectInvalid(twice("components", doc.components[0]!), /identifiant en double : c1/);
+    expectInvalid(twice("junctions", { id: "j9", position: { x: 40, y: 40 } }), /: j9\)/);
+    expectInvalid(
+      twice("wires", { id: "w9", from: { x: 40, y: 0 }, to: { x: 45, y: 0 }, points: [] }),
+      /: w9\)/,
+    );
+    expectInvalid(twice("texts", { id: "t9", position: { x: 0, y: 40 }, content: "a" }), /: t9\)/);
   });
 });
