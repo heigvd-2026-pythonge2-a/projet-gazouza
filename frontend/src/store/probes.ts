@@ -6,7 +6,7 @@ import type { SimulationResult } from "../api/client";
 import { partPath, pinPosition, type EditorDoc, type GridPoint } from "./document";
 import { getDef } from "./library";
 
-/** What was clicked with the probe tool. */
+/** What was clicked with the probe tool (`wire` may be the id of a junction dot, see `probeFor`). */
 export type ProbeTarget = { wire: string } | { component: string };
 
 /** A probed trace of the last simulation, and where it was clicked on the schematic. */
@@ -62,13 +62,19 @@ export function probeFor(
   if (!simulation) return { error: PROBE_NO_SIMULATION };
   const { result, doc, nets } = simulation;
   if ("wire" in target) {
+    // A junction dot gives its own id (#523): probe its node through a wire that ends on it.
+    const wire = doc.wires.some((w) => w.id === target.wire)
+      ? target.wire
+      : (doc.wires.find((w) =>
+          [w.from, w.to].some((end) => "junction" in end && end.junction === target.wire),
+        )?.id ?? target.wire);
     // A wire drawn since the simulation has no node yet.
-    const net = Object.keys(nets).find((n) => nets[n]?.includes(target.wire));
+    const net = Object.keys(nets).find((n) => nets[n]?.includes(wire));
     if (net === undefined) return { error: PROBE_NEW_ITEM };
     if (net === "0") return { error: PROBE_GROUND };
     const trace = (result.traces ?? []).find((t) => t.kind === "voltage" && t.net === net);
     if (!trace) return { error: PROBE_NO_TRACE };
-    return { probe: { trace: trace.name, kind: "voltage", at: target } };
+    return { probe: { trace: trace.name, kind: "voltage", at: { wire } } };
   }
   if (!doc.components.some((c) => c.id === target.component)) return { error: PROBE_NEW_ITEM };
   // The first current of the component: the one of the whole component, before any per-pin one.
