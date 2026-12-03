@@ -59,6 +59,7 @@ import { DiagnosticHalos } from "./DiagnosticHalos";
 import { EmptyCanvasHint } from "./EmptyCanvasHint";
 import { ErrorBubbles } from "./ErrorBubbles";
 import { Grid, type Viewport } from "./Grid";
+import { useHitPauseWhileMoving } from "./hitPause";
 import { fitViewport, showViewport } from "./fitView";
 import { FreeText } from "./FreeText";
 import { useFileDrop } from "./fileDrop";
@@ -198,6 +199,7 @@ export function SchematicCanvas() {
     done: (image: Blob | null) => void;
   } | null>(null);
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, scale: 1 });
+  useHitPauseWhileMoving(contentRef, containerRef, viewport);
   const theme = useThemeStore((s) => s.theme);
   // An exported image goes in a report, on white: it is always drawn in the light colours.
   const canvasColors = PALETTES[exporting ? "light" : theme];

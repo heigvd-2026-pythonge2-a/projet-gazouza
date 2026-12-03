@@ -11,6 +11,7 @@ import { installFakeCanvas } from "../test/canvas";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { SchematicCanvas } from "./Editor";
 import { DRAG_TYPE } from "./Palette";
+import { HIT_PAUSE_MS } from "./hitPause";
 import { GRID } from "./theme";
 import { exportImage, fitView, zoomIn, zoomOut } from "./viewCommands";
 
@@ -473,6 +474,55 @@ describe("SchematicCanvas view", () => {
     });
     expect(stage.scaleX()).toBeGreaterThan(1);
     expect(evt.defaultPrevented).toBe(true);
+  });
+
+  describe("hit canvas while the view moves (#500)", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    /** Renders the canvas, lets its first view settle, then zooms once with the wheel. */
+    function zoomedCanvas() {
+      const view = renderCanvas();
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS));
+      expect(content(view.stage).listening()).toBe(true);
+      const evt = new WheelEvent("wheel", { deltaY: -100, cancelable: true, ...at(2, 2) });
+      view.stage.setPointersPositions(evt);
+      act(() => {
+        view.stage.fire("wheel", { evt }, true);
+      });
+      return view;
+    }
+
+    it("stops drawing it while zooming, and draws it again once the view rests", () => {
+      const { stage } = zoomedCanvas();
+      expect(content(stage).listening()).toBe(false);
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS - 1));
+      expect(content(stage).listening()).toBe(false);
+      act(() => vi.advanceTimersByTime(1));
+      expect(content(stage).listening()).toBe(true);
+    });
+
+    it("draws it again at once when a button is pressed", () => {
+      const { stage, container } = zoomedCanvas();
+      const drawHit = vi.spyOn(content(stage), "drawHit");
+      fireEvent.mouseDown(container.querySelector("canvas")!, at(2, 2));
+      expect(content(stage).listening()).toBe(true);
+      expect(drawHit).toHaveBeenCalled();
+      // The timer has nothing left to do.
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS));
+      expect(content(stage).listening()).toBe(true);
+    });
+
+    it("stops drawing it while the view is moved with the middle button", () => {
+      const { stage } = renderCanvas();
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS));
+      fire(stage, "mousedown", 2, 2, { button: 1 });
+      windowMouse("mousemove", 4, 3, { button: 1 });
+      expect(content(stage).listening()).toBe(false);
+      windowMouse("mouseup", 4, 3, { button: 1 });
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS));
+      expect(content(stage).listening()).toBe(true);
+    });
   });
 
   it("zooms and fits with the view commands and the F key", () => {
