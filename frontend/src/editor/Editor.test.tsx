@@ -7,7 +7,7 @@ import type { SimulationResult } from "../api/client";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import rcNetlist from "../../../shared/fixtures/rc_tran/netlist.json";
 import { colorForTrace } from "../plot";
-import { diagnosticMarks, probeName } from "../store";
+import { diagnosticMarks, probeName, useEditorStore } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
@@ -247,6 +247,32 @@ describe("SchematicCanvas tools", () => {
     fire(wireLines(stage)[0]!, "mousedown");
     expect(editorState().probes).toHaveLength(2);
     expect(editorState().probes[1]!.trace).toMatch(/^v\(/);
+  });
+
+  it("probes the node of a junction dot (#523)", () => {
+    // Node "out" drawn through a junction j1, with a third wire so that its dot is drawn.
+    const doc = fixtureDoc("rc_tran");
+    doc.junctions = [{ id: "j1", position: { x: 12, y: -8 } }];
+    doc.wires = [
+      ...doc.wires.map((w) =>
+        w.id === "w2"
+          ? { ...w, to: { junction: "j1" } }
+          : w.id === "w6"
+            ? { ...w, from: { junction: "j1" } }
+            : w,
+      ),
+      { id: "w7", from: { junction: "j1" }, to: { comp: "c3", pin: "1" }, points: [] },
+    ];
+    // Set as is: opening it would tidy this made-up layout and drop the junction.
+    useEditorStore.setState({ doc });
+    act(() => {
+      editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets);
+      editorState().startProbe();
+    });
+    const { stage } = renderCanvas();
+    const dot = stage.find("Circle").find((c) => c.isListening())!;
+    fire(dot, "mousedown");
+    expect(editorState().probes.map(probeName)).toEqual(["v(out)"]);
   });
 
   it("probes a difference with Ctrl + two clicks, and marks it on the schematic (#167)", () => {

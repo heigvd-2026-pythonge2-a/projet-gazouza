@@ -41,6 +41,29 @@ describe("probeFor (#105)", () => {
     });
   });
 
+  it("gives the voltage of the node of a junction dot, through a wire that ends on it (#523)", () => {
+    // Node "out" drawn through a junction: w2 (R1 -> j1) and w6 (j1 -> label).
+    const doc = fixtureDoc("rc_tran");
+    doc.junctions = [{ id: "j1", position: { x: 0, y: 0 } }];
+    doc.wires = doc.wires.map((w) =>
+      w.id === "w2"
+        ? { ...w, to: { junction: "j1" } }
+        : w.id === "w6"
+          ? { ...w, from: { junction: "j1" } }
+          : w,
+    );
+    const sim = { ...simulation(), doc };
+    expect(probeFor(sim, { wire: "j1" })).toEqual({
+      probe: { trace: "v(out)", kind: "voltage", at: { wire: "w2" } },
+    });
+    // A second click on the junction removes the probe, like a click on another wire of "out".
+    const first = toggleProbe([], sim, { wire: "j1" });
+    if (!("probes" in first)) throw new Error(first.error);
+    expect(toggleProbe(first.probes, sim, { wire: "j1" })).toEqual({ probes: [] });
+    // A junction placed after the simulation is not in its document.
+    expect(probeFor(simulation(), { wire: "j1" })).toEqual({ error: PROBE_NEW_ITEM });
+  });
+
   it("says why there is nothing to probe", () => {
     expect(probeFor(null, { wire: "w1" })).toEqual({ error: PROBE_NO_SIMULATION });
     expect(probeFor(simulation(), { wire: "w3" })).toEqual({ error: PROBE_GROUND });
