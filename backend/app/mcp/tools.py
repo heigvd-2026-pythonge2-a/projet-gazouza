@@ -29,7 +29,7 @@ from app.models import (
     SimulationResult,
     Trace,
 )
-from app.netlist.generate import generate_netlist
+from app.netlist.generate import generate_netlist, netlist_and_nodes
 from app.netlist.leds import led_warnings
 
 REPO_DIR = Path(__file__).resolve().parents[3]
@@ -172,8 +172,9 @@ def simulate(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ToolError('`signals` must be a list of names, e.g. ["v(out)", "i(R1)"].')
 
     # Same steps as POST /api/simulate (app/main.py).
-    result = run_simulation(generate_netlist(request.schematic, request.analysis), request.analysis)
-    result.warnings += led_warnings(request.schematic, result)
+    netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
+    result = run_simulation(netlist, request.analysis)
+    result.warnings += led_warnings(request.schematic, result, nodes=nodes)
     return summarize(result, signals, samples)
 
 

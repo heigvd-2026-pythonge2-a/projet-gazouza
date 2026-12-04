@@ -9,7 +9,7 @@ import re
 
 from app.models import AcAnalysis, Analysis, Component, NetlistResult, Schematic
 from app.netlist.checks import check_nodes, check_structure
-from app.netlist.connectivity import build_nodes
+from app.netlist.connectivity import Nodes, build_nodes
 from app.netlist.library import ComponentType, get_library, spice_name
 from app.netlist.writer import analysis_line, component_line
 
@@ -67,17 +67,27 @@ def generate_netlist(
     Predictable mistakes are returned in `errors` / `warnings`, never raised. If there is an
     error, `netlist` is empty.
     """
+    return netlist_and_nodes(schematic, analysis, library)[0]
+
+
+def netlist_and_nodes(
+    schematic: Schematic,
+    analysis: Analysis,
+    library: dict[str, ComponentType] | None = None,
+) -> tuple[NetlistResult, Nodes | None]:
+    """generate_netlist(), plus the nodes it computed (None if the checks stopped before):
+    the LED warnings after the simulation reuse them instead of computing them again (#534)."""
     library = get_library() if library is None else library
     schematic = upgrade_params(schematic)
 
     report = check_structure(schematic, analysis, library)
     if report.blocking:
-        return NetlistResult(errors=report.errors, warnings=report.warnings)
+        return NetlistResult(errors=report.errors, warnings=report.warnings), None
 
     nodes = build_nodes(schematic, library)
     check_nodes(report, schematic, nodes, library)
     if report.errors:
-        return NetlistResult(errors=report.errors, warnings=report.warnings)
+        return NetlistResult(errors=report.errors, warnings=report.warnings), nodes
 
     # Names in the netlist: an op-amp "U1" is the element "XU1" (#417). `components` maps them
     # back to the schematic, so the results of ngspice find their component.
@@ -100,9 +110,10 @@ def generate_netlist(
     lines += models.values()
     lines += [analysis_line(analysis, names), ".end"]
 
-    return NetlistResult(
+    result = NetlistResult(
         netlist="\n".join(lines) + "\n",
         nets=nodes.nets,
         components={name: comp_id for comp_id, name in names.items()},
         warnings=report.warnings,
     )
+    return result, nodes

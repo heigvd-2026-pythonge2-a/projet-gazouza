@@ -4,7 +4,7 @@ Pure function of the schematic and the simulation result: no ngspice here.
 """
 
 from app.models import ComponentTarget, Diagnostic, Schematic, SimulationResult
-from app.netlist.connectivity import build_nodes
+from app.netlist.connectivity import Nodes, build_nodes
 from app.netlist.library import ComponentType, get_library
 
 # Typical limits of a 5 mm LED, whatever its colour.
@@ -24,16 +24,18 @@ def led_warnings(
     schematic: Schematic,
     result: SimulationResult,
     library: dict[str, ComponentType] | None = None,
+    nodes: Nodes | None = None,
 ) -> list[Diagnostic]:
     """LED_OVERCURRENT / LED_REVERSE_VOLTAGE for each LED, on the worst point of the analysis.
 
     Nothing for an `.ac` analysis (small signals around the operating point) or a failed one.
+    `nodes`: those of the netlist that was simulated, if the caller has them (#534).
     """
     leds = [c for c in schematic.components if c.type == "led"]
     if not leds or result.analysis == "ac" or result.errors:
         return []
-    library = get_library() if library is None else library
-    nodes = build_nodes(schematic, library)
+    if nodes is None:
+        nodes = build_nodes(schematic, get_library() if library is None else library)
     voltages = {t.net: t.values for t in result.traces if t.kind == "voltage" and t.net}
     currents = {
         t.component_id: t.values

@@ -44,6 +44,12 @@ class InvalidValueError(ValueError):
 
 def parse_value(text: str) -> float:
     """'4.7k' -> 4700.0, '10Meg' -> 1e7, '1uF' -> 1e-6. Raises InvalidValueError."""
+    return parse_value_and_suffix(text)[0]
+
+
+def parse_value_and_suffix(text: str) -> tuple[float, str | None]:
+    """parse_value(), plus the suffix as typed ('2.2M' -> (0.0022, 'M')), from one match: the
+    checks need both (#534)."""
     match = VALUE.fullmatch(text.strip())
     if match is None:
         raise InvalidValueError(f"{text!r} is not a SPICE number")
@@ -63,13 +69,18 @@ def parse_value(text: str) -> float:
     # "1e999" or "1e300T" overflow to infinity: not a usable value.
     if not math.isfinite(value):
         raise InvalidValueError(f"{text!r} is too large")
-    return value
+    return value, match["suffix"]
 
 
 def has_milli_suffix(text: str) -> bool:
     """True for '1M' or '2.2M': an uppercase M is milli in SPICE, but often meant as mega."""
     match = VALUE.fullmatch(text.strip())
-    return match is not None and match["suffix"] == "M"
+    return match is not None and is_milli(match["suffix"])
+
+
+def is_milli(suffix: str | None) -> bool:
+    """True for the suffix 'M' (and not 'Meg', 'm' or 'mil')."""
+    return suffix == "M"
 
 
 def as_mega(text: str) -> str:

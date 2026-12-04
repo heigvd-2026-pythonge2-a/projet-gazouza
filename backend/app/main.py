@@ -13,6 +13,7 @@ from app.api.models import router as models_router
 from app.engines import run_simulation
 from app.models import NetlistResult, SimulationRequest, SimulationResult
 from app.netlist.generate import generate_netlist as build_netlist
+from app.netlist.generate import netlist_and_nodes
 from app.netlist.leds import led_warnings
 
 app = FastAPI(title="Psice API", version="0.1.0")
@@ -64,9 +65,8 @@ async def simulate(request: SimulationRequest, http_request: Request) -> Simulat
 def _simulate(request: SimulationRequest, cancel: threading.Event) -> SimulationResult:
     # Netlist errors stop here: the engine returns them without starting ngspice.
     # ngspice errors come back as diagnostics too: always HTTP 200.
-    result = run_simulation(
-        build_netlist(request.schematic, request.analysis), request.analysis, cancel_event=cancel
-    )
+    netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
+    result = run_simulation(netlist, request.analysis, cancel_event=cancel)
     # A LED that would burn out is only known once the currents are computed (#293).
-    result.warnings += led_warnings(request.schematic, result)
+    result.warnings += led_warnings(request.schematic, result, nodes=nodes)
     return result
