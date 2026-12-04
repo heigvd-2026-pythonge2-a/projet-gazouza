@@ -250,8 +250,12 @@ Le sens antihoraire diffère de celui des composants (horaire) : c'est voulu, po
 fichier avec `rotation: 90` s'ouvre à l'identique (le format n'a pas de numéro de version qui
 permettrait de convertir). L'éditeur fait tourner un texte dans le sens horaire avec `R`, comme un
 composant, et fait la conversion lui-même.
-`version` reste `2` : un ancien fichier s'ouvre tel quel, et une ancienne version de Psice qui
-ouvre un fichier récent ignore ces clés (elle perd seulement la mise en forme).
+
+`version` reste `2` : un ancien fichier s'ouvre tel quel. Une ancienne version de Psice qui ouvre
+un fichier récent ignore ce qu'elle ne connaît pas (`mirror`, une `rotation` de `180` ou `270`, ou
+toute la mise en forme avant #376) : le texte s'affiche droit, seule la mise en forme est perdue.
+Seul l'ancien backend, appelé directement (API ou serveur MCP), **refuse** un texte avec
+`rotation: 180` ou `270` : avant #518, seuls `0` et `90` existaient.
 
 ```json
 { "id": "t2", "position": { "x": 0, "y": -8 }, "content": "Filtre RC", "size": "title", "bold": true, "frame": true }
