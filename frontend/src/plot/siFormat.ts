@@ -1,5 +1,7 @@
 // SI prefix formatting for axes, cursor readouts and operating-point values.
 
+import { numberLocale, useLocaleStore } from "../i18n";
+
 const PREFIXES: readonly [number, string][] = [
   [1e9, "G"],
   [1e6, "M"],
@@ -24,10 +26,11 @@ function pickPrefix(value: number): [number, string] {
 /**
  * Format a numeric value with an appropriate SI prefix (unless the unit is `dB`, `°`, or `V/V`),
  * e.g. `1,25 ms`, `-5 mA`, `-3,01 dB`, `0,707 V/V`, or `-45°`.
- * Uses `fr-CH` number formatting to match the rest of the application.
+ * Uses the active language's number formatting to match the rest of the application.
  */
 export function formatSI(value: number, unit: string, maxFractionDigits = 3): string {
   if (!Number.isFinite(value)) return "—";
+  const locale = numberLocale(useLocaleStore.getState().locale);
   if (NO_PREFIX_UNITS.has(unit)) {
     const clean = Object.is(value, -0) ? 0 : value;
     const abs = Math.abs(clean);
@@ -35,13 +38,13 @@ export function formatSI(value: number, unit: string, maxFractionDigits = 3): st
       unit === "V/V" && abs > 0 && abs < 0.01
         ? { maximumSignificantDigits: maxFractionDigits }
         : { maximumFractionDigits: maxFractionDigits };
-    const formatted = clean.toLocaleString("fr-CH", options);
+    const formatted = clean.toLocaleString(locale, options);
     return unit === "°" ? `${formatted}°` : `${formatted} ${unit}`;
   }
   if (value === 0) return unit ? `0 ${unit}` : "0";
   const [scale, prefix] = pickPrefix(value);
   const scaled = value / scale;
-  const formatted = scaled.toLocaleString("fr-CH", {
+  const formatted = scaled.toLocaleString(locale, {
     maximumFractionDigits: maxFractionDigits,
   });
   return unit ? `${formatted} ${prefix}${unit}` : `${formatted}${prefix}`;
