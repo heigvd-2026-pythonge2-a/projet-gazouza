@@ -135,7 +135,8 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
       points de simulation ;
     - un niveau (`5V`, `10mA`, `-3dB`, `0,707 V/V`, `-45°`) place le curseur au prochain passage par
       ce niveau sur la trace choisie dans le menu **sur : …**. Appuie de nouveau sur **Entrée**
-      pour avancer au passage suivant, ou sur **Maj+Entrée** pour revenir au passage précédent ; le
+      pour avancer au passage suivant, ou sur **Maj+Entrée** pour revenir au passage précédent.
+      Après le dernier passage, **Entrée** repart du premier (et **Maj+Entrée** du dernier) ; le
       sélecteur **Tout / Montant / Descendant** filtre le sens des fronts cherchés.
 
 ## Mesures
