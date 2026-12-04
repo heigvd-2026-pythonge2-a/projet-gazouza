@@ -122,10 +122,24 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
 - **Hauteur du graphique** : glisse la poignée sous un graphique (ou sous chaque volet d'un
   diagramme de Bode) pour l'étirer ou le rétrécir ; les graduations des axes s'adaptent sans
   perdre le zoom ni les curseurs (double-clic sur la poignée pour revenir à la hauteur par défaut).
-- **Curseurs** : deux curseurs verticaux (`C1` et `C2`) déplaçables directement à la souris (ou
-  via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
-  (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
-  - **Positionnement exact au clavier** : saisis une valeur dans le champ à côté de _Placer C1_ ou
+- **Curseurs** : à côté de _Masquer / Afficher les curseurs_, trois modes sont disponibles en
+  `.tran` et `.dc` (**Vertical**, **Horizontal**, **Croix**) ; leurs positions sont mémorisées
+  en unités physiques et suivent fidèlement le zoom :
+  - **Vertical (`C1` et `C2`)** : deux curseurs verticaux déplaçables directement à la souris (ou
+    via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
+    (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
+  - **Horizontal (`H1` et `H2`)** : deux lignes horizontales réglables en ordonnée sur toute la
+    largeur du graphe avec leur valeur affichée sur l'axe (`V` à gauche, `A` à droite). Lorsque le
+    graphique affiche à la fois des tensions et des courants, les menus **Axe H1** et **Axe H2**
+    permettent d'associer chaque curseur à l'axe `V` ou `A` ; le tableau affiche `H1`, `H2` et
+    `ΔY` (ou `—` si les deux curseurs sont sur des axes différents).
+  - **Croix (`C1` et `C2`)** : chaque curseur combine une ligne verticale et une ligne horizontale
+    libres en `(X, Y)` (non aimantées aux échantillons). Attrape l'intersection pour déplacer X et Y
+    ensemble, ou saisis uniquement la barre verticale (X) ou horizontale (Y). Comme en mode
+    horizontal, chaque curseur peut être attaché à l'axe `V` ou `A` ; le tableau indique `X`, `Y`,
+    `ΔX`, `1/|Δt|` (en `.tran`), `ΔY` et la pente **`ΔY/ΔX`** (lorsque les deux curseurs partagent
+    le même axe Y et que `ΔX ≠ 0`).
+  - **Positionnement exact au clavier** (en mode **Vertical**) : saisis une valeur dans le champ à côté de _Placer C1_ ou
     _Placer C2_ puis appuie sur **Entrée** (la virgule décimale est acceptée ; devant une unité comme
     `5MHz`, `2MV` ou `5ms`, `M` majuscule vaut méga `10⁶` et `m` minuscule vaut milli `10⁻³`, tandis
     que sans unité comme `2.5u` ou `1meg`, les suffixes SPICE s'appliquent où `M` vaut milli et
