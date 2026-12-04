@@ -12,7 +12,7 @@ La fenêtre de Psice est découpée en panneaux :
 | **Barre d'outils** (en haut) | Fichier, édition, vue, simulation |
 | **Palette** (à gauche) | Les composants à poser et l'outil **Fil** |
 | **Schéma** (au centre) | La feuille quadrillée où tu dessines |
-| **Résultats** | Les courbes après une simulation (à droite ou en bas, au choix). Masqué au lancement, il s'affiche à la fin de chaque simulation |
+| **Résultats** | Les courbes après une simulation (sous le schéma par défaut, ou à droite). Masqué au lancement, il s'affiche à la fin de chaque simulation |
 | **Propriétés** (inspecteur) | Les paramètres du composant sélectionné |
 | **Barre d'état** (en bas) | Une aide sur l'outil en cours, la sélection, le nombre de broches non connectées (en rouge sur le schéma) et le bouton **Raccourcis (?)** |
 
@@ -128,11 +128,18 @@ Sous le contenu, l'inspecteur règle la **mise en forme** du texte : sa **taille
 grand ou titre), le **gras** et l'**italique**, l'**alignement** des lignes entre elles (gauche,
 centre, droite), sa **couleur** (par défaut, rouge, bleu, vert ou gris : une courte palette dont
 chaque teinte reste lisible en thème clair comme en thème sombre) et un **cadre** autour du texte,
-pour faire une note ou une légende, ou le passe à la **verticale** (tourné de 90°, il monte
-depuis son coin) pour un libellé le long d'un fil. Chaque réglage est une étape de <kbd>Ctrl+Z</kbd>, et il est
+pour faire une note ou une légende. Chaque réglage est une étape de <kbd>Ctrl+Z</kbd>, et il est
 enregistré avec le texte et repris dans l'image exportée.
 
-Un texte se sélectionne, se déplace, se copie et se supprime comme un composant. Double-clique
+Un texte se sélectionne, se déplace, se copie et se supprime comme un composant. Il se
+**tourne** et se **retourne** aussi comme un composant, seul ou avec d'autres éléments
+sélectionnés : <kbd>R</kbd> le tourne d'un quart de tour dans le sens des aiguilles d'une
+montre, <kbd>Maj+R</kbd> dans l'autre sens, <kbd>M</kbd> le retourne en miroir (mêmes actions
+dans le menu du clic droit et dans la barre d'outils). Il tourne autour de son coin et reste
+toujours **lisible** : tourné d'un quart de tour, il passe à la verticale (pour un libellé le
+long d'un fil) ; à 180° ou en miroir, les lettres ne sont pas renversées, seul le côté vers
+lequel le texte s'étend change, et son alignement est inversé pour que ses lignes restent
+collées à son coin. Double-clique
 dessus pour modifier son contenu. Il est enregistré avec le schéma, mais il est **purement
 décoratif** : la simulation l'ignore complètement.
 
@@ -147,7 +154,9 @@ d'outils : le curseur prend la forme d'une sonde. Clique ensuite :
 Un nouveau clic sur le même nœud (n'importe lequel de ses fils) ou le même composant retire la
 sonde. <kbd>Échap</kbd> revient à l'outil de sélection, sans retirer les sondes posées. Si le
 clic ne donne rien, la barre d'état dit pourquoi : pas encore de simulation, la masse (toujours
-0 V), ou un fil dessiné après la dernière simulation (relance-la). Voir aussi
+0 V), ou un fil dessiné après la dernière simulation (relance-la). Chaque sonde est marquée sur
+le schéma : un point sur le fil, un anneau sur la broche du composant. Avec <kbd>Ctrl</kbd> enfoncé,
+deux clics tracent la différence des deux points (la tension aux bornes d'un dipôle). Voir aussi
 [Courbes et sondes](/projet-gazouza/guide/courbes-et-sondes/).
 
 ## Sélectionner et modifier

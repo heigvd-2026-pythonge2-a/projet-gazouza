@@ -32,6 +32,39 @@ function labelWithWire(to: GridPoint, rotation: Rotation = 0, mirror = false): E
 }
 
 describe("orientLabels", () => {
+  it("stays fast on a schematic with many labels (#498)", () => {
+    // 800 labels, each with a wire going right (onto its flag) and a resistor touching its pin.
+    const n = 800;
+    const doc: EditorDoc = { ...emptyDoc(), wires: [] };
+    for (let i = 0; i < n; i++) {
+      const at = p(i * 10, 0);
+      doc.components.push(
+        { id: `l${i}`, type: "label", position: at, rotation: 0, mirror: false, params: {} },
+        {
+          id: `r${i}`,
+          type: "resistor",
+          position: p(at.x, 2),
+          rotation: 90,
+          mirror: false,
+          params: {},
+        },
+      );
+      doc.wires.push({
+        id: `w${i}`,
+        from: { comp: `l${i}`, pin: "1" },
+        to: p(at.x + 4, 0),
+        points: [],
+      });
+    }
+    const start = performance.now();
+    const out = orientLabels(doc);
+    expect(performance.now() - start).toBeLessThan(200);
+    // Every flag left its wire.
+    expect(out.components.filter((c) => c.type === "label").every((c) => flag(c).x !== 1)).toBe(
+      true,
+    );
+  });
+
   it("turns a flag lying on its wire to the other side, around its pin", () => {
     const out = orientLabels(labelWithWire(p(5, 0)));
     const label = out.components[0]!;

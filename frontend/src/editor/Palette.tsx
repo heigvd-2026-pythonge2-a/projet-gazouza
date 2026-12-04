@@ -23,7 +23,21 @@ const tileStyle = (active: boolean): CSSProperties => ({
   textAlign: "center",
   cursor: "pointer",
   position: "relative",
+  // A grid item is at least as wide as its longest word: let it shrink to its column (#516).
+  minWidth: 0,
 });
+
+/**
+ * Name under the icon: a long one ("Condensateur", "Interrupteur") goes on two lines when the
+ * tile is narrow, rather than over the next tile (#516). Cut with a hyphen where the browser
+ * hyphenates French; Chromium (WebView2) cuts it without one.
+ */
+const tileLabelStyle: CSSProperties = {
+  fontSize: 11,
+  maxWidth: "100%",
+  hyphens: "auto",
+  overflowWrap: "anywhere",
+};
 
 const keyStyle: CSSProperties = {
   position: "absolute",
@@ -64,7 +78,7 @@ function Tile(props: {
         </span>
       )}
       {children}
-      <span style={{ fontSize: 11 }}>{label}</span>
+      <span style={tileLabelStyle}>{label}</span>
     </button>
   );
 }

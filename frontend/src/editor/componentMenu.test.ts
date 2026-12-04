@@ -35,6 +35,12 @@ describe("componentMenu", () => {
     ]);
   });
 
+  it("turns free texts the other way with Maj+R, as they do not turn by 45° (#517)", () => {
+    const labels = componentMenu(1, true).map((i) => i.label);
+    expect(labels).toContain("Tourner dans l'autre sens");
+    expect(labels).not.toContain("Tourner de 45°");
+  });
+
   it("offers the properties of a single component only", () => {
     const properties = (size: number) => componentMenu(size).find((i) => i.label === "Propriétés…");
     expect(properties(1)?.disabled).toBe(false);

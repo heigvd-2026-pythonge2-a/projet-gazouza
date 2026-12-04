@@ -32,3 +32,16 @@ export const PLOT_ACTIVE_BTN: CSSProperties = {
   color: COLORS.selected,
   fontWeight: 600,
 };
+
+export const PLOT_INPUT: CSSProperties = {
+  fontFamily: "inherit",
+  fontSize: 12,
+  height: 24,
+  padding: "0 6px",
+  borderWidth: 1,
+  borderStyle: "solid",
+  borderColor: UI.inputBorder,
+  borderRadius: 4,
+  background: UI.surface,
+  color: COLORS.text,
+};

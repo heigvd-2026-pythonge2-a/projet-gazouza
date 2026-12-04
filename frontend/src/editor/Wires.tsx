@@ -1,5 +1,5 @@
 import type { KonvaEventObject } from "konva/lib/Node";
-import { useMemo } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { Circle, Group, Line, Rect } from "react-konva";
 
 import {
@@ -37,9 +37,62 @@ interface WiresProps {
   onWirePress?: (id: string, e: KonvaEventObject<MouseEvent>) => void;
   /** Double click on a wire. */
   onWireDoubleClick?: (id: string) => void;
-  /** The pointer enters a wire (its id) or leaves it (null). */
-  onWireHover?: (id: string | null) => void;
+  /**
+   * The pointer enters a wire (its id) or leaves it (null). On a junction dot: one of its wires,
+   * and the junction (`junction`).
+   */
+  onWireHover?: (id: string | null, junction?: string) => void;
 }
+
+/** What a wire does when worked, as `Wires` was last given it. */
+interface WireCallbacks {
+  press: (id: string, e: KonvaEventObject<MouseEvent>) => void;
+  doubleClick?: (id: string) => void;
+  hover?: (id: string | null) => void;
+}
+
+interface WireLineProps {
+  id: string;
+  points: number[];
+  stroke: string;
+  listening: boolean;
+  callbacks: RefObject<WireCallbacks | null>;
+}
+
+const samePoints = (a: number[], b: number[]) =>
+  a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
+
+/**
+ * One wire. Memoized: its path is traced again for each new document, as a new array, but an
+ * edit or an undo only changes a few wires, so it is compared by value (#500).
+ */
+const WireLine = memo(
+  function WireLine({ id, points, stroke, listening, callbacks }: WireLineProps) {
+    return (
+      <Line
+        points={points}
+        stroke={stroke}
+        strokeWidth={WIRE_WIDTH}
+        hitStrokeWidth={WIRE_HIT}
+        lineCap="round"
+        lineJoin="round"
+        listening={listening}
+        onMouseDown={(e) => callbacks.current?.press(id, e)}
+        onDblClick={(e) => {
+          if (e.evt.button === 0) callbacks.current?.doubleClick?.(id);
+        }}
+        onMouseEnter={() => callbacks.current?.hover?.(id)}
+        onMouseLeave={() => callbacks.current?.hover?.(null)}
+      />
+    );
+  },
+  (a, b) =>
+    a.id === b.id &&
+    a.stroke === b.stroke &&
+    a.listening === b.listening &&
+    a.callbacks === b.callbacks &&
+    samePoints(a.points, b.points),
+);
 
 /** Wires of the document, and the connection dots (see `connectionDots`). */
 export function Wires({
@@ -62,25 +115,29 @@ export function Wires({
     if (onWirePress) onWirePress(id, e);
     else onSelect?.(id, e);
   };
+  // The wires read the latest callbacks through this, so that new ones do not draw them again.
+  const callbacks = useRef<WireCallbacks | null>(null);
+  useLayoutEffect(() => {
+    callbacks.current = {
+      press: (id, e) => wirePress(id)(e),
+      doubleClick: onWireDoubleClick,
+      hover: onWireHover,
+    };
+  });
   const partPoints = part ? wirePartPoints(doc, part) : null;
+  // Traced once per document, not on every render: a new selection only changes the colours.
+  const paths = useMemo(() => new Map(doc.wires.map((w) => [w.id, flat(wirePath(doc, w))])), [doc]);
+  const dots = useMemo(() => connectionDots(doc), [doc]);
   return (
     <Group>
       {doc.wires.map((w) => (
-        <Line
+        <WireLine
           key={w.id}
-          points={flat(wirePath(doc, w))}
+          id={w.id}
+          points={paths.get(w.id) ?? []}
           stroke={color(w.id)}
-          strokeWidth={WIRE_WIDTH}
-          hitStrokeWidth={WIRE_HIT}
-          lineCap="round"
-          lineJoin="round"
           listening={onSelect !== undefined}
-          onMouseDown={wirePress(w.id)}
-          onDblClick={(e) => {
-            if (e.evt.button === 0) onWireDoubleClick?.(w.id);
-          }}
-          onMouseEnter={() => onWireHover?.(w.id)}
-          onMouseLeave={() => onWireHover?.(null)}
+          callbacks={callbacks}
         />
       ))}
       {segments.map((seg) => {
@@ -105,7 +162,7 @@ export function Wires({
           listening={false}
         />
       )}
-      {connectionDots(doc).map((d) => (
+      {dots.map((d) => (
         <Circle
           key={d.id}
           x={d.position.x * GRID}
@@ -115,6 +172,14 @@ export function Wires({
           hitStrokeWidth={WIRE_HIT}
           listening={onSelect !== undefined && d.junction !== undefined}
           onMouseDown={press(d.id)}
+          // Hovering a junction is hovering its node: through a wire that ends on it (#522).
+          onMouseEnter={() => {
+            const wire = doc.wires.find((w) =>
+              [w.from, w.to].some((end) => "junction" in end && end.junction === d.junction),
+            );
+            onWireHover?.(wire?.id ?? null, wire ? d.junction : undefined);
+          }}
+          onMouseLeave={() => onWireHover?.(null)}
         />
       ))}
       {partPoints?.length === 1 && partPoints[0] && (

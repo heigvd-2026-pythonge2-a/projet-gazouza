@@ -14,3 +14,4 @@ export { EditorToolbar } from "./Toolbar";
 // its result. It waits for the component library, like the editor itself.
 if (import.meta.env.DEV || import.meta.env.MODE === "demo")
   void import("./demo").then((demo) => demo.installDemo());
+export { keepRecoveryCopy } from "./recovery";

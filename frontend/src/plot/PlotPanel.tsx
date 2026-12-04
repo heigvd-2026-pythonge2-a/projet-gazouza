@@ -1,21 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { SimulationResult } from "../api/client";
-import { COLORS, UI, useEditorStore } from "../store";
+import { COLORS, UI, probeName, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
-import { TraceEquationBar, type BrokenEquation } from "./TraceEquationBar";
-import { TranChart } from "./TranChart";
+import { MultiTranChart } from "./MultiTranChart";
+import { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
 import { saveCsvFile } from "./csvExport";
 import {
   activeProbeNames,
+  addChartGroup,
   buildBodePlotData,
   buildOpCsv,
   buildPlotData,
-  type BodeGainUnit,
-  type ComputedTraceInput,
   computeVisibleTraceNames,
+  createInitialChartGroups,
+  moveTraceToChart,
   pruneTraceChoices,
+  reconcileChartGroups,
+  removeChartGroup,
+  slicePlotDataForGroup,
+  splitChartGroups,
+  ungraduatedSeries,
+  withDifferentialProbes,
+  type BodeGainUnit,
   type BodePlotData,
+  type ComputedTraceInput,
+  type PlotChartGroup,
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
@@ -196,6 +206,7 @@ function TraceLegend({
   series,
   visibleNames,
   probedNames,
+  ungraduatedNames,
   onToggle,
   onRemoveEquation,
   onClearProbes,
@@ -203,6 +214,7 @@ function TraceLegend({
   series: readonly PlotSeriesMeta[];
   visibleNames: ReadonlySet<string>;
   probedNames: ReadonlySet<string>;
+  ungraduatedNames: ReadonlySet<string>;
   onToggle: (name: string) => void;
   onRemoveEquation?: (name: string) => void;
   onClearProbes: () => void;
@@ -216,6 +228,7 @@ function TraceLegend({
       {series.map((s) => {
         const checked = visibleNames.has(s.name);
         const probed = probedNames.has(s.name);
+        const ungraduated = ungraduatedNames.has(s.name);
         const pillStyle = {
           display: "inline-flex",
           alignItems: "center",
@@ -250,14 +263,37 @@ function TraceLegend({
             <span>{s.name}</span>
           </>
         );
+        const ungraduatedBadge = ungraduated ? (
+          <span
+            style={{
+              fontSize: 10,
+              padding: "0 4px",
+              borderRadius: 999,
+              border: `1px solid ${UI.warning}`,
+              background: UI.warningBackground,
+              color: UI.warning,
+            }}
+          >
+            sans axe
+          </span>
+        ) : null;
         if (s.isEquation && onRemoveEquation) {
           return (
-            <span key={s.name} style={pillStyle} title="Trace calculée par équation">
+            <span
+              key={s.name}
+              style={pillStyle}
+              title={
+                ungraduated
+                  ? "Trace calculée par équation (sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe)"
+                  : "Trace calculée par équation"
+              }
+            >
               <label
                 style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}
               >
                 {labelContent}
               </label>
+              {ungraduatedBadge}
               <button
                 type="button"
                 aria-label={`Supprimer l'équation ${s.name}`}
@@ -275,6 +311,22 @@ function TraceLegend({
               >
                 ×
               </button>
+            </span>
+          );
+        }
+        if (ungraduatedBadge) {
+          return (
+            <span
+              key={s.name}
+              title="Sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe"
+              style={pillStyle}
+            >
+              <label
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}
+              >
+                {labelContent}
+              </label>
+              {ungraduatedBadge}
             </span>
           );
         }
@@ -318,6 +370,7 @@ function CurveSection({
   exprContext,
   equations,
   brokenEquations,
+  equationWarnings,
   onAddEquation,
   onToggleEquation,
   onRemoveEquationById,
@@ -336,6 +389,7 @@ function CurveSection({
   exprContext: ExpressionContext | null;
   equations: readonly TraceEquationEntry[];
   brokenEquations: readonly BrokenEquation[];
+  equationWarnings: readonly EquationWarning[];
   onAddEquation: (expression: string) => string | null;
   onToggleEquation: (name: string) => void;
   onRemoveEquationById: (id: string) => void;
@@ -381,6 +435,24 @@ function CurveSection({
     [series, probedNames, labeledTraces, effectiveChoices, probeToggles],
   );
 
+  // The chart layout survives re-simulations of the same analysis (traces are reconciled by
+  // name) but restarts from a single chart when the X axis changes (e.g. .tran -> .dc).
+  const layoutKey = plotData?.xLabel ?? "";
+  const [chartLayout, setChartLayout] = useState<{ forKey: string; groups: PlotChartGroup[] }>(
+    () => ({ forKey: layoutKey, groups: createInitialChartGroups(series) }),
+  );
+  const setRawChartGroups = (
+    update: PlotChartGroup[] | ((prev: PlotChartGroup[]) => PlotChartGroup[]),
+  ) =>
+    setChartLayout((prev) => {
+      const current = prev.forKey === layoutKey ? prev.groups : [];
+      return { forKey: layoutKey, groups: typeof update === "function" ? update(current) : update };
+    });
+  const chartGroups = useMemo(
+    () => reconcileChartGroups(chartLayout.forKey === layoutKey ? chartLayout.groups : [], series),
+    [chartLayout, layoutKey, series],
+  );
+
   const toggleTrace = (name: string) => {
     if (equationNames.has(name)) {
       onToggleEquation(name);
@@ -398,12 +470,44 @@ function CurveSection({
     onUserChoice(name, !visibleNames.has(name));
   };
 
+  const handleAddChart = () => {
+    setRawChartGroups((prev) => addChartGroup(reconcileChartGroups(prev, series)));
+  };
+
+  const handleRemoveChart = (groupId: number) => {
+    setRawChartGroups((prev) => removeChartGroup(reconcileChartGroups(prev, series), groupId));
+  };
+
+  const handleMoveTrace = (traceName: string, targetGroupId: number) => {
+    setRawChartGroups((prev) =>
+      moveTraceToChart(reconcileChartGroups(prev, series), traceName, targetGroupId),
+    );
+  };
+
+  const handleSplitCharts = () => {
+    setRawChartGroups(splitChartGroups(series));
+  };
+
+  const ungraduatedNames = useMemo(() => {
+    if (!plotData) return new Set<string>();
+    const names = new Set<string>();
+    for (const group of chartGroups) {
+      const groupPlot = slicePlotDataForGroup(plotData, group.traceNames);
+      if (!groupPlot) continue;
+      for (const s of ungraduatedSeries(groupPlot, visibleNames)) {
+        names.add(s.name);
+      }
+    }
+    return names;
+  }, [plotData, chartGroups, visibleNames]);
+
   return (
     <>
       <TraceLegend
         series={series}
         visibleNames={visibleNames}
         probedNames={probedNames}
+        ungraduatedNames={ungraduatedNames}
         onToggle={toggleTrace}
         onRemoveEquation={equations.length > 0 ? onRemoveEquationByName : undefined}
         onClearProbes={onClearProbes}
@@ -413,6 +517,7 @@ function CurveSection({
           traces={exprContext.traces}
           axisName={exprContext.axisName}
           brokenEquations={brokenEquations}
+          equationWarnings={equationWarnings}
           onAddEquation={onAddEquation}
           onRemoveEquation={onRemoveEquationById}
         />
@@ -426,10 +531,15 @@ function CurveSection({
           onGainUnitChange={onGainUnitChange}
         />
       ) : plotData ? (
-        <TranChart
+        <MultiTranChart
           key={`${plotData.xValues.length}:${plotData.xMin}:${plotData.xMax}`}
           plotData={plotData}
           visibleNames={visibleNames}
+          groups={chartGroups}
+          onAddChart={handleAddChart}
+          onRemoveChart={handleRemoveChart}
+          onMoveTrace={handleMoveTrace}
+          onSplitCharts={handleSplitCharts}
         />
       ) : null}
     </>
@@ -498,8 +608,13 @@ export function PlotPanel() {
     return names;
   }, [simulation]);
 
-  const probedTraces = useMemo(() => probes.map((p) => p.trace), [probes]);
+  const probedTraces = useMemo(() => probes.map(probeName), [probes]);
   const probedSet = useMemo(() => new Set(probedTraces), [probedTraces]);
+
+  const augmentedResult = useMemo(
+    () => (result ? withDifferentialProbes(result, probes) : null),
+    [result, probes],
+  );
 
   const exprContext = useMemo<ExpressionContext | null>(() => {
     if (!result || (result.analysis !== "tran" && result.analysis !== "dc") || !result.axis) {
@@ -513,16 +628,31 @@ export function PlotPanel() {
     };
   }, [result]);
 
-  const { computedTraces, brokenEquations } = useMemo(() => {
+  const augmentedTraceNames = useMemo(
+    () => new Set((augmentedResult?.traces ?? []).map((t) => t.name)),
+    [augmentedResult],
+  );
+
+  const { computedTraces, brokenEquations, equationWarnings } = useMemo(() => {
     if (!exprContext || equations.length === 0) {
       return {
         computedTraces: [] as ComputedTraceInput[],
         brokenEquations: [] as BrokenEquation[],
+        equationWarnings: [] as EquationWarning[],
       };
     }
     const computed: ComputedTraceInput[] = [];
     const broken: BrokenEquation[] = [];
+    const warnings: EquationWarning[] = [];
     for (const eq of equations) {
+      if (augmentedTraceNames.has(eq.expression)) {
+        broken.push({
+          id: eq.id,
+          expression: eq.expression,
+          error: `Une trace nommée « ${eq.expression} » existe déjà.`,
+        });
+        continue;
+      }
       const evalRes = evaluateTraceExpression(eq.expression, exprContext);
       if (evalRes.ok) {
         computed.push({
@@ -530,12 +660,19 @@ export function PlotPanel() {
           unit: evalRes.value.unit,
           values: evalRes.value.values,
         });
+        if (evalRes.value.warnings && evalRes.value.warnings.length > 0) {
+          warnings.push({
+            id: eq.id,
+            expression: eq.expression,
+            warning: evalRes.value.warnings.join(" "),
+          });
+        }
       } else {
         broken.push({ id: eq.id, expression: eq.expression, error: evalRes.error });
       }
     }
-    return { computedTraces: computed, brokenEquations: broken };
-  }, [exprContext, equations]);
+    return { computedTraces: computed, brokenEquations: broken, equationWarnings: warnings };
+  }, [exprContext, equations, augmentedTraceNames]);
 
   const handleAddEquation = (raw: string): string | null => {
     const trimmed = raw.trim();
@@ -546,7 +683,7 @@ export function PlotPanel() {
       return "Aucune simulation compatible pour évaluer cette équation.";
     }
     const existingNames = new Set([
-      ...(result?.traces ?? []).map((t) => t.name),
+      ...augmentedTraceNames,
       ...equations.map((eq) => eq.expression),
     ]);
     if (existingNames.has(trimmed)) {
@@ -581,10 +718,10 @@ export function PlotPanel() {
   );
   const plotData = useMemo(
     () =>
-      result && (result.analysis === "tran" || result.analysis === "dc")
-        ? buildPlotData(result, computedTraces)
+      augmentedResult && (augmentedResult.analysis === "tran" || augmentedResult.analysis === "dc")
+        ? buildPlotData(augmentedResult, computedTraces)
         : null,
-    [result, computedTraces],
+    [augmentedResult, computedTraces],
   );
 
   if (!result) {
@@ -624,6 +761,7 @@ export function PlotPanel() {
           exprContext={exprContext}
           equations={equations}
           brokenEquations={brokenEquations}
+          equationWarnings={equationWarnings}
           onAddEquation={handleAddEquation}
           onToggleEquation={handleToggleEquation}
           onRemoveEquationById={handleRemoveEquationById}

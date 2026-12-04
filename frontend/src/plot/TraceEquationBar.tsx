@@ -23,10 +23,17 @@ export interface BrokenEquation {
   error: string;
 }
 
+export interface EquationWarning {
+  id: string;
+  expression: string;
+  warning: string;
+}
+
 interface TraceEquationBarProps {
   traces: readonly Pick<TraceSignal, "name" | "kind" | "unit">[];
   axisName: string;
   brokenEquations: readonly BrokenEquation[];
+  equationWarnings?: readonly EquationWarning[];
   onAddEquation: (expression: string) => string | null;
   onRemoveEquation: (id: string) => void;
 }
@@ -39,6 +46,7 @@ export function TraceEquationBar({
   traces,
   axisName,
   brokenEquations,
+  equationWarnings = [],
   onAddEquation,
   onRemoveEquation,
 }: TraceEquationBarProps) {
@@ -339,6 +347,25 @@ export function TraceEquationBar({
           >
             ×
           </button>
+        </div>
+      ))}
+
+      {equationWarnings.map((item) => (
+        <div
+          key={`warn-${item.id}`}
+          role="status"
+          style={{
+            padding: "4px 8px",
+            borderRadius: 4,
+            borderWidth: 1,
+            borderStyle: "solid",
+            borderColor: UI.warning,
+            background: UI.warningBackground,
+            color: UI.warning,
+            fontSize: 12,
+          }}
+        >
+          <strong>{item.expression}</strong> — {item.warning}
         </div>
       ))}
     </div>

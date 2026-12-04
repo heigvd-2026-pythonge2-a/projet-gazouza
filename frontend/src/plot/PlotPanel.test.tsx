@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
@@ -9,12 +9,17 @@ import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import { PALETTES, applyTheme, useThemeStore } from "../store";
 import { fixtureDoc } from "../store/testFixtures";
+import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
+import { PLOT_EXPORT_BACKGROUND_KEY, PLOT_EXPORT_FORMAT_KEY } from "./imageExport";
 import { PlotPanel } from "./PlotPanel";
+import { colorForTrace } from "./plotData";
 
 interface MockOpts {
   scales?: { x?: { time?: boolean; distr?: number; log?: number } };
   axes?: Array<{
+    scale?: string;
+    label?: string;
     values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
   }>;
   series?: unknown[];
@@ -113,10 +118,13 @@ const dcResult = dcResultJson as SimulationResult;
 beforeEach(() => {
   mockInstances.length = 0;
   window.sessionStorage.clear();
+  window.localStorage.removeItem(PLOT_EXPORT_FORMAT_KEY);
+  window.localStorage.removeItem(PLOT_EXPORT_BACKGROUND_KEY);
   resetEditorStore();
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -570,6 +578,330 @@ describe("PlotPanel", () => {
     expect(within(vOutRowSub).getByText(/4[.,]266 V/)).toBeInTheDocument();
   });
 
+  it("places cursors at exact typed time or level crossing with Enter/Shift+Enter and edge filter (#243)", async () => {
+    const user = userEvent.setup();
+    const oscSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.002, 0.004, 0.006, 0.008, 0.01] },
+      traces: [
+        {
+          name: "v(ref)",
+          kind: "voltage",
+          unit: "V",
+          net: "ref",
+          component_id: null,
+          values: [5, 5, 5, 5, 5, 5],
+          imag: null,
+        },
+        {
+          name: "v(sig)",
+          kind: "voltage",
+          unit: "V",
+          net: "sig",
+          component_id: null,
+          values: [0, 5, 0, 5, 0, 5],
+          imag: null,
+        },
+      ],
+    };
+
+    act(() => editorState().setSimulation(oscSim));
+    render(<PlotPanel />);
+
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    const traceSelect = screen.getByLabelText("Trace de recherche");
+    const edgeSelect = screen.getByLabelText("Sens du passage");
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+
+    // Place C1 at an exact X time (0.5 ms, between samples 0 and 2 ms -> interpolated 1.25 V).
+    await user.type(c1Input, "0,5ms{Enter}");
+    expect(within(table).getByText("500 µs")).toBeInTheDocument();
+    expect(within(table).getByText(/^1[.,]25 V$/)).toBeInTheDocument();
+
+    // Select v(sig) and step through 2.5V crossings: 1 ms (rising), 3 ms (falling), 5 ms (rising).
+    await user.selectOptions(traceSelect, "v(sig)");
+    await user.clear(c1Input);
+    await user.type(c1Input, "2.5V{Enter}");
+    expect(within(table).getByText("1 ms")).toBeInTheDocument();
+
+    await user.keyboard("{Enter}");
+    expect(within(table).getByText("3 ms")).toBeInTheDocument();
+
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(within(table).getByText("1 ms")).toBeInTheDocument();
+
+    // Filter rising edges only: next rising crossing after 1 ms is 5 ms.
+    await user.selectOptions(edgeSelect, "rising");
+    await user.type(c1Input, "{Enter}");
+    expect(within(table).getByText("5 ms")).toBeInTheDocument();
+
+    // Out-of-range X shows French alert and keeps C1 at 5 ms.
+    await user.clear(c1Input);
+    await user.type(c1Input, "12ms{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "12 ms est après la fin de la simulation (10 ms)",
+    );
+    expect(within(table).getByText("5 ms")).toBeInTheDocument();
+
+    // Unreached level shows French alert and keeps C1 at 5 ms.
+    await user.clear(c1Input);
+    await user.type(c1Input, "8V{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("8 V n'est jamais atteint sur v(sig)");
+    expect(within(table).getByText("5 ms")).toBeInTheDocument();
+
+    // Invalid syntax shows French alert and keeps C1 at 5 ms.
+    await user.clear(c1Input);
+    await user.type(c1Input, "abc{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Valeur invalide");
+    expect(within(table).getByText("5 ms")).toBeInTheDocument();
+  });
+
+  it("places Bode cursors by typed frequency or dB level (#243)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    const traceSelect = screen.getByLabelText("Trace de recherche");
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+
+    await user.type(c1Input, "1kHz{Enter}");
+    expect(within(table).getByText("1 kHz")).toBeInTheDocument();
+
+    // Jump C2 to -3 dB on v(out) (starting from default C2 ~ 10 kHz, Shift+Enter finds ~1 kHz cutoff).
+    await user.selectOptions(traceSelect, "v(out)");
+    const c2Input = screen.getByLabelText("Position ou valeur pour C2");
+    await user.type(c2Input, "-3dB{Shift>}{Enter}{/Shift}");
+    expect(within(table).getByText(/-3 dB/)).toBeInTheDocument();
+  });
+
+  it("opens image export popover for .tran/.dc, persists PNG/SVG & background choices, and exports (#422)", async () => {
+    const user = userEvent.setup();
+    installFakeCanvas();
+    const writtenBlobs: Blob[] = [];
+    const showSaveFilePicker = vi.fn(async () => ({
+      createWritable: async () => ({
+        write: async (blob: Blob) => {
+          writtenBlobs.push(blob);
+        },
+        close: async () => {},
+      }),
+    }));
+    vi.stubGlobal("showSaveFilePicker", showSaveFilePicker);
+
+    act(() => editorState().setSimulation(rcResult));
+    const { unmount } = render(<PlotPanel />);
+
+    const exportBtn = screen.getByRole("button", { name: "Exporter image" });
+    await user.click(exportBtn);
+    expect(exportBtn).toHaveAttribute("aria-expanded", "true");
+
+    const dialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
+    expect(within(dialog).getByRole("radio", { name: /PNG/ })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /Fond blanc/ })).toBeChecked();
+    expect(within(dialog).queryByText("Graphiques à exporter")).not.toBeInTheDocument();
+
+    // Switch to SVG + Transparent and verify persistence
+    await user.click(within(dialog).getByRole("radio", { name: /SVG/ }));
+    await user.click(within(dialog).getByRole("radio", { name: /Transparent/ }));
+    expect(window.localStorage.getItem(PLOT_EXPORT_FORMAT_KEY)).toBe("svg");
+    expect(window.localStorage.getItem(PLOT_EXPORT_BACKGROUND_KEY)).toBe("transparent");
+
+    // Escape closes without exporting
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Exporter les courbes en image" })).toBeNull();
+    expect(showSaveFilePicker).not.toHaveBeenCalled();
+
+    // Remount on .dc and verify persisted options are restored, then trigger export
+    unmount();
+    act(() => {
+      useThemeStore.setState({ theme: "dark", chosen: true });
+      editorState().setSimulation(dcResult);
+    });
+    render(<PlotPanel />);
+
+    await user.click(screen.getByRole("button", { name: "Exporter image" }));
+    const dcDialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
+    expect(within(dcDialog).getByRole("radio", { name: /SVG/ })).toBeChecked();
+    expect(within(dcDialog).getByRole("radio", { name: /Transparent/ })).toBeChecked();
+
+    await user.click(within(dcDialog).getByRole("button", { name: "Exporter…" }));
+    expect(screen.queryByRole("dialog", { name: "Exporter les courbes en image" })).toBeNull();
+    await waitFor(() => expect(showSaveFilePicker).toHaveBeenCalledOnce());
+    expect(showSaveFilePicker).toHaveBeenCalledWith(
+      expect.objectContaining({ suggestedName: "courbes.svg" }),
+    );
+    const exportedText = await writtenBlobs[0]!.text();
+    expect(exportedText).toContain("V1 (V)");
+    expect(exportedText).toContain(PALETTES.light.text);
+    expect(exportedText).not.toContain('data-role="background"');
+  });
+
+  it("offers chart checkboxes on Bode (.ac), disables export when none checked, and exports selected charts (#422)", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:bode");
+    URL.revokeObjectURL = vi.fn();
+    onTestFinished(() => {
+      delete (URL as { createObjectURL?: unknown }).createObjectURL;
+      delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const origBlob = globalThis.Blob;
+    const createdSvgs: string[] = [];
+    vi.stubGlobal(
+      "Blob",
+      class extends origBlob {
+        constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
+          super(parts, options);
+          if (options?.type === "image/svg+xml" && parts) {
+            createdSvgs.push(parts.map((p) => String(p)).join(""));
+          }
+        }
+      },
+    );
+
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Exporter image" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
+    await user.click(within(dialog).getByRole("radio", { name: /SVG/ }));
+
+    const gainBox = within(dialog).getByRole("checkbox", { name: "Gain (dB)" });
+    const phaseBox = within(dialog).getByRole("checkbox", { name: "Phase (°)" });
+    expect(gainBox).toBeChecked();
+    expect(phaseBox).toBeChecked();
+
+    const confirmBtn = within(dialog).getByRole("button", { name: "Exporter…" });
+    expect(confirmBtn).toBeEnabled();
+
+    // Unchecking both disables export
+    await user.click(gainBox);
+    await user.click(phaseBox);
+    expect(confirmBtn).toBeDisabled();
+    expect(within(dialog).getByText("Sélectionnez au moins un graphique.")).toBeInTheDocument();
+
+    // Re-check Phase only and export
+    await user.click(phaseBox);
+    expect(confirmBtn).toBeEnabled();
+    await user.click(confirmBtn);
+
+    expect(clickSpy).toHaveBeenCalledOnce();
+    const anchor = clickSpy.mock.contexts[0] as HTMLAnchorElement;
+    expect(anchor.download).toBe("bode.svg");
+    expect(createdSvgs).toHaveLength(1);
+    expect(createdSvgs[0]).toContain('data-chart-id="phase"');
+    expect(createdSvgs[0]).not.toContain('data-chart-id="gain"');
+  });
+
+  it("offers one checkbox per chart when .tran traces are split across charts (#422, #420)", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:multi");
+    URL.revokeObjectURL = vi.fn();
+    onTestFinished(() => {
+      delete (URL as { createObjectURL?: unknown }).createObjectURL;
+      delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const origBlob = globalThis.Blob;
+    const createdSvgs: string[] = [];
+    vi.stubGlobal(
+      "Blob",
+      class extends origBlob {
+        constructor(parts?: BlobPart[], options?: BlobPropertyBag) {
+          super(parts, options);
+          if (options?.type === "image/svg+xml" && parts) {
+            createdSvgs.push(parts.map((p) => String(p)).join(""));
+          }
+        }
+      },
+    );
+
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+    expect(screen.getByRole("region", { name: "Graphique 2" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Exporter image" }));
+    const dialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
+    await user.click(within(dialog).getByRole("radio", { name: /SVG/ }));
+    const chart1Box = within(dialog).getByRole("checkbox", { name: "Graphique 1" });
+    const chart2Box = within(dialog).getByRole("checkbox", { name: "Graphique 2" });
+    expect(chart1Box).toBeChecked();
+    expect(chart2Box).toBeChecked();
+
+    // Export only the first chart.
+    await user.click(chart2Box);
+    await user.click(within(dialog).getByRole("button", { name: "Exporter…" }));
+
+    expect(clickSpy).toHaveBeenCalledOnce();
+    expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).toBe("courbes.svg");
+    expect(createdSvgs).toHaveLength(1);
+    expect(createdSvgs[0]!.match(/data-chart-id="/g)).toHaveLength(1);
+    expect(createdSvgs[0]).toContain("v(out)");
+    expect(createdSvgs[0]).not.toContain("i(R1)");
+  });
+
+  it("places shared cursors at a typed time or level when traces are split across charts (#243, #420)", async () => {
+    const activeCharts = () => mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+    await waitFor(() => expect(activeCharts()).toHaveLength(2));
+
+    // One set of inputs in the shared toolbar drives the cursors of every chart.
+    expect(screen.getAllByLabelText("Position ou valeur pour C1")).toHaveLength(1);
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    const [chart1, chart2] = activeCharts() as [
+      (typeof mockInstances)[number],
+      (typeof mockInstances)[number],
+    ];
+    chart1.redraw.mockClear();
+    chart2.redraw.mockClear();
+
+    await user.type(screen.getByLabelText("Position ou valeur pour C1"), "0,5ms{Enter}");
+    expect(within(table).getByText("500 µs")).toBeInTheDocument();
+    expect(chart1.redraw).toHaveBeenCalled();
+    expect(chart2.redraw).toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText("Position ou valeur pour C2"), "1ms{Enter}");
+    expect(within(table).getByText("1 ms")).toBeInTheDocument();
+
+    // Errors show in the shared toolbar too.
+    await user.clear(screen.getByLabelText("Position ou valeur pour C1"));
+    await user.type(screen.getByLabelText("Position ou valeur pour C1"), "abc{Enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent("Valeur invalide");
+  });
+
+  it("shows inline error feedback instead of window.alert when image export fails (#422)", async () => {
+    const user = userEvent.setup();
+    const alertSpy = vi.fn();
+    vi.stubGlobal("alert", alertSpy);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await user.click(screen.getByRole("button", { name: "Exporter image" }));
+    const dialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
+    await user.click(within(dialog).getByRole("button", { name: "Exporter…" }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Impossible de créer l'image des courbes.",
+      ),
+    );
+    expect(alertSpy).not.toHaveBeenCalled();
+
+    // Reopening the popover clears the previous error
+    await user.click(screen.getByRole("button", { name: "Exporter image" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("sets left textAlign before drawing C1 and C2 cursor badges inside their rectangles (#421)", async () => {
     act(() => editorState().setSimulation(rcResult));
     render(<PlotPanel />);
@@ -755,7 +1087,8 @@ describe("PlotPanel", () => {
     const measuresTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
     expect(within(measuresTable).getByText("v(in) - v(out)")).toBeInTheDocument();
 
-    // Add power equation v(out) * i(R1) and verify its W scale is registered in uPlot.
+    // Add power equation v(out) * i(R1): W scale is registered, ungraduated notice appears,
+    // and splitting charts gives W its own graduated axis.
     await user.type(input, "v(out) * i(R1)");
     await user.click(screen.getByRole("button", { name: "Ajouter" }));
     expect(within(legend).getByLabelText("v(out) * i(R1)")).toBeChecked();
@@ -763,6 +1096,18 @@ describe("PlotPanel", () => {
       const latest = mockInstances[mockInstances.length - 1]!;
       expect((latest.opts.scales as Record<string, unknown>)?.W).toBeDefined();
     });
+    expect(screen.getByRole("status")).toHaveTextContent(/Sans axe gradué.*v\(out\) \* i\(R1\)/);
+
+    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+    await waitFor(() => {
+      const active = mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
+      expect(active).toHaveLength(3);
+      const powerChart = active[2]!;
+      expect(
+        powerChart.opts.axes?.some((a) => a.scale === "W" && a.label === "Puissance (W)"),
+      ).toBe(true);
+    });
+    expect(screen.queryByText(/Sans axe gradué/)).not.toBeInTheDocument();
 
     // Toggling off hides it from cursor & measurement tables without removing the pill.
     await user.click(within(legend).getByLabelText("v(in) - v(out)"));
@@ -818,7 +1163,7 @@ describe("PlotPanel", () => {
     expect(within(legend).getByLabelText("v(out) * i(R1)")).toBeChecked();
   });
 
-  it("shows explicit French errors for invalid equations, duplicates, and removed traces (#170)", async () => {
+  it("shows explicit French errors for invalid equations, ambiguous M suffix, duplicates, and removed traces (#170)", async () => {
     const user = userEvent.setup();
     act(() => editorState().setSimulation(rcResult));
     render(<PlotPanel />);
@@ -832,13 +1177,30 @@ describe("PlotPanel", () => {
     await user.clear(input);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
+    // Ambiguous bare M suffix is rejected.
+    await user.type(input, "5M * v(in)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Suffixe « M » ambigu : écris « m » pour milli ou « Meg » pour méga.",
+    );
+    await user.clear(input);
+
     // Duplicate of an existing trace is rejected.
     await user.type(input, "v(in)");
     await user.click(screen.getByRole("button", { name: "Ajouter" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Une trace nommée « v(in) » existe déjà.");
 
-    // Add valid equation referencing v(out), then re-simulate without v(out).
+    // Adding incompatible units emits a non-blocking warning while still plotting the equation.
     await user.clear(input);
+    await user.type(input, "v(out) + i(R1)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(out) + i(R1)")).toBeChecked();
+    expect(screen.getByText(/Unités incompatibles \(V et A\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Supprimer l'équation v(out) + i(R1)" }));
+
+    // Add valid equation referencing v(out), then re-simulate without v(out).
     await user.type(input, "2 * v(out)");
     await user.click(screen.getByRole("button", { name: "Ajouter" }));
 
@@ -851,6 +1213,24 @@ describe("PlotPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "Supprimer l'équation 2 * v(out)" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("rejects equation duplicating an active differential probe (#491)", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ wire: "w1" }, true);
+      editorState().probeAt({ wire: "w2" }, true);
+    });
+    render(<PlotPanel />);
+
+    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(input, "v(in) - v(out)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Une trace nommée « v(in) - v(out) » existe déjà.",
+    );
   });
 
   it("supports equations in .dc, hides the bar in .ac Bode, and resets when simulation becomes null (#170)", async () => {
@@ -880,5 +1260,265 @@ describe("PlotPanel", () => {
     rerender(<PlotPanel />);
     const resetLegend = screen.getByRole("group", { name: "Traces affichées" });
     expect(within(resetLegend).queryByLabelText("V1 - v(n2)")).not.toBeInTheDocument();
+  });
+
+  it("plots differential probes (v(in) - v(out)) with matching colorForTrace and subtracted data (#167)", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ wire: "w1" }, true);
+      editorState().probeAt({ wire: "w2" }, true);
+    });
+    render(<PlotPanel />);
+
+    const probes = editorState().probes;
+    expect(probes).toHaveLength(1);
+    const diffName = "v(in) - v(out)";
+    const expectedColor = colorForTrace(rcResult, probes, diffName);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText(diffName)).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+    const diffSeries = chart.opts.series!.find(
+      (s): s is { label: string; stroke: string; show: boolean } =>
+        typeof s === "object" && s !== null && "label" in s && s.label === diffName,
+    );
+    expect(diffSeries).toBeDefined();
+    expect(diffSeries!.show).toBe(true);
+    expect(diffSeries!.stroke).toBe(expectedColor);
+
+    const vIn = rcResult.traces!.find((t) => t.name === "v(in)")!.values;
+    const vOut = rcResult.traces!.find((t) => t.name === "v(out)")!.values;
+    const diffData = (chart.data as number[][])[6]!;
+    expect(diffData).toHaveLength(vIn.length);
+    expect(diffData[0]).toBeCloseTo(vIn[0]! - vOut[0]!, 10);
+    expect(diffData[diffData.length - 1]).toBeCloseTo(
+      vIn[vIn.length - 1]! - vOut[vOut.length - 1]!,
+      10,
+    );
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText(diffName)).toBeInTheDocument();
+
+    // Clearing probes removes the synthetic differential curve and restores default traces.
+    await user.click(screen.getByRole("button", { name: "Effacer les sondes" }));
+    expect(within(legend).queryByLabelText(diffName)).not.toBeInTheDocument();
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+  });
+
+  it("supports adding charts, moving traces, syncing zoom/cursors, and closing secondary charts (#420)", async () => {
+    const activeCharts = () => mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(activeCharts()).toHaveLength(1));
+    // Currents are hidden by default: show i(R1) so it appears in the cursor readout.
+    await user.click(
+      within(screen.getByRole("group", { name: "Traces affichées" })).getByLabelText("i(R1)"),
+    );
+    const initialChartSeries = activeCharts()[0]!.opts.series as Array<{
+      label?: string;
+      stroke?: string;
+    }>;
+    const ir1Color = initialChartSeries.find((s) => s.label === "i(R1)")?.stroke;
+
+    await user.click(screen.getByRole("button", { name: "Ajouter un graphique" }));
+    const chart1Region = screen.getByRole("region", { name: "Graphique 1" });
+    const chart2Region = screen.getByRole("region", { name: "Graphique 2" });
+    expect(within(chart2Region).getByText(/Aucune courbe sur ce graphique/i)).toBeInTheDocument();
+    expect(activeCharts()).toHaveLength(1);
+
+    // Move i(R1) to Graphique 2 -> a second uPlot instance mounts and preserves i(R1) color.
+    await user.click(within(chart2Region).getByRole("button", { name: "i(R1)" }));
+    await waitFor(() => expect(activeCharts()).toHaveLength(2));
+
+    const activeChart2Btn = within(chart2Region).getByRole("button", { name: "i(R1)" });
+    expect(activeChart2Btn).toHaveAttribute("aria-pressed", "true");
+    expect(activeChart2Btn).toBeDisabled();
+    const inactiveChart1Btn = within(chart1Region).getByRole("button", { name: "i(R1)" });
+    expect(inactiveChart1Btn).toHaveAttribute("aria-pressed", "false");
+    expect(inactiveChart1Btn).not.toBeDisabled();
+
+    const [chart1, chart2] = activeCharts() as [
+      (typeof mockInstances)[number],
+      (typeof mockInstances)[number],
+    ];
+    expect(chart1.opts.series).toHaveLength(5);
+    expect(chart2.opts.series).toHaveLength(2);
+    expect((chart2.opts.series as Array<{ stroke?: string }>)[1]?.stroke).toBe(ir1Color);
+
+    // Zooming on Chart 2 synchronizes X scale to Chart 1, and Reset Zoom restores both.
+    chart1.setScale.mockClear();
+    fireEvent.wheel(chart2.over, { deltaY: -100, clientX: 200 });
+    expect(chart1.setScale).toHaveBeenCalledWith(
+      "x",
+      expect.objectContaining({
+        min: expect.any(Number),
+        max: expect.any(Number),
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Réinitialiser le zoom" }));
+    expect(chart1.setScale).toHaveBeenLastCalledWith("x", {
+      min: 0,
+      max: expect.closeTo(0.005, 6),
+    });
+    expect(chart2.setScale).toHaveBeenLastCalledWith("x", {
+      min: 0,
+      max: expect.closeTo(0.005, 6),
+    });
+
+    // Placing C1 on Chart 2 updates the readout table and redraws Chart 1 as well.
+    chart1.redraw.mockClear();
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(chart2.over, { button: 0, clientX: 80 });
+    fireEvent.mouseUp(window);
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText(/997[.,]617 µs/)).toBeInTheDocument();
+    expect(chart1.redraw).toHaveBeenCalled();
+
+    // Closing Graphique 2 returns i(R1) back to Chart 1.
+    await user.click(within(chart2Region).getByRole("button", { name: "Fermer ce graphique" }));
+    expect(screen.queryByRole("region", { name: "Graphique 2" })).not.toBeInTheDocument();
+    await waitFor(() => {
+      const active = activeCharts();
+      expect(active).toHaveLength(1);
+      expect(active[0]!.opts.series).toHaveLength(6);
+    });
+    expect(within(table).getByText("i(R1)")).toBeInTheDocument();
+  });
+
+  it("splits voltages and currents in one click and works with .dc and probes (#420)", async () => {
+    const activeCharts = () => mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+    await waitFor(() => expect(activeCharts()).toHaveLength(1));
+
+    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+    const chart1Region = screen.getByRole("region", { name: "Graphique 1" });
+    const chart2Region = screen.getByRole("region", { name: "Graphique 2" });
+    expect(within(chart1Region).getByRole("button", { name: "v(out)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(chart2Region).getByRole("button", { name: "i(R1)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await waitFor(() => expect(activeCharts()).toHaveLength(2));
+
+    // Switch to .dc and verify multi-chart splitting + probes work seamlessly.
+    act(() => {
+      editorState().setSimulation(dcResult, { n2: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ wire: "w2" });
+    });
+
+    await waitFor(() => expect(activeCharts()).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: "Ajouter un graphique" }));
+    const dcChart2 = screen.getByRole("region", { name: "Graphique 2" });
+    await user.click(within(dcChart2).getByRole("button", { name: "v(n2)" }));
+    await waitFor(() => expect(activeCharts()).toHaveLength(2));
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText("v(n2)")).toBeInTheDocument();
+  });
+
+  it("resizes chart height via drag handle without recreating uPlot and clamps bounds (#419)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+
+    // Zoom in and place C1 before resizing to confirm state is preserved without reconstruction.
+    fireEvent.wheel(chart.over, { deltaY: -100, clientX: 200 });
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 80 });
+    fireEvent.mouseUp(window);
+    const zoomedRange = { ...chart.scales.x! };
+
+    const handle = screen.getByRole("separator", {
+      name: "Redimensionner la hauteur du graphique",
+    });
+    expect(handle).toHaveAttribute("aria-valuenow", "240");
+    chart.setSize.mockClear();
+
+    fireEvent.pointerDown(handle, { button: 0, clientY: 300, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientY: 420, pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+
+    expect(handle).toHaveAttribute("aria-valuenow", "360");
+    expect(chart.setSize).toHaveBeenCalledWith(expect.objectContaining({ height: 360 }));
+    expect(mockInstances).toHaveLength(1);
+    expect(chart.destroy).not.toHaveBeenCalled();
+    expect(chart.scales.x).toEqual(zoomedRange);
+
+    // Dragging well above or below clamps between 140 px and 800 px.
+    fireEvent.pointerDown(handle, { button: 0, clientY: 500, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientY: 0, pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(handle).toHaveAttribute("aria-valuenow", "140");
+    expect(chart.setSize).toHaveBeenLastCalledWith(expect.objectContaining({ height: 140 }));
+
+    fireEvent.pointerDown(handle, { button: 0, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientY: 1100, pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(handle).toHaveAttribute("aria-valuenow", "800");
+    expect(chart.setSize).toHaveBeenLastCalledWith(expect.objectContaining({ height: 800 }));
+
+    // Double-clicking the handle restores the default height, and arrow keys nudge by 16 px.
+    fireEvent.doubleClick(handle);
+    expect(handle).toHaveAttribute("aria-valuenow", "240");
+    expect(chart.setSize).toHaveBeenLastCalledWith(expect.objectContaining({ height: 240 }));
+
+    fireEvent.keyDown(handle, { key: "ArrowDown" });
+    expect(handle).toHaveAttribute("aria-valuenow", "256");
+    fireEvent.keyDown(handle, { key: "ArrowUp" });
+    expect(handle).toHaveAttribute("aria-valuenow", "240");
+    expect(mockInstances).toHaveLength(1);
+  });
+
+  it("resizes Bode Gain and Phase panes independently via their own drag handles (#419)", async () => {
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const [gainChart, phaseChart] = mockInstances;
+    const handles = screen.getAllByRole("separator", {
+      name: "Redimensionner la hauteur du graphique",
+    });
+    expect(handles).toHaveLength(2);
+    expect(handles[0]).toHaveAttribute("aria-valuenow", "175");
+    expect(handles[1]).toHaveAttribute("aria-valuenow", "175");
+
+    gainChart!.setSize.mockClear();
+    phaseChart!.setSize.mockClear();
+
+    fireEvent.pointerDown(handles[0]!, { button: 0, clientY: 200, pointerId: 1 });
+    fireEvent.pointerMove(handles[0]!, { clientY: 275, pointerId: 1 });
+    fireEvent.pointerUp(handles[0]!, { pointerId: 1 });
+
+    expect(handles[0]).toHaveAttribute("aria-valuenow", "250");
+    expect(handles[1]).toHaveAttribute("aria-valuenow", "175");
+    expect(gainChart!.setSize).toHaveBeenCalledWith(expect.objectContaining({ height: 250 }));
+    expect(phaseChart!.setSize).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(handles[1]!, { button: 0, clientY: 400, pointerId: 2 });
+    fireEvent.pointerMove(handles[1]!, { clientY: 375, pointerId: 2 });
+    fireEvent.pointerUp(handles[1]!, { pointerId: 2 });
+
+    expect(handles[1]).toHaveAttribute("aria-valuenow", "150");
+    expect(phaseChart!.setSize).toHaveBeenCalledWith(expect.objectContaining({ height: 150 }));
+    expect(mockInstances).toHaveLength(2);
   });
 });

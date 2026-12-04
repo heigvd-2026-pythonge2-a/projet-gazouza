@@ -1,6 +1,7 @@
 import { useId, type CSSProperties } from "react";
 
 import {
+  textAlignAsShown,
   textStyle,
   useEditorStore,
   type EditorText,
@@ -50,15 +51,17 @@ const buttonStyle = (pressed: boolean): CSSProperties => ({
 });
 
 /**
- * Size, bold, italic, alignment, colour, frame and rotation of the selected free text (#375). Each click is
- * one step to undo; a text left at its defaults has no style fields in the file.
+ * Size, bold, italic, alignment, colour and frame of the selected free text (#375). Each click is
+ * one step to undo; a text left at its defaults has no style fields in the file. The text turns
+ * and flips like a component (R, M, #517), not from here. The alignment is the one seen on the
+ * canvas, which a turned or flipped text keeps reversed in its `align` field.
  */
 export function TextStyleControls({ text }: { text: EditorText }) {
   const setTextStyle = useEditorStore((s) => s.setTextStyle);
   const sizeId = useId();
   const frameId = useId();
-  const verticalId = useId();
   const style = textStyle(text);
+  const shownAlign = textAlignAsShown(text, style.align);
 
   return (
     <>
@@ -115,9 +118,9 @@ export function TextStyleControls({ text }: { text: EditorText }) {
           <button
             key={o.value}
             type="button"
-            aria-pressed={style.align === o.value}
-            style={buttonStyle(style.align === o.value)}
-            onClick={() => setTextStyle(text.id, { align: o.value })}
+            aria-pressed={shownAlign === o.value}
+            style={buttonStyle(shownAlign === o.value)}
+            onClick={() => setTextStyle(text.id, { align: textAlignAsShown(text, o.value) })}
           >
             {o.label}
           </button>
@@ -165,19 +168,6 @@ export function TextStyleControls({ text }: { text: EditorText }) {
           onChange={(e) => setTextStyle(text.id, { frame: e.target.checked })}
         />
         Cadre autour du texte
-      </label>
-
-      <label
-        htmlFor={verticalId}
-        style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, margin: "4px 0" }}
-      >
-        <input
-          id={verticalId}
-          type="checkbox"
-          checked={style.rotation === 90}
-          onChange={(e) => setTextStyle(text.id, { rotation: e.target.checked ? 90 : 0 })}
-        />
-        Texte vertical (tourné de 90°)
       </label>
     </>
   );

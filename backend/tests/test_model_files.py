@@ -272,6 +272,20 @@ def test_two_user_files_cannot_use_one_name(tmp_path: Path) -> None:
     assert len(problems) == 1 and "b.json" in problems[0]
 
 
+def test_a_refused_file_keeps_none_of_its_names(tmp_path: Path) -> None:
+    """The names are gathered once per folder (#534): a refused file must not reserve them."""
+    library = dict(BUNDLED)
+    write(
+        tmp_path,
+        "a_half.json",
+        model_file("npn", model("Q_TEST", NPN_TEXT), model("Q_TEST", NPN_TEXT)),  # twice
+    )
+    write(tmp_path, "b.json", model_file("npn", model("Q_TEST", NPN_TEXT)))
+    problems = load_model_files(library, tmp_path, strict=False)
+    assert [p.split(":")[0] for p in problems] == ["a_half.json"]
+    assert options(library, "npn") == ["Q_NPN_GP", "Q_TEST"]
+
+
 def test_no_user_folder_is_fine(tmp_path: Path) -> None:
     assert load_model_files(dict(BUNDLED), tmp_path / "missing", strict=False) == []
 

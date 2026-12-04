@@ -1,6 +1,11 @@
 """ngspice simulation engine: binary locator, subprocess runner, and rawfile parser."""
 
-from app.engines.locator import NGSPICE_PATH_ENV_VAR, NgspiceNotFoundError, locate_ngspice
+from app.engines.locator import (
+    NGSPICE_PATH_ENV_VAR,
+    NgspiceNotFoundError,
+    clear_ngspice_cache,
+    locate_ngspice,
+)
 from app.engines.parser import (
     MAX_RESULT_POINTS,
     RawParseError,
@@ -32,6 +37,7 @@ __all__ = [
     "RawPlot",
     "RawVariable",
     "UnsafeNetlistError",
+    "clear_ngspice_cache",
     "locate_ngspice",
     "map_plot_to_simulation_result",
     "parse_ngspice_output",

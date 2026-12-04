@@ -1,6 +1,7 @@
 """Subprocess runner for executing SPICE netlists with bundled ngspice."""
 
 import contextlib
+import functools
 import math
 import os
 import re
@@ -36,6 +37,7 @@ from app.models.simulation import (
 # Last resort only (1 h): the Stop button kills ngspice (`cancel_event`), so a long simulation
 # is the user's choice (#241, #409).
 DEFAULT_TIMEOUT_SECONDS: float = 3600.0
+_CANCEL_POLL_INITIAL_SECONDS: float = 0.002
 _CANCEL_POLL_INTERVAL_SECONDS: float = 0.05
 MAX_NETLIST_BYTES: int = 1_048_576
 MAX_RAWFILE_BYTES: int = 200 * 1024 * 1024
@@ -112,6 +114,7 @@ _CHECK_NODE_RE = re.compile(r"check\s+nodes?\s+([^\s,;]+)", re.IGNORECASE)
 _TROUBLE_INSTANCE_RE = re.compile(
     r"trouble\s+with\s+(?:[A-Za-z0-9_]+-)?instance\s+([A-Za-z0-9_]+)", re.IGNORECASE
 )
+_UNSAFE_SAVE_ID_RE = re.compile(r"[\s\x00-\x1f\x7f;()]")
 
 
 def _error_result(
@@ -138,9 +141,7 @@ def _error_result(
 
 def _validate_save_identifier(identifier: str, *, en_kind: str, fr_kind: str) -> None:
     """Reject empty SPICE identifiers or those containing whitespace, control chars, or ';()'."""
-    if not identifier or any(
-        ch.isspace() or ord(ch) < 32 or ord(ch) == 127 or ch in ";()" for ch in identifier
-    ):
+    if not identifier or _UNSAFE_SAVE_ID_RE.search(identifier):
         raise UnsafeNetlistError(
             f"Unsafe SPICE {en_kind} name for .save: {identifier!r}.",
             user_message=(
@@ -898,10 +899,12 @@ def _prepare_netlist_for_execution(
     ac_source_lower: str | None = None
     used_nodes_lower: set[str] = set()
     used_components_lower: set[str] = set()
+    component_index: dict[str, tuple[str, str]] | None = None
     if needs_sense_lookup:
         used_nodes_lower, used_components_lower = _collect_existing_identifiers(
             blocks, netlist_result
         )
+        component_index = _build_component_index(netlist_result.components)
     if is_ac:
         ac_source_name = resolve_source_name(analysis.input_source_id, netlist_result)
         if ac_source_name is not None:
@@ -961,8 +964,12 @@ def _prepare_netlist_for_execution(
         if ac_source_lower is not None and base_token == ac_source_lower:
             block_lines, tokens = _append_ac_excitation_to_block(block_lines, tokens)
 
-        if len(tokens) >= 3:
-            resolved = _find_matching_component(tokens[0], netlist_result.components)
+        if needs_sense_lookup and len(tokens) >= 3:
+            resolved = _find_matching_component(
+                tokens[0],
+                netlist_result.components,
+                component_index=component_index,
+            )
             if resolved is not None:
                 spice_name, _ = resolved
                 comp_lower = spice_name.strip().lower()
@@ -980,8 +987,10 @@ def _prepare_netlist_for_execution(
                     current_aliases[sense_source.lower()] = spice_name
                     if tokens[1] != "0":
                         node_aliases[sense_node.lower()] = tokens[1]
-                    body_lines.append(f"{sense_source} {tokens[1]} {sense_node} DC 0")
-                    body_lines.extend(_rewrite_ac_sense_block(block_lines, tokens, sense_node))
+                    sense_line = f"{sense_source} {tokens[1]} {sense_node} DC 0"
+                    rewritten_lines = _rewrite_ac_sense_block(block_lines, tokens, sense_node)
+                    body_lines.append(sense_line)
+                    body_lines.extend(rewritten_lines)
                     continue
 
         body_lines.extend(block_lines)
@@ -1005,7 +1014,8 @@ def _prepare_netlist_for_execution(
         is_ac=is_ac,
         current_aliases=current_aliases,
     )
-    body_lines.extend(_format_save_lines(save_tokens))
+    save_lines = _format_save_lines(save_tokens)
+    body_lines.extend(save_lines)
     body_lines.append(".end")
 
     prepared = "\n".join(body_lines) + "\n"
@@ -1028,12 +1038,26 @@ def prepare_netlist(
     return prepared
 
 
+def _build_component_index(components: Mapping[str, str]) -> dict[str, tuple[str, str]]:
+    """Build a case-insensitive lookup index preserving first-match semantics."""
+    index: dict[str, tuple[str, str]] = {}
+    for spice_name, component_id in components.items():
+        key = spice_name.lower()
+        if key and key not in index:
+            index[key] = (spice_name, component_id)
+    return index
+
+
 def _find_matching_component(
     candidate: str,
-    components: dict[str, str],
+    components: Mapping[str, str],
+    *,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> tuple[str, str] | None:
     """Resolve a case-insensitive SPICE element name to (spice_name, component_id)."""
     target = candidate.strip().lower()
+    if component_index is not None:
+        return component_index.get(target) if target else None
     for spice_name, component_id in components.items():
         if target and spice_name.lower() == target:
             return spice_name, component_id
@@ -1054,10 +1078,15 @@ def _find_matching_net(
 
 def _find_vl_loop_components(
     netlist: str,
-    components: dict[str, str],
+    components: Mapping[str, str],
     seed_comp_ids: set[str],
+    *,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> list[tuple[str, str]]:
     """Find voltage sources and inductors participating in a SPICE loop via 2-core pruning."""
+    resolved_index = (
+        _build_component_index(components) if component_index is None else component_index
+    )
     lines = netlist.replace("\r\n", "\n").replace("\r", "\n").splitlines()
     blocks = _parse_body_blocks(lines)
     edges: list[tuple[str, str, str, str]] = []
@@ -1068,7 +1097,11 @@ def _find_vl_loop_components(
             or not tokens[0].lower().startswith(("v", "l"))
         ):
             continue
-        resolved = _find_matching_component(tokens[0], components)
+        resolved = _find_matching_component(
+            tokens[0],
+            components,
+            component_index=resolved_index,
+        )
         if resolved is not None:
             spice_name, comp_id = resolved
             edges.append((tokens[1].lower(), tokens[2].lower(), spice_name, comp_id))
@@ -1216,6 +1249,8 @@ def _match_voltage_loop(
     combined: str,
     lowered: str,
     netlist_result: NetlistResult,
+    *,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic | None:
     """Detect voltage-source or inductor loop diagnostics from ngspice output."""
     has_loop_text = any(
@@ -1231,10 +1266,19 @@ def _match_voltage_loop(
     if not has_loop_text and not ("singular matrix" in lowered and check_branch_matches):
         return None
 
+    resolved_index = (
+        _build_component_index(netlist_result.components)
+        if component_index is None
+        else component_index
+    )
     resolved_matches: list[tuple[str, str]] = []
     seen_ids: set[str] = set()
     for candidate in check_branch_matches:
-        resolved = _find_matching_component(candidate, netlist_result.components)
+        resolved = _find_matching_component(
+            candidate,
+            netlist_result.components,
+            component_index=resolved_index,
+        )
         if resolved is not None and resolved[1] not in seen_ids:
             seen_ids.add(resolved[1])
             resolved_matches.append(resolved)
@@ -1243,11 +1287,16 @@ def _match_voltage_loop(
         netlist_result.netlist,
         netlist_result.components,
         seen_ids,
+        component_index=resolved_index,
     )
     if not loop_components:
         if not resolved_matches:
             for match in _ANY_BRANCH_RE.finditer(combined):
-                resolved = _find_matching_component(match.group(1), netlist_result.components)
+                resolved = _find_matching_component(
+                    match.group(1),
+                    netlist_result.components,
+                    component_index=resolved_index,
+                )
                 if resolved is not None and resolved[1] not in seen_ids:
                     seen_ids.add(resolved[1])
                     resolved_matches.append(resolved)
@@ -1317,6 +1366,8 @@ def _match_non_convergence(
     combined: str,
     lowered: str,
     netlist_result: NetlistResult,
+    *,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic | None:
     """Detect timestep/iteration convergence failures from ngspice output."""
     if not any(
@@ -1338,7 +1389,16 @@ def _match_non_convergence(
     targets: list[Target] = []
     trouble_match = _TROUBLE_INSTANCE_RE.search(combined) or _ANY_BRANCH_RE.search(combined)
     if trouble_match is not None:
-        resolved_comp = _find_matching_component(trouble_match.group(1), netlist_result.components)
+        resolved_index = (
+            _build_component_index(netlist_result.components)
+            if component_index is None
+            else component_index
+        )
+        resolved_comp = _find_matching_component(
+            trouble_match.group(1),
+            netlist_result.components,
+            component_index=resolved_index,
+        )
         if resolved_comp is not None:
             targets = [ComponentTarget(comp=resolved_comp[1])]
 
@@ -1389,11 +1449,17 @@ def _match_structural_ngspice_diagnostic(
     netlist_result: NetlistResult,
     *,
     node_aliases: dict[str, str] | None = None,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic | None:
     """Detect structural or default-parameter ngspice failures even on exit code 0."""
     combined = "\n".join(part for part in (stderr, stdout) if part)
     lowered = combined.lower()
-    loop_diag = _match_voltage_loop(combined, lowered, netlist_result)
+    loop_diag = _match_voltage_loop(
+        combined,
+        lowered,
+        netlist_result,
+        component_index=component_index,
+    )
     if loop_diag is not None:
         return loop_diag
     singular_diag = _match_singular_matrix(
@@ -1412,20 +1478,32 @@ def _match_ngspice_diagnostic(
     netlist_result: NetlistResult,
     *,
     node_aliases: dict[str, str] | None = None,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic | None:
     """Translate known ngspice stderr/stdout errors into a French Diagnostic."""
+    resolved_index = (
+        _build_component_index(netlist_result.components)
+        if component_index is None
+        else component_index
+    )
     structural = _match_structural_ngspice_diagnostic(
         stdout,
         stderr,
         netlist_result,
         node_aliases=node_aliases,
+        component_index=resolved_index,
     )
     if structural is not None:
         return structural
 
     combined = "\n".join(part for part in (stderr, stdout) if part)
     lowered = combined.lower()
-    convergence = _match_non_convergence(combined, lowered, netlist_result)
+    convergence = _match_non_convergence(
+        combined,
+        lowered,
+        netlist_result,
+        component_index=resolved_index,
+    )
     if convergence is not None:
         return convergence
 
@@ -1439,13 +1517,20 @@ def _build_failure_diagnostic(
     netlist_result: NetlistResult,
     *,
     node_aliases: dict[str, str] | None = None,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic:
     """Return a known ngspice Diagnostic or a generic French failure message."""
+    resolved_index = (
+        _build_component_index(netlist_result.components)
+        if component_index is None
+        else component_index
+    )
     matched = _match_ngspice_diagnostic(
         stdout,
         stderr,
         netlist_result,
         node_aliases=node_aliases,
+        component_index=resolved_index,
     )
     if matched is not None:
         return matched
@@ -1458,6 +1543,7 @@ def _build_failure_diagnostic(
     return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[])
 
 
+@functools.lru_cache(maxsize=16)
 def _find_spice_scripts_dir(executable: Path) -> Path | None:
     """Return the ngspice scripts directory when ``spinit`` exists under the vendor root."""
     resolved = executable.resolve()
@@ -1518,6 +1604,7 @@ def _run_ngspice_subprocess(
         shell=False,
     )
     deadline = time.monotonic() + timeout
+    poll_interval = _CANCEL_POLL_INITIAL_SECONDS
     while True:
         if cancel_event is not None and cancel_event.is_set():
             _terminate_process(proc)
@@ -1526,9 +1613,7 @@ def _run_ngspice_subprocess(
         if remaining <= 0:
             _terminate_process(proc)
             return -1, "", "", "timeout"
-        step_timeout = (
-            min(_CANCEL_POLL_INTERVAL_SECONDS, remaining) if cancel_event is not None else remaining
-        )
+        step_timeout = min(poll_interval, remaining) if cancel_event is not None else remaining
         try:
             stdout_text, stderr_text = proc.communicate(timeout=step_timeout)
             returncode = 0 if proc.returncode is None else proc.returncode
@@ -1537,6 +1622,7 @@ def _run_ngspice_subprocess(
             if cancel_event is None:
                 _terminate_process(proc)
                 return -1, "", "", "timeout"
+            poll_interval = min(poll_interval * 2.0, _CANCEL_POLL_INTERVAL_SECONDS)
 
 
 def run_simulation(

@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.mcp import protocol, tools
 from app.mcp.__main__ import main
 from app.mcp.protocol import Server, Tool, ToolError
@@ -241,6 +243,10 @@ def test_list_components() -> None:
     assert components["opamp_real"]["prefix"] == "X"
 
 
+def test_list_components_is_get_api_library() -> None:
+    assert ok("list_components")["components"] == TestClient(app).get("/api/library").json()
+
+
 def test_build_netlist_from_a_schematic() -> None:
     result = ok(
         "build_netlist", schematic=fixture("divider_op", "schematic.json"), analysis={"kind": "op"}
@@ -250,8 +256,10 @@ def test_build_netlist_from_a_schematic() -> None:
     assert result["errors"] == []
 
 
-def test_build_netlist_from_an_editor_file(tmp_path: Path) -> None:
-    path = tmp_path / "divider.psice.json"
+@pytest.mark.parametrize("name", ["divider.psice", "OLD.PSICE.JSON", "divider.json"])
+def test_build_netlist_from_an_editor_file(tmp_path: Path, name: str) -> None:
+    # .psice since #478; files saved before as .psice.json still open.
+    path = tmp_path / name
     envelope = {
         "format": "psice-schematic",
         "version": 1,
@@ -283,8 +291,8 @@ def test_build_netlist_reports_the_mistakes() -> None:
         ({"schematic": {}, "analysis": {"kind": "noise"}}, "The analysis is not valid"),
         ({"schematic": {}}, "The analysis is not valid"),
         ({"schematic": {}, "analysis": {"kind": "tran", "stop_time": -1}}, "stop_time"),
-        ({"path": "notes.txt", "analysis": {"kind": "op"}}, "Only .psice.json, .json files"),
-        ({"path": "missing.psice.json", "analysis": {"kind": "op"}}, "Cannot read"),
+        ({"path": "notes.txt", "analysis": {"kind": "op"}}, "Only .psice, .json files"),
+        ({"path": "missing.psice", "analysis": {"kind": "op"}}, "Cannot read"),
     ],
 )  # fmt: skip
 def test_build_netlist_refuses(arguments: dict, message: str) -> None:
@@ -292,7 +300,7 @@ def test_build_netlist_refuses(arguments: dict, message: str) -> None:
 
 
 def test_unreadable_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    bad = tmp_path / "bad.psice.json"
+    bad = tmp_path / "bad.psice"
     bad.write_text("{", encoding="utf-8")
     assert "not valid JSON" in refused("build_netlist", path=str(bad), analysis={"kind": "op"})
     monkeypatch.setattr(tools, "MAX_SCHEMATIC_BYTES", 0)
@@ -548,3 +556,27 @@ def test_the_protocol_cleans_what_a_tool_forgets() -> None:
     server.serve(stdin, stdout)
     answer = json.loads(stdout.getvalue())  # strict JSON: would fail on NaN
     assert answer["result"]["structuredContent"] == {"x": [None, [1.0, None]]}
+
+
+@pytest.mark.parametrize(
+    ("request_id", "result"),
+    [
+        (1, {"ok": True, "x": [1.5, None, "é"]}),
+        (2, {"x": [math.nan, (1.0, math.inf)]}),  # cleaned, then written once
+        # The text of the hole inside the result and inside the id: still in the right place.
+        ('"structuredContent": {}', {"note": '"structuredContent": {}', "deep": {"a": {}}}),
+        (3, {}),
+    ],
+)
+def test_a_tool_result_is_written_once_and_as_before(request_id: Any, result: dict) -> None:
+    """encode() puts the JSON of the text content in place of structuredContent (#534): the
+    bytes must be those of serializing the whole answer."""
+    server = Server(name="t", version="0", instructions="")
+    server.add_tool(Tool("t", "T", "", {"type": "object"}, lambda _: result))
+    request = {"jsonrpc": "2.0", "id": request_id, "method": "tools/call", "params": {"name": "t"}}
+    answer = server.handle(request)
+    assert answer is not None
+    expected = json.dumps(protocol.json_safe(answer), ensure_ascii=False, allow_nan=False)
+    assert protocol.encode(answer) == expected.encode("utf-8")
+    decoded = json.loads(protocol.encode(answer))
+    assert json.loads(decoded["result"]["content"][0]["text"]) == protocol.json_safe(result)

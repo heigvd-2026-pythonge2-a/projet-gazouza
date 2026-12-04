@@ -30,6 +30,8 @@ export interface EvaluatedExpression {
   ast: ExprNode;
   unit: ExprUnit;
   values: (number | null)[];
+  /** Non-blocking unit compatibility notices (e.g. adding V and A). */
+  warnings?: string[];
 }
 
 export type ExpressionParseResult =
@@ -39,29 +41,28 @@ interface Dimension {
   v: number;
   a: number;
   s: number;
-  hz: number;
 }
 
-const DIM_NONE: Dimension = { v: 0, a: 0, s: 0, hz: 0 };
+const DIM_NONE: Dimension = { v: 0, a: 0, s: 0 };
 
 function isDimensionless(dim: Dimension): boolean {
-  return dim.v === 0 && dim.a === 0 && dim.s === 0 && dim.hz === 0;
+  return dim.v === 0 && dim.a === 0 && dim.s === 0;
 }
 
 function sameDimension(a: Dimension, b: Dimension): boolean {
-  return a.v === b.v && a.a === b.a && a.s === b.s && a.hz === b.hz;
+  return a.v === b.v && a.a === b.a && a.s === b.s;
 }
 
 function dimensionForUnit(unit: string): Dimension {
   switch (unit) {
     case "V":
-      return { v: 1, a: 0, s: 0, hz: 0 };
+      return { v: 1, a: 0, s: 0 };
     case "A":
-      return { v: 0, a: 1, s: 0, hz: 0 };
+      return { v: 0, a: 1, s: 0 };
     case "s":
-      return { v: 0, a: 0, s: 1, hz: 0 };
+      return { v: 0, a: 0, s: 1 };
     case "Hz":
-      return { v: 0, a: 0, s: 0, hz: 1 };
+      return { v: 0, a: 0, s: -1 };
     default:
       return DIM_NONE;
   }
@@ -69,20 +70,32 @@ function dimensionForUnit(unit: string): Dimension {
 
 function unitForDimension(dim: Dimension | null): ExprUnit {
   if (!dim || isDimensionless(dim)) return "";
-  if (dim.v === 1 && dim.a === 0 && dim.s === 0 && dim.hz === 0) return "V";
-  if (dim.v === 0 && dim.a === 1 && dim.s === 0 && dim.hz === 0) return "A";
-  if (dim.v === 1 && dim.a === 1 && dim.s === 0 && dim.hz === 0) return "W";
-  if (dim.v === 1 && dim.a === -1 && dim.s === 0 && dim.hz === 0) return "Ω";
-  if (dim.v === 0 && dim.a === 0 && dim.s === 1 && dim.hz === 0) return "s";
-  if (dim.v === 0 && dim.a === 0 && dim.s === 0 && dim.hz === 1) return "Hz";
+  if (dim.v === 1 && dim.a === 0 && dim.s === 0) return "V";
+  if (dim.v === 0 && dim.a === 1 && dim.s === 0) return "A";
+  if (dim.v === 1 && dim.a === 1 && dim.s === 0) return "W";
+  if (dim.v === 1 && dim.a === -1 && dim.s === 0) return "Ω";
+  if (dim.v === 0 && dim.a === 0 && dim.s === 1) return "s";
+  if (dim.v === 0 && dim.a === 0 && dim.s === -1) return "Hz";
   return "";
 }
 
-function combineAdditiveDimension(a: Dimension | null, b: Dimension | null): Dimension | null {
+function formatDimensionLabel(dim: Dimension): string {
+  return unitForDimension(dim) || "autre unité";
+}
+
+function combineAdditiveDimension(
+  a: Dimension | null,
+  b: Dimension | null,
+  warnings?: string[],
+): Dimension | null {
   if (!a || !b) return null;
   if (sameDimension(a, b)) return a;
   if (isDimensionless(b)) return a;
   if (isDimensionless(a)) return b;
+  if (warnings) {
+    const msg = `Unités incompatibles (${formatDimensionLabel(a)} et ${formatDimensionLabel(b)}) : le résultat est affiché sans unité.`;
+    if (!warnings.includes(msg)) warnings.push(msg);
+  }
   return null;
 }
 
@@ -98,7 +111,6 @@ const SI_SUFFIXES: Record<string, number> = {
   µ: 1e-6,
   μ: 1e-6,
   m: 1e-3,
-  M: 1e6,
   k: 1e3,
   K: 1e3,
   g: 1e9,
@@ -154,6 +166,9 @@ function isSuffixChar(ch: string): boolean {
 function parseSiMultiplier(suffix: string): number {
   if (suffix === "") return 1;
   if (suffix.toLowerCase() === "meg") return 1e6;
+  if (suffix === "M") {
+    throw new ParseError("Suffixe « M » ambigu : écris « m » pour milli ou « Meg » pour méga.");
+  }
   const direct = suffix.length === 1 ? SI_SUFFIXES[suffix] : undefined;
   if (direct !== undefined) return direct;
   throw new ParseError(`Suffixe numérique inconnu : « ${suffix} »`);
@@ -557,6 +572,7 @@ function evaluateNode(
   node: ExprNode,
   ctx: ExpressionContext,
   traceMap: ReadonlyMap<string, TraceSignal>,
+  warnings: string[],
 ): VectorResult {
   const n = ctx.axisValues.length;
 
@@ -594,7 +610,7 @@ function evaluateNode(
       };
     }
     case "unary": {
-      const sub = evaluateNode(node.operand, ctx, traceMap);
+      const sub = evaluateNode(node.operand, ctx, traceMap, warnings);
       if (node.op === "+") return sub;
       const values = sub.values.map((v) => (v === null ? null : v === 0 ? 0 : -v));
       const constantExponent =
@@ -602,8 +618,8 @@ function evaluateNode(
       return { values, dim: sub.dim, constantExponent };
     }
     case "binary": {
-      const left = evaluateNode(node.left, ctx, traceMap);
-      const right = evaluateNode(node.right, ctx, traceMap);
+      const left = evaluateNode(node.left, ctx, traceMap, warnings);
+      const right = evaluateNode(node.right, ctx, traceMap, warnings);
       const values: (number | null)[] = new Array(n);
       for (let i = 0; i < n; i++) {
         const a = left.values[i] ?? null;
@@ -635,7 +651,7 @@ function evaluateNode(
 
       let dim: Dimension | null = null;
       if (node.op === "+" || node.op === "-") {
-        dim = combineAdditiveDimension(left.dim, right.dim);
+        dim = combineAdditiveDimension(left.dim, right.dim, warnings);
       } else if (node.op === "*") {
         dim =
           left.dim && right.dim
@@ -643,7 +659,6 @@ function evaluateNode(
                 v: left.dim.v + right.dim.v,
                 a: left.dim.a + right.dim.a,
                 s: left.dim.s + right.dim.s,
-                hz: left.dim.hz + right.dim.hz,
               }
             : null;
       } else if (node.op === "/") {
@@ -653,7 +668,6 @@ function evaluateNode(
                 v: left.dim.v - right.dim.v,
                 a: left.dim.a - right.dim.a,
                 s: left.dim.s - right.dim.s,
-                hz: left.dim.hz - right.dim.hz,
               }
             : null;
       } else if (node.op === "^") {
@@ -669,7 +683,6 @@ function evaluateNode(
               v: left.dim.v * p,
               a: left.dim.a * p,
               s: left.dim.s * p,
-              hz: left.dim.hz * p,
             };
           }
         }
@@ -677,7 +690,7 @@ function evaluateNode(
       return { values, dim };
     }
     case "call": {
-      const argResults = node.args.map((arg) => evaluateNode(arg, ctx, traceMap));
+      const argResults = node.args.map((arg) => evaluateNode(arg, ctx, traceMap, warnings));
       const values: (number | null)[] = new Array(n);
 
       if (node.callee === "min" || node.callee === "max") {
@@ -702,7 +715,7 @@ function evaluateNode(
         }
         let dim = argResults[0]?.dim ?? null;
         for (let j = 1; j < argResults.length; j++) {
-          dim = combineAdditiveDimension(dim, argResults[j]?.dim ?? null);
+          dim = combineAdditiveDimension(dim, argResults[j]?.dim ?? null, warnings);
         }
         return { values, dim };
       }
@@ -723,18 +736,11 @@ function evaluateNode(
       if (node.callee === "abs") {
         dim = arg.dim;
       } else if (node.callee === "sqrt") {
-        if (
-          arg.dim &&
-          arg.dim.v % 2 === 0 &&
-          arg.dim.a % 2 === 0 &&
-          arg.dim.s % 2 === 0 &&
-          arg.dim.hz % 2 === 0
-        ) {
+        if (arg.dim && arg.dim.v % 2 === 0 && arg.dim.a % 2 === 0 && arg.dim.s % 2 === 0) {
           dim = {
             v: arg.dim.v / 2,
             a: arg.dim.a / 2,
             s: arg.dim.s / 2,
-            hz: arg.dim.hz / 2,
           };
         } else {
           dim = null;
@@ -781,13 +787,15 @@ export function evaluateTraceExpression(
     const parser = new ExpressionParser(expression, ctx);
     const ast = parser.parse();
     const traceMap = new Map(ctx.traces.map((t) => [t.name, t]));
-    const evaluated = evaluateNode(ast, ctx, traceMap);
+    const warnings: string[] = [];
+    const evaluated = evaluateNode(ast, ctx, traceMap, warnings);
     return {
       ok: true,
       value: {
         ast,
         unit: unitForDimension(evaluated.dim),
         values: evaluated.values,
+        ...(warnings.length > 0 ? { warnings } : {}),
       },
     };
   } catch (err) {

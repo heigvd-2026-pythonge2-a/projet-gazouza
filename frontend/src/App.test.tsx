@@ -174,26 +174,24 @@ describe("App", () => {
     expect(properties).toBeVisible();
   });
 
-  it("moves the results under the schematic and remembers it", async () => {
+  it("moves the results to the right of the schematic and remembers it", async () => {
     const user = userEvent.setup();
     render(<App />);
-    // The button names where the results are now; its tooltip says what a click does.
-    expect(button("Résultats : à droite")).toHaveAttribute(
-      "title",
-      "Placer les résultats sous le schéma",
-    );
-    await user.click(button("Résultats : à droite"));
-    expect(button("Résultats : en bas")).toBeInTheDocument();
+    // Under the schematic by default (#519). The button names where the results are now; its
+    // tooltip says what a click does.
+    expect(button("Résultats : en bas")).toHaveAttribute("title", "Placer les résultats à droite");
+    await user.click(button("Résultats : en bas"));
+    expect(button("Résultats : à droite")).toBeInTheDocument();
     const stored = JSON.parse(window.localStorage.getItem(LAYOUT_STORAGE_KEY) ?? "{}");
-    expect(stored.resultsPosition).toBe("bottom");
+    expect(stored.resultsPosition).toBe("right");
 
     await user.click(button("Réinitialiser la disposition"));
-    expect(button("Résultats : à droite")).toBeInTheDocument();
+    expect(button("Résultats : en bas")).toBeInTheDocument();
   });
 
   it("starts from the layout saved last time", () => {
-    window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ resultsPosition: "bottom" }));
+    window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ resultsPosition: "right" }));
     render(<App />);
-    expect(button("Résultats : en bas")).toBeInTheDocument();
+    expect(button("Résultats : à droite")).toBeInTheDocument();
   });
 });

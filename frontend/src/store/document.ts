@@ -109,9 +109,20 @@ export interface TextStyle {
   color: TextColor;
   /** A border round the text, no background. */
   frame: boolean;
-  /** Degrees, counter-clockwise. */
-  rotation: 0 | 90;
+  /**
+   * Degrees, counter-clockwise (unlike a component), round `position` (#517). The letters stay
+   * readable: at 180 and 270 only the side the block grows on changes, not the letters.
+   */
+  rotation: TextRotation;
+  /**
+   * Flipped left to right before the rotation, like a component: the block grows on the other
+   * side of `position` and its alignment is reversed. The letters are never mirrored.
+   */
+  mirror: boolean;
 }
+
+/** Quarter turns of a free text, counter-clockwise (#375, #517). */
+export type TextRotation = 0 | 90 | 180 | 270;
 
 /** What a text without a field looks like: an old file, or a text just placed. */
 export const TEXT_STYLE_DEFAULTS: TextStyle = {
@@ -122,6 +133,7 @@ export const TEXT_STYLE_DEFAULTS: TextStyle = {
   color: "default",
   frame: false,
   rotation: 0,
+  mirror: false,
 };
 
 /**
@@ -145,6 +157,7 @@ export const textStyle = (t: EditorText): TextStyle => ({
   color: t.color ?? TEXT_STYLE_DEFAULTS.color,
   frame: t.frame ?? TEXT_STYLE_DEFAULTS.frame,
   rotation: t.rotation ?? TEXT_STYLE_DEFAULTS.rotation,
+  mirror: t.mirror ?? TEXT_STYLE_DEFAULTS.mirror,
 });
 
 export interface EditorDoc {
@@ -198,30 +211,114 @@ const lineWidth = (line: string): number =>
 export const TEXT_MAX_LENGTH = 2000;
 
 /**
- * Box of a free text, in grid units (estimated from its lines, the font is not measured): used
- * by the selection rectangle and to fit the view. An empty text keeps the size of one letter.
+ * Measures the width of one line of a free text as it is drawn, in grid units, for a font size
+ * in grid units. Returns `undefined` when it cannot measure (no canvas): the width is then
+ * estimated from the letters.
  */
-export function textBounds(t: EditorText): GridRect {
+export type TextMeasure = (
+  line: string,
+  fontSize: number,
+  bold: boolean,
+  italic: boolean,
+) => number | undefined;
+
+let measureLine: TextMeasure | null = null;
+
+/**
+ * Sets how the lines of the free texts are measured (#536): the editor gives the real font, so
+ * that the frame, the hit area and the selection fit the letters. `null` goes back to the
+ * estimate (the store's tests, where there is no font).
+ */
+export function setTextMeasure(measure: TextMeasure | null): void {
+  measureLine = measure;
+}
+
+/** Size of the block of a free text before it is turned, in grid units: line length, lines. */
+function textBlockSize(t: EditorText): { width: number; height: number } {
   const lines = t.content.split("\n");
+  const fontSize = TEXT_SIZES[t.size ?? "normal"];
   // The estimates are for the normal size; the others, and bold, scale them.
-  const scale = TEXT_SIZES[t.size ?? "normal"] / TEXT_FONT_SIZE;
-  const longest =
-    Math.max(TEXT_CHAR_WIDTH, ...lines.map(lineWidth)) * scale * (t.bold ? BOLD_WIDTH : 1);
-  const width = longest;
-  const height = lines.length * TEXT_LINE_HEIGHT * scale;
-  // Turned 90° counter-clockwise (#375) round its corner, the text goes up from it: its width
-  // runs upwards and its height to the right.
-  if (t.rotation === 90) {
-    return {
-      min: { x: t.position.x, y: t.position.y - width },
-      max: { x: t.position.x + height, y: t.position.y },
-    };
-  }
+  const scale = fontSize / TEXT_FONT_SIZE;
+  const estimate = scale * (t.bold ? BOLD_WIDTH : 1);
+  // An empty line, or an empty text, keeps the width of one letter.
+  const widthOf = (line: string): number =>
+    (line.length > 0 ? measureLine?.(line, fontSize, !!t.bold, !!t.italic) : undefined) ??
+    lineWidth(line) * estimate;
+  const width = Math.max(TEXT_CHAR_WIDTH * estimate, ...lines.map(widthOf));
+  return { width, height: lines.length * TEXT_LINE_HEIGHT * scale };
+}
+
+/** How a free text is drawn: the same answer for its box, its hit area and its letters. */
+export interface TextLayout {
+  /** Box of the text on the grid, rotation and mirror applied. */
+  box: GridRect;
+  /** Size of the block before it is turned: along the lines, and across them. */
+  width: number;
+  height: number;
+  /** The lines go upwards (read with the head tilted left), else they are horizontal. */
+  vertical: boolean;
+  /** Alignment of the lines as seen on the canvas. */
+  align: TextAlign;
+}
+
+/**
+ * The block `[0, width] x [0, height]` of a text, turned like a component (#517): mirrored
+ * (x -> -x), then turned counter-clockwise by `rotation` (y down), round `position`. The letters
+ * are then drawn upright in the box: across it at 90 and 270, along it at 0 and 180, so they are
+ * never upside down. When the block is turned or flipped so that the lines would be read towards
+ * `position`, the alignment is reversed: a left-aligned text keeps its lines against the corner
+ * it is anchored to.
+ */
+export function textLayout(t: EditorText): TextLayout {
+  const { width, height } = textBlockSize(t);
+  const { rotation, mirror, align } = textStyle(t);
+  const turn = (x: number, y: number): GridPoint => {
+    const mx = mirror ? -x : x;
+    switch (rotation) {
+      case 90:
+        return { x: y, y: -mx };
+      case 180:
+        return { x: -mx, y: -y };
+      case 270:
+        return { x: -y, y: mx };
+      default:
+        return { x: mx, y };
+    }
+  };
+  const a = turn(0, 0);
+  const b = turn(width, height);
+  // `+ 0` turns -0 into 0.
+  const box = {
+    min: { x: t.position.x + Math.min(a.x, b.x) + 0, y: t.position.y + Math.min(a.y, b.y) + 0 },
+    max: { x: t.position.x + Math.max(a.x, b.x) + 0, y: t.position.y + Math.max(a.y, b.y) + 0 },
+  };
+  const reversed = mirror !== rotation >= 180;
   return {
-    min: { ...t.position },
-    max: { x: t.position.x + width, y: t.position.y + height },
+    box,
+    width,
+    height,
+    vertical: rotation === 90 || rotation === 270,
+    align: reversed ? flipAlign(align) : align,
   };
 }
+
+const flipAlign = (a: TextAlign): TextAlign =>
+  a === "left" ? "right" : a === "right" ? "left" : a;
+
+/**
+ * The alignment a text keeps in its `align` field to be seen with `shown` on the canvas, and the
+ * other way round (the change is its own inverse): the properties panel shows what is seen.
+ */
+export const textAlignAsShown = (t: EditorText, shown: TextAlign): TextAlign => {
+  const { rotation, mirror } = textStyle(t);
+  return mirror !== rotation >= 180 ? flipAlign(shown) : shown;
+};
+
+/**
+ * Box of a free text, in grid units (its lines measured, see `setTextMeasure`, or estimated): used
+ * by the selection rectangle and to fit the view. An empty text keeps the size of one letter.
+ */
+export const textBounds = (t: EditorText): GridRect => textLayout(t).box;
 
 /**
  * Local symbol coordinates of a grid point (a pin) -> grid coordinates.
@@ -1328,32 +1425,81 @@ export function normalizeContacts(doc: EditorDoc): EditorDoc {
   );
 }
 
+/** A stretch of wire on a line: from `lo` to `hi` along it. */
+interface Stretch {
+  line: string;
+  lo: number;
+  hi: number;
+}
+
 /**
- * The unit steps of a wire's path, as keys that do not depend on the direction. A segment that is
- * neither horizontal nor vertical (`straightenWires` adds a bend to it, #346) is one step: walking
- * it one grid step at a time would never reach its end.
+ * The stretches a wire's path covers, each line once (a wire that runs twice over the same stretch
+ * covers it once). A horizontal segment lies on its row, a vertical one on its column. A segment
+ * that is neither (`straightenWires` adds a bend to it, #346) is a line of its own, which only
+ * the same segment covers. Working on stretches rather than grid steps keeps the cost independent
+ * of the wires' lengths (#497).
  */
-function unitSteps(doc: EditorDoc, w: EditorWire): string[] {
-  const steps: string[] = [];
+function wireStretches(doc: EditorDoc, w: EditorWire): Stretch[] {
+  const byLine = new Map<string, [number, number][]>();
   const path = wirePath(doc, w);
   for (let i = 0; i + 1 < path.length; i++) {
     const a = path[i] as GridPoint;
     const b = path[i + 1] as GridPoint;
+    if (samePoint(a, b)) continue;
+    let line: string;
+    let range: [number, number];
     if (isDiagonal(a, b)) {
-      const [u, v] = a.x < b.x || (a.x === b.x && a.y < b.y) ? [a, b] : [b, a];
-      steps.push(`${u.x},${u.y}-${v.x},${v.y}`);
-      continue;
+      const [u, v] = a.x < b.x ? [a, b] : [b, a];
+      line = `d${u.x},${u.y}-${v.x},${v.y}`;
+      range = [0, 1];
+    } else if (a.y === b.y) {
+      line = `h${a.y}`;
+      range = [Math.min(a.x, b.x), Math.max(a.x, b.x)];
+    } else {
+      line = `v${a.x}`;
+      range = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
     }
-    const dx = Math.sign(b.x - a.x);
-    const dy = Math.sign(b.y - a.y);
-    for (let p = a; !samePoint(p, b);) {
-      const q = { x: p.x + dx, y: p.y + dy };
-      const [u, v] = p.x < q.x || (p.x === q.x && p.y < q.y) ? [p, q] : [q, p];
-      steps.push(`${u.x},${u.y}-${v.x},${v.y}`);
-      p = q;
-    }
+    byLine.set(line, [...(byLine.get(line) ?? []), range]);
   }
-  return steps;
+  const out: Stretch[] = [];
+  for (const [line, ranges] of byLine) {
+    ranges.sort((r, s) => r[0] - s[0]);
+    let [lo, hi] = ranges[0] as [number, number];
+    for (const [l, h] of ranges.slice(1)) {
+      if (l > hi) {
+        out.push({ line, lo, hi });
+        lo = l;
+      }
+      hi = Math.max(hi, h);
+    }
+    out.push({ line, lo, hi });
+  }
+  return out;
+}
+
+/**
+ * How many wires cover each piece of each line: `cuts` are the ends of all the stretches on the
+ * line, sorted, and `count[i]` is the number of wires covering the piece from `cuts[i]` to
+ * `cuts[i + 1]`.
+ */
+function lineCoverage(stretches: Iterable<Stretch[]>) {
+  const lines = new Map<string, Stretch[]>();
+  for (const list of stretches) {
+    for (const s of list) lines.set(s.line, [...(lines.get(s.line) ?? []), s]);
+  }
+  const coverage = new Map<string, { index: Map<number, number>; count: number[] }>();
+  for (const [line, list] of lines) {
+    const cuts = [...new Set(list.flatMap((s) => [s.lo, s.hi]))].sort((a, b) => a - b);
+    const index = new Map(cuts.map((c, i) => [c, i]));
+    const count = cuts.map(() => 0);
+    for (const s of list) {
+      count[index.get(s.lo) as number]! += 1;
+      count[index.get(s.hi) as number]! -= 1;
+    }
+    for (let i = 1; i < count.length; i++) count[i]! += count[i - 1]!;
+    coverage.set(line, { index, count });
+  }
+  return coverage;
 }
 
 /**
@@ -1365,13 +1511,18 @@ function unitSteps(doc: EditorDoc, w: EditorWire): string[] {
  * nothing to remove.
  */
 export function removeHiddenWires(doc: EditorDoc): EditorDoc {
-  const steps = new Map(doc.wires.map((w) => [w.id, unitSteps(doc, w)]));
-  const count = new Map<string, number>();
-  for (const list of steps.values()) {
-    for (const step of new Set(list)) count.set(step, (count.get(step) ?? 0) + 1);
-  }
-  const hidden = (w: EditorWire) =>
-    (steps.get(w.id) ?? []).every((step) => (count.get(step) ?? 0) >= 2);
+  const stretches = new Map(doc.wires.map((w) => [w.id, wireStretches(doc, w)]));
+  const coverage = lineCoverage(stretches.values());
+  // Hidden: every piece of the wire is covered by at least one other wire as well.
+  const covered = (s: Stretch) => {
+    const { index, count } = coverage.get(s.line)!;
+    for (let i = index.get(s.lo)!; i < index.get(s.hi)!; i++) if (count[i]! < 2) return false;
+    return true;
+  };
+  const hiddenIds = new Set(
+    doc.wires.filter((w) => (stretches.get(w.id) ?? []).every(covered)).map((w) => w.id),
+  );
+  const hidden = (w: EditorWire) => hiddenIds.has(w.id);
   // The wires that can be seen first: a hidden one goes when they already join its ends.
   const groups = new WireGroups();
   const dropped = new Set<string>();
@@ -1806,12 +1957,13 @@ export function rotateComponents(
       updateComponents(doc, turning, (c) => ({ ...c, rotation: rotateCw(c.rotation, 45) })),
     );
   }
+  const blockedOf = labelBlockedDirections(doc);
   const rotated = updateComponents(doc, ids, (c) => {
     // A node label skips the directions where its flag would lie on what it is connected to
     // (see `orientLabels`): pressing R goes round the free ones.
     let rotation = rotateCw(c.rotation);
     if (c.type === "label") {
-      const taken = labelBlockedDirections(doc, c);
+      const taken = blockedOf(c);
       for (let i = 0; i < 3 && taken.has(dirKey(flagDirection({ ...c, rotation }))); i++) {
         rotation = rotateCw(rotation);
       }
@@ -1833,38 +1985,66 @@ function flagDirection(c: Pick<PlacedComponent, "position" | "rotation" | "mirro
 }
 
 /**
- * Directions (keys of unit steps) a label's flag must not point to: those its wires leave its
- * pin by, and those of the components whose pin touches it (towards their middle).
+ * Directions (keys of unit steps) the flag of a label of `doc` must not point to: those its wires
+ * leave its pin by, and those of the components whose pin touches it (towards their middle).
+ * Built once for all the labels: the wires attached to a label and the pins of the other
+ * components are each looked at once, so the cost grows with the size of the schematic, not with
+ * the number of labels times that size (#498).
  */
-function labelBlockedDirections(doc: EditorDoc, label: PlacedComponent): Set<string> {
-  const pin = label.position;
-  const taken = new Set<string>();
-  const onLabel = (end: WireEnd) => "comp" in end && end.comp === label.id;
+function labelBlockedDirections(doc: EditorDoc): (label: PlacedComponent) => Set<string> {
+  const labels = new Map(doc.components.filter((c) => c.type === "label").map((c) => [c.id, c]));
+  const fromWires = new Map<string, Set<string>>();
+  const fromPins = new Map<string, Set<string>>();
+  const add = (map: Map<string, Set<string>>, key: string, dir: GridPoint) => {
+    const set = map.get(key) ?? new Set<string>();
+    set.add(dirKey(dir));
+    map.set(key, set);
+  };
+  if (labels.size === 0) return () => new Set();
+  const labelOf = (end: WireEnd) => ("comp" in end ? labels.get(end.comp) : undefined);
   for (const w of doc.wires) {
+    const from = labelOf(w.from);
+    const to = labelOf(w.to);
+    if (!from && !to) continue;
     const path = simplifyPath(wirePath(doc, w));
     if (path.length < 2) continue;
-    if (onLabel(w.from)) {
-      taken.add(
-        dirKey({ x: (path[1] as GridPoint).x - pin.x, y: (path[1] as GridPoint).y - pin.y }),
-      );
+    if (from) {
+      const next = path[1] as GridPoint;
+      add(fromWires, from.id, { x: next.x - from.position.x, y: next.y - from.position.y });
     }
-    if (onLabel(w.to)) {
+    if (to) {
       const prev = path[path.length - 2] as GridPoint;
-      taken.add(dirKey({ x: prev.x - pin.x, y: prev.y - pin.y }));
+      add(fromWires, to.id, { x: prev.x - to.position.x, y: prev.y - to.position.y });
     }
   }
+  const pointKey = (p: GridPoint) => `${p.x},${p.y}`;
+  const labelPoints = new Set([...labels.values()].map((l) => pointKey(l.position)));
   for (const other of doc.components) {
-    if (other.id === label.id || other.type === "label") continue;
-    const touches = getDef(other.type).pins.some((p) => samePoint(toWorld(p, other), pin));
-    if (!touches) continue;
+    if (other.type === "label") continue;
+    const pins = getDef(other.type)
+      .pins.map((p) => toWorld(p, other))
+      .filter((p) => labelPoints.has(pointKey(p)));
+    if (pins.length === 0) continue;
     const box = componentBox(other);
     const middle = { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2 };
-    const d = { x: middle.x - pin.x, y: middle.y - pin.y };
-    // Along the main axis only: a pin is at the end of its component.
-    taken.add(dirKey(Math.abs(d.x) >= Math.abs(d.y) ? { x: d.x, y: 0 } : { x: 0, y: d.y }));
+    for (const pin of pins) {
+      const d = { x: middle.x - pin.x, y: middle.y - pin.y };
+      // Along the main axis only: a pin is at the end of its component.
+      add(
+        fromPins,
+        pointKey(pin),
+        Math.abs(d.x) >= Math.abs(d.y) ? { x: d.x, y: 0 } : { x: 0, y: d.y },
+      );
+    }
   }
-  taken.delete("0,0");
-  return taken;
+  return (label) => {
+    const taken = new Set([
+      ...(fromWires.get(label.id) ?? []),
+      ...(fromPins.get(pointKey(label.position)) ?? []),
+    ]);
+    taken.delete("0,0");
+    return taken;
+  };
 }
 
 /**
@@ -1877,9 +2057,10 @@ function labelBlockedDirections(doc: EditorDoc, label: PlacedComponent): Set<str
  */
 export function orientLabels(doc: EditorDoc): EditorDoc {
   let changed = false;
+  const blockedOf = labelBlockedDirections(doc);
   const components = doc.components.map((c) => {
     if (c.type !== "label") return c;
-    const taken = labelBlockedDirections(doc, c);
+    const taken = blockedOf(c);
     if (!taken.has(dirKey(flagDirection(c)))) return c;
     const [blocked] = taken;
     const opposite = blocked
@@ -1899,6 +2080,38 @@ export function orientLabels(doc: EditorDoc): EditorDoc {
     return { ...c, rotation };
   });
   return changed ? { ...doc, components } : doc;
+}
+
+/**
+ * Turns the free texts `ids` a quarter turn round their `position` (#517): clockwise like a
+ * component (`R`), or counter-clockwise (`Maj+R`). Returns `doc` itself when no text is in `ids`.
+ */
+export function rotateTexts(
+  doc: EditorDoc,
+  ids: ReadonlySet<string>,
+  direction: "cw" | "ccw" = "cw",
+): EditorDoc {
+  // The rotation of a text is counter-clockwise: a clockwise quarter turn takes 90 off.
+  const step = direction === "cw" ? 270 : 90;
+  return updateTexts(doc, ids, (t) => ({
+    rotation: ((textStyle(t).rotation + step) % 360) as TextRotation,
+  }));
+}
+
+/** Flips the free texts `ids` left to right round their `position` (#517). */
+export function mirrorTexts(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
+  return updateTexts(doc, ids, (t) => ({ mirror: !textStyle(t).mirror }));
+}
+
+function updateTexts(
+  doc: EditorDoc,
+  ids: ReadonlySet<string>,
+  patch: (t: EditorText) => Partial<TextStyle>,
+): EditorDoc {
+  if (!doc.texts.some((t) => ids.has(t.id))) return doc;
+  return doc.texts
+    .filter((t) => ids.has(t.id))
+    .reduce((d, t) => setTextStyle(d, t.id, patch(t)), doc);
 }
 
 export function mirrorComponents(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
@@ -1959,6 +2172,47 @@ function cutWire(
   };
 }
 
+/**
+ * The wires of `doc` (those of `only`, if given) by the rows and columns their segments lie on,
+ * so that finding the wires that may pass over a point does not trace every wire. `near(p)` tells
+ * whether a wire has a segment on the row or the column of `p`, or a diagonal one (always kept: a
+ * diagonal is rare). `split(id, piece)` records that `piece` was cut from wire `id`: it lies on
+ * the same lines.
+ */
+function wiresByLine(doc: EditorDoc, only: ReadonlySet<string> | null) {
+  const lines = new Map<string, Set<string>>();
+  const linesOf = new Map<string, string[]>();
+  const add = (line: string, id: string) => {
+    lines.set(line, (lines.get(line) ?? new Set()).add(id));
+    linesOf.set(id, [...(linesOf.get(id) ?? []), line]);
+  };
+  for (const w of doc.wires) {
+    if (only && !only.has(w.id)) continue;
+    const path = wirePath(doc, w);
+    const keys = new Set<string>();
+    for (let i = 0; i + 1 < path.length; i++) {
+      const a = path[i] as GridPoint;
+      const b = path[i + 1] as GridPoint;
+      if (a.y === b.y) keys.add(`h${a.y}`);
+      if (a.x === b.x) keys.add(`v${a.x}`);
+      if (a.x !== b.x && a.y !== b.y) keys.add("diagonal");
+    }
+    for (const key of keys) add(key, w.id);
+  }
+  const none = new Set<string>();
+  return {
+    near(p: GridPoint) {
+      const row = lines.get(`h${p.y}`) ?? none;
+      const column = lines.get(`v${p.x}`) ?? none;
+      const diagonal = lines.get("diagonal") ?? none;
+      return (id: string) => row.has(id) || column.has(id) || diagonal.has(id);
+    },
+    split(id: string, piece: string) {
+      for (const line of linesOf.get(id) ?? []) add(line, piece);
+    },
+  };
+}
+
 /** Which pins and wires `connectPinsOnWires` looks at (all of them when left out). */
 export interface PinsOnWiresScope {
   comps?: ReadonlySet<string>;
@@ -1977,20 +2231,38 @@ export function connectPinsOnWires(doc: EditorDoc, scope: PinsOnWiresScope = {})
   const wireIds = scope.wires ? new Set(scope.wires) : null;
   let out = doc;
   const onComp = (e: WireEnd, comp: string) => "comp" in e && e.comp === comp;
+  // Wires drawn from each component before: one crossing its own body must not short it. The
+  // pieces cut below are not among them, so a wire laid over two pins is cut at both.
+  const attachedTo = new Map<string, Set<string>>();
+  for (const w of doc.wires) {
+    for (const e of [w.from, w.to]) {
+      if ("comp" in e) attachedTo.set(e.comp, (attachedTo.get(e.comp) ?? new Set()).add(w.id));
+    }
+  }
+  const lines = wiresByLine(doc, wireIds);
+  // The components do not move here, so a wire keeps its path until it is cut (which makes new
+  // wire objects): trace each one once, not once per pin (#499).
+  const paths = new WeakMap<EditorWire, GridPoint[]>();
+  const pathOf = (w: EditorWire) => {
+    const known = paths.get(w);
+    if (known) return known;
+    const path = wirePath(out, w);
+    paths.set(w, path);
+    return path;
+  };
   for (const c of doc.components) {
     if (scope.comps && !scope.comps.has(c.id)) continue;
-    // Wires drawn from this component before: one crossing its own body must not short it. The
-    // pieces cut below are not among them, so a wire laid over two pins is cut at both.
-    const attached = new Set(
-      doc.wires.filter((w) => onComp(w.from, c.id) || onComp(w.to, c.id)).map((w) => w.id),
-    );
+    const attached = attachedTo.get(c.id) ?? new Set<string>();
     for (const pin of getDef(c.type).pins) {
       const p = toWorld(pin, c);
       const end = { comp: c.id, pin: pin.name };
+      const near = lines.near(p);
       // Each cut adds a piece: look again until nothing changes (a wire may cross a pin twice).
       for (let changed = true; changed;) {
         changed = false;
         for (const w of out.wires) {
+          // Only the wires with a segment on the pin's row or column can pass over it (#499).
+          if (!near(w.id)) continue;
           if (wireIds && !wireIds.has(w.id)) continue;
           if (attached.has(w.id)) continue;
           const isFreeAtP = (e: WireEnd) => !("comp" in e) && !("junction" in e) && samePoint(e, p);
@@ -2005,7 +2277,7 @@ export function connectPinsOnWires(doc: EditorDoc, scope: PinsOnWiresScope = {})
             changed = true;
             break;
           }
-          const path = wirePath(out, w);
+          const path = pathOf(w);
           const inside = path.some(
             (a, i) => i + 1 < path.length && onSegment(p, a, path[i + 1] as GridPoint),
           );
@@ -2019,6 +2291,7 @@ export function connectPinsOnWires(doc: EditorDoc, scope: PinsOnWiresScope = {})
           const cut = cutWire(out, w.id, p, end);
           out = cut.doc;
           wireIds?.add(cut.second);
+          lines.split(w.id, cut.second);
           changed = true;
           break;
         }
@@ -2125,8 +2398,7 @@ export function copyItems(doc: EditorDoc, ids: ReadonlySet<string>): Clip {
 /**
  * `clip` turned as a whole around `centre` (grid point), before it is pasted (#260): "rotate"
  * turns it a quarter clockwise, "mirror" flips it left to right (x -> -x). Components, junctions,
- * bends and free wire ends all move together, so wires stay attached and orthogonal. Free texts
- * stay upright: the middle of their box moves with the rest, and they are put back on the grid.
+ * bends, free wire ends and free texts all move together, so wires stay attached and orthogonal.
  */
 export function turnClip(clip: Clip, centre: GridPoint, turn: "rotate" | "mirror"): Clip {
   const move = (p: GridPoint): GridPoint => {
@@ -2155,24 +2427,18 @@ export function turnClip(clip: Clip, centre: GridPoint, turn: "rotate" | "mirror
       to: end(w.to),
       points: w.points.map(move),
     })),
+    // A text turns round its corner like a component round its position (#517): its corner
+    // moves with the group, and its own rotation and mirror change like a component's (the
+    // rotation of a text is counter-clockwise, so the signs are the other way round).
     texts: clip.texts.map((t) => {
-      // The middle of the box, rounded to the grid: always the same offset from the text's
-      // corner, so turns add up exactly (four quarter turns bring the text back).
-      const box = textBounds(t);
-      const half = {
-        x: Math.round((box.max.x - box.min.x) / 2),
-        y: Math.round((box.max.y - box.min.y) / 2),
-      };
-      const middle = move({ x: box.min.x + half.x, y: box.min.y + half.y });
-      // The corner a turned text is anchored to is not the corner of its box (#375).
-      const anchor = { x: t.position.x - box.min.x, y: t.position.y - box.min.y };
-      const x = middle.x - half.x + anchor.x + 0;
-      const y = middle.y - half.y + anchor.y + 0;
-      // A position is a whole grid point: the box of a turned text has a fractional corner.
-      return {
-        ...t,
-        position: t.rotation === 90 ? { x: Math.round(x), y: Math.round(y) } : { x, y },
-      };
+      const { rotation, mirror } = textStyle(t);
+      const style: Partial<TextStyle> =
+        turn === "rotate"
+          ? { rotation: ((rotation + 270) % 360) as TextRotation }
+          : { rotation: ((360 - rotation) % 360) as TextRotation, mirror: !mirror };
+      const one = { components: [], wires: [], junctions: [], texts: [t] };
+      const next = setTextStyle(one, t.id, style).texts[0] ?? t;
+      return { ...next, position: move(t.position) };
     }),
   };
 }

@@ -624,3 +624,147 @@ describe("unsaved changes before New, Open and Examples (#332)", () => {
     expect(await second).toBe(true);
   });
 });
+
+describe("adding a model file (#416)", () => {
+  const NJM4565 = { value: "NJM4565", label: "NJM4565 (JRC, double ampli-op)" };
+
+  /** The library after the file is installed: NJM4565 in the « Modèle » list of opamp_real. */
+  function libraryWithModel() {
+    const library = fixtureLibrary();
+    const model = library
+      .find((c) => c.type === "opamp_real")
+      ?.params?.find((p) => p.name === "model");
+    model?.options?.push(NJM4565);
+    return library;
+  }
+
+  /** Answers POST /api/models with `result` (or `status`), then GET /api/library. */
+  function stubModels(result: unknown, status = 200) {
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) =>
+      url === "/api/library"
+        ? Response.json(libraryWithModel())
+        : new Response(JSON.stringify(result), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
+  }
+
+  const modelOptions = (f: Awaited<ReturnType<typeof load>>) =>
+    f
+      .getDef("opamp_real")
+      .params.find((p) => p.name === "model")
+      ?.options.map((o) => o.value);
+
+  it("installs the chosen file and shows its models in the « Modèle » list", async () => {
+    const f = await load();
+    const fetch = stubModels({ type: "opamp_real", models: ["NJM4565"], errors: [] });
+    const { showOpenFilePicker } = stubPickers(
+      fakeHandle("unused"),
+      fakeHandle("njm4565.json", '{"type": "opamp_real"}'),
+    );
+    const revision = f.useLibraryRevision.getState().revision;
+
+    f.addModelFile();
+    await vi.waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(showOpenFilePicker).toHaveBeenCalledWith({
+      types: [
+        { description: "Fichier de modèles Psice", accept: { "application/json": [".json"] } },
+      ],
+    });
+    expect(fetch.mock.calls[0]![0]).toBe("/api/models");
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).toEqual({
+      text: '{"type": "opamp_real"}',
+      file_name: "njm4565.json",
+    });
+    expect(modelOptions(f)).toContain("NJM4565");
+    expect(f.useLibraryRevision.getState().revision).toBe(revision + 1);
+    expect(alert).toHaveBeenCalledWith(
+      "Modèle ajouté à la liste « Modèle » de « Ampli-op réel » :\n• NJM4565",
+    );
+  });
+
+  it("counts the models of a file that adds several", async () => {
+    const f = await load();
+    stubModels({ type: "npn", models: ["BC547B", "BC547C"], errors: [] });
+    stubPickers(fakeHandle("unused"), fakeHandle("bc547.json", "{}"));
+    f.addModelFile();
+    await vi.waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(
+        "2 modèles ajoutés à la liste « Modèle » de « Transistor NPN » :\n• BC547B\n• BC547C",
+      ),
+    );
+  });
+
+  it("says why a file is refused, and keeps the library", async () => {
+    const f = await load();
+    const message = "Ce fichier de modèles est refusé, rien n'a été ajouté : type inconnu.";
+    const fetch = stubModels({ models: [], errors: [{ code: "MODEL_FILE_INVALID", message }] });
+    stubPickers(fakeHandle("unused"), fakeHandle("faux.json", "{}"));
+    f.addModelFile();
+    await vi.waitFor(() => expect(alert).toHaveBeenCalledWith(message));
+    expect(fetch).toHaveBeenCalledOnce(); // the library is not fetched again
+    expect(modelOptions(f)).not.toContain("NJM4565");
+  });
+
+  it("tells when the backend fails", async () => {
+    const f = await load();
+    stubModels({ detail: "Erreur interne" }, 500);
+    stubPickers(fakeHandle("unused"), fakeHandle("njm4565.json", "{}"));
+    f.addModelFile();
+    await vi.waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(
+        "Impossible d'ajouter ce fichier de modèles : Erreur interne",
+      ),
+    );
+  });
+
+  it("tells when the library cannot be fetched again", async () => {
+    const f = await load();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url === "/api/library"
+          ? new Response("", { status: 500 })
+          : Response.json({ type: "opamp_real", models: ["NJM4565"], errors: [] }),
+      ),
+    );
+    stubPickers(fakeHandle("unused"), fakeHandle("njm4565.json", "{}"));
+    f.addModelFile();
+    await vi.waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(expect.stringContaining("au prochain démarrage")),
+    );
+  });
+
+  it("does nothing when the dialog is closed", async () => {
+    const f = await load();
+    const fetch = stubModels({});
+    vi.stubGlobal(
+      "showOpenFilePicker",
+      vi.fn(async () => {
+        throw abort();
+      }),
+    );
+    vi.stubGlobal("showSaveFilePicker", vi.fn());
+    f.addModelFile();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it("uses a file input in the other browsers", async () => {
+    const f = await load();
+    stubModels({ type: "opamp_real", models: ["NJM4565"], errors: [] });
+    const input = document.createElement("input");
+    const click = vi.spyOn(input, "click").mockImplementation(() => {});
+    vi.spyOn(document, "createElement").mockReturnValue(input);
+    f.addModelFile();
+    expect(input.accept).toBe(".json,application/json");
+    expect(click).toHaveBeenCalledOnce();
+    Object.defineProperty(input, "files", { value: [new File(["{}"], "njm4565.json")] });
+    input.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(modelOptions(f)).toContain("NJM4565"));
+  });
+});

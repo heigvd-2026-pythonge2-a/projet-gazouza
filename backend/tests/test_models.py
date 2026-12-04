@@ -184,6 +184,7 @@ def test_free_text_without_style_is_plain() -> None:
         "color": "default",
         "frame": False,
         "rotation": 0,
+        "mirror": False,
     }
 
 
@@ -195,7 +196,8 @@ def test_free_text_keeps_its_style() -> None:
         "align": "center",
         "color": "blue",
         "frame": True,
-        "rotation": 90,
+        "rotation": 270,
+        "mirror": True,
     }
     data = {"id": "t1", "position": {"x": 0, "y": 0}, "content": "Filtre RC", **style}
     assert Text.model_validate(data).model_dump() == data
@@ -207,8 +209,9 @@ def test_free_text_keeps_its_style() -> None:
         {"size": "huge"},
         {"align": "justify"},
         {"color": "#ff0000"},  # palette names only: the editor picks the shade for the theme
-        {"rotation": 180},
-        {"rotation": 45},
+        {"rotation": 45},  # a text turns by quarter turns only
+        {"rotation": -90},
+        {"mirror": "maybe"},
     ],
 )
 def test_free_text_rejects_an_unknown_style(style: dict[str, object]) -> None:

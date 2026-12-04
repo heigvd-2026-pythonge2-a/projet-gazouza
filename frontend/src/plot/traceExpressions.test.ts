@@ -53,6 +53,14 @@ describe("evaluateTraceExpression", () => {
     expect(resistance.value.unit).toBe("Ω");
     expect(resistance.value.values[0]).toBeNull();
     expect(resistance.value.values[1]).toBeCloseTo(1000, 9);
+
+    const invTime = evaluateTraceExpression("1 / time", TRAN_CTX);
+    expect(invTime.ok).toBe(true);
+    if (!invTime.ok) return;
+    expect(invTime.value.unit).toBe("Hz");
+    expect(invTime.value.values[0]).toBeNull();
+    expect(invTime.value.values[1]).toBeCloseTo(1000, 9);
+    expect(invTime.value.values[2]).toBeCloseTo(500, 9);
   });
 
   it("handles operator precedence, unary signs, parentheses, and right-associative power", () => {
@@ -76,19 +84,23 @@ describe("evaluateTraceExpression", () => {
     }
   });
 
-  it("parses dot/comma decimals, scientific notation, and SI suffixes (including m vs M/meg)", () => {
+  it("parses dot/comma decimals, scientific notation, and SPICE/SI suffixes (m milli, Meg mega, uppercase P/N/U/F)", () => {
     const cases: Array<[string, number]> = [
       ["1.5 + 2,5", 4],
       [".5 * 4", 2],
+      ["1F", 1e-15],
       ["1p", 1e-12],
+      ["1P", 1e-12],
       ["10n", 10e-9],
+      ["10N", 10e-9],
       ["2.2u", 2.2e-6],
+      ["2.2U", 2.2e-6],
       ["2,2µ", 2.2e-6],
       ["5m", 5e-3],
       ["4.7k", 4700],
-      ["2M", 2e6],
-      ["2meg", 2e6],
-      ["2Meg", 2e6],
+      ["5meg", 5e6],
+      ["5Meg", 5e6],
+      ["5MEG", 5e6],
       ["1.5G", 1.5e9],
       ["1T", 1e12],
       ["1e-3 + 2.5E2", 250.001],
@@ -100,6 +112,12 @@ describe("evaluateTraceExpression", () => {
         expect(res.value.values[0], expr).toBeCloseTo(expected, 12);
       }
     }
+
+    const ambiguousM = evaluateTraceExpression("5M * v(in)", TRAN_CTX);
+    expect(ambiguousM).toEqual({
+      ok: false,
+      error: "Suffixe « M » ambigu : écris « m » pour milli ou « Meg » pour méga.",
+    });
   });
 
   it("supports case-insensitive signals, multi-pin currents, differential v(a, b), and axis variables", () => {
@@ -230,6 +248,24 @@ describe("evaluateTraceExpression", () => {
       ok: false,
       error: "Variable d'axe non disponible pour cette analyse : frequency",
     });
+  });
+
+  it("allows adding/subtracting incompatible units with a non-blocking French warning", () => {
+    const mixed = evaluateTraceExpression("v(out) + i(R1)", TRAN_CTX);
+    expect(mixed.ok).toBe(true);
+    if (!mixed.ok) return;
+    expect(mixed.value.unit).toBe("");
+    expect(mixed.value.values[1]).toBeCloseTo(2.002, 9);
+    expect(mixed.value.warnings).toEqual([
+      "Unités incompatibles (V et A) : le résultat est affiché sans unité.",
+    ]);
+
+    const offsetVoltage = evaluateTraceExpression("v(out) + 1", TRAN_CTX);
+    expect(offsetVoltage.ok).toBe(true);
+    if (offsetVoltage.ok) {
+      expect(offsetVoltage.value.unit).toBe("V");
+      expect(offsetVoltage.value.warnings).toBeUndefined();
+    }
   });
 });
 
