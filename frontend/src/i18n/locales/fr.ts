@@ -155,12 +155,102 @@ export const fr = {
   "lib.option.D_Z5V1": "5,1 V",
   "lib.option.D_Z12": "12 V",
 
+  "diag.subject.ground": "la masse",
+  "diag.subject.groundCap": "La masse",
+  "diag.subject.label": "l'étiquette {name}",
+  "diag.subject.labelCap": "L'étiquette {name}",
+  "diag.subject.unnamed": "le composant {id}",
+  "diag.subject.unnamedCap": "Le composant {id}",
   "diag.NO_GROUND": "Le circuit n'a pas de masse.",
   "diag.NO_CONVERGENCE":
     "La simulation n'a pas convergé (pas de temps trop petit ou limite d'itérations atteinte).",
   "diag.SINGULAR_MATRIX":
     "Matrice singulière : un nœud du circuit est flottant ou sans chemin DC vers la masse.",
+  "diag.SINGULAR_MATRIX.node":
+    "Matrice singulière : le nœud « {node} » est flottant ou sans chemin DC vers la masse.",
   "diag.VOLTAGE_SOURCE_LOOP": "Boucle de sources de tension (ou source court-circuitée) détectée.",
+  "diag.VOLTAGE_SOURCE_LOOP.one":
+    "Boucle de sources de tension ou d'inductance détectée autour de {name}.",
+  "diag.VOLTAGE_SOURCE_LOOP.many":
+    "Boucle de sources de tension ou d'inductance détectée ({names}).",
+  "diag.DUPLICATE_ID": "Deux éléments ont le même identifiant {id}.",
+  "diag.UNKNOWN_TYPE": "Le type « {type} » n'existe pas dans la bibliothèque.",
+  "diag.MISSING_NAME": "Un composant « {label} » n'a pas de nom.",
+  "diag.BAD_PREFIX.subcircuit":
+    "{name} n'est pas un nom valide pour « {label} » : il doit commencer par une lettre et ne contenir que des lettres, des chiffres et _ (par ex. U1).",
+  "diag.BAD_PREFIX.regular":
+    "{name} n'est pas un nom valide pour « {label} » : il doit commencer par {prefix} et ne contenir que des lettres, des chiffres et _.",
+  "diag.MISSING_PARAM": "{subject} : « {param} » n'est pas renseigné.",
+  "diag.BAD_VALUE.choice": "{subject} : « {value} » n'est pas un choix possible.",
+  "diag.BAD_VALUE.param": "{subject} : « {value} » n'est pas une valeur valide pour « {param} ».",
+  "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
+  "diag.BAD_LABEL_NAME":
+    "« {value} » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques).",
+  "diag.MILLI_SUFFIX":
+    "{subject} : « {value} » se lit « milli » en SPICE. Pour « méga », écris « {mega} ».",
+  "diag.DUPLICATE_NAME.same": "Plusieurs composants s'appellent {name}.",
+  "diag.DUPLICATE_NAME.spice":
+    "{names} donnent le même nom {spice} dans la netlist : renomme l'un des deux.",
+  "diag.UNKNOWN_ENDPOINT.pin":
+    "Le fil {wire} est accroché à un composant ou une broche qui n'existe pas.",
+  "diag.UNKNOWN_ENDPOINT.junction": "Le fil {wire} est accroché à une jonction qui n'existe pas.",
+  "diag.WIRE_DANGLING": "Le fil {wire} a un bout qui n'est relié à rien.",
+  "diag.JUNCTION_DANGLING": "La jonction {junction} est reliée à moins de 2 fils.",
+  "diag.AC_SOURCE_NOT_FOUND.missing":
+    "La source d'entrée de l'analyse AC n'existe pas ou n'est pas une source.",
+  "diag.AC_SOURCE_NOT_FOUND.notInNetlist":
+    "La source d'entrée de l'analyse AC est introuvable dans la netlist.",
+  "diag.DC_SOURCE_NOT_FOUND.missing": "La source balayée n'existe pas ou n'est pas une source.",
+  "diag.DC_SOURCE_NOT_FOUND.notInNetlist":
+    "La source balayée de l'analyse DC est introuvable dans la netlist.",
+  "diag.PIN_NOT_CONNECTED.single": "{subject} n'est reliée à rien.",
+  "diag.PIN_NOT_CONNECTED.pin": "La broche {pin} de {subject} n'est reliée à rien.",
+  "diag.LABEL_CONFLICT": "Le nœud porte plusieurs noms : {names}.",
+  "diag.LABEL_ON_GROUND": "{subject} est reliée à la masse.",
+  "diag.SHORTED_COMPONENT.ground":
+    "{subject} est court-circuité : toutes ses broches sont reliées à la masse, il n'a aucun effet.",
+  "diag.SHORTED_COMPONENT.node":
+    "{subject} est court-circuité : toutes ses broches sont reliées au même nœud ({node}), il n'a aucun effet.",
+  "diag.LED_OVERCURRENT":
+    "La LED {name} reçoit {current} mA : elle grillerait (max ~30 mA). Ajoute une résistance en série.",
+  "diag.LED_REVERSE_VOLTAGE":
+    "La LED {name} est soumise à {voltage} V en inverse : elle grillerait (max ~5 V).",
+  "diag.TRAN_STEP_TOO_LARGE.sin": "sinusoïde de {frequency}",
+  "diag.TRAN_STEP_TOO_LARGE.pulseHigh": "impulsion, durée haute {plateau}",
+  "diag.TRAN_STEP_TOO_LARGE.pulseLow": "impulsion, durée basse {plateau}",
+  "diag.TRAN_STEP_TOO_LARGE.advicePoints": "Demande au moins {minPoints} points.",
+  "diag.TRAN_STEP_TOO_LARGE.adviceStopTime":
+    "Il faudrait un nombre de points démesuré : réduis la durée de la simulation.",
+  "diag.TRAN_STEP_TOO_LARGE":
+    "{comp} ({source}) : un point toutes les {step}, la courbe sera mal dessinée. {advice}",
+  "diag.SIMULATION_TIMEOUT":
+    "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
+  "diag.SIMULATION_FAILED.manyPoints":
+    "La simulation produira au moins {points} points : elle peut être lente et les courbes lourdes à afficher. Pour aller plus vite, {advice}.",
+  "diag.SIMULATION_FAILED.adviceTranPoints": "réduis le nombre de points ou la durée",
+  "diag.SIMULATION_FAILED.adviceTranMaxStep": "augmente le pas maximal ou réduis la durée",
+  "diag.SIMULATION_FAILED.adviceDcStep": "augmente le pas du balayage",
+  "diag.SIMULATION_FAILED.adviceAcPoints":
+    "réduis le nombre de points par décade ou la plage de fréquences",
+  "diag.SIMULATION_FAILED.emptyNetlist": "La netlist SPICE est vide.",
+  "diag.SIMULATION_FAILED.unsupportedAnalysis":
+    "Le type d'analyse « {kind} » n'est pas encore pris en charge.",
+  "diag.SIMULATION_FAILED.badTimeout":
+    "Le délai maximal de simulation doit être strictement positif.",
+  "diag.SIMULATION_FAILED.badMaxPoints":
+    "Le nombre maximal de points de mesure doit être strictement positif.",
+  "diag.SIMULATION_FAILED.badMaxRawBytes":
+    "La taille maximale du fichier de résultats doit être strictement positive.",
+  "diag.SIMULATION_FAILED.cancelled": "La simulation a été annulée.",
+  "diag.SIMULATION_FAILED.netlistTooLarge":
+    "La netlist SPICE dépasse la taille maximale autorisée ({bytes} > {maxBytes} octets).",
+  "diag.SIMULATION_FAILED.ngspiceNotFound":
+    "Le simulateur ngspice est introuvable. Vérifiez son installation dans backend/vendor/ngspice/.",
+  "diag.SIMULATION_FAILED.osError": "Impossible d'exécuter le simulateur ngspice : {detail}.",
+  "diag.SIMULATION_FAILED.syntaxDetail": "Erreur dans la netlist SPICE : {summary}",
+  "diag.SIMULATION_FAILED.syntax": "Erreur de syntaxe ou de modèle dans la netlist SPICE.",
+  "diag.MODEL_FILE_INVALID":
+    "Ce fichier de modèles est refusé, rien n'a été ajouté. Raison (pour la personne qui a écrit le fichier) : {reason}",
 
   "store.name.required": "Le nom est obligatoire.",
   "store.name.prefix": "Le nom doit commencer par « {prefix} ».",

@@ -56,15 +56,42 @@ class Report:
     errors: list[Diagnostic] = field(default_factory=list)
     warnings: list[Diagnostic] = field(default_factory=list)
 
-    def error(self, code: DiagnosticCode, message: str, *targets: Target) -> None:
-        self.errors.append(Diagnostic(code=code, message=message, targets=list(targets)))
+    def error(
+        self,
+        code: DiagnosticCode,
+        message: str,
+        *targets: Target,
+        params: dict[str, str | float | int] | None = None,
+    ) -> None:
+        self.errors.append(
+            Diagnostic(code=code, message=message, targets=list(targets), params=params or {})
+        )
 
-    def warning(self, code: DiagnosticCode, message: str, *targets: Target) -> None:
-        self.warnings.append(Diagnostic(code=code, message=message, targets=list(targets)))
+    def warning(
+        self,
+        code: DiagnosticCode,
+        message: str,
+        *targets: Target,
+        params: dict[str, str | float | int] | None = None,
+    ) -> None:
+        self.warnings.append(
+            Diagnostic(code=code, message=message, targets=list(targets), params=params or {})
+        )
 
     @property
     def blocking(self) -> bool:
         return any(e.code in BLOCKING for e in self.errors)
+
+
+def _subject_params(comp: Component) -> dict[str, str]:
+    """Structured subject fields mirroring `describe(comp)` for frontend i18n."""
+    if comp.type == "ground":
+        return {"subject_kind": "ground"}
+    if comp.type == "label":
+        return {"subject_kind": "label", "subject_name": comp.params.get("net", "")}
+    if comp.name:
+        return {"subject_kind": "named", "subject_name": comp.name}
+    return {"subject_kind": "unnamed", "subject_name": comp.id}
 
 
 def describe(comp: Component) -> str:
@@ -109,7 +136,10 @@ def check_structure(
         if any(w.id == duplicate for w in schematic.wires):
             targets.append(WireTarget(wire=duplicate))
         report.error(
-            "DUPLICATE_ID", f"Deux éléments ont le même identifiant {duplicate}.", *targets
+            "DUPLICATE_ID",
+            f"Deux éléments ont le même identifiant {duplicate}.",
+            *targets,
+            params={"id": duplicate},
         )
 
     if not any(c.type == "ground" for c in schematic.components):
@@ -122,6 +152,7 @@ def check_structure(
                 "UNKNOWN_TYPE",
                 f"Le type « {comp.type} » n'existe pas dans la bibliothèque.",
                 ComponentTarget(comp=comp.id),
+                params={"type": comp.type},
             )
             continue
         _check_name(report, comp, ctype)
@@ -146,7 +177,12 @@ def _check_name(report: Report, comp: Component, ctype: ComponentType) -> None:
         return  # ground and label have no name
     target = ComponentTarget(comp=comp.id)
     if not comp.name:
-        report.error("MISSING_NAME", f"Un composant « {ctype.label} » n'a pas de nom.", target)
+        report.error(
+            "MISSING_NAME",
+            f"Un composant « {ctype.label} » n'a pas de nom.",
+            target,
+            params={"type": comp.type, "label": ctype.label},
+        )
     elif ctype.prefix == SUBCIRCUIT_PREFIX:
         # An op-amp can be called U1, as in LTspice: the netlist writes XU1 (#417).
         if not LABEL_NAME.fullmatch(comp.name):
@@ -155,6 +191,12 @@ def _check_name(report: Report, comp: Component, ctype: ComponentType) -> None:
                 f"{comp.name} n'est pas un nom valide pour « {ctype.label} » : il doit commencer "
                 "par une lettre et ne contenir que des lettres, des chiffres et _ (par ex. U1).",
                 target,
+                params={
+                    "name": comp.name,
+                    "type": comp.type,
+                    "label": ctype.label,
+                    "variant": "subcircuit",
+                },
             )
     elif not comp.name.upper().startswith(ctype.prefix) or not LABEL_NAME.fullmatch(comp.name):
         report.error(
@@ -162,12 +204,19 @@ def _check_name(report: Report, comp: Component, ctype: ComponentType) -> None:
             f"{comp.name} n'est pas un nom valide pour « {ctype.label} » : il doit commencer "
             f"par {ctype.prefix} et ne contenir que des lettres, des chiffres et _.",
             target,
+            params={
+                "name": comp.name,
+                "type": comp.type,
+                "label": ctype.label,
+                "prefix": ctype.prefix,
+            },
         )
 
 
 def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None:
     target = ComponentTarget(comp=comp.id)
     who = capitalize(describe(comp))
+    subject = _subject_params(comp)
     for param in ctype.used_params(comp.params):
         value = comp.params.get(param.name, "").strip()
         if not value:
@@ -175,11 +224,24 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                 # Drawing only (the direction of a label): never in the netlist, and files
                 # saved before the parameter existed lack it. Absent means its default.
                 continue
-            report.error("MISSING_PARAM", f"{who} : « {param.label} » n'est pas renseigné.", target)
+            report.error(
+                "MISSING_PARAM",
+                f"{who} : « {param.label} » n'est pas renseigné.",
+                target,
+                params={
+                    **subject,
+                    "comp_type": comp.type,
+                    "param": param.name,
+                    "param_label": param.label,
+                },
+            )
         elif param.kind == "choice":
             if value not in {o.value for o in param.options}:
                 report.error(
-                    "BAD_VALUE", f"{who} : « {shown(value)} » n'est pas un choix possible.", target
+                    "BAD_VALUE",
+                    f"{who} : « {shown(value)} » n'est pas un choix possible.",
+                    target,
+                    params={**subject, "variant": "choice", "value": shown(value)},
                 )
         elif param.kind == "text":
             if not LABEL_NAME.fullmatch(value) or AUTOMATIC_NAME.fullmatch(value):
@@ -189,6 +251,7 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     "_, en commençant par une lettre, et pas n1, n2… (réservés aux noms "
                     "automatiques).",
                     target,
+                    params={"value": shown(value)},
                 )
         else:
             try:
@@ -199,6 +262,14 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     f"{who} : « {shown(value)} » n'est pas une valeur valide pour "
                     f"« {param.label} ».",
                     target,
+                    params={
+                        **subject,
+                        "variant": "param",
+                        "value": shown(value),
+                        "comp_type": comp.type,
+                        "param": param.name,
+                        "param_label": param.label,
+                    },
                 )
                 continue
             if is_milli(suffix):
@@ -207,6 +278,7 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     f"{who} : « {value} » se lit « milli » en SPICE. Pour « méga », écris "
                     f"« {as_mega(value)} ».",
                     target,
+                    params={**subject, "value": value, "mega": as_mega(value)},
                 )
 
 
@@ -226,13 +298,23 @@ def _check_duplicate_names(
         shown = sorted({c.name or "" for c in same})
         if len({name.upper() for name in shown}) == 1:
             message = f"Plusieurs composants s'appellent {same[0].name}."
+            params: dict[str, str | float | int] = {
+                "variant": "same",
+                "name": same[0].name or "",
+            }
         else:
             spice = spice_name(same[0].name or "", SUBCIRCUIT_PREFIX)
             message = (
                 f"{' et '.join(shown)} donnent le même nom {spice} dans la netlist : "
                 "renomme l'un des deux."
             )
-        report.error("DUPLICATE_NAME", message, *(ComponentTarget(comp=c.id) for c in same))
+            params = {"variant": "spice", "names": ", ".join(shown), "spice": spice}
+        report.error(
+            "DUPLICATE_NAME",
+            message,
+            *(ComponentTarget(comp=c.id) for c in same),
+            params=params,
+        )
 
 
 def _check_wires(
@@ -258,6 +340,7 @@ def _check_wires(
                         f"Le fil {wire.id} est accroché à un composant ou une broche qui "
                         "n'existe pas.",
                         target,
+                        params={"wire": wire.id, "variant": "pin"},
                     )
             elif isinstance(end, JunctionEnd):
                 junction_wires[end.junction] += 1
@@ -266,10 +349,14 @@ def _check_wires(
                         "UNKNOWN_ENDPOINT",
                         f"Le fil {wire.id} est accroché à une jonction qui n'existe pas.",
                         target,
+                        params={"wire": wire.id, "variant": "junction"},
                     )
         if isinstance(wire.from_, FreeEnd) or isinstance(wire.to, FreeEnd):
             report.warning(
-                "WIRE_DANGLING", f"Le fil {wire.id} a un bout qui n'est relié à rien.", target
+                "WIRE_DANGLING",
+                f"Le fil {wire.id} a un bout qui n'est relié à rien.",
+                target,
+                params={"wire": wire.id},
             )
     for junction in schematic.junctions:
         if junction_wires[junction.id] < 2:
@@ -277,6 +364,7 @@ def _check_wires(
                 "JUNCTION_DANGLING",
                 f"La jonction {junction.id} est reliée à moins de 2 fils.",
                 JunctionTarget(junction=junction.id),
+                params={"junction": junction.id},
             )
 
 
@@ -289,14 +377,21 @@ def _check_analysis(report: Report, analysis: Analysis, components: dict[str, Co
         report.error(
             "AC_SOURCE_NOT_FOUND",
             "La source d'entrée de l'analyse AC n'existe pas ou n'est pas une source.",
+            params={"variant": "missing"},
         )
     if isinstance(analysis, DcAnalysis) and not is_source(analysis.source_id):
         report.error(
-            "DC_SOURCE_NOT_FOUND", "La source balayée n'existe pas ou n'est pas une source."
+            "DC_SOURCE_NOT_FOUND",
+            "La source balayée n'existe pas ou n'est pas une source.",
+            params={"variant": "missing"},
         )
 
     if not _finite(analysis):
-        report.error("BAD_VALUE", "L'analyse contient une valeur infinie ou invalide.")
+        report.error(
+            "BAD_VALUE",
+            "L'analyse contient une valeur infinie ou invalide.",
+            params={"variant": "analysis"},
+        )
         return
     _check_points(report, analysis)
 
@@ -336,16 +431,27 @@ def _check_points(report: Report, analysis: Analysis) -> None:
     points = minimum_points(analysis)
     if points > WARN_POINTS:
         if isinstance(analysis, TranAnalysis):
+            by_points = analysis.points is not None and (
+                analysis.max_step is None
+                or analysis.stop_time / analysis.points <= analysis.max_step
+            )
             advice = _tran_advice(analysis)
+            advice_key = "tran_points" if by_points else "tran_max_step"
         elif isinstance(analysis, DcAnalysis):
             advice = "augmente le pas du balayage"
+            advice_key = "dc_step"
         else:
             advice = "réduis le nombre de points par décade ou la plage de fréquences"
+            advice_key = "ac_points"
         # A warning, not an error: the simulation runs anyway (#409).
+        params: dict[str, str | float | int] = {"variant": "many_points", "advice": advice_key}
+        if math.isfinite(points):
+            params["points"] = round(points)
         report.warning(
             "SIMULATION_FAILED",
             f"La simulation produira au moins {_thousands(points)} points : elle peut être "
             f"lente et les courbes lourdes à afficher. Pour aller plus vite, {advice}.",
+            params=params,
         )
 
 
@@ -355,30 +461,42 @@ def check_nodes(
     """Checks that need the nodes: pins left alone, conflicting labels."""
     components = {c.id: c for c in schematic.components}
     for comp in schematic.components:
+        subject = _subject_params(comp)
         for pin in library[comp.type].pins:
             if not touches(nodes, comp, pin.name):
+                single = len(library[comp.type].pins) == 1
                 where = (
                     capitalize(describe(comp))
-                    if len(library[comp.type].pins) == 1
+                    if single
                     else f"La broche {pin.name} de {describe(comp)}"
+                )
+                params: dict[str, str | float | int] = (
+                    {**subject, "variant": "single"}
+                    if single
+                    else {**subject, "variant": "pin", "pin": pin.name}
                 )
                 report.error(
                     "PIN_NOT_CONNECTED",
                     f"{where} n'est reliée à rien.",
                     PinTarget(comp=comp.id, pin=pin.name),
+                    params=params,
                 )
     for label_ids in nodes.label_conflicts:
-        names = " et ".join(sorted({components[i].params["net"] for i in label_ids}))
+        sorted_names = sorted({components[i].params["net"] for i in label_ids})
+        names = " et ".join(sorted_names)
         report.error(
             "LABEL_CONFLICT",
             f"Le nœud porte plusieurs noms : {names}.",
             *(ComponentTarget(comp=i) for i in label_ids),
+            params={"names": ", ".join(sorted_names)},
         )
     for label_id in nodes.labels_on_ground:
+        comp = components[label_id]
         report.error(
             "LABEL_ON_GROUND",
-            f"{capitalize(describe(components[label_id]))} est reliée à la masse.",
+            f"{capitalize(describe(comp))} est reliée à la masse.",
             ComponentTarget(comp=label_id),
+            params=_subject_params(comp),
         )
     for comp in schematic.components:
         _check_shorted(report, comp, nodes, library[comp.type])
@@ -400,10 +518,16 @@ def _check_shorted(report: Report, comp: Component, nodes: Nodes, ctype: Compone
         return
     node = shared.pop()
     where = "à la masse" if node == GROUND_NODE else f"au même nœud ({node})"
+    params: dict[str, str | float | int] = (
+        {**_subject_params(comp), "variant": "ground"}
+        if node == GROUND_NODE
+        else {**_subject_params(comp), "variant": "node", "node": node}
+    )
     report.warning(
         "SHORTED_COMPONENT",
         f"{capitalize(describe(comp))} est court-circuité : toutes ses broches sont reliées "
         f"{where}, il n'a aucun effet.",
         ComponentTarget(comp=comp.id),
         NetTarget(net=node),
+        params=params,
     )

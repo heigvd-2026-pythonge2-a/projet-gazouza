@@ -98,6 +98,10 @@ class Diagnostic(BaseModel):
     targets: list[Target] = Field(
         default_factory=list, description="Elements to highlight. May be empty."
     )
+    params: dict[str, str | float | int] = Field(
+        default_factory=dict,
+        description="Structured values for translating `code` on the frontend. May be empty.",
+    )
 
 
 class NetlistResult(BaseModel):

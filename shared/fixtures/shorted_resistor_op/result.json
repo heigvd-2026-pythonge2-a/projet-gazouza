@@ -81,7 +81,13 @@
         {
           "net": "n2"
         }
-      ]
+      ],
+      "params": {
+        "subject_kind": "named",
+        "subject_name": "R3",
+        "variant": "node",
+        "node": "n2"
+      }
     }
   ]
 }
