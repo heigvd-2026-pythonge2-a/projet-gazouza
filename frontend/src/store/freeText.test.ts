@@ -1,6 +1,6 @@
 // Free texts on the schematic (#123): document operations, store actions, file format.
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   TEXT_MAX_LENGTH,
@@ -15,6 +15,7 @@ import {
   moveItems,
   pasteClip,
   setTextContent,
+  setTextMeasure,
   setTextStyle,
   textBounds,
   turnClip,
@@ -440,5 +441,52 @@ describe("text turned and flipped like a component (#517)", () => {
     store().undo();
     expect(store().doc.components[0]!.rotation).toBe(0);
     expect(text(store().doc).rotation).toBeUndefined();
+  });
+});
+
+describe("box measured with the real font (#536)", () => {
+  afterEach(() => setTextMeasure(null));
+
+  const at = (content: string, style: Partial<EditorDoc["texts"][number]> = {}) =>
+    textLayout({ id: "t1", position: { x: 0, y: 0 }, content, ...style });
+
+  it("takes the widest measured line, at the size, weight and slant of the text", () => {
+    const asked: unknown[] = [];
+    setTextMeasure((line, size, bold, italic) => {
+      asked.push([line, size, bold, italic]);
+      return line.length * 0.1;
+    });
+    // A narrow measured text gets a narrow box, much less than the estimate.
+    expect(at("il fait\nici").width).toBeCloseTo(0.7);
+    expect(asked).toEqual([
+      ["il fait", 0.7, false, false],
+      ["ici", 0.7, false, false],
+    ]);
+    asked.length = 0;
+    at("ab", { size: "title", bold: true, italic: true });
+    expect(asked).toEqual([["ab", 1.3, true, true]]);
+  });
+
+  it("keeps the width of one letter for an empty text or a too narrow line", () => {
+    setTextMeasure(() => 0.01);
+    const oneLetter = textLayout({ id: "t1", position: { x: 0, y: 0 }, content: "" }).width;
+    expect(at("i").width).toBe(oneLetter);
+    expect(at("\n").width).toBe(oneLetter);
+  });
+
+  it("estimates the lines it cannot measure, and again once the measure is removed", () => {
+    const estimated = at("abcd").width;
+    setTextMeasure(() => undefined);
+    expect(at("abcd").width).toBe(estimated);
+    setTextMeasure(() => 0.5);
+    expect(at("abcd").width).toBe(0.5);
+    setTextMeasure(null);
+    expect(at("abcd").width).toBe(estimated);
+  });
+
+  it("is used by the selection rectangle and the view to fit", () => {
+    setTextMeasure((line) => line.length * 0.1);
+    const box = textBounds({ id: "t1", position: { x: 2, y: 1 }, content: "abcdefghij" });
+    expect(box.max.x).toBeCloseTo(3);
   });
 });
