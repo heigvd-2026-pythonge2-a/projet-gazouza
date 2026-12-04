@@ -235,10 +235,21 @@ Mise en forme (#376), tous les champs sont facultatifs et ont une valeur par dé
 | `align` | `"left"`, `"center"`, `"right"` (alignement des lignes entre elles) | `"left"` |
 | `color` | `"default"`, `"red"`, `"blue"`, `"green"`, `"gray"` | `"default"` |
 | `frame` | `true` : une bordure autour du texte, sans fond | `false` |
-| `rotation` | `0` ou `90` (degrés, sens antihoraire) | `0` |
+| `rotation` | `0`, `90`, `180` ou `270` (degrés, sens **antihoraire**) | `0` |
+| `mirror` | `true` : retourné de gauche à droite, avant la rotation | `false` |
 
 La couleur est un **nom** de la palette, pas un code hexadécimal : l'éditeur choisit la nuance
-selon le thème clair ou sombre. Avec `rotation: 90`, le texte tourne autour de `position`.
+selon le thème clair ou sombre. Le texte tourne autour de `position` et reste **toujours
+lisible** (#518) : à `90` il se lit de bas en haut ; `180` et `270` ne changent que le côté où le
+bloc s'étend depuis `position`, les lettres ne sont jamais à l'envers. `mirror` fait comme pour
+un composant (`x → −x` avant la rotation) : le bloc s'étend de l'autre côté de `position` et ses
+lignes paraissent alignées dans l'autre sens, mais `align` garde sa valeur et les lettres ne sont
+pas retournées.
+
+Le sens antihoraire diffère de celui des composants (horaire) : c'est voulu, pour qu'un ancien
+fichier avec `rotation: 90` s'ouvre à l'identique (le format n'a pas de numéro de version qui
+permettrait de convertir). L'éditeur fait tourner un texte dans le sens horaire avec `R`, comme un
+composant, et fait la conversion lui-même.
 `version` reste `2` : un ancien fichier s'ouvre tel quel, et une ancienne version de Psice qui
 ouvre un fichier récent ignore ces clés (elle perd seulement la mise en forme).
 
