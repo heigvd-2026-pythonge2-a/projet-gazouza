@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useNumberLocale, useT } from "../i18n";
 import { useEditorStore } from "../store";
 import { adoptFileName } from "./fileActions";
 import { clearRecovery, readRecovery, startRecovery } from "./recovery";
@@ -26,20 +27,13 @@ const MAIN_BUTTON = {
   fontWeight: 600,
 } as const;
 
-/** "le 26/11/2026 à 14:05", or nothing if the date is unknown. */
-const when = (date: Date | null) =>
-  date
-    ? ` (${date.toLocaleDateString("fr-CH")} à ${date.toLocaleTimeString("fr-CH", {
-        hour: "2-digit",
-        minute: "2-digit",
-      })})`
-    : "";
-
 /**
  * Asks whether to restore the copy found at startup, then keeps the copy of the schematic up to
  * date while the editor is shown. Restored, the schematic is marked as modified.
  */
 export function RecoveryPrompt() {
+  const t = useT();
+  const numLocale = useNumberLocale();
   // Read once: the library is loaded (the editor shows after it), so the copy can be parsed.
   const [found, setFound] = useState(readRecovery);
 
@@ -98,19 +92,28 @@ export function RecoveryPrompt() {
         }}
       >
         <h2 id="psice-recovery-title" style={{ margin: "0 0 8px", fontSize: 14, fontWeight: 600 }}>
-          Schéma non enregistré retrouvé
+          {t("editor.recovery.title")}
         </h2>
         <p id="psice-recovery-message" style={{ margin: "0 0 16px" }}>
-          Psice ne s'est pas fermé normalement. Un schéma non enregistré a été retrouvé
-          {found.fileName ? ` (« ${found.fileName} »)` : ""}
-          {when(found.savedAt)}. Le restaurer ?
+          {t("editor.recovery.message", {
+            file: found.fileName ? t("editor.recovery.filePart", { name: found.fileName }) : "",
+            when: found.savedAt
+              ? t("editor.recovery.when", {
+                  date: found.savedAt.toLocaleDateString(numLocale),
+                  time: found.savedAt.toLocaleTimeString(numLocale, {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }),
+                })
+              : "",
+          })}
         </p>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
           <button type="button" style={BUTTON} onClick={ignore}>
-            Ignorer
+            {t("editor.recovery.ignore")}
           </button>
           <button type="button" style={MAIN_BUTTON} autoFocus onClick={restore}>
-            Restaurer
+            {t("editor.recovery.restore")}
           </button>
         </div>
       </div>

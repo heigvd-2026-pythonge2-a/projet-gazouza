@@ -13,6 +13,7 @@ import {
   type ImportResult,
   type ModelFileResult,
 } from "../api/client";
+import { t, translateDiagnostic } from "../i18n";
 import {
   autoImportedLabels,
   DEFAULT_FILE_NAME,
@@ -39,8 +40,11 @@ export interface PickerType {
  * File types of the schematic files: `.psice` (#414), and `.json` for the files saved before as
  * `.psice.json`. The first one is the extension the save dialog adds to a name typed without one.
  */
-const PICKER_TYPES: PickerType[] = [
-  { description: "Schéma Psice", accept: { "application/json": [".psice", ".json"] } },
+const pickerTypes = (): PickerType[] => [
+  {
+    description: t("editor.file.picker.psice"),
+    accept: { "application/json": [".psice", ".json"] },
+  },
 ];
 
 /** Extensions of the schematic files, for the file input of the other browsers. */
@@ -56,20 +60,20 @@ export function schematicFileName(name: string): string {
 }
 
 /** File types of the LTspice schematics (#225). */
-const ASC_TYPES: PickerType[] = [
-  { description: "Schéma LTspice", accept: { "application/octet-stream": [".asc"] } },
+const ascTypes = (): PickerType[] => [
+  { description: t("editor.file.picker.asc"), accept: { "application/octet-stream": [".asc"] } },
 ];
 
 /** File type of the model files (#416). */
-const MODEL_TYPES: PickerType[] = [
-  { description: "Fichier de modèles Psice", accept: { "application/json": [".json"] } },
+const modelTypes = (): PickerType[] => [
+  { description: t("editor.file.picker.model"), accept: { "application/json": [".json"] } },
 ];
 
 /** File type of an exported image, by format. */
-const IMAGE_TYPES: Record<ImageFormat, PickerType[]> = {
-  png: [{ description: "Image PNG", accept: { "image/png": [".png"] } }],
-  svg: [{ description: "Image SVG", accept: { "image/svg+xml": [".svg"] } }],
-};
+const imageTypes = (format: ImageFormat): PickerType[] =>
+  format === "png"
+    ? [{ description: t("editor.file.picker.png"), accept: { "image/png": [".png"] } }]
+    : [{ description: t("editor.file.picker.svg"), accept: { "image/svg+xml": [".svg"] } }];
 
 /** Name proposed for an exported image, by format. */
 export const IMAGE_FILE_NAMES: Record<ImageFormat, string> = {
@@ -146,9 +150,7 @@ async function openContent(file: File, handle: FileSystemFileHandle | null) {
   try {
     doc = parseDoc(await file.text());
   } catch (error: unknown) {
-    window.alert(
-      error instanceof FileFormatError ? error.message : "Impossible de lire ce fichier.",
-    );
+    window.alert(error instanceof FileFormatError ? error.message : t("editor.file.readError"));
     return;
   }
   if (!(await askBeforeDroppingChanges("open"))) return;
@@ -165,13 +167,13 @@ export function openFile() {
   const api = pickers();
   if (api) {
     api
-      .showOpenFilePicker({ types: PICKER_TYPES })
+      .showOpenFilePicker({ types: pickerTypes() })
       .then(async (handles) => {
         const handle = handles[0];
         if (handle) await openContent(await handle.getFile(), handle);
       })
       .catch((error: unknown) => {
-        if (!isCancel(error)) window.alert("Impossible d'ouvrir ce fichier.");
+        if (!isCancel(error)) window.alert(t("editor.file.openError"));
       });
     return;
   }
@@ -205,8 +207,8 @@ export async function decodeAsc(file: Blob): Promise<string> {
 }
 
 /** The messages of a list of diagnostics, one per line, for a message box. */
-const bulletList = (diagnostics: { message: string }[]) =>
-  diagnostics.map((d) => `• ${d.message}`).join("\n");
+const bulletList = (diagnostics: { code: string; message: string }[]) =>
+  diagnostics.map((d) => `• ${translateDiagnostic(d)}`).join("\n");
 
 /**
  * Opens what the backend made of an LTspice schematic: a new unsaved document (saving it asks
@@ -221,8 +223,8 @@ async function openImported(result: ImportResult) {
   if (!result.schematic) {
     window.alert(
       errors.length > 0
-        ? `Ce fichier LTspice n'a pas pu être importé :\n${bulletList(errors)}`
-        : "Ce fichier LTspice n'a pas pu être importé.",
+        ? t("editor.file.ltspice.failedList", { list: bulletList(errors) })
+        : t("editor.file.ltspice.failed"),
     );
     return;
   }
@@ -238,8 +240,8 @@ async function openImported(result: ImportResult) {
   } catch (error: unknown) {
     window.alert(
       error instanceof FileFormatError
-        ? `Le schéma importé ne peut pas être ouvert : ${error.message}`
-        : "Le schéma importé ne peut pas être ouvert.",
+        ? t("editor.file.ltspice.openErrorDetail", { message: error.message })
+        : t("editor.file.ltspice.openError"),
     );
     return;
   }
@@ -249,7 +251,7 @@ async function openImported(result: ImportResult) {
   if (result.analysis) store.setAnalysis(analysisSettings(result.analysis));
   currentFile = null;
   if (warnings.length > 0) {
-    window.alert(`Schéma LTspice importé, avec ces remarques :\n${bulletList(warnings)}`);
+    window.alert(t("editor.file.ltspice.warnings", { list: bulletList(warnings) }));
   }
 }
 
@@ -262,8 +264,8 @@ async function importContent(file: File) {
   } catch (error: unknown) {
     window.alert(
       error instanceof ApiError
-        ? `Impossible d'importer ce fichier LTspice : ${error.message}`
-        : "Impossible de lire ce fichier.",
+        ? t("editor.file.ltspice.apiError", { message: error.message })
+        : t("editor.file.readError"),
     );
     return;
   }
@@ -278,13 +280,13 @@ export function importLtspice() {
   const api = pickers();
   if (api) {
     api
-      .showOpenFilePicker({ types: ASC_TYPES })
+      .showOpenFilePicker({ types: ascTypes() })
       .then(async (handles) => {
         const handle = handles[0];
         if (handle) await importContent(await handle.getFile());
       })
       .catch((error: unknown) => {
-        if (!isCancel(error)) window.alert("Impossible d'ouvrir ce fichier.");
+        if (!isCancel(error)) window.alert(t("editor.file.openError"));
       });
     return;
   }
@@ -312,11 +314,11 @@ function installedMessage(result: ModelFileResult): string {
   const models = result.models ?? [];
   const list = models.map((m) => `• ${m}`).join("\n");
   const where = result.type
-    ? `la liste « Modèle » de « ${typeLabel(result.type)} »`
-    : "la liste « Modèle »";
+    ? t("editor.file.model.whereType", { label: typeLabel(result.type) })
+    : t("editor.file.model.whereGeneric");
   return models.length === 1
-    ? `Modèle ajouté à ${where} :\n${list}`
-    : `${models.length} modèles ajoutés à ${where} :\n${list}`;
+    ? t("editor.file.model.installedOne", { where, list })
+    : t("editor.file.model.installedOther", { count: models.length, where, list });
 }
 
 /**
@@ -330,8 +332,8 @@ async function installModelContent(file: File) {
   } catch (error: unknown) {
     window.alert(
       error instanceof ApiError
-        ? `Impossible d'ajouter ce fichier de modèles : ${error.message}`
-        : "Impossible de lire ce fichier.",
+        ? t("editor.file.model.apiError", { message: error.message })
+        : t("editor.file.readError"),
     );
     return;
   }
@@ -339,16 +341,13 @@ async function installModelContent(file: File) {
   if (errors.length > 0) {
     // One reason (the usual case) is shown as is, several as a list.
     const [only] = errors;
-    window.alert(errors.length === 1 && only ? only.message : bulletList(errors));
+    window.alert(errors.length === 1 && only ? translateDiagnostic(only) : bulletList(errors));
     return;
   }
   try {
     await reloadLibrary();
   } catch {
-    window.alert(
-      "Le fichier de modèles est installé, mais la bibliothèque n'a pas pu être rechargée : " +
-        "les nouveaux modèles apparaîtront au prochain démarrage de Psice.",
-    );
+    window.alert(t("editor.file.model.reloadError"));
     return;
   }
   window.alert(installedMessage(result));
@@ -362,13 +361,13 @@ export function addModelFile() {
   const api = pickers();
   if (api) {
     api
-      .showOpenFilePicker({ types: MODEL_TYPES })
+      .showOpenFilePicker({ types: modelTypes() })
       .then(async (handles) => {
         const handle = handles[0];
         if (handle) await installModelContent(await handle.getFile());
       })
       .catch((error: unknown) => {
-        if (!isCancel(error)) window.alert("Impossible d'ouvrir ce fichier.");
+        if (!isCancel(error)) window.alert(t("editor.file.openError"));
       });
     return;
   }
@@ -401,10 +400,7 @@ export async function openDroppedFile(file: File, handle: FileSystemFileHandle |
       await importContent(file);
       return;
     case "other":
-      window.alert(
-        `« ${file.name} » n'est pas un schéma Psice. ` +
-          "Déposez un fichier .psice, ou un schéma LTspice .asc, pour l'ouvrir.",
-      );
+      window.alert(t("editor.file.dropUnsupported", { name: file.name }));
       return;
     case "schematic":
       await openContent(file, handle);
@@ -458,7 +454,7 @@ export function saveRescueCopy() {
   void (async () => {
     try {
       const handle = await api.showSaveFilePicker({
-        types: PICKER_TYPES,
+        types: pickerTypes(),
         suggestedName: RESCUE_FILE_NAME,
       });
       await write(handle, content);
@@ -493,7 +489,7 @@ export function saveFile({ askWhere = false }: { askWhere?: boolean } = {}): Pro
   }
   const pick = () =>
     api.showSaveFilePicker({
-      types: PICKER_TYPES,
+      types: pickerTypes(),
       suggestedName: currentFile ? schematicFileName(currentFile.name) : DEFAULT_FILE_NAME,
     });
   saving = (async () => {
@@ -515,7 +511,7 @@ export function saveFile({ askWhere = false }: { askWhere?: boolean } = {}): Pro
       useEditorStore.getState().markSaved(doc);
       return true;
     } catch (error: unknown) {
-      if (!isCancel(error)) window.alert("Impossible d'enregistrer le schéma dans ce fichier.");
+      if (!isCancel(error)) window.alert(t("editor.file.saveHereError"));
       return false;
     } finally {
       saving = null;
@@ -538,7 +534,7 @@ export async function saveNewFile(name: string, content: Blob, types: PickerType
     const handle = await api.showSaveFilePicker({ types, suggestedName: name });
     await write(handle, content);
   } catch (error: unknown) {
-    if (!isCancel(error)) window.alert("Impossible d'enregistrer ce fichier.");
+    if (!isCancel(error)) window.alert(t("editor.file.saveError"));
   }
 }
 
@@ -549,14 +545,14 @@ export async function saveNewFile(name: string, content: Blob, types: PickerType
  */
 export async function exportImage(options: ImageOptions = { transparent: false }) {
   if (useEditorStore.getState().doc.components.length === 0) {
-    window.alert("Le schéma est vide : il n'y a rien à exporter.");
+    window.alert(t("editor.file.exportEmpty"));
     return;
   }
   const image = await renderImage(options);
   if (!image) {
-    window.alert("Impossible de créer l'image du schéma.");
+    window.alert(t("editor.file.exportError"));
     return;
   }
   const format = options.format ?? "png";
-  await saveNewFile(IMAGE_FILE_NAMES[format], image, IMAGE_TYPES[format]);
+  await saveNewFile(IMAGE_FILE_NAMES[format], image, imageTypes(format));
 }

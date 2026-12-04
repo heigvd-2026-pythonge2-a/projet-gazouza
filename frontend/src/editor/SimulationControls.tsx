@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, type CSSProperties } from "react";
 
+import { translateDiagnostic, useLocale, useT } from "../i18n";
 import {
   analysisSources,
   chosenSource,
@@ -37,11 +38,11 @@ const CONTROL: CSSProperties = {
   fontSize: 12,
 };
 
-const ANALYSES: { kind: AnalysisKind; label: string }[] = [
-  { kind: "op", label: "Point de fonctionnement (.op)" },
-  { kind: "tran", label: "Transitoire (.tran)" },
-  { kind: "ac", label: "Fréquentielle (.ac)" },
-  { kind: "dc", label: "Balayage DC (.dc)" },
+const ANALYSES: { kind: AnalysisKind; labelKey: `editor.sim.analysis.${AnalysisKind}` }[] = [
+  { kind: "op", labelKey: "editor.sim.analysis.op" },
+  { kind: "tran", labelKey: "editor.sim.analysis.tran" },
+  { kind: "ac", labelKey: "editor.sim.analysis.ac" },
+  { kind: "dc", labelKey: "editor.sim.analysis.dc" },
 ];
 
 const LABEL: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 };
@@ -98,27 +99,29 @@ function Field(props: {
 
 /** The time step that the transient settings give (#334), or nothing while one is invalid. */
 function TranStepHint() {
+  const t = useT();
   const step = useEditorStore((s) => tranStep(s.analysis));
   if (step === null) return null;
   return (
     <span
       style={{ fontSize: 12, color: UI.muted, whiteSpace: "nowrap" }}
-      title="Écart entre deux points de la courbe (ngspice en ajoute autour des changements rapides)"
+      title={t("editor.sim.tran.stepHintTitle")}
     >
-      soit un pas de {formatSI(step, "s")}
+      {t("editor.sim.tran.stepHint", { step: formatSI(step, "s") })}
     </span>
   );
 }
 
 /** Says, as soon as the settings give many points, that the simulation may take a while (#409). */
 function SlowWarning() {
+  const t = useT();
   const message = useEditorStore((s) => slowSimulationWarning(s.analysis, analysisSources(s.doc)));
   if (message === null) return null;
   return (
     <span
       role="status"
       style={{ fontSize: 12, color: UI.warning, whiteSpace: "nowrap" }}
-      title="Aucune limite : tu peux lancer, et arrêter avec le bouton Stop"
+      title={t("editor.sim.slowWarningTitle")}
     >
       ⚠ {message}
     </span>
@@ -133,6 +136,7 @@ function SourceSelect(props: {
   sources: AnalysisSource[];
   setting: "acSource" | "dcSource";
 }) {
+  const t = useT();
   const value = useEditorStore((s) => s.analysis[props.setting]);
   const simulating = useEditorStore((s) => s.simulating);
   const setAnalysis = useEditorStore((s) => s.setAnalysis);
@@ -142,7 +146,7 @@ function SourceSelect(props: {
       {props.caption}
       <select
         aria-label={props.label}
-        title={props.sources.length > 0 ? props.title : "Posez d'abord une source sur le schéma"}
+        title={props.sources.length > 0 ? props.title : t("editor.sim.source.noSourcesTitle")}
         value={chosen?.id ?? ""}
         disabled={simulating || props.sources.length === 0}
         onChange={(e) => {
@@ -157,7 +161,7 @@ function SourceSelect(props: {
         }}
         style={CONTROL}
       >
-        {props.sources.length === 0 && <option value="">aucune source</option>}
+        {props.sources.length === 0 && <option value="">{t("editor.sim.source.none")}</option>}
         {props.sources.map((s) => (
           <option key={s.id} value={s.id}>
             {s.name}
@@ -173,6 +177,7 @@ function SourceSelect(props: {
  * analysis on a line of their own below (#339).
  */
 export function SimulationControls() {
+  const t = useT();
   const analysis = useEditorStore((s) => s.analysis);
   const simulating = useEditorStore((s) => s.simulating);
   const setAnalysis = useEditorStore((s) => s.setAnalysis);
@@ -183,8 +188,8 @@ export function SimulationControls() {
   return (
     <>
       <select
-        aria-label="Analyse"
-        title="Analyse à lancer"
+        aria-label={t("editor.sim.analysis.aria")}
+        title={t("editor.sim.analysis.title")}
         value={analysis.kind}
         disabled={simulating}
         onChange={(e) => {
@@ -197,13 +202,13 @@ export function SimulationControls() {
       >
         {ANALYSES.map((a) => (
           <option key={a.kind} value={a.kind}>
-            Analyse : {a.label}
+            {t("editor.sim.analysis.option", { label: t(a.labelKey) })}
           </option>
         ))}
       </select>
       <button
         type="button"
-        title={simulating ? "Arrêter la simulation en cours" : "Lancer la simulation"}
+        title={simulating ? t("editor.sim.stopTitle") : t("editor.sim.runTitle")}
         onClick={() => void runSimulation()}
         style={{
           padding: "5px 12px",
@@ -216,70 +221,68 @@ export function SimulationControls() {
           cursor: "pointer",
         }}
       >
-        {simulating ? "■ Arrêter" : "▶ Simuler"}
+        {simulating ? t("editor.sim.stop") : t("editor.sim.run")}
       </button>
-      <div role="group" aria-label="Réglages de l'analyse" style={SETTINGS_ROW}>
+      <div role="group" aria-label={t("editor.sim.settings.aria")} style={SETTINGS_ROW}>
         {analysis.kind === "op" && (
-          <span style={{ fontSize: 12, color: UI.muted }}>
-            Point de fonctionnement : tensions et courants continus, sans réglage.
-          </span>
+          <span style={{ fontSize: 12, color: UI.muted }}>{t("editor.sim.op.hint")}</span>
         )}
         {analysis.kind === "tran" && (
           <>
             <Field
-              caption="Durée"
-              label="Durée de la simulation (s)"
-              title="Fin de la simulation, en secondes (10m = 10 ms)"
+              caption={t("editor.sim.tran.stopCaption")}
+              label={t("editor.sim.tran.stopLabel")}
+              title={t("editor.sim.tran.stopTitle")}
               unit="s"
               setting="stopTime"
             />
             <Field
-              caption="Points"
-              label="Nombre de points"
-              title="Finesse de la courbe : au moins ce nombre de points entre 0 et la durée"
+              caption={t("editor.sim.tran.pointsCaption")}
+              label={t("editor.sim.tran.pointsLabel")}
+              title={t("editor.sim.tran.pointsTitle")}
               setting="tranPoints"
               placeholder={String(DEFAULT_TRAN_POINTS)}
               width={56}
             />
             <TranStepHint />
             <Field
-              caption="Pas max"
-              label="Pas maximal (s)"
-              title="Réglage avancé : plus grand pas de calcul, en secondes ; vide : durée / points"
+              caption={t("editor.sim.tran.maxStepCaption")}
+              label={t("editor.sim.tran.maxStepLabel")}
+              title={t("editor.sim.tran.maxStepTitle")}
               unit="s"
               setting="maxStep"
-              placeholder="auto"
+              placeholder={t("editor.sim.tran.maxStepAuto")}
             />
           </>
         )}
         {analysis.kind === "ac" && (
           <>
             <SourceSelect
-              caption="Entrée"
-              label="Source d'entrée"
-              title="Source qui excite le circuit ; son signal alternatif est réglé automatiquement"
+              caption={t("editor.sim.ac.sourceCaption")}
+              label={t("editor.sim.ac.sourceLabel")}
+              title={t("editor.sim.ac.sourceTitle")}
               sources={sources}
               setting="acSource"
             />
             <Field
-              caption="De"
-              label="Fréquence de début (Hz)"
-              title="Première fréquence, en hertz (1k = 1 kHz)"
+              caption={t("editor.sim.ac.startCaption")}
+              label={t("editor.sim.ac.startLabel")}
+              title={t("editor.sim.ac.startTitle")}
               unit="Hz"
               setting="acStart"
             />
             <Field
-              caption="à"
-              label="Fréquence de fin (Hz)"
-              title="Dernière fréquence, en hertz (100k = 100 kHz, 1Meg = 1 MHz)"
+              caption={t("editor.sim.ac.stopCaption")}
+              label={t("editor.sim.ac.stopLabel")}
+              title={t("editor.sim.ac.stopTitle")}
               unit="Hz"
               setting="acStop"
             />
             <Field
-              caption="Points"
-              label="Points par décade"
-              title="Nombre de points calculés entre une fréquence et dix fois cette fréquence"
-              unit="/ déc."
+              caption={t("editor.sim.ac.pointsCaption")}
+              label={t("editor.sim.ac.pointsLabel")}
+              title={t("editor.sim.ac.pointsTitle")}
+              unit={t("editor.sim.ac.pointsUnit")}
               setting="acPoints"
               width={36}
             />
@@ -288,32 +291,32 @@ export function SimulationControls() {
         {analysis.kind === "dc" && (
           <>
             <SourceSelect
-              caption="Source"
-              label="Source balayée"
-              title="Source dont la valeur continue varie pendant le balayage"
+              caption={t("editor.sim.dc.sourceCaption")}
+              label={t("editor.sim.dc.sourceLabel")}
+              title={t("editor.sim.dc.sourceTitle")}
               sources={sources}
               setting="dcSource"
             />
             <Field
-              caption="De"
-              label={`Valeur de début (${dcUnit})`}
-              title="Première valeur de la source"
+              caption={t("editor.sim.dc.startCaption")}
+              label={t("editor.sim.dc.startLabel", { unit: dcUnit })}
+              title={t("editor.sim.dc.startTitle")}
               unit={dcUnit}
               setting="dcStart"
               width={44}
             />
             <Field
-              caption="à"
-              label={`Valeur de fin (${dcUnit})`}
-              title="Dernière valeur de la source"
+              caption={t("editor.sim.dc.stopCaption")}
+              label={t("editor.sim.dc.stopLabel", { unit: dcUnit })}
+              title={t("editor.sim.dc.stopTitle")}
               unit={dcUnit}
               setting="dcStop"
               width={44}
             />
             <Field
-              caption="Pas"
-              label={`Pas du balayage (${dcUnit})`}
-              title="Écart entre deux valeurs calculées (100m = 0,1)"
+              caption={t("editor.sim.dc.stepCaption")}
+              label={t("editor.sim.dc.stepLabel", { unit: dcUnit })}
+              title={t("editor.sim.dc.stepTitle")}
               unit={dcUnit}
               setting="dcStep"
               width={44}
@@ -331,13 +334,14 @@ export function SimulationControls() {
  * it is a link: clicking it shows them on the canvas and selects them.
  */
 function DiagnosticItem({ message, mark }: { message: string; mark: DiagnosticMark | undefined }) {
+  const t = useT();
   const select = useEditorStore((s) => s.select);
   if (!mark) return <li>{message}</li>;
   return (
     <li>
       <button
         type="button"
-        title="Montrer sur le schéma"
+        title={t("editor.sim.diagnostic.showOnSchematic")}
         onClick={() => {
           showArea(mark.bounds);
           select([...mark.components, ...mark.wires, ...mark.junctions]);
@@ -365,6 +369,7 @@ function DiagnosticItem({ message, mark }: { message: string; mark: DiagnosticMa
  * keyboard, highlights its node or component on the schematic.
  */
 function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
+  const t = useT();
   const setReportHighlight = useEditorStore((s) => s.setReportHighlight);
   return (
     <table style={{ borderCollapse: "collapse" }}>
@@ -383,7 +388,7 @@ function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
             <tr
               key={r.key}
               tabIndex={r.highlight ? 0 : undefined}
-              title={r.highlight ? "Survolez pour le voir sur le schéma" : undefined}
+              title={r.highlight ? t("editor.sim.op.hoverHint") : undefined}
               onMouseEnter={() => setReportHighlight(r.highlight)}
               onMouseLeave={() => setReportHighlight(null)}
               onFocus={() => setReportHighlight(r.highlight)}
@@ -402,6 +407,10 @@ function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
 
 /** Errors and warnings of the last simulation, and the values of an operating point. */
 export function SimulationReport() {
+  const t = useT();
+  // The memos below build translated texts (labels, SI values) from the store: `locale` is in
+  // their conditions (always true) so that they are computed again when the language changes.
+  const locale = useLocale();
   const simulating = useEditorStore((s) => s.simulating);
   const error = useEditorStore((s) => s.simulationError);
   const result = useEditorStore(freshSimulation);
@@ -411,31 +420,30 @@ export function SimulationReport() {
   const setShowValues = useEditorStore((s) => s.setShowValues);
   const nets = useEditorStore((s) => s.simulation?.nets);
   const marks = useMemo(
-    () => new Map((result ? diagnosticMarks(doc, result, nets ?? {}) : []).map((m) => [m.key, m])),
-    [doc, result, nets],
+    () =>
+      new Map(
+        (locale && result ? diagnosticMarks(doc, result, nets ?? {}) : []).map((m) => [m.key, m]),
+      ),
+    [doc, result, nets, locale],
   );
   const table = useMemo(
     () =>
-      result
+      locale && result
         ? operatingPointTable(doc, result, nets ?? {}, terminalVoltageRows(doc, result, nets ?? {}))
         : [],
-    [doc, result, nets],
+    [doc, result, nets, locale],
   );
   const setReportHighlight = useEditorStore((s) => s.setReportHighlight);
   // A line hovered when the table goes away (new simulation, edit) must not stay highlighted.
   useEffect(() => () => setReportHighlight(null), [table, setReportHighlight]);
 
-  if (simulating) return <p style={{ color: UI.muted }}>Simulation en cours…</p>;
+  if (simulating) return <p style={{ color: UI.muted }}>{t("editor.sim.report.running")}</p>;
   if (error) return <p style={{ color: UI.error }}>{error}</p>;
   if (stale) {
-    return (
-      <p style={{ color: UI.muted }}>
-        Le schéma a été modifié depuis la dernière simulation : relance-la pour voir les résultats.
-      </p>
-    );
+    return <p style={{ color: UI.muted }}>{t("editor.sim.report.stale")}</p>;
   }
   if (!result) {
-    return <p style={{ color: UI.muted }}>Les courbes s'afficheront ici après une simulation.</p>;
+    return <p style={{ color: UI.muted }}>{t("editor.sim.report.empty")}</p>;
   }
   const errors = result.errors ?? [];
   const warnings = result.warnings ?? [];
@@ -443,10 +451,14 @@ export function SimulationReport() {
     <div style={{ fontSize: 12 }}>
       {errors.length > 0 && (
         <>
-          <p style={{ color: UI.error, fontWeight: 600 }}>La simulation n'a pas pu aboutir :</p>
+          <p style={{ color: UI.error, fontWeight: 600 }}>{t("editor.sim.report.failed")}</p>
           <ul style={{ color: UI.error, paddingLeft: 18 }}>
             {errors.map((d, i) => (
-              <DiagnosticItem key={i} message={d.message} mark={marks.get(`error:${i}`)} />
+              <DiagnosticItem
+                key={i}
+                message={translateDiagnostic(d, locale)}
+                mark={marks.get(`error:${i}`)}
+              />
             ))}
           </ul>
         </>
@@ -454,7 +466,11 @@ export function SimulationReport() {
       {warnings.length > 0 && (
         <ul style={{ color: UI.warning, paddingLeft: 18 }}>
           {warnings.map((d, i) => (
-            <DiagnosticItem key={i} message={d.message} mark={marks.get(`warning:${i}`)} />
+            <DiagnosticItem
+              key={i}
+              message={translateDiagnostic(d, locale)}
+              mark={marks.get(`warning:${i}`)}
+            />
           ))}
         </ul>
       )}
@@ -466,16 +482,18 @@ export function SimulationReport() {
               checked={showValues}
               onChange={(e) => setShowValues(e.target.checked)}
             />
-            Afficher toutes les valeurs
+            {t("editor.sim.report.showValues")}
           </label>
           <OperatingPointTable groups={table} />
         </>
       )}
       {errors.length === 0 && result.analysis !== "op" && (
         <p>
-          Simulation terminée : {result.axis?.values.length ?? 0} points,{" "}
-          {(result.traces ?? []).length} courbes (
-          {(result.traces ?? []).map((t) => t.name).join(", ")}).
+          {t("editor.sim.report.done", {
+            points: result.axis?.values.length ?? 0,
+            traces: (result.traces ?? []).length,
+            names: (result.traces ?? []).map((trace) => trace.name).join(", "),
+          })}
         </p>
       )}
     </div>
