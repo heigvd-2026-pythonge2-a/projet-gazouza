@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Arrow, Circle, Group, Layer, Rect, Stage, Text } from "react-konva";
 
+import { useLocale, useT } from "../i18n";
 import {
   animatable,
   clipAnchor,
@@ -267,6 +268,8 @@ export function SchematicCanvas() {
   const wireClick = useEditorStore((s) => s.wireClick);
   const startWireFrom = useEditorStore((s) => s.startWireFrom);
   const dropComponent = useEditorStore((s) => s.dropComponent);
+  const t = useT();
+  const locale = useLocale();
   const simulation = useEditorStore(freshSimulation);
   const animation = useEditorStore((s) => s.animation);
   const showValues = useEditorStore((s) => s.showValues);
@@ -274,8 +277,10 @@ export function SchematicCanvas() {
   // Values of an operating point next to the nodes and components (#102).
   const valueLabels = useMemo(
     () =>
-      showValues && simulation && nets ? operatingPointLabels(storeDoc, simulation, nets) : [],
-    [showValues, simulation, nets, storeDoc],
+      locale && showValues && simulation && nets
+        ? operatingPointLabels(storeDoc, simulation, nets)
+        : [],
+    [showValues, simulation, nets, storeDoc, locale],
   );
   /** Component under the pointer: its voltage is shown in detail after a .op (#290). */
   const [hoveredComponent, setHoveredComponent] = useState<string | null>(null);
@@ -284,7 +289,7 @@ export function SchematicCanvas() {
   // An exported image has the values of "Afficher toutes les valeurs" only: what the pointer or
   // the selection brings out stays off it (#378).
   const valueArrows = useMemo(() => {
-    if (!showValues || !simulation || !nets) return [];
+    if (!locale || !showValues || !simulation || !nets) return [];
     const detail = new Set(exporting ? [] : selection);
     if (hoveredComponent && !exporting) detail.add(hoveredComponent);
     if (reportHighlight && "component" in reportHighlight && !exporting) {
@@ -307,11 +312,12 @@ export function SchematicCanvas() {
     hoveredComponent,
     reportHighlight,
     exporting,
+    locale,
   ]);
   // What the errors and warnings of the simulation point at (#253).
   const marks = useMemo(
-    () => (simulation ? diagnosticMarks(storeDoc, simulation, nets ?? {}) : []),
-    [simulation, nets, storeDoc],
+    () => (locale && simulation ? diagnosticMarks(storeDoc, simulation, nets ?? {}) : []),
+    [simulation, nets, storeDoc, locale],
   );
 
   useKeyboardShortcuts();
@@ -393,7 +399,7 @@ export function SchematicCanvas() {
   const restingComponent = useRestingValue(hoveredComponent, HOVER_VALUES_DELAY);
   const restingNode = useRestingValue(hovered, HOVER_VALUES_DELAY);
   const focusedValueSet = useMemo(() => {
-    if (showValues || exporting || !simulation || !nets) return null;
+    if (!locale || showValues || exporting || !simulation || !nets) return null;
     const components = new Set(selection);
     if (restingComponent) components.add(restingComponent);
     if (reportHighlight && "component" in reportHighlight)
@@ -409,6 +415,7 @@ export function SchematicCanvas() {
     restingComponent,
     restingNode,
     reportHighlight,
+    locale,
   ]);
   const shownArrows = focusedValueSet?.arrows ?? valueArrows;
   const shownLabels = focusedValueSet?.labels ?? valueLabels;
@@ -1208,7 +1215,7 @@ export function SchematicCanvas() {
       >
         <button
           type="button"
-          title="Ajuster la vue au circuit (touche F)"
+          title={t("editor.canvas.fitTitle")}
           aria-keyshortcuts="F"
           onClick={fitView}
           style={{
@@ -1221,7 +1228,7 @@ export function SchematicCanvas() {
             cursor: "pointer",
           }}
         >
-          Ajuster
+          {t("editor.canvas.fitLabel")}
         </button>
         <span>{Math.round(viewport.scale * 100)} %</span>
       </div>
@@ -1255,7 +1262,7 @@ export function SchematicCanvas() {
             pointerEvents: "none",
           }}
         >
-          Déposer pour ouvrir le schéma
+          {t("editor.canvas.dropHint")}
         </div>
       )}
       <CloseDialog />

@@ -5,6 +5,7 @@
 
 import { create } from "zustand";
 
+import { t } from "../i18n";
 import { isUnsaved, useEditorStore } from "../store";
 
 /** What is about to drop the schematic. */
@@ -19,37 +20,18 @@ export interface UnsavedQuestion {
   discard: string;
 }
 
-export const UNSAVED_QUESTIONS: Record<UnsavedAction, UnsavedQuestion> = {
-  close: {
-    title: "Fermer Psice",
-    save: "Enregistrer et fermer",
-    discard: "Fermer sans enregistrer",
-  },
-  new: {
-    title: "Nouveau schéma",
-    save: "Enregistrer et créer",
-    discard: "Créer sans enregistrer",
-  },
-  open: {
-    title: "Ouvrir un schéma",
-    save: "Enregistrer et ouvrir",
-    discard: "Ouvrir sans enregistrer",
-  },
-  example: {
-    title: "Ouvrir un exemple",
-    save: "Enregistrer et ouvrir",
-    discard: "Ouvrir sans enregistrer",
-  },
-  import: {
-    title: "Importer un schéma LTspice",
-    save: "Enregistrer et importer",
-    discard: "Importer sans enregistrer",
-  },
-};
+/** Returns the translated dialog texts for `action`. */
+export function unsavedQuestion(action: UnsavedAction): UnsavedQuestion {
+  return {
+    title: t(`editor.unsaved.${action}.title`),
+    save: t(`editor.unsaved.${action}.save`),
+    discard: t(`editor.unsaved.${action}.discard`),
+  };
+}
 
 /** The question shown, and how to answer whoever asked it. */
 interface PendingQuestion {
-  question: UnsavedQuestion;
+  action: UnsavedAction;
   promise: Promise<boolean>;
   resolve: (goOn: boolean) => void;
 }
@@ -76,23 +58,14 @@ export function registerUnsavedDialog(): () => void {
   };
 }
 
-/** The question asked by the browser's own confirmation, when no dialog can show it. */
-export const NATIVE_QUESTION =
-  "Le schéma contient des modifications non enregistrées. Les abandonner et continuer ?";
-
-/**
- * Asks what to do with unsaved changes before `action`. Resolves to true when the action may go
- * on: nothing unsaved, "… sans enregistrer", or the schematic was saved. False: cancelled. A
- * second question while one is shown gets the same answer.
- */
 export function askBeforeDroppingChanges(action: UnsavedAction): Promise<boolean> {
   if (!isUnsaved(useEditorStore.getState())) return Promise.resolve(true);
-  if (dialogs === 0) return Promise.resolve(window.confirm(NATIVE_QUESTION));
+  if (dialogs === 0) return Promise.resolve(window.confirm(t("editor.unsaved.native")));
   const shown = useUnsavedDialog.getState().pending;
   if (shown) return shown.promise;
   let resolve: (goOn: boolean) => void = () => {};
   const promise = new Promise<boolean>((r) => (resolve = r));
-  useUnsavedDialog.setState({ pending: { question: UNSAVED_QUESTIONS[action], promise, resolve } });
+  useUnsavedDialog.setState({ pending: { action, promise, resolve } });
   return promise;
 }
 

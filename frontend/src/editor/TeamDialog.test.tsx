@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { shortcutGroups } from "./shortcuts";
 import { StatusBar } from "./StatusBar";
-import { REPOSITORY_URL, TEAM } from "./team";
+import { REPOSITORY_URL, teamMembers } from "./team";
 
 beforeEach(resetEditorStore);
 
@@ -17,7 +17,7 @@ describe("TeamDialog", () => {
 
     const dialog = screen.getByRole("dialog", { name: "L'équipe Psice" });
     expect(dialog).toHaveClass("psice-team-animated");
-    for (const member of TEAM) {
+    for (const member of teamMembers()) {
       expect(screen.getByText(member.name)).toBeInTheDocument();
       expect(screen.getByText(member.role)).toBeInTheDocument();
     }
