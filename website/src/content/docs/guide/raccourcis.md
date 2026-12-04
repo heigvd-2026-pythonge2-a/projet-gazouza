@@ -95,6 +95,7 @@ afficher cette liste à tout moment.
 | Molette                         | Zoom                      |
 | <kbd>F</kbd>                    | Ajuster la vue au circuit |
 | Clic droit ou molette maintenus | Déplacer la vue           |
+| <kbd>Ctrl+,</kbd>               | Ouvrir les paramètres     |
 
 ## Aide
 

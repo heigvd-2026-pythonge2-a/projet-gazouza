@@ -122,6 +122,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "Molette", action: "Zoom" },
       { keys: "F", action: "Ajuster la vue au circuit" },
       { keys: "Clic droit ou molette maintenus", action: "Déplacer la vue" },
+      { keys: "Ctrl+,", action: "Ouvrir les paramètres" },
     ],
   },
   {

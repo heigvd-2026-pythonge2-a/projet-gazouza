@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import { COLORS, UI } from "../store";
+import { COLORS, UI, usePreferencesStore } from "../store";
 import {
   exportPlotImage,
-  loadPlotExportBackground,
-  loadPlotExportFormat,
-  savePlotExportBackground,
-  savePlotExportFormat,
   type ExportChartSpec,
   type PlotImageBackground,
   type PlotImageFormat,
@@ -44,8 +40,10 @@ export function PlotExportButton({
   filenameBase?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [format, setFormat] = useState<PlotImageFormat>(loadPlotExportFormat);
-  const [background, setBackground] = useState<PlotImageBackground>(loadPlotExportBackground);
+  const format = usePreferencesStore((p) => p.plotExportFormat);
+  const background = usePreferencesStore((p) => p.plotExportBackground);
+  const setFormat = usePreferencesStore((p) => p.setPlotExportFormat);
+  const setBackground = usePreferencesStore((p) => p.setPlotExportBackground);
   const [chartChoices, setChartChoices] = useState<ChartChoice[]>([]);
   const [deselectedIds, setDeselectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [exportError, setExportError] = useState<string | null>(null);
@@ -188,10 +186,7 @@ export function PlotExportButton({
                     name="plot-export-format"
                     value={f.value}
                     checked={format === f.value}
-                    onChange={() => {
-                      setFormat(f.value);
-                      savePlotExportFormat(f.value);
-                    }}
+                    onChange={() => setFormat(f.value)}
                     style={{ margin: "2px 0 0" }}
                   />
                   <span>
@@ -218,10 +213,7 @@ export function PlotExportButton({
                     name="plot-export-background"
                     value={bg.value}
                     checked={background === bg.value}
-                    onChange={() => {
-                      setBackground(bg.value);
-                      savePlotExportBackground(bg.value);
-                    }}
+                    onChange={() => setBackground(bg.value)}
                     style={{ margin: "2px 0 0" }}
                   />
                   <span>

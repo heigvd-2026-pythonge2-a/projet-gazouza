@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 
 import { PlotPanel } from "./plot";
 import {
@@ -22,18 +22,20 @@ import {
   SIDE_WIDTH,
   SPLITTER_SIZE,
   PanelErrorBoundary,
+  SettingsDialog,
   Splitter,
   clampPaletteWidth,
   clampSideWidth,
   foldOnRelease,
   inspectorHeight,
+  isSettingsShortcut,
   loadLayout,
   resultsHeight,
   saveLayout,
   useElementSize,
   type Layout,
 } from "./layout";
-import { COLORS, UI, freshSimulation, useEditorStore } from "./store";
+import { COLORS, UI, freshSimulation, useEditorStore, usePreferencesStore } from "./store";
 
 /** Panel shown in full screen; the schematic keeps the palette beside it to stay editable. */
 type Maximized = "schematic" | "results" | null;
@@ -111,6 +113,24 @@ export default function App() {
   const toggle = (panel: Exclude<Maximized, null>) =>
     setFullScreen(maximized === panel ? null : panel);
   const returnToFullScreen = () => setFullScreen("schematic");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const resetLayout = useCallback(() => {
+    setLayout(DEFAULT_LAYOUT);
+    setReturnPending(false);
+    setMaximized(null);
+    usePreferencesStore.getState().resetPaletteGroups();
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!isSettingsShortcut(e)) return;
+      e.preventDefault();
+      setSettingsOpen((open) => !open);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     if (!returnPending || focusInInspector) return;
@@ -290,12 +310,42 @@ export default function App() {
             type="button"
             title="Revenir à la disposition et aux tailles par défaut"
             style={TOOL_BUTTON}
-            onClick={() => {
-              setLayout(DEFAULT_LAYOUT);
-              setFullScreen(null);
-            }}
+            onClick={resetLayout}
           >
             Réinitialiser la disposition
+          </button>
+          <button
+            type="button"
+            title="Paramètres (Ctrl+,)"
+            aria-keyshortcuts="Control+,"
+            aria-haspopup="dialog"
+            aria-expanded={settingsOpen}
+            style={{
+              ...TOOL_BUTTON,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              ...(settingsOpen ? PRESSED : {}),
+            }}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <svg
+              width={14}
+              height={14}
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+              style={{ display: "block" }}
+            >
+              <path
+                d="M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M6.7 1.8l-.4 1.5a4.8 4.8 0 0 0-1.3.7L3.5 3.4L2.2 4.7l.6 1.5a4.8 4.8 0 0 0-.7 1.3L.6 7.9v1.8l1.5.4c.1.5.3.9.6 1.3l-.6 1.5l1.3 1.3l1.5-.6c.4.3.8.5 1.3.6l.4 1.5h1.8l.4-1.5c.5-.1.9-.3 1.3-.6l1.5.6l1.3-1.3l-.6-1.5c.3-.4.5-.8.6-1.3l1.5-.4V7.9l-1.5-.4a4.8 4.8 0 0 0-.6-1.3l.6-1.5L12.5 3.4L11 4a4.8 4.8 0 0 0-1.3-.7L9.3 1.8z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.3}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Paramètres
           </button>
         </div>
         {/* Line 2: everything about the simulation. */}
@@ -515,6 +565,14 @@ export default function App() {
       <PanelErrorBoundary panel="la barre d'état" compact>
         <StatusBar />
       </PanelErrorBoundary>
+      {settingsOpen && (
+        <SettingsDialog
+          resultsPosition={layout.resultsPosition}
+          onResultsPositionChange={(resultsPosition) => update({ resultsPosition })}
+          onResetLayout={resetLayout}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
     </main>
   );
 }

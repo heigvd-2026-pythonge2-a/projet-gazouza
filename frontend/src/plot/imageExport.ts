@@ -2,7 +2,16 @@
 // Always renders with the light palette so exported images remain readable when printed or placed
 // in reports, regardless of the active application theme.
 
-import { PALETTES } from "../store";
+import { PALETTES, type ExportImageFormat, type PlotImageBackground } from "../store";
+export {
+  PLOT_EXPORT_BACKGROUND_KEY,
+  PLOT_EXPORT_FORMAT_KEY,
+  loadPlotExportBackground,
+  loadPlotExportFormat,
+  savePlotExportBackground,
+  savePlotExportFormat,
+  type PlotImageBackground,
+} from "../store";
 import { savePlotBlob, type PlotPickerType } from "./csvExport";
 import {
   CURSOR_COLORS,
@@ -14,8 +23,7 @@ import {
 import { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
 import type { XRange } from "./TranChart";
 
-export type PlotImageFormat = "png" | "svg";
-export type PlotImageBackground = "white" | "transparent";
+export type PlotImageFormat = ExportImageFormat;
 
 export interface ExportChartSpec {
   id: string;
@@ -54,55 +62,10 @@ const LEGEND_ROW_HEIGHT = 20;
 const X_AXIS_HEIGHT = 44;
 const READOUT_LINE_HEIGHT = 16;
 
-export const PLOT_EXPORT_FORMAT_KEY = "psice.plot.export.format";
-export const PLOT_EXPORT_BACKGROUND_KEY = "psice.plot.export.background";
-
 const IMAGE_TYPES: Record<PlotImageFormat, PlotPickerType[]> = {
   png: [{ description: "Image PNG", accept: { "image/png": [".png"] } }],
   svg: [{ description: "Image SVG", accept: { "image/svg+xml": [".svg"] } }],
 };
-
-/** Last image format chosen for plot export (`png` by default). */
-export function loadPlotExportFormat(): PlotImageFormat {
-  try {
-    if (typeof window === "undefined") return "png";
-    return window.localStorage.getItem(PLOT_EXPORT_FORMAT_KEY) === "svg" ? "svg" : "png";
-  } catch {
-    return "png";
-  }
-}
-
-/** Remember the plot export image format in `localStorage`. */
-export function savePlotExportFormat(format: PlotImageFormat): void {
-  try {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(PLOT_EXPORT_FORMAT_KEY, format);
-  } catch {
-    // Storage unavailable: keep choice in memory only.
-  }
-}
-
-/** Last background chosen for plot export (`white` by default). */
-export function loadPlotExportBackground(): PlotImageBackground {
-  try {
-    if (typeof window === "undefined") return "white";
-    return window.localStorage.getItem(PLOT_EXPORT_BACKGROUND_KEY) === "transparent"
-      ? "transparent"
-      : "white";
-  } catch {
-    return "white";
-  }
-}
-
-/** Remember the plot export background choice in `localStorage`. */
-export function savePlotExportBackground(background: PlotImageBackground): void {
-  try {
-    if (typeof window === "undefined") return;
-    window.localStorage.setItem(PLOT_EXPORT_BACKGROUND_KEY, background);
-  } catch {
-    // Storage unavailable: keep choice in memory only.
-  }
-}
 
 interface Point2D {
   x: number;

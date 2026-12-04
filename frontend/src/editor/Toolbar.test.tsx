@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useThemeStore } from "../store";
+import { usePreferencesStore, useThemeStore } from "../store";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { CloseDialog } from "./CloseDialog";
 import { EXPORT_FORMAT_KEY, TRANSPARENT_EXPORT_KEY } from "./fileActions";
@@ -100,6 +100,7 @@ describe("EditorToolbar", () => {
     const user = userEvent.setup();
     window.localStorage.removeItem(TRANSPARENT_EXPORT_KEY);
     window.localStorage.removeItem(EXPORT_FORMAT_KEY);
+    usePreferencesStore.getState().reload();
     vi.spyOn(window, "alert").mockImplementation(() => {});
     const exportImage = vi.fn(async () => null);
     const unregister = registerViewCommands({
@@ -144,6 +145,10 @@ describe("EditorToolbar", () => {
     await user.click(open);
     expect(screen.getByRole("radio", { name: /SVG/ })).toBeChecked();
     expect(screen.getByRole("radio", { name: /SVG/ })).toHaveFocus();
+    // Changes from Settings reflect live in the export popover (#520).
+    act(() => usePreferencesStore.getState().resetExport());
+    expect(screen.getByRole("radio", { name: /PNG/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Fond transparent/ })).not.toBeChecked();
     await user.keyboard("{Escape}");
     unregister();
   });

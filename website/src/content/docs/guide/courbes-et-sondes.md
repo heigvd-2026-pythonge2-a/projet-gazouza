@@ -156,7 +156,8 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 - Les **courbes en image** (bouton **Exporter image** dans la barre d'outils des analyses
   `.tran`, `.ac` et `.dc`) :
   - Format **PNG** ou **SVG** (vectoriel, net à toutes les tailles) et **Fond blanc** ou
-    **Transparent** ; tes deux derniers choix sont conservés pour les exports suivants.
+    **Transparent** ; tes deux derniers choix sont conservés pour les exports suivants (tu peux
+    aussi les régler ou les réinitialiser dans **Paramètres**, <kbd>Ctrl+,</kbd>).
   - L'image reprend fidèlement l'affichage courant (traces cochées, plage zoomée, axes et titres,
     légende, et curseurs `C1`/`C2` avec leurs valeurs s'ils sont affichés) dans les couleurs du
     **thème clair**, quel que soit le thème actif de l'application, pour rester lisible à

@@ -542,47 +542,14 @@ export async function saveNewFile(name: string, content: Blob, types: PickerType
   }
 }
 
-/** localStorage key of the last "transparent background" choice of the image export. */
-export const TRANSPARENT_EXPORT_KEY = "psice.export.transparent";
-
-/** Last "transparent background" choice of the image export (white by default). */
-export function exportTransparent(): boolean {
-  try {
-    return window.localStorage.getItem(TRANSPARENT_EXPORT_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-/** Remembers the "transparent background" choice for the next exports. */
-export function setExportTransparent(transparent: boolean) {
-  try {
-    window.localStorage.setItem(TRANSPARENT_EXPORT_KEY, String(transparent));
-  } catch {
-    // Storage blocked: the choice is simply not kept.
-  }
-}
-
-/** localStorage key of the last format chosen for the image export. */
-export const EXPORT_FORMAT_KEY = "psice.export.format";
-
-/** Last format chosen for the image export (PNG by default). */
-export function exportFormat(): ImageFormat {
-  try {
-    return window.localStorage.getItem(EXPORT_FORMAT_KEY) === "svg" ? "svg" : "png";
-  } catch {
-    return "png";
-  }
-}
-
-/** Remembers the image format for the next exports. */
-export function setExportFormat(format: ImageFormat) {
-  try {
-    window.localStorage.setItem(EXPORT_FORMAT_KEY, format);
-  } catch {
-    // Storage blocked: the choice is simply not kept.
-  }
-}
+export {
+  EXPORT_FORMAT_KEY,
+  TRANSPARENT_EXPORT_KEY,
+  exportFormat,
+  exportTransparent,
+  setExportFormat,
+  setExportTransparent,
+} from "../store";
 
 /**
  * Exports the schematic as an image, to put in a report: the whole circuit, without the grid nor

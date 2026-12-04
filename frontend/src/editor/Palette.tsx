@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { useEditorStore } from "../store";
+import { useEditorStore, usePreferencesStore } from "../store";
+export { COLLAPSED_GROUPS_KEY } from "../store";
 import { WIRE_LABEL, paletteLayout, searchPalette, type PaletteEntry } from "./paletteLayout";
 import { SymbolIcon } from "./SymbolIcon";
 import { COLORS, UI } from "./theme";
@@ -121,27 +122,6 @@ const groupTitleStyle: CSSProperties = {
   cursor: "pointer",
 };
 
-/** Where the folded groups of the palette are kept between launches (#331). */
-export const COLLAPSED_GROUPS_KEY = "psice.palette.collapsed";
-
-/** The groups folded last time (unreadable: none). */
-function loadCollapsed(): Set<string> {
-  try {
-    const saved: unknown = JSON.parse(window.localStorage.getItem(COLLAPSED_GROUPS_KEY) ?? "[]");
-    return new Set(Array.isArray(saved) ? saved.filter((g) => typeof g === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveCollapsed(groups: ReadonlySet<string>) {
-  try {
-    window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...groups]));
-  } catch {
-    // Storage full or refused: the groups stay folded until the window closes.
-  }
-}
-
 /** Chevron of a group title: pointing down when the group is open, right when it is folded. */
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -185,17 +165,11 @@ export function Palette() {
   const startPlacing = useEditorStore((s) => s.startPlacing);
   const startWiring = useEditorStore((s) => s.startWiring);
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState(loadCollapsed);
+  const collapsed = usePreferencesStore((p) => p.collapsedGroups);
+  const toggleGroup = usePreferencesStore((p) => p.togglePaletteGroup);
   const searchRef = useRef<HTMLInputElement>(null);
   const groups = searchPalette(paletteLayout(), query);
   const searching = query.trim() !== "";
-
-  const toggleGroup = (id: string) => {
-    const next = new Set(collapsed);
-    if (!next.delete(id)) next.add(id);
-    setCollapsed(next);
-    saveCollapsed(next);
-  };
 
   const pick = (entry: PaletteEntry) => {
     if (entry.kind === "wire") startWiring();
