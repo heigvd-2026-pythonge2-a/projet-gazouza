@@ -58,6 +58,11 @@ export function registerUnsavedDialog(): () => void {
   };
 }
 
+/**
+ * Asks what to do with unsaved changes before `action`. Resolves to true when the action may go
+ * on: nothing unsaved, the "discard" button, or the schematic was saved. False: cancelled. A
+ * second question while one is shown gets the same answer.
+ */
 export function askBeforeDroppingChanges(action: UnsavedAction): Promise<boolean> {
   if (!isUnsaved(useEditorStore.getState())) return Promise.resolve(true);
   if (dialogs === 0) return Promise.resolve(window.confirm(t("editor.unsaved.native")));

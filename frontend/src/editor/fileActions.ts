@@ -13,7 +13,7 @@ import {
   type ImportResult,
   type ModelFileResult,
 } from "../api/client";
-import { t, translateComponentLabel, translateDiagnostic } from "../i18n";
+import { t, translateDiagnostic } from "../i18n";
 import {
   autoImportedLabels,
   DEFAULT_FILE_NAME,
@@ -303,7 +303,7 @@ export function importLtspice() {
 /** Label of a component type for a message, or the type itself if the editor does not know it. */
 function typeLabel(type: string): string {
   try {
-    return translateComponentLabel(type, getDef(type).label);
+    return getDef(type).label;
   } catch {
     return type;
   }

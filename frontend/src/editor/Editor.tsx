@@ -269,6 +269,8 @@ export function SchematicCanvas() {
   const startWireFrom = useEditorStore((s) => s.startWireFrom);
   const dropComponent = useEditorStore((s) => s.dropComponent);
   const t = useT();
+  // The memos below build translated texts (labels, SI values) from the store: `locale` is in
+  // their conditions (always true) so that they are computed again when the language changes.
   const locale = useLocale();
   const simulation = useEditorStore(freshSimulation);
   const animation = useEditorStore((s) => s.animation);

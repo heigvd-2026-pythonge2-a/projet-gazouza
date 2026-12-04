@@ -27,6 +27,10 @@ const MAIN_BUTTON = {
   fontWeight: 600,
 } as const;
 
+/**
+ * Asks whether to restore the copy found at startup, then keeps the copy of the schematic up to
+ * date while the editor is shown. Restored, the schematic is marked as modified.
+ */
 export function RecoveryPrompt() {
   const t = useT();
   const numLocale = useNumberLocale();

@@ -408,6 +408,8 @@ function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
 /** Errors and warnings of the last simulation, and the values of an operating point. */
 export function SimulationReport() {
   const t = useT();
+  // The memos below build translated texts (labels, SI values) from the store: `locale` is in
+  // their conditions (always true) so that they are computed again when the language changes.
   const locale = useLocale();
   const simulating = useEditorStore((s) => s.simulating);
   const error = useEditorStore((s) => s.simulationError);
