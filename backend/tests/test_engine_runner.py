@@ -4049,35 +4049,41 @@ def test_ngspice_executes_bsim3_circuit_with_adaptive_num_threads(
     assert "v(n16)" in by_name
 
 
-def test_validate_netlist_safety_called_once_in_prepare_and_run(
+def test_validate_netlist_safety_validates_source_once_and_prepared_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_exe = tmp_path / "ngspice_con.exe"
     fake_exe.write_bytes(b"")
 
-    call_count = 0
+    validated: list[str] = []
     real_validate = runner_module.validate_netlist_safety
 
     def _spy_validate(netlist: str) -> None:
-        nonlocal call_count
-        call_count += 1
+        validated.append(netlist)
         real_validate(netlist)
 
     monkeypatch.setattr(runner_module, "validate_netlist_safety", _spy_validate)
 
+    written_circuits: list[str] = []
+
     def _fake_run(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
-        (Path(kwargs["cwd"]) / "output.raw").write_text(_divider_raw(), encoding="utf-8")
+        cwd = Path(kwargs["cwd"])
+        written_circuits.append((cwd / "circuit.cir").read_text(encoding="utf-8"))
+        (cwd / "output.raw").write_text(_divider_raw(), encoding="utf-8")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     _patch_popen_from_run(monkeypatch, _fake_run)
 
-    prepare_netlist(_divider_netlist())
-    assert call_count == 1
+    divider = _divider_netlist()
+    prepared = prepare_netlist(divider)
+    assert validated == [divider.netlist, prepared]
 
-    call_count = 0
-    res_op = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
+    validated.clear()
+    written_circuits.clear()
+    res_op = run_simulation(divider, OpAnalysis(), ngspice_path=fake_exe)
     assert res_op.errors == []
-    assert call_count == 1
+    assert len(written_circuits) == 1
+    assert validated == [divider.netlist, written_circuits[0]]
 
     ac_netlist = NetlistResult(
         netlist="* ac\nV1 in 0 DC 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n.ac dec 5 10 1k\n.end\n",
@@ -4091,17 +4097,19 @@ def test_validate_netlist_safety_called_once_in_prepare_and_run(
         points_per_decade=5,
     )
 
-    call_count = 0
-    prepare_netlist(ac_netlist, ac_analysis)
-    assert call_count == 1
+    validated.clear()
+    prepared_ac = prepare_netlist(ac_netlist, ac_analysis)
+    assert validated == [ac_netlist.netlist, prepared_ac]
 
-    call_count = 0
+    validated.clear()
     _patch_popen_from_run(
         monkeypatch,
         lambda cmd, **kwargs: SimpleNamespace(returncode=1, stdout="", stderr="Error: aborted"),
     )
     run_simulation(ac_netlist, ac_analysis, ngspice_path=fake_exe)
-    assert call_count == 1
+    assert len(validated) == 2
+    assert validated[0] == ac_netlist.netlist
+    assert validated[1] == prepared_ac
 
 
 def test_build_component_index_and_find_matching_component() -> None:

@@ -316,39 +316,6 @@ def _unfold_spice_lines(raw_lines: Iterable[str]) -> tuple[list[str], list[str]]
     return spaced_lines, compact_lines
 
 
-def _validate_spice_body_lines(raw_lines: Iterable[str]) -> None:
-    """Validate SPICE body lines against null bytes and the directive/element allowlist."""
-
-    def _iter_checked_lines() -> Iterator[str]:
-        for line in raw_lines:
-            if "\x00" in line:
-                raise UnsafeNetlistError(
-                    "Null byte detected in SPICE netlist.",
-                    user_message="La netlist SPICE contient un caractère nul interdit.",
-                )
-            yield line
-
-    spaced_lines, compact_lines = _unfold_spice_lines(_iter_checked_lines())
-    for line in (*spaced_lines, *compact_lines):
-        tokens = line.split()
-        first_token = tokens[0]
-        base_token = first_token.lower().split(";", 1)[0]
-        if base_token.startswith("."):
-            _validate_dot_directive(tokens, first_token, base_token)
-        elif (
-            not base_token
-            or base_token == "shell"
-            or base_token[0] not in _ALLOWED_ELEMENT_PREFIXES
-        ):
-            raise UnsafeNetlistError(
-                f"Forbidden SPICE directive or command: {first_token!r}.",
-                user_message=(
-                    f"La directive ou le composant SPICE « {first_token} » n'est pas autorisé "
-                    "pour des raisons de sécurité."
-                ),
-            )
-
-
 def validate_netlist_safety(netlist: str) -> None:
     """Validate that a SPICE netlist conforms to a strict directive and element allowlist.
 
@@ -392,7 +359,25 @@ def validate_netlist_safety(netlist: str) -> None:
                 ),
             )
 
-    _validate_spice_body_lines(raw_lines[1:])
+    spaced_lines, compact_lines = _unfold_spice_lines(raw_lines[1:])
+    for line in (*spaced_lines, *compact_lines):
+        tokens = line.split()
+        first_token = tokens[0]
+        base_token = first_token.lower().split(";", 1)[0]
+        if base_token.startswith("."):
+            _validate_dot_directive(tokens, first_token, base_token)
+        elif (
+            not base_token
+            or base_token == "shell"
+            or base_token[0] not in _ALLOWED_ELEMENT_PREFIXES
+        ):
+            raise UnsafeNetlistError(
+                f"Forbidden SPICE directive or command: {first_token!r}.",
+                user_message=(
+                    f"La directive ou le composant SPICE « {first_token} » n'est pas autorisé "
+                    "pour des raisons de sécurité."
+                ),
+            )
 
 
 def _allocate_unique_name(base: str, used_lower: set[str]) -> str:
@@ -927,7 +912,6 @@ def _prepare_netlist_for_execution(
 
     # Preserve line 0 intact because SPICE treats the first line as the circuit title.
     body_lines: list[str] = [raw_lines[0]]
-    added_or_modified_lines: list[str] = []
     existing_save_tokens: set[str] = set()
     subckt_depth = 0
     has_analysis_directive = False
@@ -969,7 +953,6 @@ def _prepare_netlist_for_execution(
                 rewritten_dc = _normalize_dc_step_line(tokens)
                 if rewritten_dc is not None:
                     body_lines.append(rewritten_dc)
-                    added_or_modified_lines.append(rewritten_dc)
                     continue
             body_lines.extend(block_lines)
             continue
@@ -978,12 +961,8 @@ def _prepare_netlist_for_execution(
             body_lines.extend(block_lines)
             continue
 
-        ac_modified = False
         if ac_source_lower is not None and base_token == ac_source_lower:
-            updated_block_lines, tokens = _append_ac_excitation_to_block(block_lines, tokens)
-            if updated_block_lines is not block_lines:
-                block_lines = updated_block_lines
-                ac_modified = True
+            block_lines, tokens = _append_ac_excitation_to_block(block_lines, tokens)
 
         if needs_sense_lookup and len(tokens) >= 3:
             resolved = _find_matching_component(
@@ -1012,12 +991,8 @@ def _prepare_netlist_for_execution(
                     rewritten_lines = _rewrite_ac_sense_block(block_lines, tokens, sense_node)
                     body_lines.append(sense_line)
                     body_lines.extend(rewritten_lines)
-                    added_or_modified_lines.append(sense_line)
-                    added_or_modified_lines.extend(rewritten_lines)
                     continue
 
-        if ac_modified:
-            added_or_modified_lines.extend(block_lines)
         body_lines.extend(block_lines)
 
     while len(body_lines) > 1 and not body_lines[-1].strip():
@@ -1031,7 +1006,6 @@ def _prepare_netlist_for_execution(
         directive = _format_analysis_directive(analysis, netlist_result)
         if directive is not None:
             body_lines.append(directive)
-            added_or_modified_lines.append(directive)
 
     save_tokens = _collect_save_tokens(
         netlist_result.components,
@@ -1042,21 +1016,10 @@ def _prepare_netlist_for_execution(
     )
     save_lines = _format_save_lines(save_tokens)
     body_lines.extend(save_lines)
-    added_or_modified_lines.extend(save_lines)
     body_lines.append(".end")
-    added_or_modified_lines.append(".end")
 
     prepared = "\n".join(body_lines) + "\n"
-    if added_or_modified_lines:
-        normalized_additions = (
-            "\n".join(added_or_modified_lines).replace("\r\n", "\n").replace("\r", "\n")
-        )
-        if "\x00" in normalized_additions:
-            raise UnsafeNetlistError(
-                "Null byte detected in SPICE netlist.",
-                user_message="La netlist SPICE contient un caractère nul interdit.",
-            )
-        _validate_spice_body_lines(normalized_additions.splitlines())
+    validate_netlist_safety(prepared)
     return prepared, current_aliases, node_aliases
 
 
