@@ -4047,3 +4047,155 @@ def test_ngspice_executes_bsim3_circuit_with_adaptive_num_threads(
     assert len(result.axis.values) >= 200
     by_name = {trace.name: trace for trace in result.traces}
     assert "v(n16)" in by_name
+
+
+def test_validate_netlist_safety_called_once_in_prepare_and_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_exe = tmp_path / "ngspice_con.exe"
+    fake_exe.write_bytes(b"")
+
+    call_count = 0
+    real_validate = runner_module.validate_netlist_safety
+
+    def _spy_validate(netlist: str) -> None:
+        nonlocal call_count
+        call_count += 1
+        real_validate(netlist)
+
+    monkeypatch.setattr(runner_module, "validate_netlist_safety", _spy_validate)
+
+    def _fake_run(cmd: list[str], **kwargs: Any) -> SimpleNamespace:
+        (Path(kwargs["cwd"]) / "output.raw").write_text(_divider_raw(), encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    _patch_popen_from_run(monkeypatch, _fake_run)
+
+    prepare_netlist(_divider_netlist())
+    assert call_count == 1
+
+    call_count = 0
+    res_op = run_simulation(_divider_netlist(), OpAnalysis(), ngspice_path=fake_exe)
+    assert res_op.errors == []
+    assert call_count == 1
+
+    ac_netlist = NetlistResult(
+        netlist="* ac\nV1 in 0 DC 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n.ac dec 5 10 1k\n.end\n",
+        nets={"in": ["w1"], "out": ["w2"], "0": ["w3"]},
+        components={"V1": "c1", "R1": "c2", "C1": "c3"},
+    )
+    ac_analysis = AcAnalysis(
+        input_source_id="c1",
+        start_frequency=10.0,
+        stop_frequency=1000.0,
+        points_per_decade=5,
+    )
+
+    call_count = 0
+    prepare_netlist(ac_netlist, ac_analysis)
+    assert call_count == 1
+
+    call_count = 0
+    _patch_popen_from_run(
+        monkeypatch,
+        lambda cmd, **kwargs: SimpleNamespace(returncode=1, stdout="", stderr="Error: aborted"),
+    )
+    run_simulation(ac_netlist, ac_analysis, ngspice_path=fake_exe)
+    assert call_count == 1
+
+
+def test_build_component_index_and_find_matching_component() -> None:
+    components = {"": "empty", "R1": "c_first", "r1": "c_second", "C_Load": "c_cap"}
+    index = runner_module._build_component_index(components)
+
+    assert index == {
+        "r1": ("R1", "c_first"),
+        "c_load": ("C_Load", "c_cap"),
+    }
+    assert runner_module._find_matching_component("r1", components, component_index=index) == (
+        "R1",
+        "c_first",
+    )
+    assert runner_module._find_matching_component(
+        "  C_LOAD ", components, component_index=index
+    ) == ("C_Load", "c_cap")
+    assert runner_module._find_matching_component("missing", components, component_index=index) is (
+        None
+    )
+    assert runner_module._find_matching_component("  ", components, component_index=index) is None
+    assert runner_module._find_matching_component("", components, component_index=index) is None
+
+
+def test_find_spice_scripts_dir_caches_and_clears(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner_module._find_spice_scripts_dir.cache_clear()
+    vendor_root = tmp_path / "vendor"
+    exe = vendor_root / "bin" / "ngspice_con.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    scripts_dir = vendor_root / "share" / "ngspice" / "scripts"
+    scripts_dir.mkdir(parents=True)
+    (scripts_dir / "spinit").write_text("* spinit\n", encoding="utf-8")
+
+    is_file_calls = 0
+    orig_is_file = Path.is_file
+
+    def _spy_is_file(self: Path) -> bool:
+        nonlocal is_file_calls
+        if self.name == "spinit":
+            is_file_calls += 1
+        return orig_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _spy_is_file)
+
+    try:
+        first = runner_module._find_spice_scripts_dir(exe)
+        second = runner_module._find_spice_scripts_dir(exe)
+        assert first == scripts_dir.resolve()
+        assert second == scripts_dir.resolve()
+        assert is_file_calls == 1
+
+        runner_module._find_spice_scripts_dir.cache_clear()
+        third = runner_module._find_spice_scripts_dir(exe)
+        assert third == scripts_dir.resolve()
+        assert is_file_calls == 2
+    finally:
+        runner_module._find_spice_scripts_dir.cache_clear()
+
+
+def test_run_ngspice_subprocess_adaptive_cancel_polling_backoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded_timeouts: list[float | None] = []
+
+    class _BackoffFakePopen:
+        def __init__(self, cmd: list[str], **kwargs: Any) -> None:
+            self.cmd = cmd
+            self.returncode = 0
+
+        def communicate(self, timeout: float | None = None) -> tuple[str, str]:
+            recorded_timeouts.append(timeout)
+            if len(recorded_timeouts) < 7:
+                raise subprocess.TimeoutExpired(cmd=self.cmd, timeout=timeout or 0.0)
+            return "ok", ""
+
+        def kill(self) -> None:
+            pass
+
+        def wait(self, timeout: float | None = None) -> int:
+            return self.returncode
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", _BackoffFakePopen)
+    cancel_event = threading.Event()
+    returncode, stdout_text, stderr_text, failure_kind = runner_module._run_ngspice_subprocess(
+        ["ngspice_con.exe"],
+        cwd=tmp_path,
+        env={},
+        creationflags=0,
+        timeout=10.0,
+        cancel_event=cancel_event,
+    )
+
+    assert (returncode, stdout_text, stderr_text, failure_kind) == (0, "ok", "", None)
+    assert recorded_timeouts == pytest.approx([0.002, 0.004, 0.008, 0.016, 0.032, 0.05, 0.05])
