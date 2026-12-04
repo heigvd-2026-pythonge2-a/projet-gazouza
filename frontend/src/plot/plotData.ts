@@ -6,6 +6,13 @@ import type { SimulationResult } from "../api/client";
 import { parseSpiceNumber, probeName, type Probe } from "../store";
 import { formatSI } from "./siFormat";
 
+export {
+  MIN_DECIMATE_BUCKETS,
+  decimatePlotDataForView,
+  type DecimateViewOptions,
+  type DecimatedPlotView,
+} from "./decimate";
+
 /** High-contrast color palette for traces on light and dark backgrounds. */
 export const TRACE_COLORS = [
   "#2563eb", // blue
@@ -165,24 +172,30 @@ function axisLabelFor(name: string, unit: string): string {
 /**
  * Align `(x, yArrays)` to a common length and reverse all arrays if `x` is descending
  * (e.g. a decreasing `.dc` sweep), since uPlot and binary search require ascending X.
+ * Reuses input arrays directly without copying when X is already ascending and lengths match.
  */
 function normalizeOrderedArrays<T>(
-  axisValues: readonly number[],
-  yArrays: readonly (readonly T[])[],
+  axisValues: number[],
+  yArrays: T[][],
 ): { xValues: number[]; yArrays: T[][] } | null {
   let pointCount = axisValues.length;
   for (const arr of yArrays) {
-    pointCount = Math.min(pointCount, arr.length);
+    if (arr.length < pointCount) pointCount = arr.length;
   }
   if (pointCount === 0) return null;
 
-  const xValues = axisValues.slice(0, pointCount);
-  const alignedY = yArrays.map((arr) => arr.slice(0, pointCount));
+  const isDescending = pointCount >= 2 && (axisValues[pointCount - 1] ?? 0) < (axisValues[0] ?? 0);
 
-  if (pointCount >= 2 && (xValues[pointCount - 1] ?? 0) < (xValues[0] ?? 0)) {
-    xValues.reverse();
-    for (const arr of alignedY) arr.reverse();
+  if (!isDescending) {
+    const xValues = axisValues.length === pointCount ? axisValues : axisValues.slice(0, pointCount);
+    const alignedY = yArrays.map((arr) =>
+      arr.length === pointCount ? arr : arr.slice(0, pointCount),
+    );
+    return { xValues, yArrays: alignedY };
   }
+
+  const xValues = axisValues.slice(0, pointCount).reverse();
+  const alignedY = yArrays.map((arr) => arr.slice(0, pointCount).reverse());
   return { xValues, yArrays: alignedY };
 }
 
@@ -1108,34 +1121,32 @@ export interface TraceMeasurement {
   riseTime: number | null;
 }
 
-function computeRiseTime(
-  pts: readonly { x: number; y: number }[],
-  min: number,
-  max: number,
-): number | null {
-  const span = max - min;
-  if (span <= 0 || pts.length < 2) return null;
-  const y10 = min + 0.1 * span;
-  const y90 = min + 0.9 * span;
-
-  const lerpX = (a: { x: number; y: number }, b: { x: number; y: number }, targetY: number) =>
-    a.y === b.y ? a.x : a.x + ((targetY - a.y) / (b.y - a.y)) * (b.x - a.x);
-
-  let t10: number | null = null;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i]!;
-    const b = pts[i + 1]!;
-    if (a.y <= y10 && b.y > y10) {
-      t10 = lerpX(a, b, y10);
-    } else if (b.y < y10) {
-      t10 = null;
-    }
-    if (t10 !== null && a.y < y90 && b.y >= y90) {
-      const t90 = lerpX(a, b, y90);
-      return t90 >= t10 ? t90 - t10 : null;
+function firstIndexGt(arr: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((arr[mid] ?? 0) <= target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
     }
   }
-  return null;
+  return lo;
+}
+
+function lastIndexLt(arr: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((arr[mid] ?? 0) < target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo - 1;
 }
 
 /**
@@ -1165,48 +1176,78 @@ export function computeTraceMeasurements(
   const hiX = isXRange
     ? Math.min(Math.max(plotData.xMin, Math.max(range.startX, range.endX)), plotData.xMax)
     : null;
+  const scanStart = loX !== null ? firstIndexGt(plotData.xValues, loX) : loIdx;
+  const scanEnd = hiX !== null ? Math.min(last, lastIndexLt(plotData.xValues, hiX)) : hiIdx;
 
   return plotData.series
     .filter((s) => visibleNames.has(s.name))
     .map((s) => {
       const yArr = plotData.data[s.seriesIndex];
-      const pts: Array<{ x: number; y: number }> = [];
-      if (loX !== null && hiX !== null && yArr) {
-        const startY = interpolateAt(plotData.xValues, yArr, loX, plotData.xLog);
-        if (startY !== null) pts.push({ x: loX, y: startY });
-        for (let i = 0; i <= last; i++) {
+      const visitSamples = (visit: (x: number, y: number) => boolean | void) => {
+        if (!yArr) return;
+        if (loX !== null && hiX !== null) {
+          const startY = interpolateAt(plotData.xValues, yArr, loX, plotData.xLog);
+          if (startY !== null && visit(loX, startY) === false) return;
+          for (let i = scanStart; i <= scanEnd; i++) {
+            const x = plotData.xValues[i];
+            const y = yArr[i];
+            if (
+              typeof x === "number" &&
+              Number.isFinite(x) &&
+              x > loX &&
+              x < hiX &&
+              typeof y === "number" &&
+              Number.isFinite(y)
+            ) {
+              if (visit(x, y) === false) return;
+            }
+          }
+          if (hiX > loX) {
+            const endY = interpolateAt(plotData.xValues, yArr, hiX, plotData.xLog);
+            if (endY !== null) visit(hiX, endY);
+          }
+          return;
+        }
+        for (let i = loIdx; i <= hiIdx; i++) {
           const x = plotData.xValues[i];
           const y = yArr[i];
           if (
             typeof x === "number" &&
             Number.isFinite(x) &&
-            x > loX &&
-            x < hiX &&
             typeof y === "number" &&
             Number.isFinite(y)
           ) {
-            pts.push({ x, y });
+            if (visit(x, y) === false) return;
           }
         }
-        if (hiX > loX) {
-          const endY = interpolateAt(plotData.xValues, yArr, hiX, plotData.xLog);
-          if (endY !== null) pts.push({ x: hiX, y: endY });
+      };
+
+      let count = 0;
+      let min = Infinity;
+      let max = -Infinity;
+      let firstX = 0;
+      let prevX = 0;
+      let prevY = 0;
+      let area = 0;
+      let sumY = 0;
+
+      visitSamples((x, y) => {
+        if (count === 0) {
+          firstX = x;
+          min = y;
+          max = y;
+        } else {
+          if (y < min) min = y;
+          if (y > max) max = y;
+          area += ((prevY + y) / 2) * (x - prevX);
         }
-      } else {
-        for (let i = loIdx; i <= hiIdx; i++) {
-          const x = plotData.xValues[i];
-          const y = yArr?.[i];
-          if (
-            typeof x === "number" &&
-            Number.isFinite(x) &&
-            typeof y === "number" &&
-            Number.isFinite(y)
-          ) {
-            pts.push({ x, y });
-          }
-        }
-      }
-      if (pts.length === 0) {
+        prevX = x;
+        prevY = y;
+        sumY += y;
+        count++;
+      });
+
+      if (count === 0) {
         return {
           name: s.name,
           unit: s.unit,
@@ -1220,24 +1261,41 @@ export function computeTraceMeasurements(
         };
       }
 
-      let min = pts[0]!.y;
-      let max = pts[0]!.y;
-      for (const p of pts) {
-        if (p.y < min) min = p.y;
-        if (p.y > max) max = p.y;
-      }
+      const span = prevX - firstX;
+      const mean = span > 0 ? area / span : sumY / count;
 
-      const span = pts[pts.length - 1]!.x - pts[0]!.x;
-      let mean: number;
-      if (span > 0) {
-        let area = 0;
-        for (let i = 0; i < pts.length - 1; i++) {
-          const dx = pts[i + 1]!.x - pts[i]!.x;
-          area += ((pts[i]!.y + pts[i + 1]!.y) / 2) * dx;
-        }
-        mean = area / span;
-      } else {
-        mean = pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
+      let riseTime: number | null = null;
+      if (plotData.xUnit === "s" && count >= 2 && max - min > 0) {
+        const ySpan = max - min;
+        const y10 = min + 0.1 * ySpan;
+        const y90 = min + 0.9 * ySpan;
+        let hasPrev = false;
+        let rPrevX = 0;
+        let rPrevY = 0;
+        let t10: number | null = null;
+
+        visitSamples((x, y) => {
+          if (!hasPrev) {
+            hasPrev = true;
+            rPrevX = x;
+            rPrevY = y;
+            return;
+          }
+          if (rPrevY <= y10 && y > y10) {
+            t10 = rPrevY === y ? rPrevX : rPrevX + ((y10 - rPrevY) / (y - rPrevY)) * (x - rPrevX);
+          } else if (y < y10) {
+            t10 = null;
+          }
+          if (t10 !== null && rPrevY < y90 && y >= y90) {
+            const t90 =
+              rPrevY === y ? rPrevX : rPrevX + ((y90 - rPrevY) / (y - rPrevY)) * (x - rPrevX);
+            riseTime = t90 >= t10 ? t90 - t10 : null;
+            return false;
+          }
+          rPrevX = x;
+          rPrevY = y;
+          return undefined;
+        });
       }
 
       return {
@@ -1249,7 +1307,7 @@ export function computeTraceMeasurements(
         peak: Math.max(Math.abs(min), Math.abs(max)),
         peakToPeak: max - min,
         mean,
-        riseTime: plotData.xUnit === "s" ? computeRiseTime(pts, min, max) : null,
+        riseTime,
       };
     });
 }

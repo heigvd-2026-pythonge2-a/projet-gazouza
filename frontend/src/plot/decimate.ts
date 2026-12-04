@@ -1,0 +1,299 @@
+// Min/max per-pixel decimation for high-density waveform rendering in uPlot.
+
+import type uPlot from "uplot";
+
+export const MIN_DECIMATE_BUCKETS = 200;
+
+export interface DecimateViewOptions {
+  xValues: readonly number[];
+  /** Aligned Y series arrays (same length as `xValues`). */
+  yArrays: readonly ArrayLike<number | null | undefined>[];
+  xMin: number;
+  xMax: number;
+  /** Target chart plotting width in pixels. */
+  widthPx: number;
+  /** Whether the X axis is logarithmic (`log10`). */
+  xLog?: boolean;
+}
+
+export interface DecimatedPlotView {
+  data: uPlot.AlignedData;
+  isDecimated: boolean;
+  startIdx: number;
+  endIdx: number;
+}
+
+/** First index `i` in sorted ascending `arr` where `arr[i] >= target` (or `arr.length`). */
+function lowerBound(arr: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((arr[mid] ?? 0) < target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+/** Last index `i` in sorted ascending `arr` where `arr[i] <= target` (or `-1`). */
+function upperBound(arr: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((arr[mid] ?? 0) <= target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo - 1;
+}
+
+function sliceArrayLike(
+  arr: ArrayLike<number | null | undefined>,
+  start: number,
+  endExclusive: number,
+): (number | null)[] | Float64Array {
+  if (arr instanceof Float64Array) {
+    return arr.subarray(start, endExclusive);
+  }
+  if (Array.isArray(arr)) {
+    return (arr as (number | null)[]).slice(start, endExclusive);
+  }
+  const len = Math.max(0, endExclusive - start);
+  const out = new Array<number | null>(len);
+  for (let i = 0; i < len; i++) {
+    const v = arr[start + i];
+    out[i] = typeof v === "number" && Number.isFinite(v) ? v : null;
+  }
+  return out;
+}
+
+function emptyAlignedData(seriesCount: number): uPlot.AlignedData {
+  const arrays: Float64Array[] = new Array<Float64Array>(seriesCount + 1);
+  for (let i = 0; i <= seriesCount; i++) {
+    arrays[i] = new Float64Array(0);
+  }
+  return arrays;
+}
+
+/**
+ * Reduce `(xValues, yArrays)` to a min/max per-pixel envelope over `[xMin, xMax]` for uPlot.
+ *
+ * - Binary-searches `xValues` to locate the visible index range plus one neighbor on each side
+ *   so curves connect cleanly across viewport edges.
+ * - When the visible sample count fits within `2 * max(widthPx, 200)` points, returns the exact
+ *   full-resolution slice without decimation.
+ * - Otherwise, groups samples into X-axis pixel buckets and emits up to two points per non-empty
+ *   bucket preserving exact per-series `(min, max)` values in chronological order using `Float64Array`
+ *   buffers (falling back to `(number | null)[]` only for series that contain non-finite gaps).
+ */
+export function decimatePlotDataForView(options: DecimateViewOptions): DecimatedPlotView {
+  const { xValues, yArrays, xMin, xMax, widthPx, xLog = false } = options;
+  const n = xValues.length;
+  const seriesCount = yArrays.length;
+
+  if (n === 0) {
+    return {
+      data: [xValues as number[], ...(yArrays as (number | null)[][])],
+      isDecimated: false,
+      startIdx: 0,
+      endIdx: -1,
+    };
+  }
+
+  let loX = Math.min(xMin, xMax);
+  let hiX = Math.max(xMin, xMax);
+  if (!Number.isFinite(loX) || !Number.isFinite(hiX)) {
+    loX = xValues[0] ?? 0;
+    hiX = xValues[n - 1] ?? loX;
+  }
+
+  const firstX = xValues[0] ?? 0;
+  const lastX = xValues[n - 1] ?? firstX;
+  if (hiX < firstX || loX > lastX) {
+    return {
+      data: emptyAlignedData(seriesCount),
+      isDecimated: false,
+      startIdx: 0,
+      endIdx: -1,
+    };
+  }
+
+  const firstIn = lowerBound(xValues, loX);
+  const lastIn = upperBound(xValues, hiX);
+  const startIdx = Math.max(0, firstIn - 1);
+  const endIdx = Math.min(n - 1, lastIn + 1);
+
+  const buckets = Math.max(
+    MIN_DECIMATE_BUCKETS,
+    Math.round(Number.isFinite(widthPx) ? widthPx : MIN_DECIMATE_BUCKETS),
+  );
+  const visibleCount = endIdx - startIdx + 1;
+
+  if (visibleCount <= 2 * buckets) {
+    if (startIdx === 0 && endIdx === n - 1) {
+      return {
+        data: [xValues as number[], ...(yArrays as (number | null)[][])],
+        isDecimated: false,
+        startIdx,
+        endIdx,
+      };
+    }
+    const endExclusive = endIdx + 1;
+    const xSlice = sliceArrayLike(xValues, startIdx, endExclusive) as number[] | Float64Array;
+    const ySlices = yArrays.map((arr) => sliceArrayLike(arr, startIdx, endExclusive));
+    return {
+      data: [xSlice, ...ySlices] as uPlot.AlignedData,
+      isDecimated: false,
+      startIdx,
+      endIdx,
+    };
+  }
+
+  const maxOut = 2 + 2 * buckets;
+  const xBuf = new Float64Array(maxOut);
+  const yBufs: (Float64Array | (number | null)[])[] = new Array(seriesCount);
+  for (let s = 0; s < seriesCount; s++) {
+    yBufs[s] = new Float64Array(maxOut);
+  }
+  let outLen = 0;
+
+  const ensureNullableBuffer = (s: number): (number | null)[] => {
+    const cur = yBufs[s]!;
+    if (!(cur instanceof Float64Array)) return cur;
+    const arr = new Array<number | null>(maxOut);
+    for (let i = 0; i < outLen; i++) {
+      arr[i] = cur[i]!;
+    }
+    yBufs[s] = arr;
+    return arr;
+  };
+
+  const writeSample = (s: number, slot: number, raw: number | null | undefined) => {
+    const val = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+    const buf = yBufs[s]!;
+    if (val === null) {
+      const nullable = ensureNullableBuffer(s);
+      nullable[slot] = null;
+    } else {
+      buf[slot] = val;
+    }
+  };
+
+  const pushSinglePoint = (srcIdx: number) => {
+    xBuf[outLen] = xValues[srcIdx] ?? 0;
+    for (let s = 0; s < seriesCount; s++) {
+      const yArr = yArrays[s]!;
+      writeSample(s, outLen, srcIdx < yArr.length ? yArr[srcIdx] : undefined);
+    }
+    outLen++;
+  };
+
+  // Emit exact left boundary sample.
+  pushSinglePoint(startIdx);
+
+  const innerStart = startIdx === firstIn ? firstIn + 1 : firstIn;
+  const innerEnd = endIdx === lastIn ? lastIn - 1 : lastIn;
+
+  if (innerStart <= innerEnd) {
+    const useLog = xLog && loX > 0 && hiX > loX;
+    const logMin = useLog ? Math.log10(loX) : 0;
+    const xSpan = useLog ? Math.log10(hiX) - logMin : hiX - loX;
+    const innerSpan = Math.max(1, innerEnd - innerStart + 1);
+
+    const bucketForIndex = (idx: number): number => {
+      if (xSpan <= 0) {
+        const b = Math.floor(((idx - innerStart) * buckets) / innerSpan);
+        return b < 0 ? 0 : b >= buckets ? buckets - 1 : b;
+      }
+      const x = xValues[idx] ?? loX;
+      const raw = useLog
+        ? x > 0
+          ? ((Math.log10(x) - logMin) * buckets) / xSpan
+          : 0
+        : ((x - loX) * buckets) / xSpan;
+      if (!Number.isFinite(raw)) return 0;
+      const b = Math.floor(raw);
+      return b < 0 ? 0 : b >= buckets ? buckets - 1 : b;
+    };
+
+    let idx = innerStart;
+    while (idx <= innerEnd) {
+      const b = bucketForIndex(idx);
+      let bEnd = idx;
+      while (bEnd + 1 <= innerEnd && bucketForIndex(bEnd + 1) === b) {
+        bEnd++;
+      }
+
+      if (bEnd === idx) {
+        pushSinglePoint(idx);
+      } else {
+        xBuf[outLen] = xValues[idx] ?? 0;
+        xBuf[outLen + 1] = xValues[bEnd] ?? 0;
+
+        for (let s = 0; s < seriesCount; s++) {
+          const yArr = yArrays[s]!;
+          const limit = Math.min(bEnd, yArr.length - 1);
+          let minVal = Infinity;
+          let maxVal = -Infinity;
+          let minIdx = -1;
+          let maxIdx = -1;
+
+          for (let k = idx; k <= limit; k++) {
+            const v = yArr[k];
+            if (typeof v === "number" && Number.isFinite(v)) {
+              if (v < minVal) {
+                minVal = v;
+                minIdx = k;
+              }
+              if (v > maxVal) {
+                maxVal = v;
+                maxIdx = k;
+              }
+            }
+          }
+
+          if (minIdx === -1) {
+            const nullable = ensureNullableBuffer(s);
+            nullable[outLen] = null;
+            nullable[outLen + 1] = null;
+          } else if (minIdx <= maxIdx) {
+            yBufs[s]![outLen] = minVal;
+            yBufs[s]![outLen + 1] = maxVal;
+          } else {
+            yBufs[s]![outLen] = maxVal;
+            yBufs[s]![outLen + 1] = minVal;
+          }
+        }
+        outLen += 2;
+      }
+      idx = bEnd + 1;
+    }
+  }
+
+  // Emit exact right boundary sample.
+  if (endIdx > startIdx) {
+    pushSinglePoint(endIdx);
+  }
+
+  const xOut = outLen === maxOut ? xBuf : xBuf.subarray(0, outLen);
+  const yOut = yBufs.map((buf) => {
+    if (buf instanceof Float64Array) {
+      return outLen === maxOut ? buf : buf.subarray(0, outLen);
+    }
+    buf.length = outLen;
+    return buf;
+  });
+
+  return {
+    data: [xOut, ...yOut] as uPlot.AlignedData,
+    isDecimated: true,
+    startIdx,
+    endIdx,
+  };
+}
