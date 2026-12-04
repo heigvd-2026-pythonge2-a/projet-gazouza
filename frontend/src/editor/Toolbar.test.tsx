@@ -2,12 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  EXPORT_FORMAT_KEY,
-  TRANSPARENT_EXPORT_KEY,
-  usePreferencesStore,
-  useThemeStore,
-} from "../store";
+import { EXPORT_FORMAT_KEY, TRANSPARENT_EXPORT_KEY, usePreferencesStore } from "../store";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { CloseDialog } from "./CloseDialog";
 import { EditorToolbar } from "./Toolbar";
@@ -157,14 +152,17 @@ describe("EditorToolbar", () => {
     unregister();
   });
 
-  it("switches between the light and the night-blue theme", async () => {
-    useThemeStore.setState({ theme: "light", chosen: false });
+  it("opens Settings from the gear button", async () => {
     const user = userEvent.setup();
-    render(<EditorToolbar />);
-    await user.click(button("Passer au thème bleu nuit"));
-    expect(useThemeStore.getState()).toMatchObject({ theme: "dark", chosen: true });
-    await user.click(button("Passer au thème clair"));
-    expect(useThemeStore.getState().theme).toBe("light");
+    const onOpenSettings = vi.fn();
+    const { rerender } = render(<EditorToolbar onOpenSettings={onOpenSettings} />);
+    const settingsButton = button("Paramètres (Ctrl+,)");
+    expect(settingsButton).toHaveAttribute("aria-expanded", "false");
+    await user.click(settingsButton);
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+
+    rerender(<EditorToolbar settingsOpen onOpenSettings={onOpenSettings} />);
+    expect(button("Paramètres (Ctrl+,)")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("opens an example with its analysis, after asking about unsaved changes", async () => {
