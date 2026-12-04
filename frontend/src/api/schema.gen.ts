@@ -697,11 +697,17 @@ export interface components {
       frame: boolean;
       /**
        * Rotation
-       * @description Degrees, counter-clockwise.
+       * @description Degrees, counter-clockwise (unlike a component, so that an older `90` keeps its meaning), around `position`. The letters are never upside down: 180 and 270 only change the side the block grows on.
        * @default 0
        * @enum {integer}
        */
-      rotation: 0 | 90;
+      rotation: 0 | 90 | 180 | 270;
+      /**
+       * Mirror
+       * @description Flipped left to right (x -> -x) before the rotation, like a component: the block grows on the other side of `position` and its lines look aligned the other way (`align` itself is unchanged). The letters are never mirrored.
+       * @default false
+       */
+      mirror: boolean;
     };
     /**
      * TextOffset
