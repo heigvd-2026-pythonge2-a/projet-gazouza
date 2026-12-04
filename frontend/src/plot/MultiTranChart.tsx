@@ -281,11 +281,17 @@ export function MultiTranChart({
     setXRange({ min: plotData.xMin, max: plotData.xMax });
   };
 
+  const distinctUnitCount = useMemo(
+    () => new Set(plotData.series.map((s) => s.unit)).size,
+    [plotData.series],
+  );
   const canSplit = plotData.series.length >= 2;
   const splitTitle =
-    plotData.hasVoltage && plotData.hasCurrent
+    distinctUnitCount === 2 && plotData.hasVoltage && plotData.hasCurrent
       ? "Séparer les tensions (V) et les courants (A) sur deux graphiques"
-      : "Afficher chaque courbe sur un graphique séparé";
+      : distinctUnitCount >= 2
+        ? "Séparer chaque grandeur sur son propre graphique"
+        : "Afficher chaque courbe sur un graphique séparé";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

@@ -33,8 +33,10 @@ import {
   reconcileChartGroups,
   removeChartGroup,
   resolveCursorJump,
+  seriesHasGraduatedAxis,
   slicePlotDataForGroup,
   splitChartGroups,
+  ungraduatedSeries,
   withDifferentialProbes,
 } from "./plotData";
 
@@ -741,6 +743,116 @@ describe("CSV export builders (#113)", () => {
       ],
     })!;
     expect(quoted).toContain('"v(""a,b"")",3,V');
+  });
+});
+
+describe("computed traces in plotData (#170)", () => {
+  it("appends computed traces with custom units, reverses descending .dc sweeps, and exports clean CSV headers", () => {
+    const descending: SimulationResult = {
+      analysis: "dc",
+      axis: { name: "V1", unit: "V", values: [10, 0] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          component_id: null,
+          values: [5, 0],
+          imag: null,
+        },
+      ],
+    };
+
+    const plot = buildPlotData(descending, [
+      { name: "v(out) * 2", unit: "V", values: [10, 0] },
+      { name: "v(out) / 10", unit: "", values: [0.5, 0] },
+    ]);
+    expect(plot).not.toBeNull();
+    expect(plot!.xValues).toEqual([0, 10]);
+    expect(plot!.leftAxis).toEqual({ scale: "V", label: "Tension (V)" });
+    expect(plot!.rightAxis).toEqual({ scale: "", label: "Sans unité" });
+    expect(plot!.series.map((s) => ({ name: s.name, unit: s.unit, eq: s.isEquation }))).toEqual([
+      { name: "v(out)", unit: "V", eq: undefined },
+      { name: "v(out) * 2", unit: "V", eq: true },
+      { name: "v(out) / 10", unit: "", eq: true },
+    ]);
+    expect(plot!.data[2]).toEqual([0, 10]);
+    expect(plot!.data[3]).toEqual([0, 0.5]);
+
+    const csv = buildPlotCsv(plot!, new Set(["v(out) / 10"]))!;
+    expect(csv.split("\n")[0]).toBe("V1 (V),v(out) / 10");
+  });
+
+  it("keeps equation traces visible when schematic probes are active unless manually hidden", () => {
+    const plot = buildPlotData(rcResult, [
+      { name: "v(in) - v(out)", unit: "V", values: rcResult.axis!.values.map(() => 1) },
+    ])!;
+    const visible = computeVisibleTraceNames(plot.series, new Set(["v(out)"]), {
+      userChoices: new Map([["v(in) - v(out)", true]]),
+    });
+    expect(visible.has("v(out)")).toBe(true);
+    expect(visible.has("v(in)")).toBe(false);
+    expect(visible.has("v(in) - v(out)")).toBe(true);
+
+    const hidden = computeVisibleTraceNames(plot.series, new Set(["v(out)"]), {
+      userChoices: new Map([["v(in) - v(out)", false]]),
+    });
+    expect(hidden.has("v(in) - v(out)")).toBe(false);
+  });
+
+  it("detects ungraduated 3rd-unit series and restores their axis when sliced or split", () => {
+    const plot = buildPlotData(rcResult, [
+      { name: "v(out) * i(R1)", unit: "W", values: rcResult.axis!.values.map(() => 0.01) },
+      { name: "v(out) / i(R1)", unit: "Ω", values: rcResult.axis!.values.map(() => 1000) },
+    ])!;
+    expect(plot.leftAxis).toEqual({ scale: "V", label: "Tension (V)" });
+    expect(plot.rightAxis).toEqual({ scale: "A", label: "Courant (A)" });
+
+    const allVisible = new Set(plot.series.map((s) => s.name));
+    expect(ungraduatedSeries(plot, allVisible).map((s) => s.name)).toEqual([
+      "v(out) * i(R1)",
+      "v(out) / i(R1)",
+    ]);
+    expect(
+      seriesHasGraduatedAxis(
+        plot,
+        plot.series.find((s) => s.name === "v(out)")!,
+      ),
+    ).toBe(true);
+    expect(
+      seriesHasGraduatedAxis(
+        plot,
+        plot.series.find((s) => s.name === "v(out) * i(R1)")!,
+      ),
+    ).toBe(false);
+
+    // Moving the W equation onto its own chart gives it a graduated leftAxis in W.
+    const powerOnly = slicePlotDataForGroup(plot, ["v(out) * i(R1)"])!;
+    expect(powerOnly.leftAxis).toEqual({ scale: "W", label: "Puissance (W)" });
+    expect(powerOnly.rightAxis).toBeNull();
+    expect(ungraduatedSeries(powerOnly, allVisible)).toEqual([]);
+
+    // Moving W + Ω onto a 2nd chart gives W on left and Ω on right.
+    const powerAndRes = slicePlotDataForGroup(plot, ["v(out) * i(R1)", "v(out) / i(R1)"])!;
+    expect(powerAndRes.leftAxis).toEqual({ scale: "W", label: "Puissance (W)" });
+    expect(powerAndRes.rightAxis).toEqual({ scale: "Ω", label: "Résistance (Ω)" });
+    expect(ungraduatedSeries(powerAndRes, allVisible)).toEqual([]);
+
+    // Moving A + W gives W on left and A on right.
+    const currentAndPower = slicePlotDataForGroup(plot, ["i(R1)", "v(out) * i(R1)"])!;
+    expect(currentAndPower.leftAxis).toEqual({ scale: "W", label: "Puissance (W)" });
+    expect(currentAndPower.rightAxis).toEqual({ scale: "A", label: "Courant (A)" });
+    expect(ungraduatedSeries(currentAndPower, allVisible)).toEqual([]);
+
+    // Splitting by unit creates one chart per unit (V, A, W, Ω).
+    const split = splitChartGroups(plot.series);
+    expect(split).toEqual([
+      { id: 1, traceNames: ["v(in)", "v(out)"] },
+      { id: 2, traceNames: ["i(V1)", "i(R1)", "i(C1)"] },
+      { id: 3, traceNames: ["v(out) * i(R1)"] },
+      { id: 4, traceNames: ["v(out) / i(R1)"] },
+    ]);
   });
 });
 

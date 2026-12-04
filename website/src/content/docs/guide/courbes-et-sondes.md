@@ -139,6 +139,30 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
       Après le dernier passage, **Entrée** repart du premier (et **Maj+Entrée** du dernier) ; le
       sélecteur **Tout / Montant / Descendant** filtre le sens des fronts cherchés.
 
+## Équations de traces
+
+En analyses **`.tran`** et **`.dc`**, le champ **Équation** sous la légende permet de tracer
+des grandeurs calculées à partir des signaux simulés (à la manière de LTspice) :
+
+- **Signaux disponibles** : tensions de nœuds (`v(in)`, `v(out)`), courants de branches
+  (`i(R1)`, `i(Q1:C)`) et variable d'axe (`time` en `.tran`, nom de la source balayée en `.dc`).
+  L'autocomplétion propose les signaux du résultat courant dès le début de la saisie (navigation
+  au clavier avec `↑` / `↓`, insertion avec `Entrée` ou `Tab`, fermeture avec `Échap`, ou clic).
+- **Opérateurs et fonctions** : `+`, `-`, `*`, `/`, `^`, parenthèses, constantes numériques avec
+  suffixes SPICE/SI (`f`, `p`, `n`, `u`/`µ`, `m` pour milli, `k`, `Meg` pour méga, `G`, `T` — le
+  suffixe `M` seul est refusé car ambigu ; écris `m` pour milli ou `Meg` pour méga), constantes
+  `pi` et `e`, et fonctions `abs`, `sqrt`, `sin`, `cos`, `tan`, `log`, `log10`, `exp`, `min`,
+  `max`.
+- **Unités et mesures** : l'unité est déduite automatiquement lorsque c'est possible (`V`, `A`,
+  `W` pour `v(out) * i(R1)`, `Ω` pour `v(out) / i(R1)`, `Hz` pour `1 / time`). Additionner ou
+  soustraire des grandeurs d'unités incompatibles (`v(out) + i(R1)`) reste permis comme dans
+  LTspice, avec un avertissement non bloquant et sans unité. Un même graphique n'affiche que deux
+  axes verticaux gradués (gauche et droite) : si une troisième unité (`W`, `Ω`…) cohabite avec
+  `V` et `A`, un bandeau signale l'absence d'axe gradué et tu peux déplacer la courbe sur un
+  second graphique (ou cliquer sur _Séparer par grandeur_) pour afficher son axe. La courbe
+  calculée s'ajoute à la légende (case à cocher et bouton `×` pour la supprimer), aux curseurs
+  `C1`/`C2`, au tableau des mesures et à l'export CSV.
+
 ## Mesures
 
 Sous le graphique (analyses **`.tran`** et **`.dc`**), un tableau calcule automatiquement les

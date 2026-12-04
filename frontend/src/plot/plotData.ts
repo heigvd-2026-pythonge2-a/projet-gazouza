@@ -23,7 +23,7 @@ export const CURSOR_COLORS = {
   c2: "#d97706",
 } as const;
 
-export type PlotUnit = "V" | "A" | "dB" | "V/V" | "°";
+export type PlotUnit = "V" | "A" | "W" | "Ω" | "s" | "Hz" | "dB" | "V/V" | "°" | "";
 
 export type BodeGainUnit = "db" | "linear";
 
@@ -46,9 +46,17 @@ export interface PlotSeriesMeta {
   /** Index in `uPlot.AlignedData` (1-based, since index 0 is the X axis). */
   seriesIndex: number;
   name: string;
-  kind: "voltage" | "current";
+  kind: "voltage" | "current" | "computed";
   unit: PlotUnit;
   color: string;
+  /** True when the trace was defined by a user equation rather than a raw simulation trace. */
+  isEquation?: boolean;
+}
+
+export interface ComputedTraceInput {
+  name: string;
+  unit: PlotUnit;
+  values: readonly (number | null)[];
 }
 
 export interface TranPlotData {
@@ -162,6 +170,84 @@ function axisLabelFor(name: string, unit: string): string {
   return unit ? `${label} (${unit})` : label;
 }
 
+function axisLabelForUnit(unit: PlotUnit): string {
+  switch (unit) {
+    case "V":
+      return "Tension (V)";
+    case "A":
+      return "Courant (A)";
+    case "W":
+      return "Puissance (W)";
+    case "Ω":
+      return "Résistance (Ω)";
+    case "s":
+      return "Temps (s)";
+    case "Hz":
+      return "Fréquence (Hz)";
+    case "dB":
+      return "Gain (dB)";
+    case "V/V":
+      return "Gain (V/V)";
+    case "°":
+      return "Phase (°)";
+    case "":
+      return "Sans unité";
+    default:
+      return unit;
+  }
+}
+
+function buildAxesForSeries(series: readonly Pick<PlotSeriesMeta, "unit">[]): {
+  leftAxis: PlotAxisMeta | null;
+  rightAxis: PlotAxisMeta | null;
+  hasVoltage: boolean;
+  hasCurrent: boolean;
+} {
+  let hasVoltage = false;
+  let hasCurrent = false;
+  const extraUnits: PlotUnit[] = [];
+
+  for (const s of series) {
+    if (s.unit === "V") hasVoltage = true;
+    else if (s.unit === "A") hasCurrent = true;
+    else if (!extraUnits.includes(s.unit)) extraUnits.push(s.unit);
+  }
+
+  let leftAxis: PlotAxisMeta | null = hasVoltage ? { scale: "V", label: "Tension (V)" } : null;
+  let rightAxis: PlotAxisMeta | null = hasCurrent ? { scale: "A", label: "Courant (A)" } : null;
+  for (const extra of extraUnits) {
+    if (!leftAxis) {
+      leftAxis = { scale: extra, label: axisLabelForUnit(extra) };
+    } else if (!rightAxis) {
+      rightAxis = { scale: extra, label: axisLabelForUnit(extra) };
+    }
+  }
+  return { leftAxis, rightAxis, hasVoltage, hasCurrent };
+}
+
+/**
+ * Return true when `series` has a graduated vertical axis (`leftAxis` or `rightAxis`) on `plotData`.
+ */
+export function seriesHasGraduatedAxis(
+  plotData: TranPlotData,
+  series: Pick<PlotSeriesMeta, "unit">,
+): boolean {
+  return plotData.leftAxis?.scale === series.unit || plotData.rightAxis?.scale === series.unit;
+}
+
+/**
+ * Return series in `plotData` (optionally filtered to `visibleNames`) whose unit has no
+ * graduated vertical axis because the chart already displays two other axes.
+ */
+export function ungraduatedSeries(
+  plotData: TranPlotData,
+  visibleNames?: ReadonlySet<string>,
+): PlotSeriesMeta[] {
+  return plotData.series.filter(
+    (s) => (!visibleNames || visibleNames.has(s.name)) && !seriesHasGraduatedAxis(plotData, s),
+  );
+}
+
 /**
  * Align `(x, yArrays)` to a common length and reverse all arrays if `x` is descending
  * (e.g. a decreasing `.dc` sweep), since uPlot and binary search require ascending X.
@@ -187,19 +273,27 @@ function normalizeOrderedArrays<T>(
 }
 
 /**
- * Convert a `.tran` or `.dc` `SimulationResult` into aligned arrays and series metadata for uPlot.
- * Returns `null` when there is no axis or no plottable points.
+ * Convert a `.tran` or `.dc` `SimulationResult` (and optional computed equation traces) into
+ * aligned arrays and series metadata for uPlot. Returns `null` when there is no axis or no points.
  */
-export function buildPlotData(result: SimulationResult): TranPlotData | null {
+export function buildPlotData(
+  result: SimulationResult,
+  computedTraces: readonly ComputedTraceInput[] = [],
+): TranPlotData | null {
   const traces = result.traces ?? [];
-  if (!result.axis || result.axis.values.length === 0 || traces.length === 0) {
+  if (
+    !result.axis ||
+    result.axis.values.length === 0 ||
+    (traces.length === 0 && computedTraces.length === 0)
+  ) {
     return null;
   }
 
-  const normalized = normalizeOrderedArrays(
-    result.axis.values,
-    traces.map((t) => t.values),
-  );
+  const allValues: Array<readonly (number | null)[]> = [
+    ...traces.map((t) => t.values),
+    ...computedTraces.map((t) => t.values),
+  ];
+  const normalized = normalizeOrderedArrays(result.axis.values, allValues);
   if (!normalized) return null;
 
   const { xValues, yArrays } = normalized;
@@ -207,29 +301,38 @@ export function buildPlotData(result: SimulationResult): TranPlotData | null {
   const xMax = xValues[xValues.length - 1] ?? xMin;
 
   const series: PlotSeriesMeta[] = [];
-  let hasVoltage = false;
-  let hasCurrent = false;
 
   traces.forEach((trace, idx) => {
-    const unit = trace.unit;
-    if (unit === "V") hasVoltage = true;
-    if (unit === "A") hasCurrent = true;
     series.push({
       seriesIndex: idx + 1,
       name: trace.name,
       kind: trace.kind,
-      unit,
+      unit: trace.unit,
       color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? "#2563eb",
     });
   });
+
+  computedTraces.forEach((trace, idx) => {
+    const seriesIdx = traces.length + idx;
+    series.push({
+      seriesIndex: seriesIdx + 1,
+      name: trace.name,
+      kind: "computed",
+      unit: trace.unit,
+      color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
+      isEquation: true,
+    });
+  });
+
+  const { leftAxis, rightAxis, hasVoltage, hasCurrent } = buildAxesForSeries(series);
 
   return {
     xLabel: axisLabelFor(result.axis.name, result.axis.unit),
     xUnit: result.axis.unit,
     xLog: false,
     xValues,
-    leftAxis: hasVoltage ? { scale: "V", label: "Tension (V)" } : null,
-    rightAxis: hasCurrent ? { scale: "A", label: "Courant (A)" } : null,
+    leftAxis,
+    rightAxis,
     series,
     data: [xValues, ...yArrays],
     xMin,
@@ -914,6 +1017,13 @@ export function computeVisibleTraceNames(
   if (activeProbes.size > 0) {
     const visible = new Set<string>();
     for (const s of series) {
+      if (s.isEquation) {
+        const manual = userChoices?.get(s.name);
+        if (manual !== undefined ? manual : true) {
+          visible.add(s.name);
+        }
+        continue;
+      }
       const baseline = activeProbes.has(s.name);
       if (baseline !== Boolean(probeToggles?.has(s.name))) {
         visible.add(s.name);
@@ -926,7 +1036,8 @@ export function computeVisibleTraceNames(
   const visible = new Set<string>();
   for (const s of series) {
     const manual = userChoices?.get(s.name);
-    if (manual !== undefined ? manual : defaults.has(s.name)) {
+    const baseline = s.isEquation ? true : defaults.has(s.name);
+    if (manual !== undefined ? manual : baseline) {
       visible.add(s.name);
     }
   }
@@ -1035,26 +1146,31 @@ export function moveTraceToChart(
 }
 
 /**
- * Split series into separate charts: voltages (V) vs currents (A) when both exist,
+ * Split series into separate charts by unit when multiple units exist (`V`, `A`, `W`, `Ω`, …),
  * or one trace per chart when all series share the same unit.
  */
 export function splitChartGroups(series: readonly PlotSeriesMeta[]): PlotChartGroup[] {
   if (series.length <= 1) {
     return createInitialChartGroups(series);
   }
-  const voltages = series.filter((s) => s.unit === "V").map((s) => s.name);
-  const currents = series.filter((s) => s.unit === "A").map((s) => s.name);
-  const others = series.filter((s) => s.unit !== "V" && s.unit !== "A").map((s) => s.name);
+  const byUnit = new Map<PlotUnit, string[]>();
+  for (const s of series) {
+    const list = byUnit.get(s.unit);
+    if (list) list.push(s.name);
+    else byUnit.set(s.unit, [s.name]);
+  }
 
-  if (voltages.length > 0 && currents.length > 0) {
-    const groups: PlotChartGroup[] = [
-      { id: 1, traceNames: voltages },
-      { id: 2, traceNames: currents },
-    ];
-    if (others.length > 0) {
-      groups.push({ id: 3, traceNames: others });
+  if (byUnit.size >= 2) {
+    const orderedUnits: PlotUnit[] = [];
+    if (byUnit.has("V")) orderedUnits.push("V");
+    if (byUnit.has("A")) orderedUnits.push("A");
+    for (const unit of byUnit.keys()) {
+      if (unit !== "V" && unit !== "A") orderedUnits.push(unit);
     }
-    return groups;
+    return orderedUnits.map((unit, idx) => ({
+      id: idx + 1,
+      traceNames: byUnit.get(unit)!,
+    }));
   }
 
   return series.map((s, idx) => ({ id: idx + 1, traceNames: [s.name] }));
@@ -1062,7 +1178,7 @@ export function splitChartGroups(series: readonly PlotSeriesMeta[]): PlotChartGr
 
 /**
  * Build a `TranPlotData` subset containing only `traceNames`, preserving colors, X axis,
- * and deriving left (V) / right (A) axis metadata for the remaining series.
+ * and dynamically deriving up to two Y axes (`leftAxis`, `rightAxis`) for the remaining units.
  * Returns `null` when no series in `plotData` match `traceNames`.
  */
 export function slicePlotDataForGroup(
@@ -1075,13 +1191,12 @@ export function slicePlotDataForGroup(
   if (matched.length === 0) return null;
   if (matched.length === plotData.series.length) return plotData;
 
-  const hasVoltage = matched.some((s) => s.unit === "V");
-  const hasCurrent = matched.some((s) => s.unit === "A");
+  const { leftAxis, rightAxis, hasVoltage, hasCurrent } = buildAxesForSeries(matched);
 
   return {
     ...plotData,
-    leftAxis: hasVoltage ? (plotData.leftAxis ?? { scale: "V", label: "Tension (V)" }) : null,
-    rightAxis: hasCurrent ? (plotData.rightAxis ?? { scale: "A", label: "Courant (A)" }) : null,
+    leftAxis,
+    rightAxis,
     series: matched.map((s, idx) => ({ ...s, seriesIndex: idx + 1 })),
     data: [plotData.xValues, ...matched.map((s) => plotData.data[s.seriesIndex]!)],
     hasVoltage,
@@ -1278,7 +1393,7 @@ export function buildPlotCsv(
 
   const header = [
     csvCell(plotData.xLabel),
-    ...visible.map((s) => csvCell(`${s.name} (${s.unit})`)),
+    ...visible.map((s) => csvCell(s.unit ? `${s.name} (${s.unit})` : s.name)),
   ].join(",");
 
   const rows = plotData.xValues.map((x, idx) =>

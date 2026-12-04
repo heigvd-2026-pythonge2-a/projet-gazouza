@@ -18,6 +18,8 @@ import { colorForTrace } from "./plotData";
 interface MockOpts {
   scales?: { x?: { time?: boolean; distr?: number; log?: number } };
   axes?: Array<{
+    scale?: string;
+    label?: string;
     values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
   }>;
   series?: unknown[];
@@ -1063,6 +1065,201 @@ describe("PlotPanel", () => {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it("adds, toggles, measures, and removes custom trace equations in .tran (#170)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(input, "v(in) - v(out)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+
+    expect(input).toHaveValue("");
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    const eqCheckbox = within(legend).getByLabelText("v(in) - v(out)") as HTMLInputElement;
+    expect(eqCheckbox).toBeChecked();
+
+    const cursorTable = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(cursorTable).getByText("v(in) - v(out)")).toBeInTheDocument();
+
+    const measuresTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+    expect(within(measuresTable).getByText("v(in) - v(out)")).toBeInTheDocument();
+
+    // Add power equation v(out) * i(R1): W scale is registered, ungraduated notice appears,
+    // and splitting charts gives W its own graduated axis.
+    await user.type(input, "v(out) * i(R1)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(within(legend).getByLabelText("v(out) * i(R1)")).toBeChecked();
+    await waitFor(() => {
+      const latest = mockInstances[mockInstances.length - 1]!;
+      expect((latest.opts.scales as Record<string, unknown>)?.W).toBeDefined();
+    });
+    expect(screen.getByRole("status")).toHaveTextContent(/Sans axe gradué.*v\(out\) \* i\(R1\)/);
+
+    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+    await waitFor(() => {
+      const active = mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
+      expect(active).toHaveLength(3);
+      const powerChart = active[2]!;
+      expect(
+        powerChart.opts.axes?.some((a) => a.scale === "W" && a.label === "Puissance (W)"),
+      ).toBe(true);
+    });
+    expect(screen.queryByText(/Sans axe gradué/)).not.toBeInTheDocument();
+
+    // Toggling off hides it from cursor & measurement tables without removing the pill.
+    await user.click(within(legend).getByLabelText("v(in) - v(out)"));
+    expect(within(cursorTable).queryByText("v(in) - v(out)")).not.toBeInTheDocument();
+
+    // Remove equation via its delete button.
+    await user.click(screen.getByRole("button", { name: "Supprimer l'équation v(in) - v(out)" }));
+    expect(within(legend).queryByLabelText("v(in) - v(out)")).not.toBeInTheDocument();
+  });
+
+  it("supports keyboard and mouse autocomplete for trace equations (#170)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.click(input);
+    const listbox = screen.getByRole("listbox", { name: "Suggestions d'équation" });
+    expect(within(listbox).getByRole("option", { name: /v\(in\)/ })).toBeInTheDocument();
+    expect(within(listbox).getByRole("option", { name: /i\(R1\)/ })).toBeInTheDocument();
+
+    // Escape closes the dropdown, ArrowDown reopens it.
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("listbox", { name: "Suggestions d'équation" }),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("listbox", { name: "Suggestions d'équation" })).toBeInTheDocument();
+
+    // Type `v(o`, move selection if needed, and insert with Tab.
+    await user.type(input, "v(o");
+    const outOption = within(
+      screen.getByRole("listbox", { name: "Suggestions d'équation" }),
+    ).getByRole("option", { name: /v\(out\)/ });
+    expect(outOption).toBeInTheDocument();
+    await user.keyboard("{Tab}");
+    expect(input).toHaveValue("v(out)");
+
+    // Type ` * `, filter currents with `i(R`, and click with mouse.
+    await user.type(input, " * i(R");
+    const r1Option = within(
+      screen.getByRole("listbox", { name: "Suggestions d'équation" }),
+    ).getByRole("option", { name: /i\(R1\)/ });
+    fireEvent.mouseDown(r1Option);
+    expect(input).toHaveValue("v(out) * i(R1)");
+
+    // Pressing Enter when dropdown is closed submits the equation.
+    expect(
+      screen.queryByRole("listbox", { name: "Suggestions d'équation" }),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(out) * i(R1)")).toBeChecked();
+  });
+
+  it("shows explicit French errors for invalid equations, ambiguous M suffix, duplicates, and removed traces (#170)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(input, "v(foo)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Signal inconnu : v(foo)");
+
+    // Editing clears the error.
+    await user.clear(input);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // Ambiguous bare M suffix is rejected.
+    await user.type(input, "5M * v(in)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Suffixe « M » ambigu : écris « m » pour milli ou « Meg » pour méga.",
+    );
+    await user.clear(input);
+
+    // Duplicate of an existing trace is rejected.
+    await user.type(input, "v(in)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Une trace nommée « v(in) » existe déjà.");
+
+    // Adding incompatible units emits a non-blocking warning while still plotting the equation.
+    await user.clear(input);
+    await user.type(input, "v(out) + i(R1)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(out) + i(R1)")).toBeChecked();
+    expect(screen.getByText(/Unités incompatibles \(V et A\)/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Supprimer l'équation v(out) + i(R1)" }));
+
+    // Add valid equation referencing v(out), then re-simulate without v(out).
+    await user.type(input, "2 * v(out)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+
+    const withoutOut: SimulationResult = {
+      ...rcResult,
+      traces: rcResult.traces!.filter((t) => t.name !== "v(out)"),
+    };
+    act(() => editorState().setSimulation(withoutOut));
+    expect(screen.getByRole("alert")).toHaveTextContent("Signal inconnu : v(out)");
+
+    await user.click(screen.getByRole("button", { name: "Supprimer l'équation 2 * v(out)" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("rejects equation duplicating an active differential probe (#491)", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ wire: "w1" }, true);
+      editorState().probeAt({ wire: "w2" }, true);
+    });
+    render(<PlotPanel />);
+
+    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(input, "v(in) - v(out)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Une trace nommée « v(in) - v(out) » existe déjà.",
+    );
+  });
+
+  it("supports equations in .dc, hides the bar in .ac Bode, and resets when simulation becomes null (#170)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(dcResult));
+    const { rerender } = render(<PlotPanel />);
+
+    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(input, "V1 - v(n2)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("V1 - v(n2)")).toBeChecked();
+
+    // Switching to .ac renders BodeChart cleanly without the equation bar.
+    act(() => editorState().setSimulation(acResult));
+    rerender(<PlotPanel />);
+    expect(
+      screen.queryByRole("combobox", { name: "Ajouter une équation de trace" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(mockInstances.length).toBeGreaterThanOrEqual(2));
+
+    // Closing document (simulation = null) clears stored equations.
+    act(() => editorState().setSimulation(null));
+    rerender(<PlotPanel />);
+    act(() => editorState().setSimulation(dcResult));
+    rerender(<PlotPanel />);
+    const resetLegend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(resetLegend).queryByLabelText("V1 - v(n2)")).not.toBeInTheDocument();
   });
 
   it("plots differential probes (v(in) - v(out)) with matching colorForTrace and subtracted data (#167)", async () => {
