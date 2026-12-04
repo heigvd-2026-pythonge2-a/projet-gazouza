@@ -8,6 +8,7 @@ from app.netlist.values import (
     format_value,
     has_milli_suffix,
     parse_value,
+    parse_value_and_suffix,
 )
 
 
@@ -68,6 +69,15 @@ def test_leading_zeros_of_an_exponent_do_not_count() -> None:
 )
 def test_has_milli_suffix(text: str, expected: bool) -> None:
     assert has_milli_suffix(text) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("2.2M", (0.0022, "M")), (" 10Meg ", (1e7, "Meg")), ("1k", (1000.0, "k")), ("5", (5.0, None))],
+)
+def test_parse_value_and_suffix(text: str, expected: tuple[float, str | None]) -> None:
+    value, suffix = parse_value_and_suffix(text)
+    assert (value, suffix) == (pytest.approx(expected[0]), expected[1])
 
 
 @pytest.mark.parametrize(

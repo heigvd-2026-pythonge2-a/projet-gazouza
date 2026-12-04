@@ -17,7 +17,8 @@ from app.models import (
     TranAnalysis,
 )
 from app.netlist.connectivity import UnionFind
-from app.netlist.generate import generate_netlist
+from app.netlist.generate import generate_netlist, netlist_and_nodes
+from app.netlist.library import get_library
 
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "shared" / "fixtures"
 CIRCUITS = sorted(p.name for p in FIXTURES_DIR.iterdir() if p.is_dir())
@@ -95,6 +96,37 @@ def test_union_find() -> None:
     groups.union("b", "c")
     assert groups.find("a") == groups.find("d")
     assert groups.find("e") != groups.find("a")
+
+
+def test_union_find_keeps_its_trees_flat() -> None:
+    """Union by rank (#534): joining items one by one into a chain keeps every tree short."""
+    groups = UnionFind()
+    for i in range(1000):
+        groups.union(i, i + 1)
+    assert max(groups.rank.values()) == 1
+    assert len({groups.find(i) for i in range(1001)}) == 1
+
+
+def test_used_params_are_computed_once_per_waveform() -> None:
+    source = get_library()["voltage_source"]
+    sine = source.used_params({"waveform": "sin"})
+    assert source.used_params({"waveform": " sin "}) is sine  # the same list, not a new one
+    assert {"amplitude", "frequency"} <= {p.name for p in sine}
+    assert "dc" not in {p.name for p in sine}
+    # An unknown waveform (refused by the checks) keeps only the shared parameters.
+    assert source.used_params({"waveform": "nope"}) == source.used_params({})
+    assert source == source.model_copy(deep=True)  # the cache does not break equality
+
+
+def test_netlist_and_nodes_gives_the_nodes_of_the_netlist() -> None:
+    schematic = Schematic.model_validate_json(
+        (FIXTURES_DIR / "divider_op" / "schematic.json").read_text("utf-8")
+    )
+    result, nodes = netlist_and_nodes(schematic, OpAnalysis())
+    assert result == generate_netlist(schematic, OpAnalysis())
+    assert nodes is not None and set(nodes.nets) == set(result.nets)
+    bad, _ = netlist_and_nodes(Schematic(), OpAnalysis())
+    assert bad.errors and bad == generate_netlist(Schematic(), OpAnalysis())
 
 
 def test_labels_with_the_same_name_are_one_node() -> None:

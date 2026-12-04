@@ -21,7 +21,14 @@ import re
 from functools import cache
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    model_validator,
+)
 
 from app.models.library import LibraryComponent, ParamDef, ParamOption, PinDef
 
@@ -128,6 +135,15 @@ class ComponentType(LibraryComponent):
         "Written once in the netlist when a line of this type uses the name. Never `.include`: "
         "the runner forbids it (no file read), decided in PR #131.",
     )
+    # used_params() of each waveform, computed once (#534): it is asked 3 times per component.
+    # Filled from the fields only, so two equal types still compare equal.
+    _params_by_waveform: dict[str, list[ParamDef]] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="after")
+    def fill_params_by_waveform(self) -> "ComponentType":
+        for waveform in ("", *self.waveforms):
+            self._params_by_waveform[waveform] = self._params_of(waveform)
+        return self
 
     @model_validator(mode="after")
     def check_consistency(self) -> "ComponentType":
@@ -209,9 +225,13 @@ class ComponentType(LibraryComponent):
         """The parameters a component uses: for a source, only those of its waveform.
 
         Only these are checked, and only these may reach the netlist: any other key of
-        `params` is ignored (it could hide SPICE lines).
+        `params` is ignored (it could hide SPICE lines). The list is shared: do not modify it.
         """
         waveform = values.get("waveform", "").strip()
+        known = self._params_by_waveform.get(waveform)
+        return known if known is not None else self._params_of(waveform)
+
+    def _params_of(self, waveform: str) -> list[ParamDef]:
         return [p for p in self.params if not p.waveforms or waveform in p.waveforms]
 
     def _check_placeholder(self, placeholder: str, pins: list[str], params: list[str]) -> None:

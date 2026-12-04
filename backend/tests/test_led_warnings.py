@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 
 from app.engines import NgspiceNotFoundError, locate_ngspice
 from app.main import app
-from app.models import Schematic, SimulationResult, Trace
+from app.models import OpAnalysis, Schematic, SimulationResult, Trace
+from app.netlist.generate import netlist_and_nodes
 from app.netlist.leds import led_warnings
 
 
@@ -63,6 +64,14 @@ def test_overcurrent_on_the_worst_point() -> None:
     assert codes(warnings) == ["LED_OVERCURRENT"]
     assert "120 mA" in warnings[0].message and "D1" in warnings[0].message
     assert warnings[0].targets[0].comp == "d1"
+
+
+def test_nodes_of_the_netlist_are_reused() -> None:
+    """With the nodes of the simulated netlist, the warnings do not compute them again (#534)."""
+    circuit = led_circuit("5", "1k")
+    _, nodes = netlist_and_nodes(circuit, OpAnalysis())
+    simulated = result("tran", [0.0, 0.12, 0.01], [0, 2, 1.8])
+    assert led_warnings(circuit, simulated, nodes=nodes) == led_warnings(circuit, simulated)
 
 
 def test_reverse_voltage() -> None:

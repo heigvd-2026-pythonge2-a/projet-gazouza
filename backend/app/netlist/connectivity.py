@@ -19,6 +19,7 @@ class UnionFind:
 
     def __init__(self) -> None:
         self.parent: dict[Hashable, Hashable] = {}
+        self.rank: dict[Hashable, int] = {}  # upper bound of the height of each root's tree
 
     def find(self, item: Hashable) -> Hashable:
         self.parent.setdefault(item, item)
@@ -31,7 +32,17 @@ class UnionFind:
         return root
 
     def union(self, a: Hashable, b: Hashable) -> None:
-        self.parent[self.find(a)] = self.find(b)
+        """Union by rank (#534): the shorter tree goes under the taller one, so `find` stays
+        fast whatever the order of the unions."""
+        root_a, root_b = self.find(a), self.find(b)
+        if root_a == root_b:
+            return
+        rank_a, rank_b = self.rank.get(root_a, 0), self.rank.get(root_b, 0)
+        if rank_a > rank_b:
+            root_a, root_b = root_b, root_a
+        elif rank_a == rank_b:
+            self.rank[root_b] = rank_b + 1
+        self.parent[root_a] = root_b
 
 
 def end_point(end: WireEnd) -> Point | None:

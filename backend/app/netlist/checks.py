@@ -31,7 +31,7 @@ from app.models import (
 from app.netlist.connectivity import Nodes, touches
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, ComponentType, spice_name
 from app.netlist.timestep import tran_step_warnings
-from app.netlist.values import InvalidValueError, as_mega, has_milli_suffix, parse_value
+from app.netlist.values import InvalidValueError, as_mega, is_milli, parse_value_and_suffix
 from app.netlist.writer import tran_max_step
 
 AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
@@ -192,7 +192,7 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                 )
         else:
             try:
-                parse_value(value)
+                _, suffix = parse_value_and_suffix(value)
             except InvalidValueError:
                 report.error(
                     "BAD_VALUE",
@@ -201,7 +201,7 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     target,
                 )
                 continue
-            if has_milli_suffix(value):
+            if is_milli(suffix):
                 report.warning(
                     "MILLI_SUFFIX",
                     f"{who} : « {value} » se lit « milli » en SPICE. Pour « méga », écris "
