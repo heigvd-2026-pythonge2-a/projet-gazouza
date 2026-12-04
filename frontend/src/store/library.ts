@@ -5,6 +5,14 @@
 import { create } from "zustand";
 
 import { getLibrary, type LibraryComponent } from "../api/client";
+import {
+  translateCategory,
+  translateComponentLabel,
+  translateOptionLabel,
+  translateParamLabel,
+  useLocaleStore,
+  type Locale,
+} from "../i18n";
 import type { GridPoint } from "./document";
 
 // Contract types, completed: the API may leave out empty lists, the editor always has them.
@@ -326,28 +334,28 @@ const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
   },
 ];
 
+let rawComponents: readonly LibraryComponent[] = [];
+let cachedLocale: Locale | null = null;
 let library: ReadonlyMap<string, ComponentDef> = new Map();
 
-/** Fill the library from the API answer. Types the editor cannot draw yet are left out. */
-export function setLibrary(components: readonly LibraryComponent[]): void {
-  const byType = new Map(components.map((c) => [c.type, c]));
-  for (const c of components) {
-    if (!EDITOR_PARTS.some((p) => p.type === c.type)) {
-      console.warn(`Bibliothèque : le type « ${c.type} » n'a pas encore de symbole, ignoré.`);
-    }
-  }
+function rebuildLibrary(locale: Locale): void {
+  const byType = new Map(rawComponents.map((c) => [c.type, c]));
   const defs = new Map<string, ComponentDef>();
   for (const { type, category, symbol, drivers } of EDITOR_PARTS) {
     const c = byType.get(type);
     if (!c) continue;
     defs.set(type, {
       type,
-      label: c.label,
+      label: translateComponentLabel(type, c.label, locale),
       prefix: c.prefix,
       pins: c.pins,
       params: (c.params ?? []).map((p) => ({
         ...p,
-        options: p.options ?? [],
+        label: translateParamLabel(type, p.name, p.label, locale),
+        options: (p.options ?? []).map((o) => ({
+          ...o,
+          label: translateOptionLabel(type, p.name, o.value, o.label, locale),
+        })),
         waveforms: p.waveforms ?? [],
       })),
       category,
@@ -356,6 +364,27 @@ export function setLibrary(components: readonly LibraryComponent[]): void {
     });
   }
   library = defs;
+  cachedLocale = locale;
+}
+
+function ensureLibrary(): ReadonlyMap<string, ComponentDef> {
+  const locale = useLocaleStore.getState().locale;
+  if (cachedLocale !== locale && rawComponents.length > 0) {
+    rebuildLibrary(locale);
+  }
+  return library;
+}
+
+/** Fill the library from the API answer. Types the editor cannot draw yet are left out. */
+export function setLibrary(components: readonly LibraryComponent[]): void {
+  for (const c of components) {
+    if (!EDITOR_PARTS.some((p) => p.type === c.type)) {
+      console.warn(`Bibliothèque : le type « ${c.type} » n'a pas encore de symbole, ignoré.`);
+    }
+  }
+  rawComponents = components;
+  cachedLocale = null;
+  rebuildLibrary(useLocaleStore.getState().locale);
   useLibraryRevision.setState((s) => ({ revision: s.revision + 1 }));
 }
 
@@ -366,7 +395,7 @@ export function setLibrary(components: readonly LibraryComponent[]): void {
 export const useLibraryRevision = create<{ revision: number }>(() => ({ revision: 0 }));
 
 /** True once the library has been received from the backend. */
-export const isLibraryLoaded = (): boolean => library.size > 0;
+export const isLibraryLoaded = (): boolean => ensureLibrary().size > 0;
 
 let loading: Promise<void> | null = null;
 
@@ -388,14 +417,16 @@ export async function reloadLibrary(fetchLibrary = getLibrary): Promise<void> {
 
 /** Library components grouped as in the palette: categories in order, empty ones left out. */
 export function paletteGroups(): { id: Category; label: string; defs: ComponentDef[] }[] {
+  const defs = [...ensureLibrary().values()];
   return CATEGORIES.map((c) => ({
-    ...c,
-    defs: [...library.values()].filter((d) => d.category === c.id),
+    id: c.id,
+    label: translateCategory(c.id, c.label),
+    defs: defs.filter((d) => d.category === c.id),
   })).filter((g) => g.defs.length > 0);
 }
 
 export function getDef(type: string): ComponentDef {
-  const def = library.get(type);
+  const def = ensureLibrary().get(type);
   if (!def) throw new Error(`Unknown component type: ${type}`);
   return def;
 }

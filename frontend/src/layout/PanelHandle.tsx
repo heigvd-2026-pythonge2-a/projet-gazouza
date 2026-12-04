@@ -1,5 +1,6 @@
 import { useRef, type PointerEvent } from "react";
 
+import { useT } from "../i18n";
 import { COLORS, UI } from "../store";
 
 /** Thickness of a handle, in pixels. */
@@ -22,6 +23,7 @@ type Props = {
  * at the edge where the panel was. A click, or a drag towards the panel, opens it again.
  */
 export function PanelHandle({ panel, opens, onOpen }: Props) {
+  const t = useT();
   const vertical = opens === "left";
   const press = useRef<{ x: number; y: number } | null>(null);
 
@@ -40,8 +42,8 @@ export function PanelHandle({ panel, opens, onOpen }: Props) {
   return (
     <button
       type="button"
-      title={`Afficher le panneau ${panel}`}
-      aria-label={`Afficher le panneau ${panel}`}
+      title={t("layout.handle.show", { panel })}
+      aria-label={t("layout.handle.show", { panel })}
       onClick={onOpen}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
