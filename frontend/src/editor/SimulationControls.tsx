@@ -11,6 +11,7 @@ import {
   DEFAULT_TRAN_POINTS,
   diagnosticMarks,
   formatSI,
+  formatSimulationProgress,
   freshSimulation,
   operatingPointTable,
   slowSimulationWarning,
@@ -168,6 +169,65 @@ function SourceSelect(props: {
   );
 }
 
+/** Compact live progress indicator shown next to the Stop button (#242). */
+function SimulationProgressBadge() {
+  const simulating = useEditorStore((s) => s.simulating);
+  const progress = useEditorStore((s) => s.simulationProgress);
+  const formatted = simulating ? formatSimulationProgress(progress) : null;
+  if (!formatted) return null;
+  return (
+    <div
+      role="progressbar"
+      aria-label="Progression de la simulation"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={formatted.percent ?? undefined}
+      aria-valuetext={formatted.text}
+      title={`Progression de la simulation : ${formatted.text}`}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        fontSize: 12,
+        color: COLORS.text,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {formatted.percent !== null && (
+        <span
+          aria-hidden="true"
+          style={{
+            width: 64,
+            height: 6,
+            borderRadius: 3,
+            background: UI.border,
+            overflow: "hidden",
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              display: "block",
+              width: `${formatted.percent}%`,
+              height: "100%",
+              background: COLORS.selected,
+              transition: "width 120ms linear",
+            }}
+          />
+        </span>
+      )}
+      <span
+        style={{
+          fontVariantNumeric: "tabular-nums",
+          minWidth: formatted.detail ? "21ch" : "4ch",
+        }}
+      >
+        {formatted.text}
+      </span>
+    </div>
+  );
+}
+
 /**
  * Analysis and the Simulate / Stop button, side by side in the toolbar; the settings of the
  * analysis on a line of their own below (#339).
@@ -218,6 +278,7 @@ export function SimulationControls() {
       >
         {simulating ? "■ Arrêter" : "▶ Simuler"}
       </button>
+      <SimulationProgressBadge />
       <div role="group" aria-label="Réglages de l'analyse" style={SETTINGS_ROW}>
         {analysis.kind === "op" && (
           <span style={{ fontSize: 12, color: UI.muted }}>

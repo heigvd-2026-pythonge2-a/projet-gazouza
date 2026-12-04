@@ -384,4 +384,24 @@ describe("files and simulation", () => {
     store().setSimulation(result);
     expect(store().simulation?.result.warnings).toEqual([many]);
   });
+
+  it("tracks live simulation progress only while simulating and resets it on start/end (#242)", () => {
+    expect(store().simulationProgress).toBeNull();
+
+    // Ignored when no simulation is running.
+    store().setSimulationProgress({ fraction: 0.5, value: 0.005, target: 0.01, unit: "s" });
+    expect(store().simulationProgress).toBeNull();
+
+    store().setSimulating(true);
+    const progress = { fraction: 0.42, value: 0.0042, target: 0.01, unit: "s" };
+    store().setSimulationProgress(progress);
+    expect(store().simulationProgress).toEqual(progress);
+
+    // Starting or ending a simulation clears any previous progress.
+    store().setSimulating(true);
+    expect(store().simulationProgress).toBeNull();
+    store().setSimulationProgress(progress);
+    store().setSimulating(false);
+    expect(store().simulationProgress).toBeNull();
+  });
 });

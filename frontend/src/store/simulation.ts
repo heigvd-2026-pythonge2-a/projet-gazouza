@@ -478,3 +478,59 @@ export function operatingPointTable(
     { title: "Courants", rows: currents },
   ].filter((g) => g.rows.length > 0);
 }
+
+// --- Live progress of a running simulation (#242) -----------------------------------------------
+
+/**
+ * Live progress of a running simulation (#242), shown next to the Stop button. Matches the
+ * shape proposed in #548 so wiring the backend stream requires no store or UI change.
+ */
+export interface SimulationProgress {
+  /** Progress between 0 and 1, or null/undefined when the total is unknown. */
+  fraction?: number | null;
+  /** Current simulated axis value in SI units (e.g. time in s for `.tran`). */
+  value?: number | null;
+  /** Target axis value in SI units (e.g. `stop_time` in s for `.tran`). */
+  target?: number | null;
+  /** SI unit of `value` and `target` (e.g. "s", "Hz", "V", "A"). */
+  unit?: string | null;
+}
+
+/** Ready-to-render representation of `SimulationProgress` (#242). */
+export interface FormattedSimulationProgress {
+  /** Floored percentage in `[0, 100]`, or null when `fraction` is unknown (avoids showing 100 % before completion). */
+  percent: number | null;
+  /** Formatted axis value, e.g. "4,2 ms / 10 ms" or "4,2 ms", or null when `value` is unknown. */
+  detail: string | null;
+  /** Short French text combining percentage and detail, e.g. "42 % · 4,2 ms / 10 ms". */
+  text: string;
+}
+
+function formatAxisValue(n: number, unit: string | null | undefined): string {
+  if (typeof unit === "string" && unit.length > 0) return formatSI(n, unit);
+  return n === 0 ? "0" : String(Number(n.toPrecision(3))).replace(".", ",");
+}
+
+/** Formats live simulation progress into French text, or null when nothing is known. */
+export function formatSimulationProgress(
+  progress: SimulationProgress | null,
+): FormattedSimulationProgress | null {
+  if (progress === null) return null;
+  const percent =
+    typeof progress.fraction === "number" && Number.isFinite(progress.fraction)
+      ? Math.floor(Math.min(1, Math.max(0, progress.fraction)) * 100)
+      : null;
+  let detail: string | null = null;
+  if (typeof progress.value === "number" && Number.isFinite(progress.value)) {
+    const current = formatAxisValue(progress.value, progress.unit);
+    detail =
+      typeof progress.target === "number" && Number.isFinite(progress.target)
+        ? `${current} / ${formatAxisValue(progress.target, progress.unit)}`
+        : current;
+  }
+  if (percent === null && detail === null) return null;
+  const parts = [percent !== null ? `${percent} %` : null, detail].filter(
+    (part): part is string => part !== null,
+  );
+  return { percent, detail, text: parts.join(" · ") };
+}
