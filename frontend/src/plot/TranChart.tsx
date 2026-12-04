@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -18,15 +17,24 @@ import { saveCsvFile } from "./csvExport";
 import {
   CURSOR_COLORS,
   buildPlotCsv,
-  computeCursorReadout,
+  computeAxisDataBounds,
   computeTraceMeasurements,
   computeZoomBounds,
+  formatSlope,
+  hitTestCursors,
+  hoverCursorForHit,
   interpolateAt,
   nearestIndex,
+  pixelToValue,
+  valueToPixel,
   type CrossingDirection,
   type CrossingEdge,
+  type CrossCursorReadout,
+  type CursorDragAxis,
+  type CursorMode,
   type CursorReadout,
-  type CursorTargetSeries,
+  type CursorScreenPosition,
+  type HorizontalCursorReadout,
   type MeasurementRange,
   type PlotUnit,
   type TraceMeasurement,
@@ -35,10 +43,16 @@ import {
 import { PlotExportButton } from "./PlotExportButton";
 import type { ExportChartSpec } from "./imageExport";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT, PLOT_TABLE_CELL } from "./plotStyles";
-import { useCursorNavigation, type CursorJumpControls } from "./useCursorNavigation";
+import { type CursorJumpControls } from "./useCursorNavigation";
+import {
+  usePlotCursors,
+  type ControlledCursors,
+  type InteractionMode,
+  type YAxisCursorControls,
+} from "./usePlotCursors";
 import { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
 
-export type InteractionMode = "zoom" | "c1" | "c2";
+export type { ControlledCursors, InteractionMode, YAxisCursorControls };
 
 export interface XRange {
   min: number;
@@ -93,10 +107,86 @@ function clampChartHeight(height: number): number {
   return Math.min(MAX_CHART_HEIGHT, Math.max(MIN_CHART_HEIGHT, Math.round(height)));
 }
 
+const READOUT_TABLE_STYLE = {
+  width: "100%",
+  borderCollapse: "collapse" as const,
+  fontSize: 12,
+  background: UI.panel,
+  border: `1px solid ${UI.border}`,
+  borderRadius: 6,
+};
+
+function axisLabelForUnit(unit: PlotUnit): string {
+  switch (unit) {
+    case "V":
+      return "Tension (V)";
+    case "A":
+      return "Courant (A)";
+    case "dB":
+      return "Gain (dB)";
+    case "V/V":
+      return "Gain (V/V)";
+    case "°":
+      return "Phase (°)";
+  }
+}
+
+const CURSOR_MODE_OPTIONS: ReadonlyArray<{ id: CursorMode; label: string; title: string }> = [
+  {
+    id: "vertical",
+    label: "Vertical",
+    title: "Curseurs verticaux (mesure en X et valeurs des courbes)",
+  },
+  {
+    id: "horizontal",
+    label: "Horizontal",
+    title: "Curseurs horizontaux (mesure de niveaux en Y)",
+  },
+  {
+    id: "cross",
+    label: "Croix",
+    title: "Curseurs en croix (mesure libre en X et Y, et pente ΔY/ΔX)",
+  },
+];
+
+function AxisSelector({
+  cursorLabel,
+  color,
+  axis,
+  options,
+  onChange,
+}: {
+  cursorLabel: string;
+  color: string;
+  axis: PlotUnit;
+  options: readonly PlotUnit[];
+  onChange: (axis: PlotUnit) => void;
+}) {
+  return (
+    <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: UI.muted }}>
+      <span>{`Axe ${cursorLabel} :`}</span>
+      <select
+        aria-label={`Axe du curseur ${cursorLabel}`}
+        value={axis}
+        onChange={(e) => onChange(e.target.value as PlotUnit)}
+        style={{ ...PLOT_INPUT, borderColor: color }}
+      >
+        {options.map((unit) => (
+          <option key={unit} value={unit}>
+            {unit}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 /** Shared zoom / cursor toolbar used above single and Bode charts. */
 export function PlotToolbar({
   mode,
   showCursors,
+  cursorMode,
+  onCursorModeChange,
   onModeChange,
   onResetZoom,
   onToggleCursors,
@@ -105,10 +195,13 @@ export function PlotToolbar({
   resetTitle = "Revenir à la vue complète",
   extraControls,
   cursorJump,
+  yAxisControls,
   exportControls,
 }: {
   mode: InteractionMode;
   showCursors: boolean;
+  cursorMode?: CursorMode;
+  onCursorModeChange?: (mode: CursorMode) => void;
   onModeChange: (mode: InteractionMode) => void;
   onResetZoom: () => void;
   onToggleCursors: () => void;
@@ -117,8 +210,23 @@ export function PlotToolbar({
   resetTitle?: string;
   extraControls?: ReactNode;
   cursorJump?: CursorJumpControls;
+  yAxisControls?: YAxisCursorControls;
   exportControls?: ReactNode;
 }) {
+  const effectiveCursorMode: CursorMode = cursorMode ?? "vertical";
+  const c1Prefix = effectiveCursorMode === "horizontal" ? "H1" : "C1";
+  const c2Prefix = effectiveCursorMode === "horizontal" ? "H2" : "C2";
+  const showDualYSelectors =
+    effectiveCursorMode !== "vertical" &&
+    yAxisControls !== undefined &&
+    yAxisControls.options.length > 1;
+
+  const toggleButton = (
+    <button type="button" style={PLOT_BTN} aria-pressed={showCursors} onClick={onToggleCursors}>
+      {showCursors ? "Masquer les curseurs" : "Afficher les curseurs"}
+    </button>
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
@@ -148,11 +256,11 @@ export function PlotToolbar({
                   : PLOT_BTN
               }
               onClick={() => onModeChange(mode === "c1" ? "zoom" : "c1")}
-              title="Cliquer sur le graphe pour placer le curseur 1"
+              title={`Cliquer sur le graphe pour placer le curseur ${c1Prefix}`}
             >
-              Placer C1
+              {`Placer ${c1Prefix}`}
             </button>
-            {cursorJump && (
+            {effectiveCursorMode === "vertical" && cursorJump && (
               <CursorInputBox
                 which="c1"
                 color={CURSOR_COLORS.c1}
@@ -160,6 +268,15 @@ export function PlotToolbar({
                 placeholder={cursorJump.placeholder}
                 onChange={(v) => cursorJump.onInputChange("c1", v)}
                 onSubmit={(dir) => cursorJump.onSubmit("c1", dir)}
+              />
+            )}
+            {showDualYSelectors && (
+              <AxisSelector
+                cursorLabel={c1Prefix}
+                color={CURSOR_COLORS.c1}
+                axis={yAxisControls.c1Axis}
+                options={yAxisControls.options}
+                onChange={(axis) => yAxisControls.onAxisChange("c1", axis)}
               />
             )}
             <button
@@ -170,11 +287,11 @@ export function PlotToolbar({
                   : PLOT_BTN
               }
               onClick={() => onModeChange(mode === "c2" ? "zoom" : "c2")}
-              title="Cliquer sur le graphe pour placer le curseur 2"
+              title={`Cliquer sur le graphe pour placer le curseur ${c2Prefix}`}
             >
-              Placer C2
+              {`Placer ${c2Prefix}`}
             </button>
-            {cursorJump && (
+            {effectiveCursorMode === "vertical" && cursorJump && (
               <CursorInputBox
                 which="c2"
                 color={CURSOR_COLORS.c2}
@@ -184,26 +301,37 @@ export function PlotToolbar({
                 onSubmit={(dir) => cursorJump.onSubmit("c2", dir)}
               />
             )}
-            {cursorJump && cursorJump.traceOptions.length > 1 && (
-              <label
-                style={{ display: "inline-flex", alignItems: "center", gap: 4, color: UI.muted }}
-              >
-                <span>sur :</span>
-                <select
-                  aria-label="Trace de recherche"
-                  value={cursorJump.selectedTrace}
-                  onChange={(e) => cursorJump.onSelectTrace(e.target.value)}
-                  style={PLOT_INPUT}
-                >
-                  {cursorJump.traceOptions.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+            {showDualYSelectors && (
+              <AxisSelector
+                cursorLabel={c2Prefix}
+                color={CURSOR_COLORS.c2}
+                axis={yAxisControls.c2Axis}
+                options={yAxisControls.options}
+                onChange={(axis) => yAxisControls.onAxisChange("c2", axis)}
+              />
             )}
-            {cursorJump && (
+            {effectiveCursorMode === "vertical" &&
+              cursorJump &&
+              cursorJump.traceOptions.length > 1 && (
+                <label
+                  style={{ display: "inline-flex", alignItems: "center", gap: 4, color: UI.muted }}
+                >
+                  <span>sur :</span>
+                  <select
+                    aria-label="Trace de recherche"
+                    value={cursorJump.selectedTrace}
+                    onChange={(e) => cursorJump.onSelectTrace(e.target.value)}
+                    style={PLOT_INPUT}
+                  >
+                    {cursorJump.traceOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            {effectiveCursorMode === "vertical" && cursorJump && (
               <select
                 aria-label="Sens du passage"
                 value={cursorJump.edge}
@@ -241,17 +369,40 @@ export function PlotToolbar({
           </button>
         )}
         {extraControls}
-        <button
-          type="button"
-          style={{ ...PLOT_BTN, marginLeft: "auto" }}
-          aria-pressed={showCursors}
-          onClick={onToggleCursors}
+        <div
+          style={{
+            display: "inline-flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: 6,
+            marginLeft: "auto",
+          }}
         >
-          {showCursors ? "Masquer les curseurs" : "Afficher les curseurs"}
-        </button>
+          {cursorMode && onCursorModeChange && (
+            <div
+              role="group"
+              aria-label="Type de curseurs"
+              style={{ display: "inline-flex", gap: 4 }}
+            >
+              {CURSOR_MODE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  style={cursorMode === opt.id ? PLOT_ACTIVE_BTN : PLOT_BTN}
+                  aria-pressed={cursorMode === opt.id}
+                  onClick={() => onCursorModeChange(opt.id)}
+                  title={opt.title}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {toggleButton}
+        </div>
         {exportControls}
       </div>
-      {showCursors && cursorJump?.error && (
+      {showCursors && effectiveCursorMode === "vertical" && cursorJump?.error && (
         <div
           role="alert"
           style={{
@@ -270,7 +421,7 @@ export function PlotToolbar({
   );
 }
 
-/** Cursor readout table for single-plot analyses (`.tran`, `.dc`). */
+/** Cursor readout table for vertical cursors on single-plot analyses (`.tran`, `.dc`). */
 export function CursorReadoutTable({
   xLabel,
   xUnit,
@@ -282,17 +433,7 @@ export function CursorReadoutTable({
 }) {
   return (
     <div style={{ overflowX: "auto" }}>
-      <table
-        aria-label="Mesures des curseurs"
-        style={{
-          width: "100%",
-          borderCollapse: "collapse",
-          fontSize: 12,
-          background: UI.panel,
-          border: `1px solid ${UI.border}`,
-          borderRadius: 6,
-        }}
-      >
+      <table aria-label="Mesures des curseurs" style={READOUT_TABLE_STYLE}>
         <thead>
           <tr style={{ color: UI.muted }}>
             <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Signal</th>
@@ -333,6 +474,103 @@ export function CursorReadoutTable({
               </td>
             </tr>
           ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Cursor readout table for horizontal cursors (`H1`, `H2`, and `ΔY`). */
+export function HorizontalCursorReadoutTable({ readout }: { readout: HorizontalCursorReadout }) {
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <table aria-label="Mesures des curseurs" style={READOUT_TABLE_STYLE}>
+        <thead>
+          <tr style={{ color: UI.muted }}>
+            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Grandeur</th>
+            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
+              {`H1 (${readout.y1Unit})`}
+            </th>
+            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c2 }}>
+              {`H2 (${readout.y2Unit})`}
+            </th>
+            <th style={PLOT_TABLE_CELL}>Écart (ΔY)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
+              {readout.deltaUnit
+                ? axisLabelForUnit(readout.deltaUnit)
+                : `Niveau (${readout.y1Unit} / ${readout.y2Unit})`}
+            </td>
+            <td style={PLOT_TABLE_CELL}>{formatSI(readout.y1, readout.y1Unit)}</td>
+            <td style={PLOT_TABLE_CELL}>{formatSI(readout.y2, readout.y2Unit)}</td>
+            <td style={PLOT_TABLE_CELL}>
+              {readout.dy !== null && readout.deltaUnit
+                ? formatSignedSI(readout.dy, readout.deltaUnit)
+                : "—"}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Cursor readout table for crosshair cursors (`X`, `Y`, `ΔX`, `1/ΔX`, `ΔY`, and `ΔY/ΔX`). */
+export function CrossCursorReadoutTable({
+  xLabel,
+  xUnit,
+  readout,
+}: {
+  xLabel: string;
+  xUnit: string;
+  readout: CrossCursorReadout;
+}) {
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <table aria-label="Mesures des curseurs" style={READOUT_TABLE_STYLE}>
+        <thead>
+          <tr style={{ color: UI.muted }}>
+            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Grandeur</th>
+            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>Curseur 1</th>
+            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c2 }}>Curseur 2</th>
+            <th style={PLOT_TABLE_CELL}>Écart (Δ)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>{xLabel}</td>
+            <td style={PLOT_TABLE_CELL}>{formatSI(readout.x1, xUnit)}</td>
+            <td style={PLOT_TABLE_CELL}>{formatSI(readout.x2, xUnit)}</td>
+            <td style={PLOT_TABLE_CELL}>
+              {formatSignedSI(readout.dx, xUnit)}
+              {readout.freqHz !== null ? ` (${formatSI(readout.freqHz, "Hz")})` : ""}
+            </td>
+          </tr>
+          <tr>
+            <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
+              {readout.deltaYUnit
+                ? axisLabelForUnit(readout.deltaYUnit)
+                : `Niveau (${readout.y1Unit} / ${readout.y2Unit})`}
+            </td>
+            <td style={PLOT_TABLE_CELL}>{formatSI(readout.y1, readout.y1Unit)}</td>
+            <td style={PLOT_TABLE_CELL}>{formatSI(readout.y2, readout.y2Unit)}</td>
+            <td style={PLOT_TABLE_CELL}>
+              {readout.dy !== null && readout.deltaYUnit
+                ? formatSignedSI(readout.dy, readout.deltaYUnit)
+                : "—"}
+            </td>
+          </tr>
+          <tr>
+            <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
+              Pente (ΔY/ΔX)
+            </td>
+            <td style={PLOT_TABLE_CELL}>—</td>
+            <td style={PLOT_TABLE_CELL}>—</td>
+            <td style={PLOT_TABLE_CELL}>{formatSlope(readout.slope, readout.deltaYUnit, xUnit)}</td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -459,48 +697,186 @@ export function MeasurementsTable({
   );
 }
 
+function chartAxisPlacement(
+  plotData: TranPlotData,
+  axis: PlotUnit,
+  hasVisibleLeft: boolean,
+  hasVisibleRight: boolean,
+): { visible: boolean; isRightSide: boolean } {
+  if (plotData.leftAxis?.scale === axis && hasVisibleLeft) {
+    return { visible: true, isRightSide: false };
+  }
+  if (plotData.rightAxis?.scale === axis && hasVisibleRight) {
+    return { visible: true, isRightSide: Boolean(plotData.leftAxis) };
+  }
+  return { visible: false, isRightSide: false };
+}
+
+function chartDefaultYAxis(
+  plotData: TranPlotData,
+  hasVisibleLeft: boolean,
+  hasVisibleRight: boolean,
+): PlotUnit | null {
+  if (hasVisibleLeft && plotData.leftAxis) return plotData.leftAxis.scale;
+  if (hasVisibleRight && plotData.rightAxis) return plotData.rightAxis.scale;
+  return plotData.leftAxis?.scale ?? plotData.rightAxis?.scale ?? null;
+}
+
+function resolveYScaleRange(
+  u: uPlot,
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+  axis: PlotUnit,
+): { min: number; max: number; fromUplot: boolean } | null {
+  const sc = u.scales[axis];
+  if (
+    sc &&
+    typeof sc.min === "number" &&
+    typeof sc.max === "number" &&
+    Number.isFinite(sc.min) &&
+    Number.isFinite(sc.max) &&
+    sc.max > sc.min
+  ) {
+    return { min: sc.min, max: sc.max, fromUplot: true };
+  }
+  const fallback = computeAxisDataBounds(plotData, axis, visibleNames);
+  return fallback ? { ...fallback, fromUplot: false } : null;
+}
+
+function yValToCanvasPos(
+  u: uPlot,
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+  yVal: number,
+  axis: PlotUnit,
+): number | null {
+  if (!Number.isFinite(yVal)) return null;
+  const range = resolveYScaleRange(u, plotData, visibleNames, axis);
+  if (!range) return null;
+  if (range.fromUplot) return u.valToPos(yVal, axis, true);
+  return valueToPixel(yVal, range.min, range.max, u.bbox.top, u.bbox.height, { invert: true });
+}
+
+function yValToCssPos(
+  u: uPlot,
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+  yVal: number,
+  axis: PlotUnit,
+  heightCss: number,
+): number | null {
+  if (!Number.isFinite(yVal)) return null;
+  const range = resolveYScaleRange(u, plotData, visibleNames, axis);
+  if (!range) return null;
+  if (range.fromUplot) return u.valToPos(yVal, axis);
+  return valueToPixel(yVal, range.min, range.max, 0, heightCss, { invert: true });
+}
+
+function drawBadge(
+  ctx: CanvasRenderingContext2D,
+  pxRatio: number,
+  text: string,
+  tagX: number,
+  tagY: number,
+  color: string,
+  outlineColor?: string,
+) {
+  const fontSize = Math.round(11 * pxRatio);
+  ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+  const padX = 4 * pxRatio;
+  const tagW = ctx.measureText(text).width + padX * 2;
+  const tagH = Math.round(16 * pxRatio);
+  ctx.fillStyle = color;
+  ctx.fillRect(tagX, tagY, tagW, tagH);
+  if (outlineColor) {
+    ctx.strokeStyle = outlineColor;
+    ctx.lineWidth = Math.max(1, pxRatio);
+    ctx.strokeRect(tagX, tagY, tagW, tagH);
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, tagX + padX, tagY + tagH / 2);
+}
+
 /**
- * Draw both vertical cursor lines (`C1`, `C2`), sample dots, and badge labels onto uPlot's canvas.
+ * Draw active cursor lines (`vertical`, `horizontal`, or `cross`), intersection markers,
+ * sample dots (in `vertical` mode), and readable badges onto uPlot's canvas.
  */
 function drawCursors(
   u: uPlot,
   pxRatio: number,
+  surfaceColor: string,
   plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+  hasVisibleLeft: boolean,
+  hasVisibleRight: boolean,
+  cursorMode: CursorMode,
   c1X: number,
   c2X: number,
-  visibleNames: ReadonlySet<string>,
+  c1Y: number,
+  c2Y: number,
+  c1YAxis: PlotUnit,
+  c2YAxis: PlotUnit,
 ) {
   const { ctx, bbox } = u;
+  const lineWidth = Math.max(1, Math.round(1.5 * pxRatio));
+  const dashPattern = [4 * pxRatio, 3 * pxRatio];
+  const fontSize = Math.round(11 * pxRatio);
+  const padX = 4 * pxRatio;
+  const tagH = Math.round(16 * pxRatio);
 
-  const drawOne = (xVal: number, color: string, label: string) => {
-    if (!Number.isFinite(xVal)) return;
-    const xPos = u.valToPos(xVal, "x", true);
-    if (xPos < bbox.left || xPos > bbox.left + bbox.width) return;
-
-    ctx.save();
+  const drawVerticalLine = (xPos: number, color: string, label: string) => {
     ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(1, Math.round(1.5 * pxRatio));
-    ctx.setLineDash([4 * pxRatio, 3 * pxRatio]);
+    ctx.lineWidth = lineWidth;
+    ctx.setLineDash(dashPattern);
     ctx.beginPath();
     ctx.moveTo(xPos, bbox.top);
     ctx.lineTo(xPos, bbox.top + bbox.height);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const fontSize = Math.round(11 * pxRatio);
     ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
-    const padX = 4 * pxRatio;
     const tagW = ctx.measureText(label).width + padX * 2;
-    const tagH = Math.round(16 * pxRatio);
     const tagX = Math.min(Math.max(xPos - tagW / 2, bbox.left), bbox.left + bbox.width - tagW);
     const tagY = bbox.top + 2 * pxRatio;
-    ctx.fillStyle = color;
-    ctx.fillRect(tagX, tagY, tagW, tagH);
-    ctx.fillStyle = "#ffffff";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(label, tagX + padX, tagY + tagH / 2);
+    drawBadge(ctx, pxRatio, label, tagX, tagY, color);
+  };
 
+  const drawHorizontalLine = (
+    yPos: number,
+    yVal: number,
+    yAxis: PlotUnit,
+    isRightSide: boolean,
+    color: string,
+    prefix: string,
+  ) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.setLineDash(dashPattern);
+    ctx.beginPath();
+    ctx.moveTo(bbox.left, yPos);
+    ctx.lineTo(bbox.left + bbox.width, yPos);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const text = `${prefix}: ${formatSI(yVal, yAxis)}`;
+    ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+    const tagW = ctx.measureText(text).width + padX * 2;
+    const tagX = isRightSide
+      ? Math.max(bbox.left, bbox.left + bbox.width - tagW - 2 * pxRatio)
+      : bbox.left + 2 * pxRatio;
+    const tagY = Math.min(Math.max(yPos - tagH / 2, bbox.top), bbox.top + bbox.height - tagH);
+    drawBadge(ctx, pxRatio, text, tagX, tagY, color, surfaceColor);
+  };
+
+  const drawOneVertical = (xVal: number, color: string, label: string) => {
+    if (!Number.isFinite(xVal)) return;
+    const xPos = u.valToPos(xVal, "x", true);
+    if (xPos < bbox.left || xPos > bbox.left + bbox.width) return;
+
+    ctx.save();
+    drawVerticalLine(xPos, color, label);
     for (const s of plotData.series) {
       if (!visibleNames.has(s.name)) continue;
       const yArr = plotData.data[s.seriesIndex];
@@ -519,8 +895,66 @@ function drawCursors(
     ctx.restore();
   };
 
-  drawOne(c1X, CURSOR_COLORS.c1, "C1");
-  drawOne(c2X, CURSOR_COLORS.c2, "C2");
+  const drawOneHorizontal = (yVal: number, yAxis: PlotUnit, color: string, label: string) => {
+    const placement = chartAxisPlacement(plotData, yAxis, hasVisibleLeft, hasVisibleRight);
+    if (!placement.visible) return;
+    const yPos = yValToCanvasPos(u, plotData, visibleNames, yVal, yAxis);
+    if (yPos === null || yPos < bbox.top || yPos > bbox.top + bbox.height) return;
+
+    ctx.save();
+    drawHorizontalLine(yPos, yVal, yAxis, placement.isRightSide, color, label);
+    ctx.restore();
+  };
+
+  const drawOneCross = (
+    xVal: number,
+    yVal: number,
+    yAxis: PlotUnit,
+    color: string,
+    label: string,
+  ) => {
+    const xPos = Number.isFinite(xVal) ? u.valToPos(xVal, "x", true) : null;
+    const hasX = xPos !== null && xPos >= bbox.left && xPos <= bbox.left + bbox.width;
+
+    const placement = chartAxisPlacement(plotData, yAxis, hasVisibleLeft, hasVisibleRight);
+    const yPos = placement.visible ? yValToCanvasPos(u, plotData, visibleNames, yVal, yAxis) : null;
+    const hasY = yPos !== null && yPos >= bbox.top && yPos <= bbox.top + bbox.height;
+
+    if (!hasX && !hasY) return;
+    ctx.save();
+    if (hasX && xPos !== null) {
+      drawVerticalLine(xPos, color, label);
+    }
+    if (hasY && yPos !== null) {
+      drawHorizontalLine(yPos, yVal, yAxis, placement.isRightSide, color, label);
+    }
+    if (hasX && hasY && xPos !== null && yPos !== null) {
+      ctx.beginPath();
+      ctx.arc(xPos, yPos, 4.5 * pxRatio, 0, Math.PI * 2);
+      ctx.fillStyle = surfaceColor;
+      ctx.fill();
+      ctx.lineWidth = 2 * pxRatio;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(xPos, yPos, 1.5 * pxRatio, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  if (cursorMode === "vertical") {
+    drawOneVertical(c1X, CURSOR_COLORS.c1, "C1");
+    drawOneVertical(c2X, CURSOR_COLORS.c2, "C2");
+  } else if (cursorMode === "horizontal") {
+    drawOneHorizontal(c1Y, c1YAxis, CURSOR_COLORS.c1, "H1");
+    drawOneHorizontal(c2Y, c2YAxis, CURSOR_COLORS.c2, "H2");
+  } else {
+    drawOneCross(c1X, c1Y, c1YAxis, CURSOR_COLORS.c1, "C1");
+    drawOneCross(c2X, c2Y, c2YAxis, CURSOR_COLORS.c2, "C2");
+  }
 }
 
 interface TranChartProps {
@@ -531,17 +965,12 @@ interface TranChartProps {
   showReadout?: boolean;
   xRange?: XRange | null;
   onXRangeChange?: (range: XRange) => void;
-  controlledCursors?: {
-    showCursors: boolean;
-    mode: InteractionMode;
-    c1X: number;
-    c2X: number;
-    onCursorChange: (which: "c1" | "c2", x: number) => void;
-  };
+  controlledCursors?: ControlledCursors;
 }
 
 /**
- * Interactive waveform viewer powered by uPlot with mouse zoom and dual cursors.
+ * Interactive waveform viewer powered by uPlot with mouse zoom and dual cursors
+ * (`vertical`, `horizontal`, or `cross`).
  * Supports `.tran`, `.dc`, and single Bode panes (with optional linked zoom and cursors).
  */
 export function TranChart({
@@ -575,69 +1004,19 @@ export function TranChart({
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
-  const pointCount = plotData.xValues.length;
-  const defaultC1Idx = Math.floor(pointCount * 0.2);
-  const defaultC2Idx = Math.max(defaultC1Idx, Math.floor(pointCount * 0.75));
-  const defaultC1X = plotData.xValues[defaultC1Idx] ?? plotData.xMin;
-  const defaultC2X = plotData.xValues[defaultC2Idx] ?? plotData.xMax;
+  const localCursors = usePlotCursors({ plotData, visibleNames });
+  const activeCursors = controlledCursors ?? localCursors.controlledCursors;
+  const showCursors = activeCursors.showCursors;
+  const cursorMode: CursorMode = activeCursors.cursorMode ?? "vertical";
+  const mode = activeCursors.mode;
+  const c1X = activeCursors.c1X;
+  const c2X = activeCursors.c2X;
+  const c1YAxis = activeCursors.c1YAxis ?? localCursors.c1YAxis;
+  const c2YAxis = activeCursors.c2YAxis ?? localCursors.c2YAxis;
+  const c1Y = activeCursors.c1Y ?? localCursors.c1Y;
+  const c2Y = activeCursors.c2Y ?? localCursors.c2Y;
 
-  const [localShowCursors, setLocalShowCursors] = useState(true);
-  const [localMode, setLocalMode] = useState<InteractionMode>("zoom");
-  const [localC1X, setLocalC1X] = useState(defaultC1X);
-  const [localC2X, setLocalC2X] = useState(defaultC2X);
   const [measureScope, setMeasureScope] = useState<"all" | "cursors">("all");
-
-  const showCursors = controlledCursors ? controlledCursors.showCursors : localShowCursors;
-  const mode = controlledCursors ? controlledCursors.mode : localMode;
-  const rawC1X = controlledCursors ? controlledCursors.c1X : localC1X;
-  const rawC2X = controlledCursors ? controlledCursors.c2X : localC2X;
-  const c1X = rawC1X >= plotData.xMin && rawC1X <= plotData.xMax ? rawC1X : defaultC1X;
-  const c2X = rawC2X >= plotData.xMin && rawC2X <= plotData.xMax ? rawC2X : defaultC2X;
-
-  const handleLocalCursorMove = useCallback((which: "c1" | "c2", x: number) => {
-    if (which === "c1") setLocalC1X(x);
-    else setLocalC2X(x);
-  }, []);
-
-  const targetSeries = useMemo<CursorTargetSeries[]>(
-    () =>
-      plotData.series
-        .filter((s) => visibleNames.has(s.name))
-        .flatMap((s) => {
-          const yValues = plotData.data[s.seriesIndex];
-          return yValues
-            ? [
-                {
-                  name: s.name,
-                  unit: s.unit,
-                  xValues: plotData.xValues,
-                  yValues,
-                  xLog: plotData.xLog,
-                },
-              ]
-            : [];
-        }),
-    [plotData, visibleNames],
-  );
-  const availableYUnits = useMemo<PlotUnit[]>(() => {
-    const units: PlotUnit[] = [];
-    if (plotData.leftAxis) units.push(plotData.leftAxis.scale);
-    if (plotData.rightAxis) units.push(plotData.rightAxis.scale);
-    return units;
-  }, [plotData.leftAxis, plotData.rightAxis]);
-  const placeholder =
-    plotData.xUnit === "s" ? "5ms ou 5V" : plotData.xUnit === "A" ? "5mA ou 2,5V" : "2,5V ou 5mA";
-  const cursorNav = useCursorNavigation({
-    xUnit: plotData.xUnit,
-    xMin: plotData.xMin,
-    xMax: plotData.xMax,
-    c1X,
-    c2X,
-    onMoveCursor: controlledCursors?.onCursorChange ?? handleLocalCursorMove,
-    targetSeries,
-    availableYUnits,
-    placeholder,
-  });
 
   const leftScale = plotData.leftAxis?.scale;
   const rightScale = plotData.rightAxis?.scale;
@@ -659,23 +1038,48 @@ export function TranChart({
   const stateRef = useRef({
     plotData,
     visibleNames,
+    hasVisibleLeft,
+    hasVisibleRight,
     showCursors,
+    cursorMode,
     mode,
     c1X,
     c2X,
+    c1Y,
+    c2Y,
+    c1YAxis,
+    c2YAxis,
   });
   const callbacksRef = useRef({
     onXRangeChange,
-    onCursorChange: controlledCursors?.onCursorChange,
-    clearError: cursorNav.clearError,
+    onCursorChange: activeCursors.onCursorChange,
+    onCursorYChange: activeCursors.onCursorYChange,
+    onCursorXYChange: activeCursors.onCursorXYChange,
+    clearError: localCursors.clearError,
   });
   const xRangeRef = useRef(xRange);
   useEffect(() => {
-    stateRef.current = { plotData, visibleNames, showCursors, mode, c1X, c2X };
+    stateRef.current = {
+      plotData,
+      visibleNames,
+      hasVisibleLeft,
+      hasVisibleRight,
+      showCursors,
+      cursorMode,
+      mode,
+      c1X,
+      c2X,
+      c1Y,
+      c2Y,
+      c1YAxis,
+      c2YAxis,
+    };
     callbacksRef.current = {
       onXRangeChange,
-      onCursorChange: controlledCursors?.onCursorChange,
-      clearError: cursorNav.clearError,
+      onCursorChange: activeCursors.onCursorChange,
+      onCursorYChange: activeCursors.onCursorYChange,
+      onCursorXYChange: activeCursors.onCursorXYChange,
+      clearError: localCursors.clearError,
     };
     xRangeRef.current = xRange;
   });
@@ -788,7 +1192,22 @@ export function TranChart({
             (u) => {
               const st = stateRef.current;
               if (!st.showCursors) return;
-              drawCursors(u, UPlot.pxRatio, st.plotData, st.c1X, st.c2X, st.visibleNames);
+              drawCursors(
+                u,
+                UPlot.pxRatio,
+                palette.surface,
+                st.plotData,
+                st.visibleNames,
+                st.hasVisibleLeft,
+                st.hasVisibleRight,
+                st.cursorMode,
+                st.c1X,
+                st.c2X,
+                st.c1Y,
+                st.c2Y,
+                st.c1YAxis,
+                st.c2YAxis,
+              );
             },
           ],
         },
@@ -809,7 +1228,7 @@ export function TranChart({
       }
 
       const over = instance.over;
-      let draggingCursor: "c1" | "c2" | null = null;
+      let dragging: { which: "c1" | "c2"; axis: CursorDragAxis; yAxis: PlotUnit } | null = null;
 
       const snappedXFromClientX = (clientX: number): number => {
         const rect = over.getBoundingClientRect();
@@ -822,57 +1241,204 @@ export function TranChart({
         );
       };
 
+      const freeXFromClientX = (clientX: number): number => {
+        const rect = over.getBoundingClientRect();
+        const left = Math.min(Math.max(0, clientX - rect.left), rect.width);
+        const xVal = instance.posToVal(left, "x");
+        const st = stateRef.current;
+        return Number.isFinite(xVal)
+          ? Math.min(Math.max(xVal, st.plotData.xMin), st.plotData.xMax)
+          : st.plotData.xMin;
+      };
+
+      const yValFromClientY = (clientY: number, yAxis: PlotUnit): number => {
+        const rect = over.getBoundingClientRect();
+        const top = Math.min(Math.max(0, clientY - rect.top), rect.height);
+        const st = stateRef.current;
+        const range = resolveYScaleRange(instance, st.plotData, st.visibleNames, yAxis);
+        if (range?.fromUplot) {
+          const val = instance.posToVal(top, yAxis);
+          if (Number.isFinite(val)) return val;
+        }
+        if (range) {
+          return (
+            pixelToValue(top, range.min, range.max, 0, rect.height, { invert: true }) ?? range.min
+          );
+        }
+        return 0;
+      };
+
+      const getScreenPositions = (
+        rect: DOMRect,
+      ): { c1: CursorScreenPosition; c2: CursorScreenPosition } => {
+        const st = stateRef.current;
+        const resolveScreen = (
+          xVal: number,
+          yVal: number,
+          yAxis: PlotUnit,
+        ): CursorScreenPosition => {
+          let xPos: number | null = null;
+          if (st.cursorMode !== "horizontal" && Number.isFinite(xVal)) {
+            const p = instance.valToPos(xVal, "x");
+            if (Number.isFinite(p) && p >= 0 && p <= rect.width) xPos = p;
+          }
+          let yPos: number | null = null;
+          if (
+            st.cursorMode !== "vertical" &&
+            chartAxisPlacement(st.plotData, yAxis, st.hasVisibleLeft, st.hasVisibleRight).visible
+          ) {
+            const p = yValToCssPos(
+              instance,
+              st.plotData,
+              st.visibleNames,
+              yVal,
+              yAxis,
+              rect.height,
+            );
+            if (p !== null && p >= 0 && p <= rect.height) yPos = p;
+          }
+          return { xPos, yPos };
+        };
+        return {
+          c1: resolveScreen(st.c1X, st.c1Y, st.c1YAxis),
+          c2: resolveScreen(st.c2X, st.c2Y, st.c2YAxis),
+        };
+      };
+
       const setCursorX = (which: "c1" | "c2", x: number) => {
         callbacksRef.current.clearError();
-        if (callbacksRef.current.onCursorChange) {
-          callbacksRef.current.onCursorChange(which, x);
-        } else if (which === "c1") {
-          setLocalC1X(x);
+        callbacksRef.current.onCursorChange(which, x);
+      };
+
+      const setCursorY = (which: "c1" | "c2", y: number, yAxis: PlotUnit) => {
+        callbacksRef.current.clearError();
+        callbacksRef.current.onCursorYChange?.(which, y, yAxis);
+      };
+
+      const setCursorXY = (which: "c1" | "c2", x: number, y: number, yAxis: PlotUnit) => {
+        callbacksRef.current.clearError();
+        if (callbacksRef.current.onCursorXYChange) {
+          callbacksRef.current.onCursorXYChange(which, x, y, yAxis);
         } else {
-          setLocalC2X(x);
+          callbacksRef.current.onCursorChange(which, x);
+          callbacksRef.current.onCursorYChange?.(which, y, yAxis);
         }
       };
 
       const onMouseDown = (e: MouseEvent) => {
         if (e.button !== 0) return;
         const st = stateRef.current;
+        if (!st.showCursors) return;
         const rect = over.getBoundingClientRect();
-        const leftCss = e.clientX - rect.left;
 
-        if (st.showCursors && (st.mode === "c1" || st.mode === "c2")) {
-          draggingCursor = st.mode;
-          setCursorX(st.mode, snappedXFromClientX(e.clientX));
+        if (st.mode === "c1" || st.mode === "c2") {
+          const which = st.mode;
+          const boundAxis = which === "c1" ? st.c1YAxis : st.c2YAxis;
+          const axisVisible = chartAxisPlacement(
+            st.plotData,
+            boundAxis,
+            st.hasVisibleLeft,
+            st.hasVisibleRight,
+          ).visible;
+          const fallbackAxis = chartDefaultYAxis(
+            st.plotData,
+            st.hasVisibleLeft,
+            st.hasVisibleRight,
+          );
+          const targetAxis = axisVisible ? boundAxis : fallbackAxis;
+
+          if (st.cursorMode === "vertical") {
+            dragging = { which, axis: "x", yAxis: boundAxis };
+            setCursorX(which, snappedXFromClientX(e.clientX));
+          } else if (st.cursorMode === "horizontal") {
+            if (!targetAxis) return;
+            dragging = { which, axis: "y", yAxis: targetAxis };
+            setCursorY(which, yValFromClientY(e.clientY, targetAxis), targetAxis);
+          } else if (targetAxis) {
+            dragging = { which, axis: "xy", yAxis: targetAxis };
+            setCursorXY(
+              which,
+              freeXFromClientX(e.clientX),
+              yValFromClientY(e.clientY, targetAxis),
+              targetAxis,
+            );
+          } else {
+            dragging = { which, axis: "x", yAxis: boundAxis };
+            setCursorX(which, freeXFromClientX(e.clientX));
+          }
+          over.style.cursor = hoverCursorForHit({ which, axis: dragging.axis });
           // Stop immediate propagation so uPlot's own mousedown listener on `over` does not start a drag-zoom.
           e.stopImmediatePropagation();
           e.preventDefault();
           return;
         }
 
-        if (st.showCursors) {
-          const x1 = st.c1X;
-          const x2 = st.c2X;
-          const d1 = Number.isFinite(x1)
-            ? Math.abs(leftCss - instance.valToPos(x1, "x"))
-            : Infinity;
-          const d2 = Number.isFinite(x2)
-            ? Math.abs(leftCss - instance.valToPos(x2, "x"))
-            : Infinity;
-          const hitThresholdPx = 8;
-          if (Math.min(d1, d2) <= hitThresholdPx) {
-            draggingCursor = d1 <= d2 ? "c1" : "c2";
-            e.stopImmediatePropagation();
-            e.preventDefault();
-          }
+        const leftCss = e.clientX - rect.left;
+        const topCss = e.clientY - rect.top;
+        const { c1, c2 } = getScreenPositions(rect);
+        const hit = hitTestCursors(leftCss, topCss, st.cursorMode, c1, c2, 8);
+        if (hit) {
+          const yAxis = hit.which === "c1" ? st.c1YAxis : st.c2YAxis;
+          dragging = { which: hit.which, axis: hit.axis, yAxis };
+          over.style.cursor = hoverCursorForHit(hit);
+          e.stopImmediatePropagation();
+          e.preventDefault();
         }
       };
 
+      const onOverMouseMove = (e: MouseEvent) => {
+        if (dragging) return;
+        const st = stateRef.current;
+        if (!st.showCursors) {
+          over.style.cursor = "";
+          return;
+        }
+        if (st.mode === "c1" || st.mode === "c2") {
+          over.style.cursor = "crosshair";
+          return;
+        }
+        const rect = over.getBoundingClientRect();
+        const { c1, c2 } = getScreenPositions(rect);
+        const hit = hitTestCursors(
+          e.clientX - rect.left,
+          e.clientY - rect.top,
+          st.cursorMode,
+          c1,
+          c2,
+          8,
+        );
+        over.style.cursor = hoverCursorForHit(hit);
+      };
+
+      const onOverMouseLeave = () => {
+        if (!dragging) over.style.cursor = "";
+      };
+
       const onMouseMove = (e: MouseEvent) => {
-        if (!draggingCursor) return;
-        setCursorX(draggingCursor, snappedXFromClientX(e.clientX));
+        if (!dragging) return;
+        const st = stateRef.current;
+        if (dragging.axis === "x") {
+          const nextX =
+            st.cursorMode === "cross"
+              ? freeXFromClientX(e.clientX)
+              : snappedXFromClientX(e.clientX);
+          setCursorX(dragging.which, nextX);
+        } else if (dragging.axis === "y") {
+          setCursorY(dragging.which, yValFromClientY(e.clientY, dragging.yAxis), dragging.yAxis);
+        } else {
+          setCursorXY(
+            dragging.which,
+            freeXFromClientX(e.clientX),
+            yValFromClientY(e.clientY, dragging.yAxis),
+            dragging.yAxis,
+          );
+        }
       };
 
       const onMouseUp = () => {
-        draggingCursor = null;
+        if (!dragging) return;
+        dragging = null;
+        over.style.cursor = "";
       };
 
       const onWheel = (e: WheelEvent) => {
@@ -904,6 +1470,8 @@ export function TranChart({
       };
 
       over.addEventListener("mousedown", onMouseDown, true);
+      over.addEventListener("mousemove", onOverMouseMove);
+      over.addEventListener("mouseleave", onOverMouseLeave);
       window.addEventListener("mousemove", onMouseMove);
       window.addEventListener("mouseup", onMouseUp);
       over.addEventListener("wheel", onWheel, { passive: false });
@@ -911,6 +1479,8 @@ export function TranChart({
 
       teardown = () => {
         over.removeEventListener("mousedown", onMouseDown, true);
+        over.removeEventListener("mousemove", onOverMouseMove);
+        over.removeEventListener("mouseleave", onOverMouseLeave);
         window.removeEventListener("mousemove", onMouseMove);
         window.removeEventListener("mouseup", onMouseUp);
         over.removeEventListener("wheel", onWheel);
@@ -980,13 +1550,22 @@ export function TranChart({
       instance.setSeries(s.seriesIndex, { show: visibleNames.has(s.name) }, false);
     }
     instance.redraw(false, true);
-  }, [plotData, visibleNames, hasVisibleLeft, hasVisibleRight, showCursors, c1X, c2X]);
+  }, [
+    plotData,
+    visibleNames,
+    hasVisibleLeft,
+    hasVisibleRight,
+    showCursors,
+    cursorMode,
+    c1X,
+    c2X,
+    c1Y,
+    c2Y,
+    c1YAxis,
+    c2YAxis,
+  ]);
 
-  const readout = useMemo(
-    () => computeCursorReadout(plotData, c1X, c2X, visibleNames),
-    [plotData, c1X, c2X, visibleNames],
-  );
-  const canUseCursors = showCursors && c1X !== c2X;
+  const canUseCursors = showCursors && cursorMode !== "horizontal" && c1X !== c2X;
   const effectiveMeasureScope = canUseCursors ? measureScope : "all";
   const measureRange = useMemo<MeasurementRange | undefined>(
     () => (effectiveMeasureScope === "cursors" ? { startX: c1X, endX: c2X } : undefined),
@@ -1017,7 +1596,7 @@ export function TranChart({
         plotData: st.plotData,
         visibleNames: st.visibleNames,
         xRange: currentRange,
-        showCursors: st.showCursors,
+        showCursors: st.showCursors && st.cursorMode !== "horizontal",
         c1X: st.c1X,
         c2X: st.c2X,
       },
@@ -1067,24 +1646,19 @@ export function TranChart({
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {showControls && (
         <PlotToolbar
-          mode={mode}
-          showCursors={showCursors}
-          onModeChange={setLocalMode}
+          mode={localCursors.mode}
+          showCursors={localCursors.showCursors}
+          cursorMode={localCursors.cursorMode}
+          onCursorModeChange={localCursors.onCursorModeChange}
+          onModeChange={localCursors.setMode}
           onResetZoom={resetZoom}
           exportCsvDisabled={!plotData.series.some((s) => visibleNames.has(s.name))}
           onExportCsv={() =>
             void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
           }
-          onToggleCursors={() =>
-            setLocalShowCursors((prev) => {
-              if (prev) {
-                setLocalMode("zoom");
-                cursorNav.clearError();
-              }
-              return !prev;
-            })
-          }
-          cursorJump={cursorNav.controls}
+          onToggleCursors={localCursors.onToggleCursors}
+          cursorJump={localCursors.cursorJump}
+          yAxisControls={localCursors.yAxisControls}
           exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="courbes" />}
         />
       )}
@@ -1150,8 +1724,22 @@ export function TranChart({
         </div>
       </div>
 
-      {showReadout && showCursors && (
-        <CursorReadoutTable xLabel={plotData.xLabel} xUnit={plotData.xUnit} readout={readout} />
+      {showReadout && showCursors && cursorMode === "vertical" && (
+        <CursorReadoutTable
+          xLabel={plotData.xLabel}
+          xUnit={plotData.xUnit}
+          readout={localCursors.verticalReadout}
+        />
+      )}
+      {showReadout && showCursors && cursorMode === "horizontal" && (
+        <HorizontalCursorReadoutTable readout={localCursors.horizontalReadout} />
+      )}
+      {showReadout && showCursors && cursorMode === "cross" && (
+        <CrossCursorReadoutTable
+          xLabel={plotData.xLabel}
+          xUnit={plotData.xUnit}
+          readout={localCursors.crossReadout}
+        />
       )}
 
       {showReadout && (
