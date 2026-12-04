@@ -1,0 +1,201 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  EXPORT_FORMAT_KEY,
+  PLOT_EXPORT_BACKGROUND_KEY,
+  PLOT_EXPORT_FORMAT_KEY,
+  THEME_STORAGE_KEY,
+  TRANSPARENT_EXPORT_KEY,
+  usePreferencesStore,
+  useThemeStore,
+} from "../store";
+import { SettingsDialog } from "./SettingsDialog";
+
+beforeEach(() => {
+  window.localStorage.clear();
+  useThemeStore.setState({ theme: "light", chosen: false });
+  usePreferencesStore.getState().reload();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("SettingsDialog (#520)", () => {
+  const setup = (
+    overrides: Partial<{
+      resultsPosition: "bottom" | "right";
+      onResultsPositionChange: (p: "bottom" | "right") => void;
+      onResetLayout: () => void;
+      onClose: () => void;
+    }> = {},
+  ) => {
+    const props = {
+      resultsPosition: "bottom" as const,
+      onResultsPositionChange: vi.fn(),
+      onResetLayout: vi.fn(),
+      onClose: vi.fn(),
+      ...overrides,
+    };
+    const rendered = render(<SettingsDialog {...props} />);
+    return {
+      ...props,
+      ...rendered,
+      dialog: screen.getByRole("dialog", { name: "Paramètres" }),
+    };
+  };
+
+  it("navigates sections with keyboard and closes on Escape or backdrop click", async () => {
+    const user = userEvent.setup();
+    const opener = document.createElement("button");
+    document.body.appendChild(opener);
+    opener.focus();
+
+    const { onClose, unmount } = setup();
+    const displayTab = screen.getByRole("tab", { name: "Affichage" });
+    expect(displayTab).toHaveFocus();
+    expect(displayTab).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("tab", { name: "Disposition" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Disposition" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("tab", { name: "Export" })).toHaveFocus();
+
+    await user.keyboard("{Home}");
+    expect(displayTab).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByTestId("settings-backdrop"));
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+
+  it("switches theme between Système, Clair and Bleu nuit and resets the section", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((q: string) => ({ matches: q.includes("dark") }) as MediaQueryList),
+    );
+    const { dialog } = setup();
+
+    expect(within(dialog).getByRole("radio", { name: /Système/ })).toBeChecked();
+
+    await user.click(within(dialog).getByRole("radio", { name: /Bleu nuit/ }));
+    expect(useThemeStore.getState()).toMatchObject({ theme: "dark", chosen: true });
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
+
+    await user.click(within(dialog).getByRole("radio", { name: /Clair/ }));
+    expect(useThemeStore.getState()).toMatchObject({ theme: "light", chosen: true });
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
+
+    await user.click(within(dialog).getByRole("button", { name: "Réinitialiser cette section" }));
+    expect(useThemeStore.getState()).toMatchObject({ theme: "dark", chosen: false });
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    expect(within(dialog).getByRole("radio", { name: /Système/ })).toBeChecked();
+  });
+
+  it("changes results position and triggers layout reset", async () => {
+    const user = userEvent.setup();
+    const { dialog, onResultsPositionChange, onResetLayout } = setup({
+      resultsPosition: "bottom",
+    });
+
+    await user.click(within(dialog).getByRole("tab", { name: "Disposition" }));
+    expect(within(dialog).getByRole("radio", { name: /En bas/ })).toBeChecked();
+
+    await user.click(within(dialog).getByRole("radio", { name: /À droite/ }));
+    expect(onResultsPositionChange).toHaveBeenCalledWith("right");
+
+    await user.click(within(dialog).getByRole("button", { name: "Réinitialiser la disposition" }));
+    expect(onResetLayout).toHaveBeenCalledOnce();
+  });
+
+  it("updates schematic and plot export defaults and resets the Export section", async () => {
+    const user = userEvent.setup();
+    const { dialog } = setup();
+
+    await user.click(within(dialog).getByRole("tab", { name: "Export" }));
+    const schematicGroup = within(dialog).getByRole("group", { name: "Schéma" });
+    const plotGroup = within(dialog).getByRole("group", { name: "Courbes" });
+
+    await user.click(within(schematicGroup).getByRole("radio", { name: "SVG" }));
+    await user.click(within(schematicGroup).getByRole("checkbox", { name: /Fond transparent/ }));
+    await user.click(within(plotGroup).getByRole("radio", { name: "SVG" }));
+    await user.click(within(plotGroup).getByRole("radio", { name: "Transparent" }));
+
+    expect(window.localStorage.getItem(EXPORT_FORMAT_KEY)).toBe("svg");
+    expect(window.localStorage.getItem(TRANSPARENT_EXPORT_KEY)).toBe("true");
+    expect(window.localStorage.getItem(PLOT_EXPORT_FORMAT_KEY)).toBe("svg");
+    expect(window.localStorage.getItem(PLOT_EXPORT_BACKGROUND_KEY)).toBe("transparent");
+
+    await user.click(within(dialog).getByRole("button", { name: "Réinitialiser cette section" }));
+    expect(usePreferencesStore.getState()).toMatchObject({
+      schematicExportFormat: "png",
+      schematicExportTransparent: false,
+      plotExportFormat: "png",
+      plotExportBackground: "white",
+    });
+    expect(within(schematicGroup).getByRole("radio", { name: "PNG" })).toBeChecked();
+    expect(
+      within(schematicGroup).getByRole("checkbox", { name: /Fond transparent/ }),
+    ).not.toBeChecked();
+    expect(within(plotGroup).getByRole("radio", { name: "PNG" })).toBeChecked();
+    expect(within(plotGroup).getByRole("radio", { name: "Fond blanc" })).toBeChecked();
+  });
+
+  it("resets all sections on Tout réinitialiser while keeping psice.recovery", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("psice.recovery", '{"keep":true}');
+    useThemeStore.getState().setMode("dark");
+    usePreferencesStore.getState().setSchematicExportFormat("svg");
+    usePreferencesStore.getState().setPlotExportBackground("transparent");
+
+    const { dialog, onResetLayout } = setup();
+    await user.click(within(dialog).getByRole("button", { name: "Tout réinitialiser" }));
+
+    expect(useThemeStore.getState().chosen).toBe(false);
+    expect(onResetLayout).toHaveBeenCalledOnce();
+    expect(usePreferencesStore.getState()).toMatchObject({
+      schematicExportFormat: "png",
+      schematicExportTransparent: false,
+      plotExportFormat: "png",
+      plotExportBackground: "white",
+    });
+    expect(window.localStorage.getItem("psice.recovery")).toBe('{"keep":true}');
+  });
+
+  it("traps Tab and Shift+Tab inside the dialog (#552)", async () => {
+    const user = userEvent.setup();
+    const outside = document.createElement("button");
+    outside.textContent = "Dehors";
+    document.body.appendChild(outside);
+
+    const { dialog, unmount } = setup();
+    const closeIcon = within(dialog).getByRole("button", { name: "Fermer les paramètres" });
+    const closeFooter = within(dialog).getByRole("button", { name: "Fermer" });
+
+    closeFooter.focus();
+    await user.tab();
+    expect(closeIcon).toHaveFocus();
+
+    await user.tab({ shift: true });
+    expect(closeFooter).toHaveFocus();
+    expect(outside).not.toHaveFocus();
+
+    unmount();
+    outside.remove();
+  });
+});

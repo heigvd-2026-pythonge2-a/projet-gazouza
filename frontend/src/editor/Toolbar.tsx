@@ -1,19 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { isUnsaved, useEditorStore, useThemeStore } from "../store";
+import { isUnsaved, useEditorStore, usePreferencesStore, useThemeStore } from "../store";
 import {
   addModelFile,
-  exportFormat,
   exportImage,
-  exportTransparent,
   importLtspice,
   newFile,
   openExample,
   openFile,
   saveFile,
   saveFileAs,
-  setExportFormat,
-  setExportTransparent,
 } from "./fileActions";
 import { EXAMPLES, type Example } from "./examples";
 import { exportNetlist } from "./simulationActions";
@@ -149,8 +145,10 @@ const IMAGE_FORMATS: { value: ImageFormat; label: string; help: string }[] = [
  */
 function ExportButton() {
   const [open, setOpen] = useState(false);
-  const [transparent, setTransparent] = useState(exportTransparent);
-  const [format, setFormat] = useState(exportFormat);
+  const transparent = usePreferencesStore((p) => p.schematicExportTransparent);
+  const format = usePreferencesStore((p) => p.schematicExportFormat);
+  const setTransparent = usePreferencesStore((p) => p.setSchematicExportTransparent);
+  const setFormat = usePreferencesStore((p) => p.setSchematicExportFormat);
   const ref = useRef<HTMLSpanElement>(null);
   const chosenFormat = useRef<HTMLInputElement>(null);
 
@@ -220,10 +218,7 @@ function ExportButton() {
                   name="export-format"
                   value={f.value}
                   checked={format === f.value}
-                  onChange={() => {
-                    setFormat(f.value);
-                    setExportFormat(f.value);
-                  }}
+                  onChange={() => setFormat(f.value)}
                   style={{ margin: "2px 0 0" }}
                 />
                 <span>
@@ -237,10 +232,7 @@ function ExportButton() {
             <input
               type="checkbox"
               checked={transparent}
-              onChange={(e) => {
-                setTransparent(e.target.checked);
-                setExportTransparent(e.target.checked);
-              }}
+              onChange={(e) => setTransparent(e.target.checked)}
               style={{ margin: "2px 0 0" }}
             />
             <span>

@@ -7,11 +7,17 @@ import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
-import { PALETTES, applyTheme, useThemeStore } from "../store";
+import {
+  PALETTES,
+  PLOT_EXPORT_BACKGROUND_KEY,
+  PLOT_EXPORT_FORMAT_KEY,
+  applyTheme,
+  usePreferencesStore,
+  useThemeStore,
+} from "../store";
 import { fixtureDoc } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
-import { PLOT_EXPORT_BACKGROUND_KEY, PLOT_EXPORT_FORMAT_KEY } from "./imageExport";
 import { PlotPanel } from "./PlotPanel";
 import { colorForTrace } from "./plotData";
 
@@ -723,6 +729,18 @@ describe("PlotPanel", () => {
     const dcDialog = screen.getByRole("dialog", { name: "Exporter les courbes en image" });
     expect(within(dcDialog).getByRole("radio", { name: /SVG/ })).toBeChecked();
     expect(within(dcDialog).getByRole("radio", { name: /Transparent/ })).toBeChecked();
+
+    // Live sync from preferences store (#520)
+    act(() => {
+      usePreferencesStore.getState().setPlotExportFormat("png");
+      usePreferencesStore.getState().setPlotExportBackground("white");
+    });
+    expect(within(dcDialog).getByRole("radio", { name: /PNG/ })).toBeChecked();
+    expect(within(dcDialog).getByRole("radio", { name: /Fond blanc/ })).toBeChecked();
+    act(() => {
+      usePreferencesStore.getState().setPlotExportFormat("svg");
+      usePreferencesStore.getState().setPlotExportBackground("transparent");
+    });
 
     await user.click(within(dcDialog).getByRole("button", { name: "Exporter…" }));
     expect(screen.queryByRole("dialog", { name: "Exporter les courbes en image" })).toBeNull();
