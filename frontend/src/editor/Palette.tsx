@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { useEditorStore, usePreferencesStore } from "../store";
-export { COLLAPSED_GROUPS_KEY } from "../store";
 import { WIRE_LABEL, paletteLayout, searchPalette, type PaletteEntry } from "./paletteLayout";
 import { SymbolIcon } from "./SymbolIcon";
 import { COLORS, UI } from "./theme";

@@ -163,12 +163,18 @@ export default function App() {
     return () => window.removeEventListener(SHOW_INSPECTOR_EVENT, onShowInspector);
   }, [maximized]);
 
-  // Escape leaves full screen, unless the editor uses it (placing a component, drawing a wire).
+  // Escape leaves full screen, unless a dialog or editor tool handles it first.
   useEffect(() => {
-    if (normal) return;
+    if (normal || settingsOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if ((e.target as HTMLElement | null)?.closest("input, textarea, select")) return;
+      if (
+        (e.target as HTMLElement | null)?.closest(
+          'input, textarea, select, [role="dialog"], [role="alertdialog"]',
+        )
+      ) {
+        return;
+      }
       if (useEditorStore.getState().tool.kind !== "select") return;
       // Capture phase + stop: the editor must not also see it (it would clear the selection).
       e.stopPropagation();
@@ -176,7 +182,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [normal]);
+  }, [normal, settingsOpen]);
 
   // The results show at the end of every simulation, even if they were hidden by hand, and hide
   // again for a new or opened schematic (#96).

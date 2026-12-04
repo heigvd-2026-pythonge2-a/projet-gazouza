@@ -176,4 +176,26 @@ describe("SettingsDialog (#520)", () => {
     });
     expect(window.localStorage.getItem("psice.recovery")).toBe('{"keep":true}');
   });
+
+  it("traps Tab and Shift+Tab inside the dialog (#552)", async () => {
+    const user = userEvent.setup();
+    const outside = document.createElement("button");
+    outside.textContent = "Dehors";
+    document.body.appendChild(outside);
+
+    const { dialog, unmount } = setup();
+    const closeIcon = within(dialog).getByRole("button", { name: "Fermer les paramètres" });
+    const closeFooter = within(dialog).getByRole("button", { name: "Fermer" });
+
+    closeFooter.focus();
+    await user.tab();
+    expect(closeIcon).toHaveFocus();
+
+    await user.tab({ shift: true });
+    expect(closeFooter).toHaveFocus();
+    expect(outside).not.toHaveFocus();
+
+    unmount();
+    outside.remove();
+  });
 });

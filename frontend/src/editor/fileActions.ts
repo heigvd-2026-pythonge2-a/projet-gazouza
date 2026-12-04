@@ -542,15 +542,6 @@ export async function saveNewFile(name: string, content: Blob, types: PickerType
   }
 }
 
-export {
-  EXPORT_FORMAT_KEY,
-  TRANSPARENT_EXPORT_KEY,
-  exportFormat,
-  exportTransparent,
-  setExportFormat,
-  setExportTransparent,
-} from "../store";
-
 /**
  * Exports the schematic as an image, to put in a report: the whole circuit, without the grid nor
  * the selection, on a white background, or a transparent one if asked (#195). PNG (#112) by

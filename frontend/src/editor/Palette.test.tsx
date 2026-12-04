@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { usePreferencesStore } from "../store";
+import { COLLAPSED_GROUPS_KEY, usePreferencesStore } from "../store";
 import { editorState, resetEditorStore } from "../test/editorStore";
-import { COLLAPSED_GROUPS_KEY, DRAG_TYPE, Palette, TILE_MIN_WIDTH } from "./Palette";
+import { DRAG_TYPE, Palette, TILE_MIN_WIDTH } from "./Palette";
 import { entryForKey } from "./paletteLayout";
 
 beforeEach(resetEditorStore);

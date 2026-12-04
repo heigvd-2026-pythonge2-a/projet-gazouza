@@ -229,4 +229,24 @@ describe("App", () => {
     await user.keyboard("{Control>},{/Control}");
     expect(screen.queryByRole("dialog", { name: "Paramètres" })).toBeNull();
   });
+
+  it("keeps full screen when Escape closes Settings (#552)", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const properties = screen.getByRole("region", { name: "Propriétés" });
+
+    await user.click(button("Afficher le schéma en plein écran"));
+    expect(properties).not.toBeVisible();
+
+    await user.keyboard("{Control>},{/Control}");
+    expect(screen.getByRole("dialog", { name: "Paramètres" })).toBeInTheDocument();
+
+    // First Escape closes Settings only; second Escape leaves full screen.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Paramètres" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Propriétés", hidden: true })).not.toBeVisible();
+
+    await user.keyboard("{Escape}");
+    expect(properties).toBeVisible();
+  });
 });

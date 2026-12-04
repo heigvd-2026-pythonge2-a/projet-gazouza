@@ -3,15 +3,6 @@
 // in reports, regardless of the active application theme.
 
 import { PALETTES, type ExportImageFormat, type PlotImageBackground } from "../store";
-export {
-  PLOT_EXPORT_BACKGROUND_KEY,
-  PLOT_EXPORT_FORMAT_KEY,
-  loadPlotExportBackground,
-  loadPlotExportFormat,
-  savePlotExportBackground,
-  savePlotExportFormat,
-  type PlotImageBackground,
-} from "../store";
 import { savePlotBlob, type PlotPickerType } from "./csvExport";
 import {
   CURSOR_COLORS,
@@ -23,6 +14,7 @@ import {
 import { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
 import type { XRange } from "./TranChart";
 
+export type { PlotImageBackground };
 export type PlotImageFormat = ExportImageFormat;
 
 export interface ExportChartSpec {

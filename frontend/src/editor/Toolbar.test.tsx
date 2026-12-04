@@ -2,10 +2,14 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { usePreferencesStore, useThemeStore } from "../store";
+import {
+  EXPORT_FORMAT_KEY,
+  TRANSPARENT_EXPORT_KEY,
+  usePreferencesStore,
+  useThemeStore,
+} from "../store";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { CloseDialog } from "./CloseDialog";
-import { EXPORT_FORMAT_KEY, TRANSPARENT_EXPORT_KEY } from "./fileActions";
 import { EditorToolbar } from "./Toolbar";
 import { registerViewCommands } from "./viewCommands";
 

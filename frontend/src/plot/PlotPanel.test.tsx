@@ -7,11 +7,17 @@ import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
-import { PALETTES, applyTheme, usePreferencesStore, useThemeStore } from "../store";
+import {
+  PALETTES,
+  PLOT_EXPORT_BACKGROUND_KEY,
+  PLOT_EXPORT_FORMAT_KEY,
+  applyTheme,
+  usePreferencesStore,
+  useThemeStore,
+} from "../store";
 import { fixtureDoc } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
-import { PLOT_EXPORT_BACKGROUND_KEY, PLOT_EXPORT_FORMAT_KEY } from "./imageExport";
 import { PlotPanel } from "./PlotPanel";
 import { colorForTrace } from "./plotData";
 
