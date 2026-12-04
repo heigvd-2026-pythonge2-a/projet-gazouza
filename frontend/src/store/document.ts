@@ -109,9 +109,20 @@ export interface TextStyle {
   color: TextColor;
   /** A border round the text, no background. */
   frame: boolean;
-  /** Degrees, counter-clockwise. */
-  rotation: 0 | 90;
+  /**
+   * Degrees, counter-clockwise (unlike a component), round `position` (#517). The letters stay
+   * readable: at 180 and 270 only the side the block grows on changes, not the letters.
+   */
+  rotation: TextRotation;
+  /**
+   * Flipped left to right before the rotation, like a component: the block grows on the other
+   * side of `position` and its alignment is reversed. The letters are never mirrored.
+   */
+  mirror: boolean;
 }
+
+/** Quarter turns of a free text, counter-clockwise (#375, #517). */
+export type TextRotation = 0 | 90 | 180 | 270;
 
 /** What a text without a field looks like: an old file, or a text just placed. */
 export const TEXT_STYLE_DEFAULTS: TextStyle = {
@@ -122,6 +133,7 @@ export const TEXT_STYLE_DEFAULTS: TextStyle = {
   color: "default",
   frame: false,
   rotation: 0,
+  mirror: false,
 };
 
 /**
@@ -145,6 +157,7 @@ export const textStyle = (t: EditorText): TextStyle => ({
   color: t.color ?? TEXT_STYLE_DEFAULTS.color,
   frame: t.frame ?? TEXT_STYLE_DEFAULTS.frame,
   rotation: t.rotation ?? TEXT_STYLE_DEFAULTS.rotation,
+  mirror: t.mirror ?? TEXT_STYLE_DEFAULTS.mirror,
 });
 
 export interface EditorDoc {
@@ -198,30 +211,114 @@ const lineWidth = (line: string): number =>
 export const TEXT_MAX_LENGTH = 2000;
 
 /**
- * Box of a free text, in grid units (estimated from its lines, the font is not measured): used
- * by the selection rectangle and to fit the view. An empty text keeps the size of one letter.
+ * Measures the width of one line of a free text as it is drawn, in grid units, for a font size
+ * in grid units. Returns `undefined` when it cannot measure (no canvas): the width is then
+ * estimated from the letters.
  */
-export function textBounds(t: EditorText): GridRect {
+export type TextMeasure = (
+  line: string,
+  fontSize: number,
+  bold: boolean,
+  italic: boolean,
+) => number | undefined;
+
+let measureLine: TextMeasure | null = null;
+
+/**
+ * Sets how the lines of the free texts are measured (#536): the editor gives the real font, so
+ * that the frame, the hit area and the selection fit the letters. `null` goes back to the
+ * estimate (the store's tests, where there is no font).
+ */
+export function setTextMeasure(measure: TextMeasure | null): void {
+  measureLine = measure;
+}
+
+/** Size of the block of a free text before it is turned, in grid units: line length, lines. */
+function textBlockSize(t: EditorText): { width: number; height: number } {
   const lines = t.content.split("\n");
+  const fontSize = TEXT_SIZES[t.size ?? "normal"];
   // The estimates are for the normal size; the others, and bold, scale them.
-  const scale = TEXT_SIZES[t.size ?? "normal"] / TEXT_FONT_SIZE;
-  const longest =
-    Math.max(TEXT_CHAR_WIDTH, ...lines.map(lineWidth)) * scale * (t.bold ? BOLD_WIDTH : 1);
-  const width = longest;
-  const height = lines.length * TEXT_LINE_HEIGHT * scale;
-  // Turned 90° counter-clockwise (#375) round its corner, the text goes up from it: its width
-  // runs upwards and its height to the right.
-  if (t.rotation === 90) {
-    return {
-      min: { x: t.position.x, y: t.position.y - width },
-      max: { x: t.position.x + height, y: t.position.y },
-    };
-  }
+  const scale = fontSize / TEXT_FONT_SIZE;
+  const estimate = scale * (t.bold ? BOLD_WIDTH : 1);
+  // An empty line, or an empty text, keeps the width of one letter.
+  const widthOf = (line: string): number =>
+    (line.length > 0 ? measureLine?.(line, fontSize, !!t.bold, !!t.italic) : undefined) ??
+    lineWidth(line) * estimate;
+  const width = Math.max(TEXT_CHAR_WIDTH * estimate, ...lines.map(widthOf));
+  return { width, height: lines.length * TEXT_LINE_HEIGHT * scale };
+}
+
+/** How a free text is drawn: the same answer for its box, its hit area and its letters. */
+export interface TextLayout {
+  /** Box of the text on the grid, rotation and mirror applied. */
+  box: GridRect;
+  /** Size of the block before it is turned: along the lines, and across them. */
+  width: number;
+  height: number;
+  /** The lines go upwards (read with the head tilted left), else they are horizontal. */
+  vertical: boolean;
+  /** Alignment of the lines as seen on the canvas. */
+  align: TextAlign;
+}
+
+/**
+ * The block `[0, width] x [0, height]` of a text, turned like a component (#517): mirrored
+ * (x -> -x), then turned counter-clockwise by `rotation` (y down), round `position`. The letters
+ * are then drawn upright in the box: across it at 90 and 270, along it at 0 and 180, so they are
+ * never upside down. When the block is turned or flipped so that the lines would be read towards
+ * `position`, the alignment is reversed: a left-aligned text keeps its lines against the corner
+ * it is anchored to.
+ */
+export function textLayout(t: EditorText): TextLayout {
+  const { width, height } = textBlockSize(t);
+  const { rotation, mirror, align } = textStyle(t);
+  const turn = (x: number, y: number): GridPoint => {
+    const mx = mirror ? -x : x;
+    switch (rotation) {
+      case 90:
+        return { x: y, y: -mx };
+      case 180:
+        return { x: -mx, y: -y };
+      case 270:
+        return { x: -y, y: mx };
+      default:
+        return { x: mx, y };
+    }
+  };
+  const a = turn(0, 0);
+  const b = turn(width, height);
+  // `+ 0` turns -0 into 0.
+  const box = {
+    min: { x: t.position.x + Math.min(a.x, b.x) + 0, y: t.position.y + Math.min(a.y, b.y) + 0 },
+    max: { x: t.position.x + Math.max(a.x, b.x) + 0, y: t.position.y + Math.max(a.y, b.y) + 0 },
+  };
+  const reversed = mirror !== rotation >= 180;
   return {
-    min: { ...t.position },
-    max: { x: t.position.x + width, y: t.position.y + height },
+    box,
+    width,
+    height,
+    vertical: rotation === 90 || rotation === 270,
+    align: reversed ? flipAlign(align) : align,
   };
 }
+
+const flipAlign = (a: TextAlign): TextAlign =>
+  a === "left" ? "right" : a === "right" ? "left" : a;
+
+/**
+ * The alignment a text keeps in its `align` field to be seen with `shown` on the canvas, and the
+ * other way round (the change is its own inverse): the properties panel shows what is seen.
+ */
+export const textAlignAsShown = (t: EditorText, shown: TextAlign): TextAlign => {
+  const { rotation, mirror } = textStyle(t);
+  return mirror !== rotation >= 180 ? flipAlign(shown) : shown;
+};
+
+/**
+ * Box of a free text, in grid units (its lines measured, see `setTextMeasure`, or estimated): used
+ * by the selection rectangle and to fit the view. An empty text keeps the size of one letter.
+ */
+export const textBounds = (t: EditorText): GridRect => textLayout(t).box;
 
 /**
  * Local symbol coordinates of a grid point (a pin) -> grid coordinates.
@@ -1985,6 +2082,38 @@ export function orientLabels(doc: EditorDoc): EditorDoc {
   return changed ? { ...doc, components } : doc;
 }
 
+/**
+ * Turns the free texts `ids` a quarter turn round their `position` (#517): clockwise like a
+ * component (`R`), or counter-clockwise (`Maj+R`). Returns `doc` itself when no text is in `ids`.
+ */
+export function rotateTexts(
+  doc: EditorDoc,
+  ids: ReadonlySet<string>,
+  direction: "cw" | "ccw" = "cw",
+): EditorDoc {
+  // The rotation of a text is counter-clockwise: a clockwise quarter turn takes 90 off.
+  const step = direction === "cw" ? 270 : 90;
+  return updateTexts(doc, ids, (t) => ({
+    rotation: ((textStyle(t).rotation + step) % 360) as TextRotation,
+  }));
+}
+
+/** Flips the free texts `ids` left to right round their `position` (#517). */
+export function mirrorTexts(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
+  return updateTexts(doc, ids, (t) => ({ mirror: !textStyle(t).mirror }));
+}
+
+function updateTexts(
+  doc: EditorDoc,
+  ids: ReadonlySet<string>,
+  patch: (t: EditorText) => Partial<TextStyle>,
+): EditorDoc {
+  if (!doc.texts.some((t) => ids.has(t.id))) return doc;
+  return doc.texts
+    .filter((t) => ids.has(t.id))
+    .reduce((d, t) => setTextStyle(d, t.id, patch(t)), doc);
+}
+
 export function mirrorComponents(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc {
   return realignWires(
     doc,
@@ -2269,8 +2398,7 @@ export function copyItems(doc: EditorDoc, ids: ReadonlySet<string>): Clip {
 /**
  * `clip` turned as a whole around `centre` (grid point), before it is pasted (#260): "rotate"
  * turns it a quarter clockwise, "mirror" flips it left to right (x -> -x). Components, junctions,
- * bends and free wire ends all move together, so wires stay attached and orthogonal. Free texts
- * stay upright: the middle of their box moves with the rest, and they are put back on the grid.
+ * bends, free wire ends and free texts all move together, so wires stay attached and orthogonal.
  */
 export function turnClip(clip: Clip, centre: GridPoint, turn: "rotate" | "mirror"): Clip {
   const move = (p: GridPoint): GridPoint => {
@@ -2299,24 +2427,18 @@ export function turnClip(clip: Clip, centre: GridPoint, turn: "rotate" | "mirror
       to: end(w.to),
       points: w.points.map(move),
     })),
+    // A text turns round its corner like a component round its position (#517): its corner
+    // moves with the group, and its own rotation and mirror change like a component's (the
+    // rotation of a text is counter-clockwise, so the signs are the other way round).
     texts: clip.texts.map((t) => {
-      // The middle of the box, rounded to the grid: always the same offset from the text's
-      // corner, so turns add up exactly (four quarter turns bring the text back).
-      const box = textBounds(t);
-      const half = {
-        x: Math.round((box.max.x - box.min.x) / 2),
-        y: Math.round((box.max.y - box.min.y) / 2),
-      };
-      const middle = move({ x: box.min.x + half.x, y: box.min.y + half.y });
-      // The corner a turned text is anchored to is not the corner of its box (#375).
-      const anchor = { x: t.position.x - box.min.x, y: t.position.y - box.min.y };
-      const x = middle.x - half.x + anchor.x + 0;
-      const y = middle.y - half.y + anchor.y + 0;
-      // A position is a whole grid point: the box of a turned text has a fractional corner.
-      return {
-        ...t,
-        position: t.rotation === 90 ? { x: Math.round(x), y: Math.round(y) } : { x, y },
-      };
+      const { rotation, mirror } = textStyle(t);
+      const style: Partial<TextStyle> =
+        turn === "rotate"
+          ? { rotation: ((rotation + 270) % 360) as TextRotation }
+          : { rotation: ((360 - rotation) % 360) as TextRotation, mirror: !mirror };
+      const one = { components: [], wires: [], junctions: [], texts: [t] };
+      const next = setTextStyle(one, t.id, style).texts[0] ?? t;
+      return { ...next, position: move(t.position) };
     }),
   };
 }

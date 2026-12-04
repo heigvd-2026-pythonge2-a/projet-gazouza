@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
 from app.mcp import protocol, tools
 from app.mcp.__main__ import main
 from app.mcp.protocol import Server, Tool, ToolError
@@ -239,6 +241,10 @@ def test_list_components() -> None:
         {"name": "2", "x": 0, "y": 2},
     ]
     assert components["opamp_real"]["prefix"] == "X"
+
+
+def test_list_components_is_get_api_library() -> None:
+    assert ok("list_components")["components"] == TestClient(app).get("/api/library").json()
 
 
 def test_build_netlist_from_a_schematic() -> None:

@@ -29,6 +29,7 @@ import {
   itemsInRect,
   itemsTouchingRect,
   mirrorComponents,
+  mirrorTexts,
   moveComponent,
   closesWireLoop,
   moveWirePart,
@@ -41,6 +42,7 @@ import {
   removeHiddenWires,
   renameComponent,
   rotateComponents,
+  rotateTexts,
   rotateCw,
   canTurnDiagonally,
   samePoint,
@@ -641,35 +643,44 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   rotate: (step = 90) =>
     set((s) => {
-      if (step === 45) {
-        const diagonal =
-          s.tool.kind === "place"
-            ? [s.tool.type]
-            : s.tool.kind === "select"
-              ? s.doc.components.filter((c) => s.selection.includes(c.id)).map((c) => c.type)
-              : [];
-        if (diagonal.length === 0) return {};
-        if (!diagonal.some(canTurnDiagonally)) return { notice: DIAGONAL_NOTICE };
+      if (s.tool.kind === "place") {
+        if (step === 45 && !canTurnDiagonally(s.tool.type)) return { notice: DIAGONAL_NOTICE };
+        return { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation, step) } };
       }
-      return s.tool.kind === "place"
-        ? { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation, step) } }
-        : s.tool.kind === "paste"
-          ? { tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "rotate") } }
-          : s.selection.length > 0
-            ? change(s, turned(rotateComponents(s.doc, new Set(s.selection), step), s.selection))
-            : {};
+      if (s.tool.kind === "paste") {
+        return {
+          tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "rotate") },
+        };
+      }
+      if (s.selection.length === 0) return {};
+      const ids = new Set(s.selection);
+      // Shift+R: the components with two pins turn by 45 degrees (#161), the free texts a
+      // quarter turn the other way (#517).
+      const texts = rotateTexts(s.doc, ids, step === 45 ? "ccw" : "cw");
+      const comps = s.doc.components.filter((c) => ids.has(c.id));
+      const notice =
+        step === 45 && comps.length > 0 && !comps.some((c) => canTurnDiagonally(c.type))
+          ? { notice: DIAGONAL_NOTICE }
+          : {};
+      if (comps.length === 0) return { ...change(s, texts), ...notice };
+      return {
+        ...change(s, turned(rotateComponents(texts, ids, step), s.selection)),
+        ...notice,
+      };
     }),
 
   mirror: () =>
-    set((s) =>
-      s.tool.kind === "place"
-        ? { tool: { ...s.tool, mirror: !s.tool.mirror } }
-        : s.tool.kind === "paste"
-          ? { tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "mirror") } }
-          : s.selection.length > 0
-            ? change(s, turned(mirrorComponents(s.doc, new Set(s.selection)), s.selection))
-            : {},
-    ),
+    set((s) => {
+      if (s.tool.kind === "place") return { tool: { ...s.tool, mirror: !s.tool.mirror } };
+      if (s.tool.kind === "paste") {
+        return {
+          tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "mirror") },
+        };
+      }
+      if (s.selection.length === 0) return {};
+      const ids = new Set(s.selection);
+      return change(s, turned(mirrorComponents(mirrorTexts(s.doc, ids), ids), s.selection));
+    }),
 
   deleteSelection: () =>
     set((s) => {

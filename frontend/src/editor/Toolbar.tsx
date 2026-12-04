@@ -432,12 +432,15 @@ export function EditorToolbar() {
   const canDelete = useEditorStore(
     (s) => s.selection.length > 0 || s.wirePart !== null || s.segments.length > 0,
   );
-  // Turning applies to the selected components, or to what is about to be placed or pasted.
+  // Turning applies to the selected components and free texts (#517), or to what is about to
+  // be placed or pasted.
   const canTurn = useEditorStore(
     (s) =>
       s.tool.kind === "place" ||
       s.tool.kind === "paste" ||
-      s.selection.some((id) => s.doc.components.some((c) => c.id === id)),
+      s.selection.some(
+        (id) => s.doc.components.some((c) => c.id === id) || s.doc.texts.some((t) => t.id === id),
+      ),
   );
   const canPaste = useEditorStore((s) => s.clipboard !== null);
   const writingText = useEditorStore((s) => s.tool.kind === "text");

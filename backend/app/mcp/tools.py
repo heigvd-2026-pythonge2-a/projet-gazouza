@@ -15,7 +15,7 @@ from typing import Any
 from pydantic import TypeAdapter, ValidationError
 
 from app.api.imports import import_ltspice
-from app.api.library import library
+from app.api.library import library_json_ready
 from app.engines import run_simulation
 from app.importers.asc_reader import MAX_FILE_BYTES as MAX_ASC_BYTES
 from app.importers.asc_reader import AscFormatError, decode
@@ -29,7 +29,7 @@ from app.models import (
     SimulationResult,
     Trace,
 )
-from app.netlist.generate import generate_netlist
+from app.netlist.generate import generate_netlist, netlist_and_nodes
 from app.netlist.leds import led_warnings
 
 REPO_DIR = Path(__file__).resolve().parents[3]
@@ -143,7 +143,7 @@ def dump(diagnostics: list[Diagnostic]) -> list[dict[str, Any]]:
 
 
 def list_components(_arguments: dict[str, Any]) -> dict[str, Any]:
-    return {"components": [c.model_dump(mode="json") for c in library()]}
+    return {"components": library_json_ready()}
 
 
 def build_netlist(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -172,8 +172,9 @@ def simulate(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ToolError('`signals` must be a list of names, e.g. ["v(out)", "i(R1)"].')
 
     # Same steps as POST /api/simulate (app/main.py).
-    result = run_simulation(generate_netlist(request.schematic, request.analysis), request.analysis)
-    result.warnings += led_warnings(request.schematic, result)
+    netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
+    result = run_simulation(netlist, request.analysis)
+    result.warnings += led_warnings(request.schematic, result, nodes=nodes)
     return summarize(result, signals, samples)
 
 
