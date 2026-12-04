@@ -1,5 +1,6 @@
 """Resolve the bundled ngspice executable path across dev and frozen builds."""
 
+import functools
 import os
 import sys
 from pathlib import Path
@@ -22,10 +23,14 @@ def _find_in_root(root: Path) -> Path | None:
     return None
 
 
-def _candidate_roots() -> list[Path]:
+def _candidate_roots(
+    meipass: str | None,
+    is_frozen: bool,
+    executable: str,
+    locator_file: str,
+) -> list[Path]:
     """Return ordered ngspice vendor directories for frozen and dev layouts."""
     roots: list[Path] = []
-    meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         base = Path(meipass)
         roots.extend(
@@ -36,8 +41,8 @@ def _candidate_roots() -> list[Path]:
             ]
         )
 
-    if getattr(sys, "frozen", False) and sys.executable:
-        exe_dir = Path(sys.executable).resolve().parent
+    if is_frozen and executable:
+        exe_dir = Path(executable).resolve().parent
         roots.extend(
             [
                 exe_dir / "vendor" / "ngspice",
@@ -45,20 +50,21 @@ def _candidate_roots() -> list[Path]:
             ]
         )
 
-    backend_dir = Path(__file__).resolve().parents[2]
+    backend_dir = Path(locator_file).resolve().parents[2]
     roots.append(backend_dir / "vendor" / "ngspice")
     return roots
 
 
-def locate_ngspice(vendor_dir: Path | None = None) -> Path:
-    """Return the path to the ngspice executable.
-
-    Resolution order:
-    1. Explicit ``vendor_dir`` argument if provided.
-    2. ``PSICE_NGSPICE_PATH`` environment variable (file or vendor directory).
-    3. PyInstaller bundle directories (``sys._MEIPASS`` / frozen executable dir).
-    4. Development vendor directory (``backend/vendor/ngspice``).
-    """
+@functools.lru_cache(maxsize=16)
+def _locate_ngspice_cached(
+    vendor_dir: Path | None,
+    env_override: str,
+    meipass: str | None,
+    is_frozen: bool,
+    executable: str,
+    locator_file: str,
+) -> Path:
+    """Resolve and cache the ngspice executable path keyed by resolution inputs."""
     if vendor_dir is not None:
         resolved = _find_in_root(vendor_dir)
         if resolved is not None:
@@ -67,7 +73,6 @@ def locate_ngspice(vendor_dir: Path | None = None) -> Path:
             f"ngspice executable not found in vendor directory: {vendor_dir}"
         )
 
-    env_override = os.environ.get(NGSPICE_PATH_ENV_VAR, "").strip()
     if env_override:
         env_path = Path(env_override).expanduser()
         if env_path.is_file():
@@ -80,7 +85,7 @@ def locate_ngspice(vendor_dir: Path | None = None) -> Path:
             f"{NGSPICE_PATH_ENV_VAR} does not point to a valid ngspice executable: {env_path}"
         )
 
-    roots = _candidate_roots()
+    roots = _candidate_roots(meipass, is_frozen, executable, locator_file)
     for root in roots:
         resolved = _find_in_root(root)
         if resolved is not None:
@@ -88,3 +93,33 @@ def locate_ngspice(vendor_dir: Path | None = None) -> Path:
 
     searched = ", ".join(str(root) for root in roots)
     raise NgspiceNotFoundError(f"ngspice executable not found; searched: {searched}")
+
+
+def clear_ngspice_cache() -> None:
+    """Clear the cached ngspice executable path lookup."""
+    _locate_ngspice_cached.cache_clear()
+
+
+def locate_ngspice(vendor_dir: Path | None = None) -> Path:
+    """Return the path to the ngspice executable.
+
+    Resolution order:
+    1. Explicit ``vendor_dir`` argument if provided.
+    2. ``PSICE_NGSPICE_PATH`` environment variable (file or vendor directory).
+    3. PyInstaller bundle directories (``sys._MEIPASS`` / frozen executable dir).
+    4. Development vendor directory (``backend/vendor/ngspice``).
+    """
+    env_override = os.environ.get(NGSPICE_PATH_ENV_VAR, "").strip()
+    meipass_raw = getattr(sys, "_MEIPASS", None)
+    meipass = str(meipass_raw) if meipass_raw else None
+    is_frozen = bool(getattr(sys, "frozen", False))
+    executable = str(sys.executable or "")
+    locator_file = str(__file__)
+    return _locate_ngspice_cached(
+        vendor_dir,
+        env_override,
+        meipass,
+        is_frozen,
+        executable,
+        locator_file,
+    )

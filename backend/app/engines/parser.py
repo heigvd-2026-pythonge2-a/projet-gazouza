@@ -281,13 +281,22 @@ def _parse_header_and_variables(
     )
 
 
+def _check_finite_floats(values: list[float] | memoryview | array.array[float]) -> None:
+    """Raise RawParseError if any float in values is NaN or infinite."""
+    if not math.isfinite(sum(values)) and not all(map(math.isfinite, values)):
+        raise RawParseError(
+            "Non-finite numeric value in binary rawfile.",
+            user_message="Valeur non finie produite par ngspice.",
+        )
+
+
 def parse_raw_binary(raw_bytes: bytes, max_points: int | None = None) -> RawPlot:
     """Parse a SPICE3 binary rawfile byte buffer into a structured RawPlot.
 
     Supports both ``Flags: real`` (1 IEEE 754 float64 per variable per point) and
     ``Flags: complex`` (2 IEEE 754 float64s per variable per point). Only the ASCII
     header slice is decoded as UTF-8; the binary payload is read at C speed via
-    :class:`array.array`.
+    :class:`memoryview` (or :class:`array.array` on big-endian hosts).
 
     Raises:
         RawParseError: If the rawfile is empty, ASCII, exceeds ``max_points`` (when
@@ -295,7 +304,7 @@ def parse_raw_binary(raw_bytes: bytes, max_points: int | None = None) -> RawPlot
     """
     _validate_max_points(max_points)
 
-    if not raw_bytes or not raw_bytes.strip():
+    if not raw_bytes or (not raw_bytes[:64].strip() and not raw_bytes.strip()):
         raise RawParseError(
             "Ngspice raw output is empty.",
             user_message="La simulation ngspice n'a produit aucune donnée.",
@@ -335,40 +344,49 @@ def parse_raw_binary(raw_bytes: bytes, max_points: int | None = None) -> RawPlot
     expected_doubles = num_points * doubles_per_point
     expected_bytes = expected_doubles * 8
 
-    payload = raw_bytes[data_offset:]
-    if len(payload) != expected_bytes:
-        raise RawParseError(
-            f"Expected {expected_bytes} bytes in 'Binary:' for {num_points} points and "
-            f"{num_vars} variables, got {len(payload)}.",
-            user_message="Les données numériques produites par ngspice sont incomplètes.",
-        )
+    payload_view = memoryview(raw_bytes)[data_offset:]
+    doubles_view: memoryview | None = None
+    try:
+        if len(payload_view) != expected_bytes:
+            raise RawParseError(
+                f"Expected {expected_bytes} bytes in 'Binary:' for {num_points} points and "
+                f"{num_vars} variables, got {len(payload_view)}.",
+                user_message="Les données numériques produites par ngspice sont incomplètes.",
+            )
 
-    arr = array.array("d")
-    arr.frombytes(payload)
-    if sys.byteorder != "little":
-        arr.byteswap()
+        if sys.byteorder == "little":
+            doubles_view = payload_view.cast("d")
+            doubles: memoryview | array.array[float] = doubles_view
+        else:
+            arr = array.array("d")
+            arr.frombytes(payload_view)
+            arr.byteswap()
+            doubles = arr
 
-    if not all(map(math.isfinite, arr)):
-        raise RawParseError(
-            "Non-finite numeric value in binary rawfile.",
-            user_message="Valeur non finie produite par ngspice.",
-        )
+        columns: dict[str, list[float]] = {}
+        imag_columns: dict[str, list[float]] = {}
+        stride = num_vars * 2 if is_complex else num_vars
 
-    if is_complex:
-        stride = num_vars * 2
-        series = [arr[i * 2 :: stride].tolist() for i in range(num_vars)]
-        imag_series = [arr[i * 2 + 1 :: stride].tolist() for i in range(num_vars)]
-    else:
-        series = [arr[i::num_vars].tolist() for i in range(num_vars)]
-        imag_series = []
+        for var_idx, var in enumerate(variables):
+            real_start = var_idx * 2 if is_complex else var_idx
+            real_slice = doubles[real_start::stride]
+            if var.name in columns:
+                _check_finite_floats(real_slice)
+                if is_complex:
+                    _check_finite_floats(doubles[real_start + 1 :: stride])
+                continue
 
-    columns: dict[str, list[float]] = {}
-    imag_columns: dict[str, list[float]] = {}
-    for var_idx, var in enumerate(variables):
-        if var.name not in columns:
-            columns[var.name] = series[var_idx]
+            real_col = real_slice.tolist()
+            _check_finite_floats(real_col)
+            columns[var.name] = real_col
             if is_complex:
-                imag_columns[var.name] = imag_series[var_idx]
+                imag_col = doubles[real_start + 1 :: stride].tolist()
+                _check_finite_floats(imag_col)
+                imag_columns[var.name] = imag_col
+    finally:
+        if doubles_view is not None:
+            doubles_view.release()
+        payload_view.release()
 
     return RawPlot(
         title=metadata["title"],
