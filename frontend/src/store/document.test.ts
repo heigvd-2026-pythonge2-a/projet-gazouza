@@ -299,18 +299,18 @@ describe("copy and paste", () => {
     expect(clip).toEqual(fixtureDoc("divider_op"));
   });
 
-  it("keeps the texts of a turned copy upright, their middle turned with the rest", () => {
-    // Box of 2 x 0.9 grid units: its middle, rounded to the grid, is (1, 0).
+  it("turns the texts of a turned copy round their corner, like the components (#517)", () => {
     const text = { id: "t1", position: { x: 0, y: 0 }, content: "abcde" };
     const clip = { ...emptyDoc(), texts: [text] };
     const centre = { x: 4, y: 0 };
-    // Middle turned around (4, 0) to (4, -3): the box starts at (3, -3).
+    // The corner turns round (4, 0) to (4, -4), and the text a quarter turn clockwise (270
+    // counter-clockwise).
     expect(turnClip(clip, centre, "rotate").texts).toEqual([
-      { id: "t1", position: { x: 3, y: -3 }, content: "abcde" },
+      { id: "t1", position: { x: 4, y: -4 }, content: "abcde", rotation: 270 },
     ]);
-    // Middle flipped to (7, 0): the box starts at (6, 0) and still reads left to right.
+    // The corner is flipped to (8, 0), and the text grows to its left.
     expect(turnClip(clip, centre, "mirror").texts).toEqual([
-      { id: "t1", position: { x: 6, y: 0 }, content: "abcde" },
+      { id: "t1", position: { x: 8, y: 0 }, content: "abcde", mirror: true },
     ]);
   });
 });

@@ -1230,7 +1230,11 @@ export function SchematicCanvas() {
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          items={componentMenu(selection.length)}
+          items={componentMenu(
+            selection.length,
+            selection.length > 0 &&
+              selection.every((id) => storeDoc.texts.some((t) => t.id === id)),
+          )}
           onClose={closeMenu}
         />
       )}

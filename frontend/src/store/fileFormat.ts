@@ -78,7 +78,8 @@ function textStyleFields(t: Record<string, unknown>): Partial<TextStyle> {
   const color = oneOf(t.color, ["default", "red", "blue", "green", "gray"] as const);
   if (color && color !== TEXT_STYLE_DEFAULTS.color) style.color = color;
   if (t.frame === true) style.frame = true;
-  if (t.rotation === 90) style.rotation = 90;
+  if (t.rotation === 90 || t.rotation === 180 || t.rotation === 270) style.rotation = t.rotation;
+  if (t.mirror === true) style.mirror = true;
   return style;
 }
 

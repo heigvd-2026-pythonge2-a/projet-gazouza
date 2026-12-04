@@ -19,6 +19,11 @@ import {
   textBounds,
   turnClip,
   textStyle,
+  mirrorTexts,
+  rotateTexts,
+  textAlignAsShown,
+  textLayout,
+  type EditorDoc,
 } from "./document";
 import { NEW_TEXT, clipAnchor, useEditorStore } from "./editorStore";
 import { FileFormatError, parseDoc, serializeDoc } from "./fileFormat";
@@ -202,6 +207,7 @@ describe("style of a free text (#375)", () => {
       color: "default",
       frame: false,
       rotation: 0,
+      mirror: false,
     });
     const styled = setTextStyle(doc, id, { size: "title", bold: true, color: "red" });
     expect(styled.texts[0]).toMatchObject({ size: "title", bold: true, color: "red" });
@@ -274,6 +280,7 @@ describe("style of a free text (#375)", () => {
     file.doc.texts[0] = {
       ...file.doc.texts[0],
       rotation: 90,
+      mirror: true,
       size: "huge",
       color: "pink",
       bold: "yes",
@@ -281,7 +288,11 @@ describe("style of a free text (#375)", () => {
     };
     const text = parseDoc(JSON.stringify(file)).texts[0]!;
     expect(text.rotation).toBe(90);
+    expect(text.mirror).toBe(true);
     expect(text.align).toBe("center");
+    // A rotation a text does not take is dropped: the text opens flat.
+    file.doc.texts[0] = { ...file.doc.texts[0], rotation: 45 };
+    expect(parseDoc(JSON.stringify(file)).texts[0]!.rotation).toBeUndefined();
     expect(text.size).toBeUndefined();
     expect(text.color).toBeUndefined();
     expect(text.bold).toBeUndefined();
@@ -325,5 +336,109 @@ describe("turned free text (#375)", () => {
     const turned = setTextStyle(doc, id, { rotation: 90, bold: true });
     expect(parseDoc(serializeDoc(turned))).toEqual(turned);
     expect(setTextStyle(turned, id, { rotation: 0 }).texts[0]?.rotation).toBeUndefined();
+  });
+});
+
+describe("text turned and flipped like a component (#517)", () => {
+  const ids = new Set(["t1"]);
+  const text = (doc: EditorDoc) => doc.texts.find((t) => t.id === "t1")!;
+
+  it("goes back to the same text after four quarter turns, or two flips", () => {
+    const { doc } = docWithText();
+    let cw = doc;
+    let ccw = doc;
+    for (let i = 0; i < 4; i++) {
+      cw = rotateTexts(cw, ids, "cw");
+      ccw = rotateTexts(ccw, ids, "ccw");
+    }
+    expect(cw.texts).toEqual(doc.texts);
+    expect(ccw.texts).toEqual(doc.texts);
+    expect(mirrorTexts(mirrorTexts(doc, ids), ids).texts).toEqual(doc.texts);
+    // Nothing to turn: the same document.
+    expect(rotateTexts(doc, new Set(["c1"]))).toBe(doc);
+    expect(mirrorTexts(doc, new Set(["c1"]))).toBe(doc);
+  });
+
+  it("turns clockwise with R, as a component does", () => {
+    const { doc } = docWithText();
+    // Clockwise is -90: 270 counter-clockwise, the way rotations of texts are counted.
+    expect(text(rotateTexts(doc, ids, "cw")).rotation).toBe(270);
+    expect(text(rotateTexts(doc, ids, "ccw")).rotation).toBe(90);
+  });
+
+  it("keeps its corner and turns its box round it, never upside down", () => {
+    const { doc } = docWithText();
+    const flat = textLayout(text(doc));
+    const { width: w, height: h } = flat;
+    const { x, y } = text(doc).position;
+    const at = (rotation: 0 | 90 | 180 | 270, mirror = false) =>
+      textLayout({ ...text(doc), rotation, mirror });
+    expect(flat.box).toEqual({ min: { x, y }, max: { x: x + w, y: y + h } });
+    expect(at(90).box).toEqual({ min: { x, y: y - w }, max: { x: x + h, y } });
+    expect(at(180).box).toEqual({ min: { x: x - w, y: y - h }, max: { x, y } });
+    expect(at(270).box).toEqual({ min: { x: x - h, y }, max: { x, y: y + w } });
+    expect(at(0, true).box).toEqual({ min: { x: x - w, y }, max: { x, y: y + h } });
+    // Lines along the box at 0 and 180, across it at 90 and 270: never upside down.
+    expect([0, 90, 180, 270].map((r) => at(r as 0).vertical)).toEqual([false, true, false, true]);
+  });
+
+  it("keeps its lines against its corner: the alignment is reversed when they face it", () => {
+    const { doc } = docWithText();
+    const at = (rotation: 0 | 90 | 180 | 270, mirror = false) =>
+      textLayout({ ...text(doc), rotation, mirror }).align;
+    expect([at(0), at(90), at(180), at(270)]).toEqual(["left", "left", "right", "right"]);
+    expect([at(0, true), at(90, true), at(180, true), at(270, true)]).toEqual([
+      "right",
+      "right",
+      "left",
+      "left",
+    ]);
+    expect(textLayout({ ...text(doc), align: "center", mirror: true }).align).toBe("center");
+    // The panel shows and sets what is seen.
+    const flipped = text(mirrorTexts(doc, ids));
+    expect(textAlignAsShown(flipped, "left")).toBe("right");
+    expect(textAlignAsShown(text(doc), "left")).toBe("left");
+  });
+
+  it("opens an old vertical text (rotation 90) exactly as before", () => {
+    const { doc } = docWithText();
+    const old = { ...text(doc), rotation: 90 as const };
+    const { width: w, height: h } = textLayout(old);
+    const { x, y } = old.position;
+    // As drawn before #517: going up from its corner, its lines read upwards, left-aligned.
+    expect(textLayout(old)).toMatchObject({
+      box: { min: { x, y: y - w }, max: { x: x + h, y } },
+      vertical: true,
+      align: "left",
+    });
+  });
+
+  it("turns and flips with R, Maj+R and M, alone or with components, one undo step each", () => {
+    const { doc } = docWithText();
+    useEditorStore.setState({ doc });
+    store().select(["t1"]);
+    store().rotate();
+    expect(text(store().doc).rotation).toBe(270);
+    // Maj+R: a quarter turn the other way, not 45 degrees.
+    store().rotate(45);
+    expect(text(store().doc).rotation).toBeUndefined();
+    expect(store().notice).toBeNull();
+    store().mirror();
+    expect(text(store().doc).mirror).toBe(true);
+    store().undo();
+    expect(text(store().doc).mirror).toBeUndefined();
+
+    // With the resistor: both turn in one step.
+    store().select(["c1", "t1"]);
+    store().rotate();
+    expect(store().doc.components[0]!.rotation).toBe(90);
+    expect(text(store().doc).rotation).toBe(270);
+    store().mirror();
+    expect(store().doc.components[0]!.mirror).toBe(true);
+    expect(text(store().doc).mirror).toBe(true);
+    store().undo();
+    store().undo();
+    expect(store().doc.components[0]!.rotation).toBe(0);
+    expect(text(store().doc).rotation).toBeUndefined();
   });
 });
