@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 
+import { useT } from "../i18n";
 import { UI } from "../store";
 import { PlotToolbar, TranChart, type InteractionMode, type XRange } from "./TranChart";
 import { saveCsvFile } from "./csvExport";
@@ -36,6 +37,7 @@ export function BodeChart({
   gainUnit = "db",
   onGainUnitChange,
 }: BodeChartProps) {
+  const t = useT();
   const pointCount = bode.gain.xValues.length;
   const defaultC1Idx = Math.floor(pointCount * 0.2);
   const defaultC2Idx = Math.max(defaultC1Idx, Math.floor(pointCount * 0.75));
@@ -92,7 +94,10 @@ export function BodeChart({
     onMoveCursor: handleMoveCursor,
     targetSeries,
     availableYUnits,
-    placeholder: gainUnit === "linear" ? "1kHz ou 0,7V/V" : "1kHz ou -3dB",
+    placeholder:
+      gainUnit === "linear"
+        ? t("plot.cursor.placeholder.bodeLinear")
+        : t("plot.cursor.placeholder.bodeDb"),
   });
 
   const handleCursorDrag = useCallback(
@@ -131,7 +136,7 @@ export function BodeChart({
     (): readonly ExportChartSpec[] => [
       {
         id: "gain",
-        title: bode.gain.leftAxis?.label ?? "Gain",
+        title: bode.gain.leftAxis?.label ?? t("plot.axis.gainShort"),
         plotData: bode.gain,
         visibleNames,
         xRange,
@@ -141,7 +146,7 @@ export function BodeChart({
       },
       {
         id: "phase",
-        title: bode.phase.leftAxis?.label ?? "Phase (°)",
+        title: bode.phase.leftAxis?.label ?? t("plot.axis.phase"),
         plotData: bode.phase,
         visibleNames,
         xRange,
@@ -150,7 +155,7 @@ export function BodeChart({
         c2X,
       },
     ],
-    [bode.gain, bode.phase, visibleNames, xRange, showCursors, c1X, c2X],
+    [bode.gain, bode.phase, visibleNames, xRange, showCursors, c1X, c2X, t],
   );
 
   return (
@@ -171,17 +176,21 @@ export function BodeChart({
         }
         exportCsvDisabled={!bode.gain.series.some((s) => visibleNames.has(s.name))}
         onExportCsv={() => void saveCsvFile(buildBodeCsv(bode, visibleNames), "psice-bode.csv")}
-        resetTitle="Revenir à toute la plage de fréquences"
+        resetTitle={t("plot.toolbar.resetZoomFreqTitle")}
         cursorJump={cursorNav.controls}
         extraControls={
           onGainUnitChange ? (
-            <div role="group" aria-label="Unité du gain" style={{ display: "inline-flex", gap: 4 }}>
+            <div
+              role="group"
+              aria-label={t("plot.bode.gainUnitAria")}
+              style={{ display: "inline-flex", gap: 4 }}
+            >
               <button
                 type="button"
                 style={gainUnit === "db" ? PLOT_ACTIVE_BTN : PLOT_BTN}
                 aria-pressed={gainUnit === "db"}
                 onClick={() => onGainUnitChange("db")}
-                title="Afficher le gain en décibels (20·log10(|H|))"
+                title={t("plot.bode.dbTitle")}
               >
                 dB
               </button>
@@ -190,9 +199,9 @@ export function BodeChart({
                 style={gainUnit === "linear" ? PLOT_ACTIVE_BTN : PLOT_BTN}
                 aria-pressed={gainUnit === "linear"}
                 onClick={() => onGainUnitChange("linear")}
-                title="Afficher le gain linéaire (|H| en V/V)"
+                title={t("plot.bode.linearTitle")}
               >
-                Linéaire (V/V)
+                {t("plot.bode.linear")}
               </button>
             </div>
           ) : undefined
@@ -225,7 +234,7 @@ export function BodeChart({
       {showCursors && (
         <div style={{ overflowX: "auto" }}>
           <table
-            aria-label="Mesures des curseurs"
+            aria-label={t("plot.table.cursorsAria")}
             style={{
               width: "100%",
               borderCollapse: "collapse",
@@ -237,11 +246,17 @@ export function BodeChart({
           >
             <thead>
               <tr style={{ color: UI.muted }}>
-                <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Signal</th>
-                <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Grandeur</th>
-                <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>Curseur 1</th>
-                <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c2 }}>Curseur 2</th>
-                <th style={PLOT_TABLE_CELL}>Écart (Δ)</th>
+                <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
+                <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
+                  {t("plot.table.quantity")}
+                </th>
+                <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
+                  {t("plot.table.cursor1")}
+                </th>
+                <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c2 }}>
+                  {t("plot.table.cursor2")}
+                </th>
+                <th style={PLOT_TABLE_CELL}>{t("plot.table.delta")}</th>
               </tr>
             </thead>
             <tbody>
@@ -272,6 +287,7 @@ function BodeTraceRows({
   gain: CursorTraceDelta;
   phase: CursorTraceDelta | undefined;
 }) {
+  const t = useT();
   return (
     <>
       <tr>
@@ -288,7 +304,9 @@ function BodeTraceRows({
           />
           {gain.name}
         </td>
-        <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }}>Gain</td>
+        <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }}>
+          {t("plot.axis.gainShort")}
+        </td>
         <td style={PLOT_TABLE_CELL}>{gain.v1 !== null ? formatSI(gain.v1, gain.unit) : "—"}</td>
         <td style={PLOT_TABLE_CELL}>{gain.v2 !== null ? formatSI(gain.v2, gain.unit) : "—"}</td>
         <td style={PLOT_TABLE_CELL}>
@@ -298,7 +316,9 @@ function BodeTraceRows({
       {phase && (
         <tr>
           <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }} />
-          <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }}>Phase</td>
+          <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }}>
+            {t("plot.axis.phaseShort")}
+          </td>
           <td style={PLOT_TABLE_CELL}>{phase.v1 !== null ? formatSI(phase.v1, "°") : "—"}</td>
           <td style={PLOT_TABLE_CELL}>{phase.v2 !== null ? formatSI(phase.v2, "°") : "—"}</td>
           <td style={PLOT_TABLE_CELL}>

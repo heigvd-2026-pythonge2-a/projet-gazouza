@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { useT } from "../i18n";
 import { COLORS, UI, usePreferencesStore } from "../store";
 import {
   exportPlotImage,
@@ -14,18 +15,26 @@ interface ChartChoice {
   label: string;
 }
 
-const IMAGE_FORMATS: { value: PlotImageFormat; label: string; help: string }[] = [
-  { value: "png", label: "PNG", help: "Une image à coller partout." },
-  {
-    value: "svg",
-    label: "SVG",
-    help: "Reste net à toutes les tailles, se modifie dans Inkscape ou Word.",
-  },
+const IMAGE_FORMATS: {
+  value: PlotImageFormat;
+  labelKey: "plot.export.png.label" | "plot.export.svg.label";
+  helpKey: "plot.export.png.help" | "plot.export.svg.help";
+}[] = [
+  { value: "png", labelKey: "plot.export.png.label", helpKey: "plot.export.png.help" },
+  { value: "svg", labelKey: "plot.export.svg.label", helpKey: "plot.export.svg.help" },
 ];
 
-const BACKGROUND_CHOICES: { value: PlotImageBackground; label: string; help: string }[] = [
-  { value: "white", label: "Fond blanc", help: "Lisible sur papier ou diapositive claire." },
-  { value: "transparent", label: "Transparent", help: "Pour poser les courbes sur tout fond." },
+const BACKGROUND_CHOICES: {
+  value: PlotImageBackground;
+  labelKey: "plot.export.bg.white" | "plot.export.bg.transparent";
+  helpKey: "plot.export.bg.whiteHelp" | "plot.export.bg.transparentHelp";
+}[] = [
+  { value: "white", labelKey: "plot.export.bg.white", helpKey: "plot.export.bg.whiteHelp" },
+  {
+    value: "transparent",
+    labelKey: "plot.export.bg.transparent",
+    helpKey: "plot.export.bg.transparentHelp",
+  },
 ];
 
 /**
@@ -39,6 +48,7 @@ export function PlotExportButton({
   getCharts: () => readonly ExportChartSpec[];
   filenameBase?: string;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const format = usePreferencesStore((p) => p.plotExportFormat);
   const background = usePreferencesStore((p) => p.plotExportBackground);
@@ -109,11 +119,11 @@ export function PlotExportButton({
     void exportPlotImage(selected, { format, background, filenameBase })
       .then((blob) => {
         if (!blob) {
-          setExportError("Impossible de créer l'image des courbes.");
+          setExportError(t("plot.export.errorCreate"));
         }
       })
       .catch(() => {
-        setExportError("Impossible d'enregistrer ce fichier.");
+        setExportError(t("plot.export.errorSave"));
       });
   };
 
@@ -127,10 +137,10 @@ export function PlotExportButton({
         style={open ? PLOT_ACTIVE_BTN : PLOT_BTN}
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="Exporter les courbes en image (PNG ou SVG)…"
+        title={t("plot.export.buttonTitle")}
         onClick={toggleOpen}
       >
-        Exporter image
+        {t("plot.export.button")}
       </button>
       {exportError && (
         <span
@@ -150,7 +160,7 @@ export function PlotExportButton({
       {open && (
         <div
           role="dialog"
-          aria-label="Exporter les courbes en image"
+          aria-label={t("plot.export.dialogAria")}
           onKeyDown={onKeyDown}
           style={{
             position: "absolute",
@@ -173,7 +183,9 @@ export function PlotExportButton({
           }}
         >
           <fieldset style={{ margin: 0, padding: 0, border: 0 }}>
-            <legend style={{ padding: 0, marginBottom: 4, fontWeight: 600 }}>Format</legend>
+            <legend style={{ padding: 0, marginBottom: 4, fontWeight: 600 }}>
+              {t("plot.export.format")}
+            </legend>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {IMAGE_FORMATS.map((f) => (
                 <label
@@ -190,9 +202,9 @@ export function PlotExportButton({
                     style={{ margin: "2px 0 0" }}
                   />
                   <span>
-                    {f.label}
+                    {t(f.labelKey)}
                     <span style={{ display: "block", fontSize: 11, color: UI.muted }}>
-                      {f.help}
+                      {t(f.helpKey)}
                     </span>
                   </span>
                 </label>
@@ -201,7 +213,9 @@ export function PlotExportButton({
           </fieldset>
 
           <fieldset style={{ margin: 0, padding: 0, border: 0 }}>
-            <legend style={{ padding: 0, marginBottom: 4, fontWeight: 600 }}>Arrière-plan</legend>
+            <legend style={{ padding: 0, marginBottom: 4, fontWeight: 600 }}>
+              {t("plot.export.background")}
+            </legend>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {BACKGROUND_CHOICES.map((bg) => (
                 <label
@@ -217,9 +231,9 @@ export function PlotExportButton({
                     style={{ margin: "2px 0 0" }}
                   />
                   <span>
-                    {bg.label}
+                    {t(bg.labelKey)}
                     <span style={{ display: "block", fontSize: 11, color: UI.muted }}>
-                      {bg.help}
+                      {t(bg.helpKey)}
                     </span>
                   </span>
                 </label>
@@ -230,7 +244,7 @@ export function PlotExportButton({
           {showChartSelector && (
             <fieldset style={{ margin: 0, padding: 0, border: 0 }}>
               <legend style={{ padding: 0, marginBottom: 4, fontWeight: 600 }}>
-                Graphiques à exporter
+                {t("plot.export.charts")}
               </legend>
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 {chartChoices.map((choice) => (
@@ -250,7 +264,7 @@ export function PlotExportButton({
               </div>
               {!canExport && (
                 <p style={{ margin: "4px 0 0", fontSize: 11, color: UI.error }}>
-                  Sélectionnez au moins un graphique.
+                  {t("plot.export.selectAtLeastOne")}
                 </p>
               )}
             </fieldset>
@@ -275,7 +289,7 @@ export function PlotExportButton({
               opacity: canExport ? 1 : 0.5,
             }}
           >
-            Exporter…
+            {t("plot.export.submit")}
           </button>
         </div>
       )}
