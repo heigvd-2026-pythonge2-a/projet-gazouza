@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { isUnsaved, useEditorStore, usePreferencesStore, useThemeStore } from "../store";
+import { isUnsaved, useEditorStore, usePreferencesStore } from "../store";
 import {
   addModelFile,
   exportImage,
@@ -42,8 +42,8 @@ const ICONS = {
   zoomIn: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.2 10.2l3.8 3.8 M5 7h4 M7 5v4",
   zoomOut: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.2 10.2l3.8 3.8 M5 7h4",
   fit: "M2 5.5V2h3.5 M10.5 2H14v3.5 M14 10.5V14h-3.5 M5.5 14H2v-3.5",
-  moon: "M13.5 9.5A6 6 0 1 1 6.5 2.5a4.8 4.8 0 0 0 7 7z",
-  sun: "M8 5a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M8 1v1.5 M8 13.5V15 M1 8h1.5 M13.5 8H15 M3 3l1 1 M12 12l1 1 M3 13l1-1 M12 4l1-1",
+  settings:
+    "M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M6.7 1.8l-.4 1.5a4.8 4.8 0 0 0-1.3.7L3.5 3.4L2.2 4.7l.6 1.5a4.8 4.8 0 0 0-.7 1.3L.6 7.9v1.8l1.5.4c.1.5.3.9.6 1.3l-.6 1.5l1.3 1.3l1.5-.6c.4.3.8.5 1.3.6l.4 1.5h1.8l.4-1.5c.5-.1.9-.3 1.3-.6l1.5.6l1.3-1.3l-.6-1.5c.3-.4.5-.8.6-1.3l1.5-.4V7.9l-1.5-.4a4.8 4.8 0 0 0-.6-1.3l.6-1.5L12.5 3.4L11 4a4.8 4.8 0 0 0-1.3-.7L9.3 1.8z",
 } as const;
 
 function Icon({ name }: { name: keyof typeof ICONS }) {
@@ -416,7 +416,13 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
  * Editor buttons of the app toolbar: file, edit and view actions. Each one does the same as its
  * keyboard shortcut and is greyed out when it cannot apply (nothing selected, nothing to undo…).
  */
-export function EditorToolbar() {
+export function EditorToolbar({
+  settingsOpen = false,
+  onOpenSettings,
+}: {
+  settingsOpen?: boolean;
+  onOpenSettings?: () => void;
+} = {}) {
   const unsaved = useEditorStore(isUnsaved);
   const canUndo = useEditorStore((s) => s.history.past.length > 0);
   const canRedo = useEditorStore((s) => s.history.future.length > 0);
@@ -437,7 +443,6 @@ export function EditorToolbar() {
   const canPaste = useEditorStore((s) => s.clipboard !== null);
   const writingText = useEditorStore((s) => s.tool.kind === "text");
   const probing = useEditorStore((s) => s.tool.kind === "probe");
-  const dark = useThemeStore((t) => t.theme === "dark");
   const s = useEditorStore.getState;
 
   return (
@@ -541,9 +546,10 @@ export function EditorToolbar() {
         <ToolButton label="Zoom arrière (molette)" icon="zoomOut" onClick={zoomOut} />
         <ToolButton label="Ajuster la vue au circuit (F)" icon="fit" onClick={fitView} />
         <ToolButton
-          label={dark ? "Passer au thème clair" : "Passer au thème bleu nuit"}
-          icon={dark ? "sun" : "moon"}
-          onClick={() => useThemeStore.getState().toggle()}
+          label="Paramètres (Ctrl+,)"
+          icon="settings"
+          expanded={settingsOpen}
+          onClick={onOpenSettings}
         />
       </Group>
     </>

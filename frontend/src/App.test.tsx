@@ -206,7 +206,7 @@ describe("App", () => {
     await user.click(passivesHeader);
     expect(passivesHeader).toHaveAttribute("aria-expanded", "false");
 
-    await user.click(button("Paramètres"));
+    await user.click(button("Paramètres (Ctrl+,)"));
     const dialog = screen.getByRole("dialog", { name: "Paramètres" });
     await user.click(within(dialog).getByRole("radio", { name: /Bleu nuit/ }));
     expect(useThemeStore.getState()).toMatchObject({ theme: "dark", chosen: true });
