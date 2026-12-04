@@ -744,10 +744,11 @@ def _error_result(
     warnings: list[Diagnostic],
     *,
     code: DiagnosticCode = "SIMULATION_FAILED",
+    params: dict[str, str | float | int] | None = None,
 ) -> SimulationResult:
     return SimulationResult(
         analysis=analysis.kind,
-        errors=[Diagnostic(code=code, message=message, targets=[])],
+        errors=[Diagnostic(code=code, message=message, targets=[], params=params or {})],
         warnings=list(warnings),
     )
 

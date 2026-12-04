@@ -262,6 +262,135 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
     };
     expect(translateDiagnostic(namedLoop, "en")).toBe(namedLoop.message);
 
+    expect(
+      translateDiagnostic(
+        {
+          code: "SINGULAR_MATRIX",
+          message: "fr",
+          params: { node: "n2" },
+        },
+        "en",
+      ),
+    ).toBe('Singular matrix: node "n2" is floating or has no DC path to ground.');
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "VOLTAGE_SOURCE_LOOP",
+          message: "fr",
+          params: { variant: "one", name: "V1" },
+        },
+        "en",
+      ),
+    ).toBe("Voltage source or inductor loop detected around V1.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "MISSING_PARAM",
+          message: "fr",
+          params: {
+            subject_kind: "named",
+            subject_name: "R1",
+            comp_type: "resistor",
+            param: "resistance",
+            param_label: "Résistance",
+          },
+        },
+        "en",
+      ),
+    ).toBe('R1: "Resistance" is missing.');
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "PIN_NOT_CONNECTED",
+          message: "fr",
+          params: { subject_kind: "label", subject_name: "out", variant: "single" },
+        },
+        "en",
+      ),
+    ).toBe("Label out is not connected to anything.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SHORTED_COMPONENT",
+          message: "fr",
+          params: {
+            subject_kind: "named",
+            subject_name: "R3",
+            variant: "node",
+            node: "n2",
+          },
+        },
+        "en",
+      ),
+    ).toBe("R3 is shorted: all its pins are connected to the same node (n2), so it has no effect.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "LED_OVERCURRENT",
+          message: "fr",
+          params: { name: "D1", current_ma: 40 },
+        },
+        "en",
+      ),
+    ).toContain("LED D1 receives 40 mA");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "TRAN_STEP_TOO_LARGE",
+          message: "fr",
+          params: {
+            comp: "V1",
+            source_kind: "sin",
+            frequency: 10_000,
+            step: 1e-3,
+            min_points: 200_000,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "V1 (10 kHz sine wave): one point every 1 ms, the waveform will be poorly drawn. Request at least 200,000 points.",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "many_points", points: 250_000, advice: "tran_points" },
+        },
+        "en",
+      ),
+    ).toContain("at least 250,000 points");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_TIMEOUT",
+          message: "fr",
+          params: { timeout: 30 },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation exceeded the 30 s timeout and was aborted.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "MODEL_FILE_INVALID",
+          message: "fr",
+          params: { reason: "Invalid JSON" },
+        },
+        "en",
+      ),
+    ).toContain("Invalid JSON");
+
     const badValue = { code: "BAD_VALUE", message: "R1 : valeur « foo » invalide." };
     expect(translateDiagnostic(badValue, "en")).toBe(badValue.message);
   });

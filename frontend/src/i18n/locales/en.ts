@@ -155,12 +155,93 @@ export const en: Record<MessageKey, string> = {
   "lib.option.D_Z5V1": "5.1 V",
   "lib.option.D_Z12": "12 V",
 
+  "diag.subject.ground": "ground",
+  "diag.subject.groundCap": "Ground",
+  "diag.subject.label": "label {name}",
+  "diag.subject.labelCap": "Label {name}",
+  "diag.subject.unnamed": "component {id}",
+  "diag.subject.unnamedCap": "Component {id}",
   "diag.NO_GROUND": "The circuit has no ground.",
   "diag.NO_CONVERGENCE":
     "The simulation did not converge (time step too small or iteration limit reached).",
   "diag.SINGULAR_MATRIX":
     "Singular matrix: a circuit node is floating or has no DC path to ground.",
+  "diag.SINGULAR_MATRIX.node":
+    'Singular matrix: node "{node}" is floating or has no DC path to ground.',
   "diag.VOLTAGE_SOURCE_LOOP": "Voltage source loop (or shorted voltage source) detected.",
+  "diag.VOLTAGE_SOURCE_LOOP.one": "Voltage source or inductor loop detected around {name}.",
+  "diag.VOLTAGE_SOURCE_LOOP.many": "Voltage source or inductor loop detected ({names}).",
+  "diag.DUPLICATE_ID": "Two elements share the same ID {id}.",
+  "diag.UNKNOWN_TYPE": 'Component type "{type}" does not exist in the library.',
+  "diag.MISSING_NAME": 'A "{label}" component has no name.',
+  "diag.BAD_PREFIX.subcircuit":
+    '{name} is not a valid name for "{label}": it must start with a letter and contain only letters, digits, and _ (e.g. U1).',
+  "diag.BAD_PREFIX.regular":
+    '{name} is not a valid name for "{label}": it must start with {prefix} and contain only letters, digits, and _.',
+  "diag.MISSING_PARAM": '{subject}: "{param}" is missing.',
+  "diag.BAD_VALUE.choice": '{subject}: "{value}" is not a valid choice.',
+  "diag.BAD_VALUE.param": '{subject}: "{value}" is not a valid value for "{param}".',
+  "diag.BAD_VALUE.analysis": "The analysis contains an infinite or invalid value.",
+  "diag.BAD_LABEL_NAME":
+    '"{value}" is not a valid node name: letters, digits, and _, starting with a letter, and not n1, n2… (reserved for automatic node names).',
+  "diag.MILLI_SUFFIX": '{subject}: "{value}" means "milli" in SPICE. For "mega", write "{mega}".',
+  "diag.DUPLICATE_NAME.same": "Multiple components are named {name}.",
+  "diag.DUPLICATE_NAME.spice": "{names} produce the same netlist name {spice}: rename one of them.",
+  "diag.UNKNOWN_ENDPOINT.pin": "Wire {wire} is attached to a non-existent component or pin.",
+  "diag.UNKNOWN_ENDPOINT.junction": "Wire {wire} is attached to a non-existent junction.",
+  "diag.WIRE_DANGLING": "Wire {wire} has an unconnected end.",
+  "diag.JUNCTION_DANGLING": "Junction {junction} connects fewer than 2 wires.",
+  "diag.AC_SOURCE_NOT_FOUND.missing":
+    "The AC analysis input source does not exist or is not a source.",
+  "diag.AC_SOURCE_NOT_FOUND.notInNetlist":
+    "The AC analysis input source could not be found in the netlist.",
+  "diag.DC_SOURCE_NOT_FOUND.missing": "The swept source does not exist or is not a source.",
+  "diag.DC_SOURCE_NOT_FOUND.notInNetlist": "The DC sweep source could not be found in the netlist.",
+  "diag.PIN_NOT_CONNECTED.single": "{subject} is not connected to anything.",
+  "diag.PIN_NOT_CONNECTED.pin": "Pin {pin} of {subject} is not connected to anything.",
+  "diag.LABEL_CONFLICT": "The node has multiple names: {names}.",
+  "diag.LABEL_ON_GROUND": "{subject} is connected to ground.",
+  "diag.SHORTED_COMPONENT.ground":
+    "{subject} is shorted: all its pins are connected to ground, so it has no effect.",
+  "diag.SHORTED_COMPONENT.node":
+    "{subject} is shorted: all its pins are connected to the same node ({node}), so it has no effect.",
+  "diag.LED_OVERCURRENT":
+    "LED {name} receives {current} mA: it would burn out (max ~30 mA). Add a series resistor.",
+  "diag.LED_REVERSE_VOLTAGE":
+    "LED {name} has {voltage} V reverse voltage: it would burn out (max ~5 V).",
+  "diag.TRAN_STEP_TOO_LARGE.sin": "{frequency} sine wave",
+  "diag.TRAN_STEP_TOO_LARGE.pulseHigh": "pulse, high duration {plateau}",
+  "diag.TRAN_STEP_TOO_LARGE.pulseLow": "pulse, low duration {plateau}",
+  "diag.TRAN_STEP_TOO_LARGE.advicePoints": "Request at least {minPoints} points.",
+  "diag.TRAN_STEP_TOO_LARGE.adviceStopTime":
+    "An excessive number of points would be required: reduce the simulation duration.",
+  "diag.TRAN_STEP_TOO_LARGE":
+    "{comp} ({source}): one point every {step}, the waveform will be poorly drawn. {advice}",
+  "diag.SIMULATION_TIMEOUT":
+    "The ngspice simulation exceeded the {timeout} s timeout and was aborted.",
+  "diag.SIMULATION_FAILED.manyPoints":
+    "The simulation will produce at least {points} points: it may be slow and the curves heavy to render. To speed it up, {advice}.",
+  "diag.SIMULATION_FAILED.adviceTranPoints": "reduce the number of points or the duration",
+  "diag.SIMULATION_FAILED.adviceTranMaxStep": "increase the maximum step or reduce the duration",
+  "diag.SIMULATION_FAILED.adviceDcStep": "increase the sweep step",
+  "diag.SIMULATION_FAILED.adviceAcPoints": "reduce the points per decade or the frequency range",
+  "diag.SIMULATION_FAILED.emptyNetlist": "The SPICE netlist is empty.",
+  "diag.SIMULATION_FAILED.unsupportedAnalysis": 'Analysis type "{kind}" is not supported yet.',
+  "diag.SIMULATION_FAILED.badTimeout": "The maximum simulation timeout must be strictly positive.",
+  "diag.SIMULATION_FAILED.badMaxPoints":
+    "The maximum measurement points must be strictly positive.",
+  "diag.SIMULATION_FAILED.badMaxRawBytes":
+    "The maximum result file size must be strictly positive.",
+  "diag.SIMULATION_FAILED.cancelled": "The simulation was cancelled.",
+  "diag.SIMULATION_FAILED.netlistTooLarge":
+    "The SPICE netlist exceeds the maximum allowed size ({bytes} > {maxBytes} bytes).",
+  "diag.SIMULATION_FAILED.ngspiceNotFound":
+    "The ngspice simulator could not be found. Check its installation in backend/vendor/ngspice/.",
+  "diag.SIMULATION_FAILED.osError": "Unable to run the ngspice simulator: {detail}.",
+  "diag.SIMULATION_FAILED.syntaxDetail": "Error in SPICE netlist: {summary}",
+  "diag.SIMULATION_FAILED.syntax": "Syntax or model error in SPICE netlist.",
+  "diag.MODEL_FILE_INVALID":
+    "This model file was rejected; nothing was added. Reason (for the file author): {reason}",
 
   "store.name.required": "Name is required.",
   "store.name.prefix": 'Name must start with "{prefix}".',

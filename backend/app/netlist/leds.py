@@ -61,6 +61,7 @@ def led_warnings(
                     message=f"La LED {name} reçoit {_french(milliamps, 0)} mA : elle grillerait "
                     "(max ~30 mA). Ajoute une résistance en série.",
                     targets=target,
+                    params={"name": name, "current_ma": round(milliamps)},
                 )
             )
         anode = voltage(nodes.pin_node.get((led.id, "A")))
@@ -78,6 +79,7 @@ def led_warnings(
                     message=f"La LED {name} est soumise à {_french(reverse, 1)} V en inverse : "
                     "elle grillerait (max ~5 V).",
                     targets=target,
+                    params={"name": name, "voltage_v": round(reverse, 1)},
                 )
             )
     return warnings

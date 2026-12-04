@@ -18,5 +18,13 @@ def install_models(request: ModelFileRequest) -> ModelFileResult:
             "Ce fichier de modèles est refusé, rien n'a été ajouté. Raison (pour la personne "
             f"qui a écrit le fichier) : {error}"
         )
-        return ModelFileResult(errors=[Diagnostic(code="MODEL_FILE_INVALID", message=message)])
+        return ModelFileResult(
+            errors=[
+                Diagnostic(
+                    code="MODEL_FILE_INVALID",
+                    message=message,
+                    params={"reason": str(error)},
+                )
+            ]
+        )
     return ModelFileResult(type=model_file.type, models=[m.value for m in model_file.models])

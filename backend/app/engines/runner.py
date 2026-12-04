@@ -124,6 +124,7 @@ def _error_result(
     warnings: list[Diagnostic],
     *,
     targets: list[Target] | None = None,
+    params: dict[str, str | float | int] | None = None,
 ) -> SimulationResult:
     """Build a failed SimulationResult preserving any netlist warnings."""
     return SimulationResult(
@@ -133,6 +134,7 @@ def _error_result(
                 code=code,
                 message=message,
                 targets=list(targets) if targets else [],
+                params=params or {},
             )
         ],
         warnings=list(warnings),
@@ -1307,13 +1309,16 @@ def _match_voltage_loop(
 
     if len(names) == 1:
         message = f"Boucle de sources de tension ou d'inductance détectée autour de {names[0]}."
+        params: dict[str, str | float | int] = {"variant": "one", "name": names[0]}
     elif len(names) > 1:
         joined = ", ".join(names)
         message = f"Boucle de sources de tension ou d'inductance détectée ({joined})."
+        params = {"variant": "many", "names": joined}
     else:
         message = "Boucle de sources de tension (ou source court-circuitée) détectée."
+        params = {}
 
-    return Diagnostic(code="VOLTAGE_SOURCE_LOOP", message=message, targets=targets)
+    return Diagnostic(code="VOLTAGE_SOURCE_LOOP", message=message, targets=targets, params=params)
 
 
 def _match_singular_matrix(
@@ -1343,6 +1348,7 @@ def _match_singular_matrix(
                 "ou sans chemin DC vers la masse."
             ),
             targets=[NetTarget(net=resolved_net)],
+            params={"node": resolved_net},
         )
     if display_node:
         return Diagnostic(
@@ -1352,6 +1358,7 @@ def _match_singular_matrix(
                 "ou sans chemin DC vers la masse."
             ),
             targets=[],
+            params={"node": display_node},
         )
     return Diagnostic(
         code="SINGULAR_MATRIX",
@@ -1440,7 +1447,10 @@ def _match_syntax_or_model_error(
         if summary
         else "Erreur de syntaxe ou de modèle dans la netlist SPICE."
     )
-    return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[])
+    params: dict[str, str | float | int] = (
+        {"variant": "syntax", "summary": summary} if summary else {"variant": "syntax"}
+    )
+    return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[], params=params)
 
 
 def _match_structural_ngspice_diagnostic(
@@ -1657,6 +1667,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "La netlist SPICE est vide.",
             warnings,
+            params={"variant": "empty_netlist"},
         )
 
     if not isinstance(analysis, OpAnalysis | TranAnalysis | DcAnalysis | AcAnalysis):
@@ -1665,6 +1676,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             f"Le type d'analyse « {analysis.kind} » n'est pas encore pris en charge.",
             warnings,
+            params={"variant": "unsupported_analysis", "kind": analysis.kind},
         )
 
     if not _is_positive_finite(timeout):
@@ -1673,6 +1685,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "Le délai maximal de simulation doit être strictement positif.",
             warnings,
+            params={"variant": "bad_timeout"},
         )
 
     if max_points is not None and not _is_positive_int(max_points):
@@ -1681,6 +1694,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "Le nombre maximal de points de mesure doit être strictement positif.",
             warnings,
+            params={"variant": "bad_max_points"},
         )
 
     if not _is_positive_int(max_raw_bytes):
@@ -1689,6 +1703,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
+            params={"variant": "bad_max_raw_bytes"},
         )
 
     analysis_error = _validate_analysis_parameters(analysis)
@@ -1706,6 +1721,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "La simulation a été annulée.",
             warnings,
+            params={"variant": "cancelled"},
         )
 
     netlist_bytes = len(netlist_result.netlist.encode("utf-8"))
@@ -1716,6 +1732,11 @@ def run_simulation(
             f"La netlist SPICE dépasse la taille maximale autorisée "
             f"({netlist_bytes} > {MAX_NETLIST_BYTES} octets).",
             warnings,
+            params={
+                "variant": "netlist_too_large",
+                "bytes": netlist_bytes,
+                "max_bytes": MAX_NETLIST_BYTES,
+            },
         )
 
     try:
@@ -1788,6 +1809,7 @@ def run_simulation(
                 "Le simulateur ngspice est introuvable. "
                 "Vérifiez son installation dans backend/vendor/ngspice/.",
                 warnings,
+                params={"variant": "ngspice_not_found"},
             )
     else:
         executable = ngspice_path
@@ -1826,6 +1848,7 @@ def run_simulation(
                 "SIMULATION_FAILED",
                 f"Impossible d'exécuter le simulateur ngspice : {exc}.",
                 warnings,
+                params={"variant": "os_error", "detail": str(exc)},
             )
 
         if failure_kind == "cancelled":
@@ -1834,6 +1857,7 @@ def run_simulation(
                 "SIMULATION_FAILED",
                 "La simulation a été annulée.",
                 warnings,
+                params={"variant": "cancelled"},
             )
 
         if failure_kind == "timeout":
@@ -1843,6 +1867,7 @@ def run_simulation(
                 f"La simulation ngspice a dépassé le délai maximal de {timeout:g} s "
                 "et a été interrompue.",
                 warnings,
+                params={"timeout": timeout},
             )
 
         if returncode != 0:

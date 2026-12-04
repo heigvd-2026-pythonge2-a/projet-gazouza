@@ -509,6 +509,24 @@
             "type": "array",
             "title": "Targets",
             "description": "Elements to highlight. May be empty."
+          },
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Params",
+            "description": "Structured values for translating `code` on the frontend. May be empty."
           }
         },
         "type": "object",
