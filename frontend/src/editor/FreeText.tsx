@@ -6,6 +6,7 @@ import {
   TEXT_LINE_HEIGHT,
   TEXT_PAD as PAD,
   TEXT_SIZES,
+  setTextMeasure,
   textLayout,
   textStyle,
   type EditorText,
@@ -13,7 +14,11 @@ import {
   type TextColor,
   type ThemePalette,
 } from "../store";
+import { measureTextLine, TEXT_FONT_FAMILY } from "./textMeasure";
 import { GRID, useCanvasColors } from "./theme";
+
+// The box of a text (frame, hit area, selection) is measured with the font it is drawn in (#536).
+setTextMeasure(measureTextLine);
 
 /** Space between the frame of a text and the selection ring round it, in grid units. */
 const FRAME_GAP = 0.15;
@@ -74,7 +79,7 @@ export function FreeText({
   const empty = t.content === "";
   // Everything is drawn in the block before the turn, in a group put on the turned box: lying
   // across it (the lines going up) or along it, never upside down (#517).
-  const layout = textLayout(empty ? { ...t, content: EMPTY } : t);
+  const layout = textLayout(empty ? { ...t, content: EMPTY, italic: true } : t);
   const { box } = layout;
   const style = textStyle(t);
   const fill = textFill(style.color, colors);
@@ -140,9 +145,10 @@ export function FreeText({
         )}
         <Text
           text={empty ? EMPTY : t.content}
-          // The box is estimated, so the text must neither wrap nor be cut at its edge.
+          // The box is measured (or estimated): the text must neither wrap nor be cut at its edge.
           width={layout.width * GRID}
           wrap="none"
+          fontFamily={TEXT_FONT_FAMILY}
           align={layout.align}
           fontSize={TEXT_SIZES[style.size] * GRID}
           lineHeight={TEXT_LINE_HEIGHT / TEXT_FONT_SIZE}

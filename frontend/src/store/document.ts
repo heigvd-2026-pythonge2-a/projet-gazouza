@@ -210,13 +210,41 @@ const lineWidth = (line: string): number =>
 /** Longest content of a free text (the contract's limit). */
 export const TEXT_MAX_LENGTH = 2000;
 
+/**
+ * Measures the width of one line of a free text as it is drawn, in grid units, for a font size
+ * in grid units. Returns `undefined` when it cannot measure (no canvas): the width is then
+ * estimated from the letters.
+ */
+export type TextMeasure = (
+  line: string,
+  fontSize: number,
+  bold: boolean,
+  italic: boolean,
+) => number | undefined;
+
+let measureLine: TextMeasure | null = null;
+
+/**
+ * Sets how the lines of the free texts are measured (#536): the editor gives the real font, so
+ * that the frame, the hit area and the selection fit the letters. `null` goes back to the
+ * estimate (the store's tests, where there is no font).
+ */
+export function setTextMeasure(measure: TextMeasure | null): void {
+  measureLine = measure;
+}
+
 /** Size of the block of a free text before it is turned, in grid units: line length, lines. */
 function textBlockSize(t: EditorText): { width: number; height: number } {
   const lines = t.content.split("\n");
+  const fontSize = TEXT_SIZES[t.size ?? "normal"];
   // The estimates are for the normal size; the others, and bold, scale them.
-  const scale = TEXT_SIZES[t.size ?? "normal"] / TEXT_FONT_SIZE;
-  const width =
-    Math.max(TEXT_CHAR_WIDTH, ...lines.map(lineWidth)) * scale * (t.bold ? BOLD_WIDTH : 1);
+  const scale = fontSize / TEXT_FONT_SIZE;
+  const estimate = scale * (t.bold ? BOLD_WIDTH : 1);
+  // An empty line, or an empty text, keeps the width of one letter.
+  const widthOf = (line: string): number =>
+    (line.length > 0 ? measureLine?.(line, fontSize, !!t.bold, !!t.italic) : undefined) ??
+    lineWidth(line) * estimate;
+  const width = Math.max(TEXT_CHAR_WIDTH * estimate, ...lines.map(widthOf));
   return { width, height: lines.length * TEXT_LINE_HEIGHT * scale };
 }
 
@@ -287,7 +315,7 @@ export const textAlignAsShown = (t: EditorText, shown: TextAlign): TextAlign => 
 };
 
 /**
- * Box of a free text, in grid units (estimated from its lines, the font is not measured): used
+ * Box of a free text, in grid units (its lines measured, see `setTextMeasure`, or estimated): used
  * by the selection rectangle and to fit the view. An empty text keeps the size of one letter.
  */
 export const textBounds = (t: EditorText): GridRect => textLayout(t).box;
