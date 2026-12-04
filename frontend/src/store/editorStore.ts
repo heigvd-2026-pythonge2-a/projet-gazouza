@@ -84,9 +84,6 @@ export type Tool =
    */
   | { kind: "probe"; plus?: Probe };
 
-/** Why Shift+R did nothing (#161). */
-export const DIAGONAL_NOTICE = "Seuls les composants à deux broches se tournent de 45°.";
-
 /** Content of a free text just placed, selected in the properties panel to be typed over. */
 export const NEW_TEXT = "Texte";
 
@@ -438,9 +435,6 @@ function turned(doc: EditorDoc, selection: string[]): EditorDoc {
  */
 const tidy = (doc: EditorDoc): EditorDoc =>
   orientLabels(removeHiddenWires(mergeOverlappingWires(normalizeContacts(straightenWires(doc)))));
-
-/** Why a wire is not added (see `closesWireLoop`), shown in the status bar (#257). */
-export const WIRE_LOOP_NOTICE = "Fil non ajouté : ces deux points sont déjà reliés par des fils.";
 
 /** Keeps only the selected ids that still exist (after an undo or a redo). */
 function existing(doc: EditorDoc, selection: string[]): string[] {

@@ -1,5 +1,5 @@
 // What the editor sends to the backend to simulate (the contract's `SimulationRequest`), and what
-// it shows of the answer on the schematic. Texts in French.
+// it shows of the answer on the schematic.
 
 import type { Schematic, SimulationRequest, SimulationResult } from "../api/client";
 import { numberLocale, t, useLocaleStore, type MessageKey } from "../i18n";

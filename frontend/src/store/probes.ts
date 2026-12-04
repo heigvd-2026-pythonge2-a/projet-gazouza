@@ -47,18 +47,6 @@ interface ProbedSimulation {
   nets: Record<string, string[]>;
 }
 
-export const PROBE_NO_SIMULATION = "Lance d'abord une simulation pour sonder le circuit.";
-export const PROBE_NEW_ITEM =
-  "Cet élément n'existait pas lors de la dernière simulation : relance-la pour le sonder.";
-export const PROBE_GROUND = "C'est la masse : sa tension vaut toujours 0 V.";
-export const PROBE_NO_TRACE = "La simulation n'a pas de courbe pour cet élément.";
-export const PROBE_DIFF_ANALYSIS =
-  "La différence de deux sondes n'est possible qu'en transitoire et en balayage DC.";
-export const PROBE_DIFF_KIND =
-  "On ne peut soustraire que deux tensions ou deux courants : choisis le même genre de sonde.";
-export const PROBE_DIFF_PLUS =
-  "Premier point de la différence placé : Ctrl + clic sur le point à soustraire.";
-
 /** The probe for a click on `target`, or why there is none (for the status bar). */
 export function probeFor(
   simulation: ProbedSimulation | null,

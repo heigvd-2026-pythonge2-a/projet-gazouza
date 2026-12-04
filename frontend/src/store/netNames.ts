@@ -60,9 +60,6 @@ const PIN_WORDING: Record<string, Record<string, PinWording>> = {
   zener: DIODE_PINS,
 };
 
-/** Default French name shown for the ground node (kept for existing tests). */
-export const GROUND_NAME = "Masse";
-
 /**
  * Readable name of a node of `doc`: the name of a node label on it, "Masse"/"Ground" for the
  * ground, else its most telling pin (transistors, then op-amp outputs, sources, op-amp inputs,
