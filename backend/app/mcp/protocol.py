@@ -144,12 +144,21 @@ class Server:
             # An error the AI can act on (wrong argument, unreadable file): a tool result, so
             # that the model reads it, not a protocol error.
             return {"content": [{"type": "text", "text": str(exc)}], "isError": True}
-        result = json_safe(result)  # JSON has no NaN: a diverging simulation must not break it
-        return {
-            "content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}],
-            "structuredContent": result,
-            "isError": False,
-        }
+        try:
+            text = to_json(result)
+        except ValueError:  # JSON has no NaN: a diverging simulation must not break it
+            result = json_safe(result)
+            text = to_json(result)
+        # structuredContent is the tool's own object, not a copy (list_components gives its
+        # cached list, #541): do not modify it, the JSON already written would be wrong too.
+        return _ToolResult(
+            {
+                "content": [{"type": "text", "text": text}],
+                "structuredContent": result,
+                "isError": False,
+            },
+            text,
+        )
 
     def _list_resources(self, _params: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -190,6 +199,15 @@ class Server:
                 stdout.flush()
 
 
+class _ToolResult(dict[str, Any]):
+    """The result of a tool, with `structuredContent` already written as JSON (`text`, which
+    is also the text content): `encode` copies it instead of serializing the result again."""
+
+    def __init__(self, result: dict[str, Any], text: str) -> None:
+        super().__init__(result)
+        self.text = text
+
+
 class _ProtocolError(Exception):
     def __init__(self, code: int, message: str) -> None:
         super().__init__(message)
@@ -207,9 +225,29 @@ def json_safe(value: Any) -> Any:
     return value
 
 
+def to_json(value: Any) -> str:
+    """`value` as JSON text, as every answer writes it. allow_nan=False: never write NaN, which
+    is not JSON (raises ValueError)."""
+    return json.dumps(value, ensure_ascii=False, allow_nan=False)
+
+
 def encode(message: dict[str, Any]) -> bytes:
-    """One answer as UTF-8 JSON. allow_nan=False: never write NaN, which is not JSON."""
-    return json.dumps(message, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    """One answer as UTF-8 JSON.
+
+    The result of a tool is serialized once (#534): its `structuredContent` is left out of the
+    message, then its JSON, already written for the text content, is put back in its place.
+    The bytes are the same as serializing the whole message.
+    """
+    result = message.get("result")
+    if not isinstance(result, _ToolResult):
+        return to_json(message).encode("utf-8")
+    # The message is written with an empty object in place of structuredContent, then the JSON
+    # is put in that hole: the last `"structuredContent": {}` of the text, since only
+    # `"isError"` follows it (a dict keeps its order) and the quotes inside the text content
+    # are escaped (").
+    hole = {**result, "structuredContent": {}}
+    head, _, tail = to_json({**message, "result": hole}).rpartition('"structuredContent": {}')
+    return (head + '"structuredContent": ' + result.text + tail).encode("utf-8")
 
 
 def error(request_id: Any, code: int, message: str) -> dict[str, Any]:

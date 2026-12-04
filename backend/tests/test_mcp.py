@@ -556,3 +556,27 @@ def test_the_protocol_cleans_what_a_tool_forgets() -> None:
     server.serve(stdin, stdout)
     answer = json.loads(stdout.getvalue())  # strict JSON: would fail on NaN
     assert answer["result"]["structuredContent"] == {"x": [None, [1.0, None]]}
+
+
+@pytest.mark.parametrize(
+    ("request_id", "result"),
+    [
+        (1, {"ok": True, "x": [1.5, None, "é"]}),
+        (2, {"x": [math.nan, (1.0, math.inf)]}),  # cleaned, then written once
+        # The text of the hole inside the result and inside the id: still in the right place.
+        ('"structuredContent": {}', {"note": '"structuredContent": {}', "deep": {"a": {}}}),
+        (3, {}),
+    ],
+)
+def test_a_tool_result_is_written_once_and_as_before(request_id: Any, result: dict) -> None:
+    """encode() puts the JSON of the text content in place of structuredContent (#534): the
+    bytes must be those of serializing the whole answer."""
+    server = Server(name="t", version="0", instructions="")
+    server.add_tool(Tool("t", "T", "", {"type": "object"}, lambda _: result))
+    request = {"jsonrpc": "2.0", "id": request_id, "method": "tools/call", "params": {"name": "t"}}
+    answer = server.handle(request)
+    assert answer is not None
+    expected = json.dumps(protocol.json_safe(answer), ensure_ascii=False, allow_nan=False)
+    assert protocol.encode(answer) == expected.encode("utf-8")
+    decoded = json.loads(protocol.encode(answer))
+    assert json.loads(decoded["result"]["content"][0]["text"]) == protocol.json_safe(result)
