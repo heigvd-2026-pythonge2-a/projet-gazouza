@@ -7,6 +7,7 @@ import {
   DC_DEFAULTS,
   dcRangeFor,
   formatSI,
+  formatSimulationProgress,
   operatingPointLabels,
   operatingPointTable,
   estimatedPoints,
@@ -253,5 +254,56 @@ describe("warning about many points while typing (#409)", () => {
     expect(withoutShownPointsWarning(noPoints, slow)).toBe(noPoints);
     const none = { ...result, warnings: undefined };
     expect(withoutShownPointsWarning(none, slow)).toBe(none);
+  });
+});
+
+describe("formatSimulationProgress (#242)", () => {
+  it("formats percentage and SI value/target for a transient simulation", () => {
+    expect(
+      formatSimulationProgress({ fraction: 0.42, value: 0.0042, target: 0.01, unit: "s" }),
+    ).toEqual({
+      percent: 42,
+      detail: "4,2 ms / 10 ms",
+      text: "42 % · 4,2 ms / 10 ms",
+    });
+  });
+
+  it("clamps fraction between 0 and 1", () => {
+    expect(formatSimulationProgress({ fraction: -0.2 })).toEqual({
+      percent: 0,
+      detail: null,
+      text: "0 %",
+    });
+    expect(formatSimulationProgress({ fraction: 1.3 })).toEqual({
+      percent: 100,
+      detail: null,
+      text: "100 %",
+    });
+  });
+
+  it("formats fraction alone, value without target, and value without unit", () => {
+    expect(formatSimulationProgress({ fraction: 0.5 })).toEqual({
+      percent: 50,
+      detail: null,
+      text: "50 %",
+    });
+    expect(formatSimulationProgress({ value: 0.0025, unit: "s" })).toEqual({
+      percent: null,
+      detail: "2,5 ms",
+      text: "2,5 ms",
+    });
+    expect(formatSimulationProgress({ value: 0.5, target: 2 })).toEqual({
+      percent: null,
+      detail: "0,5 / 2",
+      text: "0,5 / 2",
+    });
+  });
+
+  it("returns null when nothing is known or numbers are non-finite", () => {
+    expect(formatSimulationProgress(null)).toBeNull();
+    expect(formatSimulationProgress({})).toBeNull();
+    expect(
+      formatSimulationProgress({ fraction: Number.NaN, value: Number.POSITIVE_INFINITY }),
+    ).toBeNull();
   });
 });

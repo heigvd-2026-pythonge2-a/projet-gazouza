@@ -11,6 +11,7 @@ import {
   DEFAULT_TRAN_POINTS,
   diagnosticMarks,
   formatSI,
+  formatSimulationProgress,
   freshSimulation,
   operatingPointTable,
   slowSimulationWarning,
@@ -168,6 +169,58 @@ function SourceSelect(props: {
   );
 }
 
+/** Compact live progress indicator shown next to the Stop button (#242). */
+function SimulationProgressBadge() {
+  const simulating = useEditorStore((s) => s.simulating);
+  const progress = useEditorStore((s) => s.simulationProgress);
+  const formatted = simulating ? formatSimulationProgress(progress) : null;
+  if (!formatted) return null;
+  return (
+    <div
+      role="progressbar"
+      aria-label="Progression de la simulation"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={formatted.percent ?? undefined}
+      aria-valuetext={formatted.text}
+      title={`Progression de la simulation : ${formatted.text}`}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        fontSize: 12,
+        color: COLORS.text,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {formatted.percent !== null && (
+        <span
+          aria-hidden="true"
+          style={{
+            width: 64,
+            height: 6,
+            borderRadius: 3,
+            background: UI.border,
+            overflow: "hidden",
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              display: "block",
+              width: `${formatted.percent}%`,
+              height: "100%",
+              background: COLORS.selected,
+              transition: "width 120ms linear",
+            }}
+          />
+        </span>
+      )}
+      <span style={{ fontVariantNumeric: "tabular-nums" }}>{formatted.text}</span>
+    </div>
+  );
+}
+
 /**
  * Analysis and the Simulate / Stop button, side by side in the toolbar; the settings of the
  * analysis on a line of their own below (#339).
@@ -218,6 +271,7 @@ export function SimulationControls() {
       >
         {simulating ? "■ Arrêter" : "▶ Simuler"}
       </button>
+      <SimulationProgressBadge />
       <div role="group" aria-label="Réglages de l'analyse" style={SETTINGS_ROW}>
         {analysis.kind === "op" && (
           <span style={{ fontSize: 12, color: UI.muted }}>
@@ -403,6 +457,7 @@ function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
 /** Errors and warnings of the last simulation, and the values of an operating point. */
 export function SimulationReport() {
   const simulating = useEditorStore((s) => s.simulating);
+  const progress = useEditorStore((s) => s.simulationProgress);
   const error = useEditorStore((s) => s.simulationError);
   const result = useEditorStore(freshSimulation);
   const stale = useEditorStore((s) => s.simulation !== null && freshSimulation(s) === null);
@@ -425,7 +480,14 @@ export function SimulationReport() {
   // A line hovered when the table goes away (new simulation, edit) must not stay highlighted.
   useEffect(() => () => setReportHighlight(null), [table, setReportHighlight]);
 
-  if (simulating) return <p style={{ color: UI.muted }}>Simulation en cours…</p>;
+  if (simulating) {
+    const formatted = formatSimulationProgress(progress);
+    return (
+      <p style={{ color: UI.muted, fontVariantNumeric: "tabular-nums" }}>
+        {formatted ? `Simulation en cours… (${formatted.text})` : "Simulation en cours…"}
+      </p>
+    );
+  }
   if (error) return <p style={{ color: UI.error }}>{error}</p>;
   if (stale) {
     return (
