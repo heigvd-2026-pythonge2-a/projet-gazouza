@@ -15,7 +15,7 @@ from typing import Any
 from pydantic import TypeAdapter, ValidationError
 
 from app.api.imports import import_ltspice
-from app.api.library import library
+from app.api.library import library_json_ready
 from app.engines import run_simulation
 from app.importers.asc_reader import MAX_FILE_BYTES as MAX_ASC_BYTES
 from app.importers.asc_reader import AscFormatError, decode
@@ -143,7 +143,7 @@ def dump(diagnostics: list[Diagnostic]) -> list[dict[str, Any]]:
 
 
 def list_components(_arguments: dict[str, Any]) -> dict[str, Any]:
-    return {"components": [c.model_dump(mode="json") for c in library()]}
+    return {"components": library_json_ready()}
 
 
 def build_netlist(arguments: dict[str, Any]) -> dict[str, Any]:
