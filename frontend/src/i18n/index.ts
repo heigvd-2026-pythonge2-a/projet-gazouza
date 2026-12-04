@@ -32,3 +32,10 @@ export {
   type MessageParams,
   type PartialDictionary,
 } from "./translate";
+export {
+  translateCategory,
+  translateComponentLabel,
+  translateOptionLabel,
+  translateParamLabel,
+} from "./library";
+export { translateDiagnostic } from "./diagnostics";

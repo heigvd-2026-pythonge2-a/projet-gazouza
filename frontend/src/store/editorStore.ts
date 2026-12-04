@@ -4,14 +4,8 @@
 import { create } from "zustand";
 
 import type { SimulationResult } from "../api/client";
-import {
-  keptProbes,
-  pairProbe,
-  PROBE_DIFF_PLUS,
-  toggleProbe,
-  type Probe,
-  type ProbeTarget,
-} from "./probes";
+import { t } from "../i18n";
+import { keptProbes, pairProbe, toggleProbe, type Probe, type ProbeTarget } from "./probes";
 import {
   addComponent,
   addText,
@@ -559,7 +553,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         return {
           probes: next.probes,
           tool: next.plus ? { kind: "probe", plus: next.plus } : { kind: "probe" },
-          notice: next.plus ? PROBE_DIFF_PLUS : null,
+          notice: next.plus ? t("store.probe.diffPlus") : null,
         };
       }
       // A plain click forgets a `+` point still waiting for its pair.
@@ -622,7 +616,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       return {
         ...(doc && !loop ? change(s, doc) : {}),
         draft: null,
-        notice: loop ? WIRE_LOOP_NOTICE : null,
+        notice: loop ? t("store.notice.wireLoop") : null,
         ...(draft.returnToSelect ? { tool: { kind: "select" } as const } : {}),
       };
     }),
@@ -644,7 +638,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   rotate: (step = 90) =>
     set((s) => {
       if (s.tool.kind === "place") {
-        if (step === 45 && !canTurnDiagonally(s.tool.type)) return { notice: DIAGONAL_NOTICE };
+        if (step === 45 && !canTurnDiagonally(s.tool.type)) {
+          return { notice: t("store.notice.diagonal") };
+        }
         return { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation, step) } };
       }
       if (s.tool.kind === "paste") {
@@ -660,7 +656,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       const comps = s.doc.components.filter((c) => ids.has(c.id));
       const notice =
         step === 45 && comps.length > 0 && !comps.some((c) => canTurnDiagonally(c.type))
-          ? { notice: DIAGONAL_NOTICE }
+          ? { notice: t("store.notice.diagonal") }
           : {};
       if (comps.length === 0) return { ...change(s, texts), ...notice };
       return {

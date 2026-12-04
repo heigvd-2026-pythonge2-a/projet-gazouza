@@ -2,6 +2,27 @@ import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  DEFAULT_ANALYSIS,
+  addComponent,
+  describeNet,
+  diagnosticMarks,
+  emptyDoc,
+  formatSI,
+  getDef,
+  nameProblem,
+  netNameProblem,
+  operatingPointTable,
+  paletteGroups,
+  parseDoc,
+  pinPosition,
+  probeFor,
+  slowSimulationWarning,
+  terminalVoltageRows,
+  toAnalysis,
+  valueProblem,
+} from "../store";
+import { fixtureDoc, fixtureResult } from "../store/testFixtures";
+import {
   COMPLETE_LOCALES,
   DEFAULT_LOCALE,
   DICTIONARIES,
@@ -18,6 +39,11 @@ import {
   t,
   tPlural,
   translate,
+  translateCategory,
+  translateComponentLabel,
+  translateDiagnostic,
+  translateOptionLabel,
+  translateParamLabel,
   translatePlural,
   useLocaleStore,
   useT,
@@ -161,5 +187,179 @@ describe("i18n translation, fallback and plurals (#521)", () => {
 
     act(() => useLocaleStore.getState().setLocale("en"));
     expect(screen.getByText("Settings")).toBeInTheDocument();
+  });
+});
+
+describe("i18n library, diagnostics and store messages (#521)", () => {
+  it("translates component library definitions, categories and keeps custom fallbacks", () => {
+    expect(getDef("resistor").label).toBe("Résistance");
+    expect(paletteGroups().map((g) => g.label)).toContain("Passifs");
+
+    useLocaleStore.getState().setLocale("en");
+    expect(getDef("resistor").label).toBe("Resistor");
+    expect(getDef("resistor").params[0]?.label).toBe("Resistance");
+    expect(getDef("voltage_source").params.find((p) => p.name === "dc")?.label).toBe("DC voltage");
+    expect(getDef("current_source").params.find((p) => p.name === "dc")?.label).toBe("DC current");
+    expect(getDef("led").params.find((p) => p.name === "model")?.label).toBe("Colour");
+    expect(getDef("zener").params.find((p) => p.name === "model")?.label).toBe("Zener voltage");
+    expect(
+      getDef("voltage_source")
+        .params.find((p) => p.name === "waveform")
+        ?.options.map((o) => o.label),
+    ).toEqual(["DC", "Pulse", "Sine"]);
+    expect(paletteGroups().map((g) => g.label)).toEqual([
+      "Passive",
+      "Sources",
+      "Connections",
+      "Semiconductors",
+      "Amplifiers",
+    ]);
+
+    expect(translateCategory("unknown", "Custom")).toBe("Custom");
+    expect(translateComponentLabel("custom_part", "Custom part")).toBe("Custom part");
+    expect(translateParamLabel("resistor", "custom", "Custom param")).toBe("Custom param");
+    expect(translateOptionLabel("opamp_real", "model", "LM358", "LM358 (custom)")).toBe(
+      "LM358 (custom)",
+    );
+  });
+
+  it("translates parameterless diagnostics in English and keeps parameterized fallbacks", () => {
+    const noGround = { code: "NO_GROUND", message: "Le circuit n'a pas de masse." };
+    expect(translateDiagnostic(noGround, "fr")).toBe("Le circuit n'a pas de masse.");
+    expect(translateDiagnostic(noGround, "en")).toBe("The circuit has no ground.");
+    expect(translateDiagnostic({ code: "NO_CONVERGENCE", message: "ignored" }, "en")).toContain(
+      "did not converge",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SINGULAR_MATRIX",
+          message:
+            "Matrice singulière : un nœud du circuit est flottant ou sans chemin DC vers la masse.",
+        },
+        "en",
+      ),
+    ).toContain("Singular matrix");
+    const nodeSingular = {
+      code: "SINGULAR_MATRIX",
+      message: "Matrice singulière : le nœud « n2 » est flottant ou sans chemin DC vers la masse.",
+    };
+    expect(translateDiagnostic(nodeSingular, "en")).toBe(nodeSingular.message);
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "VOLTAGE_SOURCE_LOOP",
+          message: "Boucle de sources de tension (ou source court-circuitée) détectée.",
+        },
+        "en",
+      ),
+    ).toContain("Voltage source loop");
+    const namedLoop = {
+      code: "VOLTAGE_SOURCE_LOOP",
+      message: "Boucle de sources de tension ou d'inductance détectée autour de V1.",
+    };
+    expect(translateDiagnostic(namedLoop, "en")).toBe(namedLoop.message);
+
+    const badValue = { code: "BAD_VALUE", message: "R1 : valeur « foo » invalide." };
+    expect(translateDiagnostic(badValue, "en")).toBe(badValue.message);
+  });
+
+  it("translates store validation, file parsing, probes, simulation and operating point in English", () => {
+    expect(formatSI(0.0045, "A")).toBe("4,5 mA");
+
+    useLocaleStore.getState().setLocale("en");
+    expect(formatSI(0.0045, "A")).toBe("4.5 mA");
+
+    expect(valueProblem("")?.message).toBe("Value is required.");
+    expect(valueProblem("1,5k")?.message).toContain('"1.5k"');
+
+    const doc = emptyDoc();
+    expect(
+      nameProblem(
+        doc,
+        {
+          id: "c1",
+          type: "resistor",
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          mirror: false,
+          params: {},
+        },
+        "R",
+      ),
+    ).toBe("Name is required.");
+    expect(netNameProblem("n1")).toContain("reserved");
+
+    expect(() => parseDoc("not json")).toThrow("not valid JSON");
+
+    const divider = fixtureDoc("divider_op");
+    expect(describeNet(divider, "0").name).toBe("Ground");
+    expect(probeFor(null, { wire: "w1" })).toEqual({
+      error: "Run a simulation first to probe the circuit.",
+    });
+
+    expect(toAnalysis({ ...DEFAULT_ANALYSIS, kind: "tran", stopTime: "bad" })).toEqual({
+      error: "Invalid simulation duration: for example 10m (10 milliseconds).",
+    });
+    const slow = slowSimulationWarning({
+      ...DEFAULT_ANALYSIS,
+      kind: "tran",
+      stopTime: "1",
+      tranPoints: "250000",
+    });
+    expect(slow).toContain("250,000");
+    expect(slow).toContain("reduce the number of points or the duration");
+
+    const opResult = fixtureResult("divider_op");
+    const groups = operatingPointTable(divider, opResult, {});
+    expect(groups.map((g) => g.title)).toEqual([
+      "Node potentials (with respect to ground)",
+      "Currents",
+    ]);
+
+    const bjtStart = addComponent(emptyDoc(), {
+      type: "npn",
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      mirror: false,
+    });
+    const q = bjtStart.doc.components[0]!;
+    const pc = pinPosition(q, "C");
+    const pb = pinPosition(q, "B");
+    const pe = pinPosition(q, "E");
+    const bjtDoc = {
+      ...bjtStart.doc,
+      wires: [
+        { id: "wc", from: { comp: q.id, pin: "C" }, to: { x: pc.x, y: pc.y - 2 }, points: [] },
+        { id: "wb", from: { comp: q.id, pin: "B" }, to: { x: pb.x - 2, y: pb.y }, points: [] },
+        { id: "we", from: { comp: q.id, pin: "E" }, to: { x: pe.x, y: pe.y + 2 }, points: [] },
+      ],
+    };
+    const bjtResult = {
+      analysis: "op" as const,
+      traces: [
+        { name: "v(nc)", kind: "voltage" as const, unit: "V" as const, net: "nc", values: [5] },
+        { name: "v(nb)", kind: "voltage" as const, unit: "V" as const, net: "nb", values: [1.7] },
+        { name: "v(ne)", kind: "voltage" as const, unit: "V" as const, net: "ne", values: [1] },
+      ],
+    };
+    const vRows = terminalVoltageRows(bjtDoc, bjtResult, { nc: ["wc"], nb: ["wb"], ne: ["we"] });
+    expect(vRows.map((r) => r.label)).toEqual([`V_CE of ${q.name}`, `V_BE of ${q.name}`]);
+
+    const brokenResult = {
+      ...opResult,
+      errors: [
+        {
+          code: "NO_GROUND" as const,
+          message: "Le circuit n'a pas de masse.",
+          targets: [{ comp: divider.components[0]!.id }],
+        },
+      ],
+    };
+    expect(diagnosticMarks(divider, brokenResult, {})[0]?.message).toBe(
+      "The circuit has no ground.",
+    );
   });
 });

@@ -2,6 +2,7 @@
 // it shows of the answer on the schematic. Texts in French.
 
 import type { Schematic, SimulationRequest, SimulationResult } from "../api/client";
+import { numberLocale, t, useLocaleStore, type MessageKey } from "../i18n";
 import {
   normalizeContacts,
   partPath,
@@ -155,7 +156,7 @@ export function toAnalysis(s: AnalysisSettings, sources: AnalysisSource[] = []):
   if (s.kind === "dc") return toDc(s, sources);
   const stop = parseSpiceNumber(s.stopTime);
   if (stop === null || stop <= 0) {
-    return { error: "Durée de la simulation invalide : par exemple 10m (10 millisecondes)." };
+    return { error: t("store.sim.tranStopInvalid") };
   }
   const points = tranPoints(s.tranPoints);
   if (typeof points === "string") return { error: points };
@@ -164,9 +165,9 @@ export function toAnalysis(s: AnalysisSettings, sources: AnalysisSource[] = []):
   if (s.maxStep.trim() === "") return { analysis: tran };
   const step = parseSpiceNumber(s.maxStep);
   if (step === null || step <= 0) {
-    return { error: "Pas maximal invalide : par exemple 10u (10 microsecondes), ou vide." };
+    return { error: t("store.sim.tranMaxStepInvalid") };
   }
-  if (step >= stop) return { error: "Le pas maximal doit être plus petit que la durée." };
+  if (step >= stop) return { error: t("store.sim.tranMaxStepTooLarge") };
   return { analysis: { ...tran, max_step: step } };
 }
 
@@ -175,7 +176,7 @@ function tranPoints(text: string): number | null | string {
   if (text.trim() === "") return null;
   const points = Number(text.trim().replace(/[\s']/g, ""));
   if (!Number.isInteger(points) || points < 2) {
-    return "Nombre de points invalide : un nombre entier, par exemple 1000.";
+    return t("store.sim.tranPointsInvalid");
   }
   return points;
 }
@@ -225,11 +226,11 @@ export function estimatedPoints(
 }
 
 /** What to do to get fewer points, by analysis. */
-const FEWER_POINTS = {
-  tran: "réduis le nombre de points ou la durée",
-  ac: "réduis les points par décade ou la plage de fréquences",
-  dc: "augmente le pas du balayage",
-} as const;
+const FEWER_POINTS: Record<"tran" | "ac" | "dc", MessageKey> = {
+  tran: "store.sim.fewerPoints.tran",
+  ac: "store.sim.fewerPoints.ac",
+  dc: "store.sim.fewerPoints.dc",
+};
 
 /**
  * The warning shown next to the settings when they give more than `SLOW_POINTS` points, or null.
@@ -241,8 +242,8 @@ export function slowSimulationWarning(
 ): string | null {
   const points = estimatedPoints(s, sources);
   if (points === null || points <= SLOW_POINTS || s.kind === "op") return null;
-  const shown = Math.round(points).toLocaleString("fr-CH");
-  return `Au moins ${shown} points : la simulation peut être longue (Stop l'arrête). Pour aller plus vite, ${FEWER_POINTS[s.kind]}.`;
+  const shown = Math.round(points).toLocaleString(numberLocale());
+  return t("store.sim.slowWarning", { points: shown, advice: t(FEWER_POINTS[s.kind]) });
 }
 
 /**
@@ -265,24 +266,22 @@ export function withoutShownPointsWarning(
 function toAc(s: AnalysisSettings, sources: AnalysisSource[]): AnalysisOrError {
   const source = chosenSource(sources, s.acSource);
   if (!source) {
-    return { error: "L'analyse fréquentielle a besoin d'une source de tension ou de courant." };
+    return { error: t("store.sim.acNeedSource") };
   }
   const start = parseSpiceNumber(s.acStart);
   if (start === null || start <= 0) {
-    return { error: "Fréquence de début invalide : par exemple 10 (10 Hz) ou 1k (1 kHz)." };
+    return { error: t("store.sim.acStartInvalid") };
   }
   const stop = parseSpiceNumber(s.acStop);
   if (stop === null || stop <= 0) {
-    return { error: "Fréquence de fin invalide : par exemple 100k (100 kHz)." };
+    return { error: t("store.sim.acStopInvalid") };
   }
   if (stop <= start) {
-    return { error: "La fréquence de fin doit être plus grande que la fréquence de début." };
+    return { error: t("store.sim.acStopTooLow") };
   }
   const points = Number(s.acPoints.trim());
   if (!Number.isInteger(points) || points <= 0) {
-    return {
-      error: "Points par décade invalides : un nombre entier positif, par exemple 20.",
-    };
+    return { error: t("store.sim.acPointsInvalid") };
   }
   return {
     analysis: {
@@ -297,19 +296,19 @@ function toAc(s: AnalysisSettings, sources: AnalysisSource[]): AnalysisOrError {
 
 function toDc(s: AnalysisSettings, sources: AnalysisSource[]): AnalysisOrError {
   const source = chosenSource(sources, s.dcSource);
-  if (!source) return { error: "Le balayage DC a besoin d'une source de tension ou de courant." };
-  const unit = source.unit === "V" ? "5 (5 V)" : "10m (10 mA)";
+  if (!source) return { error: t("store.sim.dcNeedSource") };
+  const example = source.unit === "V" ? "5 (5 V)" : "10m (10 mA)";
   const start = parseSpiceNumber(s.dcStart);
-  if (start === null) return { error: `Valeur de début invalide : par exemple 0 ou ${unit}.` };
+  if (start === null) return { error: t("store.sim.dcStartInvalid", { example }) };
   const stop = parseSpiceNumber(s.dcStop);
-  if (stop === null) return { error: `Valeur de fin invalide : par exemple ${unit}.` };
-  if (stop <= start) return { error: "La valeur de fin doit être plus grande que celle de début." };
+  if (stop === null) return { error: t("store.sim.dcStopInvalid", { example }) };
+  if (stop <= start) return { error: t("store.sim.dcStopTooLow") };
   const step = parseSpiceNumber(s.dcStep);
   if (step === null || step <= 0) {
-    return { error: "Pas du balayage invalide : un nombre positif, par exemple 100m." };
+    return { error: t("store.sim.dcStepInvalid") };
   }
   if (step > stop - start) {
-    return { error: "Le pas du balayage doit être plus petit que l'écart entre début et fin." };
+    return { error: t("store.sim.dcStepTooLarge") };
   }
   return { analysis: { kind: "dc", source_id: source.id, start, stop, step } };
 }
@@ -327,12 +326,13 @@ const PREFIXES: [number, string][] = [
   [1e-12, "p"],
 ];
 
-/** 0.0045, "A" -> "4,5 mA"; 3 significant digits, SI prefixes, French decimal comma. */
+/** 0.0045, "A" -> "4,5 mA" (FR) or "4.5 mA" (EN); 3 significant digits, SI prefixes. */
 export function formatSI(value: number, unit: string): string {
   if (value === 0 || !Number.isFinite(value)) return `0 ${unit}`;
   const abs = Math.abs(value);
   const [factor, prefix] = PREFIXES.find(([f]) => abs >= f * 0.9995) ?? [1e-12, "p"];
-  const shown = String(Number((value / factor).toPrecision(3))).replace(".", ",");
+  const raw = String(Number((value / factor).toPrecision(3)));
+  const shown = useLocaleStore.getState().locale === "fr" ? raw.replace(".", ",") : raw;
   return `${shown} ${prefix}${unit}`;
 }
 
@@ -467,14 +467,17 @@ export function operatingPointTable(
     const highlight = c ? { component: c.id } : null;
     const label =
       c?.type === "voltage_source"
-        ? `${name} ${value <= 0 ? "fournit" : "reçoit"}`
-        : `Courant dans ${name}`;
+        ? value <= 0
+          ? t("store.sim.op.supplies", { name })
+          : t("store.sim.op.receives", { name })
+        : t("store.sim.op.currentIn", { name });
     currents.push({ key: trace.name, label, value: formatSI(Math.abs(value), "A"), highlight });
   }
-  potentials.sort((a, b) => a.label.localeCompare(b.label, "fr", { numeric: true }));
+  const locale = useLocaleStore.getState().locale;
+  potentials.sort((a, b) => a.label.localeCompare(b.label, locale, { numeric: true }));
   return [
-    { title: "Potentiels des nœuds (par rapport à la masse)", rows: potentials },
-    { title: "Tensions aux bornes des transistors", rows: terminals },
-    { title: "Courants", rows: currents },
+    { title: t("store.sim.op.group.potentials"), rows: potentials },
+    { title: t("store.sim.op.group.transistors"), rows: terminals },
+    { title: t("store.sim.op.group.currents"), rows: currents },
   ].filter((g) => g.rows.length > 0);
 }

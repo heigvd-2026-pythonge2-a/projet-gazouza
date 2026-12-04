@@ -3,6 +3,7 @@
 // store keeps the probed traces; the results panel (src/plot/) decides how to show them.
 
 import type { SimulationResult } from "../api/client";
+import { t } from "../i18n";
 import { partPath, pinPosition, type EditorDoc, type GridPoint } from "./document";
 import { getDef } from "./library";
 import { nodeIndex } from "./nodes";
@@ -58,22 +59,22 @@ export const PROBE_DIFF_KIND =
 export const PROBE_DIFF_PLUS =
   "Premier point de la différence placé : Ctrl + clic sur le point à soustraire.";
 
-/** The probe for a click on `target`, or why there is none (in French, for the status bar). */
+/** The probe for a click on `target`, or why there is none (for the status bar). */
 export function probeFor(
   simulation: ProbedSimulation | null,
   target: ProbeTarget,
 ): { probe: Probe } | { error: string } {
-  if (!simulation) return { error: PROBE_NO_SIMULATION };
+  if (!simulation) return { error: t("store.probe.noSimulation") };
   const { result, doc, nets } = simulation;
   // The voltage of the netlist node `net`, probed on `at`.
   const voltage = (
     net: string | undefined,
     at: ProbeTarget,
   ): { probe: Probe } | { error: string } => {
-    if (net === undefined) return { error: PROBE_NEW_ITEM };
-    if (net === "0") return { error: PROBE_GROUND };
-    const trace = (result.traces ?? []).find((t) => t.kind === "voltage" && t.net === net);
-    if (!trace) return { error: PROBE_NO_TRACE };
+    if (net === undefined) return { error: t("store.probe.newItem") };
+    if (net === "0") return { error: t("store.probe.ground") };
+    const trace = (result.traces ?? []).find((tr) => tr.kind === "voltage" && tr.net === net);
+    if (!trace) return { error: t("store.probe.noTrace") };
     return { probe: { trace: trace.name, kind: "voltage", at } };
   };
   const netOf = (wire: string) => Object.keys(nets).find((n) => nets[n]?.includes(wire));
@@ -88,8 +89,8 @@ export function probeFor(
     return voltage(netOf(wire), { wire });
   }
   const component = doc.components.find((c) => c.id === target.component);
-  if (!component) return { error: PROBE_NEW_ITEM };
-  if (component.type === "ground") return { error: PROBE_GROUND };
+  if (!component) return { error: t("store.probe.newItem") };
+  if (component.type === "ground") return { error: t("store.probe.ground") };
   if (component.type === "label") {
     // A label names a node (#524): its voltage, found through a wire of the node, or else
     // through the name of the label (a label with no wire, joined only by another label).
@@ -99,13 +100,13 @@ export function probeFor(
     const name = (component.params.net ?? "").trim().toLowerCase();
     const viaName = Object.keys(nets).find((n) => n.toLowerCase() === name);
     const net = viaWire ?? viaName;
-    return net === undefined ? { error: PROBE_NO_TRACE } : voltage(net, target);
+    return net === undefined ? { error: t("store.probe.noTrace") } : voltage(net, target);
   }
   // The first current of the component: the one of the whole component, before any per-pin one.
   const trace = (result.traces ?? []).find(
-    (t) => t.kind === "current" && t.component_id === target.component,
+    (tr) => tr.kind === "current" && tr.component_id === target.component,
   );
-  if (!trace) return { error: PROBE_NO_TRACE };
+  if (!trace) return { error: t("store.probe.noTrace") };
   return { probe: { trace: trace.name, kind: "current", at: target } };
 }
 
@@ -145,10 +146,10 @@ export function pairProbe(
   if ("error" in found) return found;
   const { probe } = found;
   const analysis = simulation?.result.analysis;
-  if (analysis !== "tran" && analysis !== "dc") return { error: PROBE_DIFF_ANALYSIS };
+  if (analysis !== "tran" && analysis !== "dc") return { error: t("store.probe.diffAnalysis") };
   if (!plus) return { probes: [...probes], plus: probe };
   if (probe.trace === plus.trace) return { probes: [...probes], plus: null };
-  if (probe.kind !== plus.kind) return { error: PROBE_DIFF_KIND };
+  if (probe.kind !== plus.kind) return { error: t("store.probe.diffKind") };
   const pair: Probe = { ...plus, minus: { trace: probe.trace, at: probe.at } };
   const name = probeName(pair);
   return probes.some((p) => probeName(p) === name)
@@ -179,27 +180,47 @@ export function probePreview(
     const next = pairProbe(probes, simulation, target, plus);
     if ("error" in next) return { text: next.error, kind: "error" };
     if (next.plus === null && next.probes.length === probes.length)
-      return { text: `Ctrl + clic : oublier le point + ${plus.trace}`, kind: "remove" };
+      return {
+        text: t("store.probe.preview.forgetPlus", { trace: plus.trace }),
+        kind: "remove",
+      };
     const removed = probes.find((p) => !next.probes.includes(p));
-    if (removed) return { text: `Ctrl + clic : retirer ${probeName(removed)}`, kind: "remove" };
+    if (removed)
+      return {
+        text: t("store.probe.preview.diffRemove", { name: probeName(removed) }),
+        kind: "remove",
+      };
     const added = next.probes[next.probes.length - 1]!;
-    return { text: `Ctrl + clic : ${probeName(added)}`, kind: "add" };
+    return { text: t("store.probe.preview.diffAdd", { name: probeName(added) }), kind: "add" };
   }
   const next = toggleProbe(probes, simulation, target);
   if ("error" in next) return { text: next.error, kind: "error" };
   const removed = probes.filter((p) => !next.probes.includes(p));
   if (removed.length > 0)
-    return { text: `Retirer ${removed.map(probeName).join(", ")}`, kind: "remove" };
+    return {
+      text: t("store.probe.preview.remove", { names: removed.map(probeName).join(", ") }),
+      kind: "remove",
+    };
   const added = next.probes[next.probes.length - 1]!;
-  const trace = simulation?.result.traces?.find((t) => t.name === added.trace);
+  const trace = simulation?.result.traces?.find((tr) => tr.name === added.trace);
   if (added.kind === "voltage") {
     const net = trace?.net ?? null;
-    return { text: `${net ? `Tension du nœud ${net}` : "Tension"} — ${added.trace}`, kind: "add" };
+    return {
+      text: net
+        ? t("store.probe.preview.voltageNet", { net, trace: added.trace })
+        : t("store.probe.preview.voltage", { trace: added.trace }),
+      kind: "add",
+    };
   }
   const id = "component" in added.at ? added.at.component : null;
   const component = simulation?.doc.components.find((c) => c.id === id);
   const name = component?.name ?? id;
-  return { text: `${name ? `Courant dans ${name}` : "Courant"} — ${added.trace}`, kind: "add" };
+  return {
+    text: name
+      ? t("store.probe.preview.currentComp", { name, trace: added.trace })
+      : t("store.probe.preview.current", { trace: added.trace }),
+    kind: "add",
+  };
 }
 
 /**
