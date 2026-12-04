@@ -16,7 +16,7 @@ export const MIN_SCHEMATIC_HEIGHT = 200;
 export const MIN_RESULTS_HEIGHT = 120;
 export const MIN_INSPECTOR_HEIGHT = 120;
 
-/** "right": above the inspector (layout C, issue #3); "bottom": under the schematic. */
+/** "bottom": under the schematic, the default (#519); "right": above the inspector (layout C, #3). */
 export type ResultsPosition = "right" | "bottom";
 
 export type Layout = {
@@ -32,7 +32,7 @@ export type Layout = {
 };
 
 export const DEFAULT_LAYOUT: Layout = {
-  resultsPosition: "right",
+  resultsPosition: "bottom",
   paletteWidth: PALETTE_WIDTH.default,
   sideWidth: SIDE_WIDTH.default,
   inspectorFraction: INSPECTOR_FRACTION.default,

@@ -8,8 +8,8 @@ Le panneau des résultats est en cours de développement (jalons S6-8 et S9-10).
 le fonctionnement prévu par le cahier des charges ; elle sera complétée au fur et à mesure.
 :::
 
-Après une simulation, le panneau **Résultats** affiche les courbes. Il se place à droite ou en
-bas du schéma, et peut passer en plein écran.
+Après une simulation, le panneau **Résultats** affiche les courbes. Il se place sous le schéma
+(par défaut) ou à droite, et peut passer en plein écran.
 
 ## La sonde interactive
 
