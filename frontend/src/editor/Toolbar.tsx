@@ -11,7 +11,7 @@ import {
   saveFile,
   saveFileAs,
 } from "./fileActions";
-import { EXAMPLES, type Example } from "./examples";
+import { examples, type Example } from "./examples";
 import { exportNetlist } from "./simulationActions";
 import { COLORS, UI } from "./theme";
 import { fitView, zoomIn, zoomOut, type ImageFormat } from "./viewCommands";
@@ -321,6 +321,8 @@ function ExamplesButton() {
     return () => window.removeEventListener("pointerdown", outside, true);
   }, [open]);
 
+  const exampleList = examples();
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The editor's shortcuts must not also see the keys pressed in the menu.
     e.stopPropagation();
@@ -333,7 +335,7 @@ function ExamplesButton() {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
     const at = items.current.findIndex((b) => b === document.activeElement);
-    const next = (at + (e.key === "ArrowDown" ? 1 : -1) + EXAMPLES.length) % EXAMPLES.length;
+    const next = (at + (e.key === "ArrowDown" ? 1 : -1) + exampleList.length) % exampleList.length;
     items.current[next]?.focus();
   };
 
@@ -377,7 +379,7 @@ function ExamplesButton() {
             color: COLORS.symbol,
           }}
         >
-          {EXAMPLES.map((example, i) => (
+          {exampleList.map((example, i) => (
             <ExampleItem
               key={example.name}
               example={example}

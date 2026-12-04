@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
-import { SHORTCUT_GROUPS } from "./shortcuts";
+import { shortcutGroups } from "./shortcuts";
 import { StatusBar } from "./StatusBar";
 import { REPOSITORY_URL, TEAM } from "./team";
 
@@ -52,7 +52,9 @@ describe("TeamDialog", () => {
   });
 
   it("is listed with the other shortcuts", () => {
-    const keys = SHORTCUT_GROUPS.flatMap((g) => g.items).map((i) => i.keys);
+    const keys = shortcutGroups()
+      .flatMap((g) => g.items)
+      .map((i) => i.keys);
     expect(keys).toContain("Ctrl+Maj+E");
   });
 });

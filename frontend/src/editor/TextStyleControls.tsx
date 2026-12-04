@@ -1,5 +1,6 @@
 import { useId, type CSSProperties } from "react";
 
+import { useT, type MessageKey } from "../i18n";
 import {
   textAlignAsShown,
   textStyle,
@@ -11,26 +12,26 @@ import {
 } from "../store";
 import { COLORS, UI } from "./theme";
 
-const SIZES: { value: TextSize; label: string }[] = [
-  { value: "small", label: "Petit" },
-  { value: "normal", label: "Normal" },
-  { value: "large", label: "Grand" },
-  { value: "title", label: "Titre" },
+const SIZES: { value: TextSize; labelKey: MessageKey }[] = [
+  { value: "small", labelKey: "editor.textStyle.size.small" },
+  { value: "normal", labelKey: "editor.textStyle.size.normal" },
+  { value: "large", labelKey: "editor.textStyle.size.large" },
+  { value: "title", labelKey: "editor.textStyle.size.title" },
 ];
 
-const ALIGNS: { value: TextAlign; label: string }[] = [
-  { value: "left", label: "Gauche" },
-  { value: "center", label: "Centre" },
-  { value: "right", label: "Droite" },
+const ALIGNS: { value: TextAlign; labelKey: MessageKey }[] = [
+  { value: "left", labelKey: "editor.textStyle.align.left" },
+  { value: "center", labelKey: "editor.textStyle.align.center" },
+  { value: "right", labelKey: "editor.textStyle.align.right" },
 ];
 
 /** The colours of a free text: palette names, the theme picks each shade. */
-const TEXT_COLORS: { value: TextColor; label: string; swatch: string }[] = [
-  { value: "default", label: "Par défaut", swatch: COLORS.text },
-  { value: "red", label: "Rouge", swatch: COLORS.textRed },
-  { value: "blue", label: "Bleu", swatch: COLORS.textBlue },
-  { value: "green", label: "Vert", swatch: COLORS.textGreen },
-  { value: "gray", label: "Gris", swatch: COLORS.textGray },
+const TEXT_COLORS: { value: TextColor; labelKey: MessageKey; swatch: string }[] = [
+  { value: "default", labelKey: "editor.textStyle.color.default", swatch: COLORS.text },
+  { value: "red", labelKey: "editor.textStyle.color.red", swatch: COLORS.textRed },
+  { value: "blue", labelKey: "editor.textStyle.color.blue", swatch: COLORS.textBlue },
+  { value: "green", labelKey: "editor.textStyle.color.green", swatch: COLORS.textGreen },
+  { value: "gray", labelKey: "editor.textStyle.color.gray", swatch: COLORS.textGray },
 ];
 
 const labelStyle: CSSProperties = {
@@ -57,6 +58,7 @@ const buttonStyle = (pressed: boolean): CSSProperties => ({
  * canvas, which a turned or flipped text keeps reversed in its `align` field.
  */
 export function TextStyleControls({ text }: { text: EditorText }) {
+  const t = useT();
   const setTextStyle = useEditorStore((s) => s.setTextStyle);
   const sizeId = useId();
   const frameId = useId();
@@ -66,7 +68,7 @@ export function TextStyleControls({ text }: { text: EditorText }) {
   return (
     <>
       <label htmlFor={sizeId} style={labelStyle}>
-        Taille
+        {t("editor.textStyle.size")}
       </label>
       <select
         id={sizeId}
@@ -83,37 +85,45 @@ export function TextStyleControls({ text }: { text: EditorText }) {
       >
         {SIZES.map((o) => (
           <option key={o.value} value={o.value}>
-            {o.label}
+            {t(o.labelKey)}
           </option>
         ))}
       </select>
 
-      <span style={labelStyle}>Style</span>
-      <div role="group" aria-label="Style" style={{ display: "flex", gap: 6 }}>
+      <span style={labelStyle}>{t("editor.textStyle.style")}</span>
+      <div
+        role="group"
+        aria-label={t("editor.textStyle.style")}
+        style={{ display: "flex", gap: 6 }}
+      >
         <button
           type="button"
           aria-pressed={style.bold}
-          aria-label="Gras"
-          title="Gras"
+          aria-label={t("editor.textStyle.bold")}
+          title={t("editor.textStyle.bold")}
           style={{ ...buttonStyle(style.bold), fontWeight: 700 }}
           onClick={() => setTextStyle(text.id, { bold: !style.bold })}
         >
-          G
+          {t("editor.textStyle.boldSymbol")}
         </button>
         <button
           type="button"
           aria-pressed={style.italic}
-          aria-label="Italique"
-          title="Italique"
+          aria-label={t("editor.textStyle.italic")}
+          title={t("editor.textStyle.italic")}
           style={{ ...buttonStyle(style.italic), fontStyle: "italic" }}
           onClick={() => setTextStyle(text.id, { italic: !style.italic })}
         >
-          I
+          {t("editor.textStyle.italicSymbol")}
         </button>
       </div>
 
-      <span style={labelStyle}>Alignement</span>
-      <div role="group" aria-label="Alignement" style={{ display: "flex", gap: 6 }}>
+      <span style={labelStyle}>{t("editor.textStyle.align")}</span>
+      <div
+        role="group"
+        aria-label={t("editor.textStyle.align")}
+        style={{ display: "flex", gap: 6 }}
+      >
         {ALIGNS.map((o) => (
           <button
             key={o.value}
@@ -122,33 +132,40 @@ export function TextStyleControls({ text }: { text: EditorText }) {
             style={buttonStyle(shownAlign === o.value)}
             onClick={() => setTextStyle(text.id, { align: textAlignAsShown(text, o.value) })}
           >
-            {o.label}
+            {t(o.labelKey)}
           </button>
         ))}
       </div>
 
-      <span style={labelStyle}>Couleur</span>
-      <div role="group" aria-label="Couleur" style={{ display: "flex", gap: 8 }}>
-        {TEXT_COLORS.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={style.color === o.value}
-            aria-label={o.label}
-            title={o.label}
-            style={{
-              width: 22,
-              height: 22,
-              padding: 0,
-              cursor: "pointer",
-              borderRadius: "50%",
-              background: o.swatch,
-              border: `2px solid ${style.color === o.value ? UI.activeBorder : UI.inputBorder}`,
-              outlineOffset: 2,
-            }}
-            onClick={() => setTextStyle(text.id, { color: o.value })}
-          />
-        ))}
+      <span style={labelStyle}>{t("editor.textStyle.color")}</span>
+      <div
+        role="group"
+        aria-label={t("editor.textStyle.color")}
+        style={{ display: "flex", gap: 8 }}
+      >
+        {TEXT_COLORS.map((o) => {
+          const label = t(o.labelKey);
+          return (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={style.color === o.value}
+              aria-label={label}
+              title={label}
+              style={{
+                width: 22,
+                height: 22,
+                padding: 0,
+                cursor: "pointer",
+                borderRadius: "50%",
+                background: o.swatch,
+                border: `2px solid ${style.color === o.value ? UI.activeBorder : UI.inputBorder}`,
+                outlineOffset: 2,
+              }}
+              onClick={() => setTextStyle(text.id, { color: o.value })}
+            />
+          );
+        })}
       </div>
 
       <label
@@ -167,7 +184,7 @@ export function TextStyleControls({ text }: { text: EditorText }) {
           checked={style.frame}
           onChange={(e) => setTextStyle(text.id, { frame: e.target.checked })}
         />
-        Cadre autour du texte
+        {t("editor.textStyle.frame")}
       </label>
     </>
   );
