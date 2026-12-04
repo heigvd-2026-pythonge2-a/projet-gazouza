@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 
 import type { SimulationResult } from "../api/client";
-import { COLORS, UI, useEditorStore } from "../store";
+import { COLORS, UI, probeName, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
-import { TranChart } from "./TranChart";
+import { MultiTranChart } from "./MultiTranChart";
 import { saveCsvFile } from "./csvExport";
 import {
   activeProbeNames,
+  addChartGroup,
   buildBodePlotData,
   buildOpCsv,
   buildPlotData,
   buildRawCsv,
-  type BodeGainUnit,
   computeVisibleTraceNames,
+  createInitialChartGroups,
+  moveTraceToChart,
   pruneTraceChoices,
+  reconcileChartGroups,
+  removeChartGroup,
+  splitChartGroups,
+  withDifferentialProbes,
+  type BodeGainUnit,
   type BodePlotData,
+  type PlotChartGroup,
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
@@ -314,6 +322,24 @@ function CurveSection({
     [series, probedNames, labeledTraces, userChoices, probeToggles],
   );
 
+  // The chart layout survives re-simulations of the same analysis (traces are reconciled by
+  // name) but restarts from a single chart when the X axis changes (e.g. .tran -> .dc).
+  const layoutKey = plotData?.xLabel ?? "";
+  const [chartLayout, setChartLayout] = useState<{ forKey: string; groups: PlotChartGroup[] }>(
+    () => ({ forKey: layoutKey, groups: createInitialChartGroups(series) }),
+  );
+  const setRawChartGroups = (
+    update: PlotChartGroup[] | ((prev: PlotChartGroup[]) => PlotChartGroup[]),
+  ) =>
+    setChartLayout((prev) => {
+      const current = prev.forKey === layoutKey ? prev.groups : [];
+      return { forKey: layoutKey, groups: typeof update === "function" ? update(current) : update };
+    });
+  const chartGroups = useMemo(
+    () => reconcileChartGroups(chartLayout.forKey === layoutKey ? chartLayout.groups : [], series),
+    [chartLayout, layoutKey, series],
+  );
+
   const toggleTrace = (name: string) => {
     if (probedNames.size > 0) {
       setToggled((prev) => {
@@ -333,6 +359,24 @@ function CurveSection({
     result.analysis === "ac"
       ? "Toutes les traces, parties Re/Im incluses"
       : "Toutes les traces, même masquées";
+
+  const handleAddChart = () => {
+    setRawChartGroups((prev) => addChartGroup(reconcileChartGroups(prev, series)));
+  };
+
+  const handleRemoveChart = (groupId: number) => {
+    setRawChartGroups((prev) => removeChartGroup(reconcileChartGroups(prev, series), groupId));
+  };
+
+  const handleMoveTrace = (traceName: string, targetGroupId: number) => {
+    setRawChartGroups((prev) =>
+      moveTraceToChart(reconcileChartGroups(prev, series), traceName, targetGroupId),
+    );
+  };
+
+  const handleSplitCharts = () => {
+    setRawChartGroups(splitChartGroups(series));
+  };
 
   return (
     <>
@@ -354,10 +398,15 @@ function CurveSection({
           rawExportHint={rawExportHint}
         />
       ) : plotData ? (
-        <TranChart
+        <MultiTranChart
           key={`${plotData.xValues.length}:${plotData.xMin}:${plotData.xMax}`}
           plotData={plotData}
           visibleNames={visibleNames}
+          groups={chartGroups}
+          onAddChart={handleAddChart}
+          onRemoveChart={handleRemoveChart}
+          onMoveTrace={handleMoveTrace}
+          onSplitCharts={handleSplitCharts}
           onExportRawCsv={handleExportRawCsv}
           rawExportHint={rawExportHint}
         />
@@ -425,8 +474,13 @@ export function PlotPanel() {
     return names;
   }, [simulation]);
 
-  const probedTraces = useMemo(() => probes.map((p) => p.trace), [probes]);
+  const probedTraces = useMemo(() => probes.map(probeName), [probes]);
   const probedSet = useMemo(() => new Set(probedTraces), [probedTraces]);
+
+  const augmentedResult = useMemo(
+    () => (result ? withDifferentialProbes(result, probes) : null),
+    [result, probes],
+  );
 
   const bodeData = useMemo(
     () => (result?.analysis === "ac" ? buildBodePlotData(result, bodeGainUnit) : null),
@@ -434,10 +488,10 @@ export function PlotPanel() {
   );
   const plotData = useMemo(
     () =>
-      result && (result.analysis === "tran" || result.analysis === "dc")
-        ? buildPlotData(result)
+      augmentedResult && (augmentedResult.analysis === "tran" || augmentedResult.analysis === "dc")
+        ? buildPlotData(augmentedResult)
         : null,
-    [result],
+    [augmentedResult],
   );
 
   if (!result) {

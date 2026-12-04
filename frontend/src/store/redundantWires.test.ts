@@ -236,3 +236,64 @@ describe("removeHiddenWires", () => {
     expect(normalizeContacts(doc)).toBe(doc);
   });
 });
+
+describe("removeHiddenWires on stretches (#497)", () => {
+  /** Junctions j0… at `points`, and wires between them: [id, from, to, bends]. */
+  function docOf(points: GridPoint[], wires: [string, number, number, GridPoint[]?][]): EditorDoc {
+    return {
+      ...emptyDoc(),
+      junctions: points.map((position, i) => ({ id: `j${i}`, position })),
+      wires: wires.map(([id, from, to, bends]) => ({
+        id,
+        from: { junction: `j${from}` },
+        to: { junction: `j${to}` },
+        points: bends ?? [],
+      })),
+    };
+  }
+  const ids = (doc: EditorDoc) => removeHiddenWires(doc).wires.map((w) => w.id);
+
+  it("removes a wire covered by two others together, keeps one only partly covered", () => {
+    const line = [p(0, 0), p(2, 0), p(5, 0), p(8, 0), p(10, 0), p(11, 0)];
+    const chain: [string, number, number][] = [
+      ["w1", 0, 1],
+      ["w2", 1, 2],
+      ["w3", 2, 3],
+      ["w4", 3, 4],
+    ];
+    // w5 lies under w2 and w3, between two points they already join.
+    // (The junctions left with two wires are then merged away.)
+    expect(ids(docOf(line, [...chain, ["w5", 1, 3]]))).not.toContain("w5");
+    // w5 sticks out past w4 by one step: it can be seen.
+    const longer = docOf(line, [...chain, ["w5", 1, 5]]);
+    expect(removeHiddenWires(longer)).toBe(longer);
+  });
+
+  it("counts a wire running twice over the same stretch once", () => {
+    // w2 goes out to x = 6 and comes back: alone over 2..6, so it can be seen and stays. w1,
+    // under it, goes.
+    const doc = docOf(
+      [p(0, 0), p(2, 0)],
+      [
+        ["w1", 0, 1],
+        ["w2", 0, 1, [p(6, 0)]],
+      ],
+    );
+    expect(ids(doc)).toEqual(["w2"]);
+  });
+
+  it("takes no longer with very long wires", () => {
+    const far = 10_000_000;
+    const doc = docOf(
+      [p(-far, 0), p(far, 0), p(0, -far), p(0, far)],
+      [
+        ["w1", 0, 1],
+        ["w2", 1, 0],
+        ["w3", 2, 3],
+      ],
+    );
+    const start = performance.now();
+    expect(ids(doc)).toEqual(["w1", "w3"]);
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+});

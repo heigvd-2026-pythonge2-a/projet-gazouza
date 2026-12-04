@@ -4,7 +4,14 @@
 import { create } from "zustand";
 
 import type { SimulationResult } from "../api/client";
-import { keptProbes, toggleProbe, type Probe, type ProbeTarget } from "./probes";
+import {
+  keptProbes,
+  pairProbe,
+  PROBE_DIFF_PLUS,
+  toggleProbe,
+  type Probe,
+  type ProbeTarget,
+} from "./probes";
 import {
   addComponent,
   addText,
@@ -22,6 +29,7 @@ import {
   itemsInRect,
   itemsTouchingRect,
   mirrorComponents,
+  mirrorTexts,
   moveComponent,
   closesWireLoop,
   moveWirePart,
@@ -34,6 +42,7 @@ import {
   removeHiddenWires,
   renameComponent,
   rotateComponents,
+  rotateTexts,
   rotateCw,
   canTurnDiagonally,
   samePoint,
@@ -75,8 +84,11 @@ export type Tool =
   | { kind: "paste"; clip: Clip }
   /** Click on the schematic to write a free text there (#123). */
   | { kind: "text" }
-  /** Click on a wire or a component to probe its voltage or its current (#105). */
-  | { kind: "probe" };
+  /**
+   * Click on a wire or a component to probe its voltage or its current (#105). `plus`: the first
+   * point of a differential probe, placed with Ctrl + click, waiting for the second one (#167).
+   */
+  | { kind: "probe"; plus?: Probe };
 
 /** Why Shift+R did nothing (#161). */
 export const DIAGONAL_NOTICE = "Seuls les composants à deux broches se tournent de 45°.";
@@ -218,9 +230,10 @@ interface EditorState {
   /**
    * Click with the probe tool on a wire or a component: adds the probe of its voltage or current,
    * or removes it if it is already there. When there is nothing to probe (no simulation, the
-   * ground...), says why in `notice`.
+   * ground...), says why in `notice`. With `differential` (Ctrl held, #167), the first click
+   * places the `+` point and the second one adds the difference of the two (see `pairProbe`).
    */
-  probeAt: (target: ProbeTarget) => void;
+  probeAt: (target: ProbeTarget, differential?: boolean) => void;
   /** Removes every probe. */
   clearProbes: () => void;
   /**
@@ -537,11 +550,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   startProbe: () =>
     set({ tool: { kind: "probe" }, selection: [], wirePart: null, segments: [], draft: null }),
 
-  probeAt: (target) =>
+  probeAt: (target, differential = false) =>
     set((s) => {
       if (s.tool.kind !== "probe") return {};
+      if (differential) {
+        const next = pairProbe(s.probes, s.simulation, target, s.tool.plus ?? null);
+        if ("error" in next) return { notice: next.error };
+        return {
+          probes: next.probes,
+          tool: next.plus ? { kind: "probe", plus: next.plus } : { kind: "probe" },
+          notice: next.plus ? PROBE_DIFF_PLUS : null,
+        };
+      }
+      // A plain click forgets a `+` point still waiting for its pair.
       const next = toggleProbe(s.probes, s.simulation, target);
-      return "error" in next ? { notice: next.error } : { probes: next.probes, notice: null };
+      return "error" in next
+        ? { notice: next.error }
+        : { probes: next.probes, tool: { kind: "probe" }, notice: null };
     }),
 
   clearProbes: () => set({ probes: [] }),
@@ -618,35 +643,44 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   rotate: (step = 90) =>
     set((s) => {
-      if (step === 45) {
-        const diagonal =
-          s.tool.kind === "place"
-            ? [s.tool.type]
-            : s.tool.kind === "select"
-              ? s.doc.components.filter((c) => s.selection.includes(c.id)).map((c) => c.type)
-              : [];
-        if (diagonal.length === 0) return {};
-        if (!diagonal.some(canTurnDiagonally)) return { notice: DIAGONAL_NOTICE };
+      if (s.tool.kind === "place") {
+        if (step === 45 && !canTurnDiagonally(s.tool.type)) return { notice: DIAGONAL_NOTICE };
+        return { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation, step) } };
       }
-      return s.tool.kind === "place"
-        ? { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation, step) } }
-        : s.tool.kind === "paste"
-          ? { tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "rotate") } }
-          : s.selection.length > 0
-            ? change(s, turned(rotateComponents(s.doc, new Set(s.selection), step), s.selection))
-            : {};
+      if (s.tool.kind === "paste") {
+        return {
+          tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "rotate") },
+        };
+      }
+      if (s.selection.length === 0) return {};
+      const ids = new Set(s.selection);
+      // Shift+R: the components with two pins turn by 45 degrees (#161), the free texts a
+      // quarter turn the other way (#517).
+      const texts = rotateTexts(s.doc, ids, step === 45 ? "ccw" : "cw");
+      const comps = s.doc.components.filter((c) => ids.has(c.id));
+      const notice =
+        step === 45 && comps.length > 0 && !comps.some((c) => canTurnDiagonally(c.type))
+          ? { notice: DIAGONAL_NOTICE }
+          : {};
+      if (comps.length === 0) return { ...change(s, texts), ...notice };
+      return {
+        ...change(s, turned(rotateComponents(texts, ids, step), s.selection)),
+        ...notice,
+      };
     }),
 
   mirror: () =>
-    set((s) =>
-      s.tool.kind === "place"
-        ? { tool: { ...s.tool, mirror: !s.tool.mirror } }
-        : s.tool.kind === "paste"
-          ? { tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "mirror") } }
-          : s.selection.length > 0
-            ? change(s, turned(mirrorComponents(s.doc, new Set(s.selection)), s.selection))
-            : {},
-    ),
+    set((s) => {
+      if (s.tool.kind === "place") return { tool: { ...s.tool, mirror: !s.tool.mirror } };
+      if (s.tool.kind === "paste") {
+        return {
+          tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "mirror") },
+        };
+      }
+      if (s.selection.length === 0) return {};
+      const ids = new Set(s.selection);
+      return change(s, turned(mirrorComponents(mirrorTexts(s.doc, ids), ids), s.selection));
+    }),
 
   deleteSelection: () =>
     set((s) => {

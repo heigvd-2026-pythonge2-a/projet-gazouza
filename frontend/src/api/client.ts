@@ -9,6 +9,8 @@ export type SimulationResult = components["schemas"]["SimulationResult"];
 export type LibraryComponent = components["schemas"]["LibraryComponent"];
 export type AscImportRequest = components["schemas"]["AscImportRequest"];
 export type ImportResult = components["schemas"]["ImportResult"];
+export type ModelFileRequest = components["schemas"]["ModelFileRequest"];
+export type ModelFileResult = components["schemas"]["ModelFileResult"];
 
 /** Longest wait for a response by default, in ms (a simulation can take a while). */
 export const DEFAULT_TIMEOUT_MS = 60_000;
@@ -152,3 +154,11 @@ export const simulate = (body: SimulationRequest, options?: RequestOptions) =>
 /** An LTspice schematic (`.asc` text) translated into a Psice schematic (#224). */
 export const importAsc = (body: AscImportRequest, options?: RequestOptions) =>
   request<ImportResult>("/api/import/asc", { method: "POST", body: JSON.stringify(body) }, options);
+
+/**
+ * Installs a model file (`*.json`) in the user's model folder (#416): its models are added to
+ * the « Modèle » list of their component type at the next `getLibrary()`. A refused file is not
+ * an HTTP error: `errors` says why.
+ */
+export const installModelFile = (body: ModelFileRequest, options?: RequestOptions) =>
+  request<ModelFileResult>("/api/models", { method: "POST", body: JSON.stringify(body) }, options);

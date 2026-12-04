@@ -5,12 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SimulationResult } from "../api/client";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
-import { diagnosticMarks } from "../store";
+import rcNetlist from "../../../shared/fixtures/rc_tran/netlist.json";
+import { colorForTrace } from "../plot";
+import {
+  diagnosticMarks,
+  probeName,
+  PROBE_GROUND,
+  PROBE_NEW_ITEM,
+  PROBE_NO_SIMULATION,
+  useEditorStore,
+} from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { SchematicCanvas } from "./Editor";
 import { DRAG_TYPE } from "./Palette";
+import { HIT_PAUSE_MS } from "./hitPause";
 import { GRID } from "./theme";
 import { exportImage, fitView, zoomIn, zoomOut } from "./viewCommands";
 
@@ -246,6 +256,162 @@ describe("SchematicCanvas tools", () => {
     expect(editorState().probes[1]!.trace).toMatch(/^v\(/);
   });
 
+  it("says near the pointer what the probe would measure, before the click (#522)", () => {
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets));
+    const { stage } = renderCanvas();
+    const wire = (id: string) =>
+      wireLines(stage)[editorState().doc.wires.findIndex((w) => w.id === id)]!;
+    // Nothing with the select tool.
+    fire(stage, "mousemove", 8, -2);
+    fire(wire("w6"), "mouseenter");
+    expect(texts(stage)).not.toContain("Tension du nœud out — v(out)");
+    fire(wire("w6"), "mouseleave");
+
+    act(() => editorState().startProbe());
+    fire(stage, "mousemove", 8, -2);
+    const lines = () => content(stage).find("Line").length;
+    const before = lines();
+    fire(wire("w6"), "mouseenter");
+    expect(texts(stage)).toContain("Tension du nœud out — v(out)");
+    expect(lines()).toBeGreaterThan(before); // its node is highlighted
+    // The click does what the bubble said; the bubble now offers to remove it.
+    fire(wire("w6"), "mousedown");
+    expect(editorState().probes.map(probeName)).toEqual(["v(out)"]);
+    expect(texts(stage)).toContain("Retirer v(out)");
+    fire(wire("w6"), "mouseleave");
+    expect(texts(stage).some((t) => t.startsWith("Retirer"))).toBe(false);
+
+    fire(componentNode(stage, { x: 4, y: -2 }), "mouseenter");
+    expect(texts(stage)).toContain("Courant dans R1 — i(R1)");
+    fire(componentNode(stage, { x: 4, y: -2 }), "mouseleave");
+    expect(texts(stage).some((t) => t.startsWith("Courant"))).toBe(false);
+  });
+
+  it("probes the node of a junction dot (#523)", () => {
+    // Node "out" drawn through a junction j1, with a third wire so that its dot is drawn.
+    const doc = fixtureDoc("rc_tran");
+    doc.junctions = [{ id: "j1", position: { x: 12, y: -8 } }];
+    doc.wires = [
+      ...doc.wires.map((w) =>
+        w.id === "w2"
+          ? { ...w, to: { junction: "j1" } }
+          : w.id === "w6"
+            ? { ...w, from: { junction: "j1" } }
+            : w,
+      ),
+      { id: "w7", from: { junction: "j1" }, to: { comp: "c3", pin: "1" }, points: [] },
+    ];
+    // Set as is: opening it would tidy this made-up layout and drop the junction.
+    useEditorStore.setState({ doc });
+    act(() => {
+      editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets);
+      editorState().startProbe();
+    });
+    const { stage } = renderCanvas();
+    const dot = stage.find("Circle").find((c) => c.isListening())!;
+    fire(dot, "mousedown");
+    expect(editorState().probes.map(probeName)).toEqual(["v(out)"]);
+  });
+
+  it("previews a junction dot as it is clicked, by the junction (#522)", () => {
+    // Simulated without the junction, then w2 cut at j1 (it keeps its id) by a new wire w7.
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets));
+    const doc = structuredClone(editorState().doc);
+    doc.junctions = [{ id: "j1", position: { x: 12, y: -8 } }];
+    doc.wires = [
+      ...doc.wires.map((w) =>
+        w.id === "w2"
+          ? { ...w, to: { junction: "j1" } }
+          : w.id === "w6"
+            ? { ...w, from: { junction: "j1" } }
+            : w,
+      ),
+      { id: "w7", from: { junction: "j1" }, to: { comp: "c3", pin: "1" }, points: [] },
+    ];
+    act(() => {
+      useEditorStore.setState({ doc });
+      editorState().startProbe();
+    });
+    const { stage } = renderCanvas();
+    fire(stage, "mousemove", 12, -8);
+    const dot = stage.find("Circle").find((c) => c.isListening())!;
+    fire(dot, "mouseenter");
+    // Not "Tension du nœud out" through w2: the junction is not in the simulated document.
+    expect(texts(stage)).toContain(PROBE_NEW_ITEM);
+    fire(dot, "mousedown");
+    expect(editorState().probes).toEqual([]);
+    expect(editorState().notice).toBe(PROBE_NEW_ITEM);
+  });
+
+  it("highlights nothing where the probe would measure nothing (#522)", () => {
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => editorState().startProbe());
+    const { stage } = renderCanvas();
+    const shapes = () => content(stage).find("Line").length + content(stage).find("Rect").length;
+    fire(stage, "mousemove", 4, -2);
+    const before = shapes();
+    // No simulation yet: the bubble says so, R1 is not highlighted.
+    fire(componentNode(stage, { x: 4, y: -2 }), "mouseenter");
+    expect(texts(stage)).toContain(PROBE_NO_SIMULATION);
+    expect(shapes()).toBe(before);
+    fire(componentNode(stage, { x: 4, y: -2 }), "mouseleave");
+
+    // A wire of the ground: nothing to measure, its node is not highlighted.
+    act(() => editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets));
+    const wire = wireLines(stage)[editorState().doc.wires.findIndex((w) => w.id === "w3")]!;
+    const lines = content(stage).find("Line").length;
+    fire(wire, "mouseenter");
+    expect(texts(stage)).toContain(PROBE_GROUND);
+    expect(content(stage).find("Line")).toHaveLength(lines);
+  });
+
+  it("probes the voltage of the node of a label (#524)", () => {
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => {
+      editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets);
+      editorState().startProbe();
+    });
+    const { stage } = renderCanvas();
+    // c7, the label "out".
+    fire(componentNode(stage, { x: 8, y: -3 }), "mousedown", 8, -3);
+    expect(editorState().probes.map(probeName)).toEqual(["v(out)"]);
+    expect(texts(stage)).toContain("v(out)");
+  });
+
+  it("probes a difference with Ctrl + two clicks, and marks it on the schematic (#167)", () => {
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => {
+      editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets);
+      editorState().startProbe();
+    });
+    const { stage } = renderCanvas();
+    const wire = (id: string) =>
+      wireLines(stage)[editorState().doc.wires.findIndex((w) => w.id === id)]!;
+    fire(wire("w1"), "mousedown", 0, 0, { ctrlKey: true });
+    expect(editorState().probes).toEqual([]);
+    expect(texts(stage)).toContain("+ v(in)");
+    fire(wire("w2"), "mousedown", 0, 0, { ctrlKey: true });
+    expect(editorState().probes.map(probeName)).toEqual(["v(in) - v(out)"]);
+    expect(texts(stage)).toEqual(expect.arrayContaining(["+ v(in) - v(out)", "− v(in) - v(out)"]));
+    // The marks take the colour of the difference curve in the results panel.
+    const curveColor = colorForTrace(
+      fixtureResult("rc_tran"),
+      editorState().probes,
+      "v(in) - v(out)",
+    );
+    const markFills = stage
+      .find("Text")
+      .filter((t) => (t as Konva.Text).text().endsWith("v(in) - v(out)"))
+      .map((t) => (t as Konva.Text).fill());
+    expect(markFills).toEqual([curveColor, curveColor]);
+    // A plain click on either point removes the difference, and its marks.
+    fire(wire("w6"), "mousedown");
+    expect(editorState().probes).toEqual([]);
+    expect(texts(stage).some((t) => t.includes("v(out)"))).toBe(false);
+  });
+
   it("drops a component dragged from the palette", () => {
     const { container } = renderCanvas();
     const area = container.firstElementChild as HTMLElement;
@@ -473,6 +639,58 @@ describe("SchematicCanvas view", () => {
     });
     expect(stage.scaleX()).toBeGreaterThan(1);
     expect(evt.defaultPrevented).toBe(true);
+  });
+
+  describe("hit canvas while the view moves (#500)", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    /** Renders the canvas, lets its first view settle, then zooms once with the wheel. */
+    function zoomedCanvas() {
+      const view = renderCanvas();
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS));
+      expect(content(view.stage).listening()).toBe(true);
+      const evt = new WheelEvent("wheel", { deltaY: -100, cancelable: true, ...at(2, 2) });
+      view.stage.setPointersPositions(evt);
+      act(() => {
+        view.stage.fire("wheel", { evt }, true);
+      });
+      return view;
+    }
+
+    it("stops drawing it while zooming, and draws it again once the view rests", () => {
+      const { stage } = zoomedCanvas();
+      expect(content(stage).listening()).toBe(false);
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS - 1));
+      expect(content(stage).listening()).toBe(false);
+      // The next redraw of the layer draws the hit canvas again.
+      const batchDraw = vi.spyOn(content(stage), "batchDraw");
+      act(() => vi.advanceTimersByTime(1));
+      expect(content(stage).listening()).toBe(true);
+      expect(batchDraw).toHaveBeenCalled();
+    });
+
+    it("draws it again at once when a button is pressed", () => {
+      const { stage, container } = zoomedCanvas();
+      const drawHit = vi.spyOn(content(stage), "drawHit");
+      fireEvent.mouseDown(container.querySelector("canvas")!, at(2, 2));
+      expect(content(stage).listening()).toBe(true);
+      expect(drawHit).toHaveBeenCalled();
+      // The timer has nothing left to do.
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS));
+      expect(content(stage).listening()).toBe(true);
+    });
+
+    it("stops drawing it while the view is moved with the middle button", () => {
+      const { stage } = renderCanvas();
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS));
+      fire(stage, "mousedown", 2, 2, { button: 1 });
+      windowMouse("mousemove", 4, 3, { button: 1 });
+      expect(content(stage).listening()).toBe(false);
+      windowMouse("mouseup", 4, 3, { button: 1 });
+      act(() => vi.advanceTimersByTime(HIT_PAUSE_MS));
+      expect(content(stage).listening()).toBe(true);
+    });
   });
 
   it("zooms and fits with the view commands and the F key", () => {

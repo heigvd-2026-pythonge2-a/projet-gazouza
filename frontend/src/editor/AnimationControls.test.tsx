@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useEditorStore } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
@@ -43,6 +43,17 @@ describe("AnimateButton", () => {
     expect(animate()).toHaveTextContent("Arrêter l'animation");
     await user.click(animate());
     expect(editorState().animation.on).toBe(false);
+  });
+
+  it("does not mix border and borderColor with the toolbar's style (#503)", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<AnimateButton style={{ border: "1px solid gray" }} />);
+    simulated("divider_op");
+    await user.click(animate());
+    await user.click(animate());
+    expect(error.mock.calls.flat().join(" ")).not.toMatch(/shorthand/);
+    error.mockRestore();
   });
 });
 

@@ -21,7 +21,14 @@ import re
 from functools import cache
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    model_validator,
+)
 
 from app.models.library import LibraryComponent, ParamDef, ParamOption, PinDef
 
@@ -128,6 +135,15 @@ class ComponentType(LibraryComponent):
         "Written once in the netlist when a line of this type uses the name. Never `.include`: "
         "the runner forbids it (no file read), decided in PR #131.",
     )
+    # used_params() of each waveform, computed once (#534): it is asked 3 times per component.
+    # Filled from the fields only, so two equal types still compare equal.
+    _params_by_waveform: dict[str, list[ParamDef]] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="after")
+    def fill_params_by_waveform(self) -> "ComponentType":
+        for waveform in ("", *self.waveforms):
+            self._params_by_waveform[waveform] = self._params_of(waveform)
+        return self
 
     @model_validator(mode="after")
     def check_consistency(self) -> "ComponentType":
@@ -209,9 +225,13 @@ class ComponentType(LibraryComponent):
         """The parameters a component uses: for a source, only those of its waveform.
 
         Only these are checked, and only these may reach the netlist: any other key of
-        `params` is ignored (it could hide SPICE lines).
+        `params` is ignored (it could hide SPICE lines). The list is shared: do not modify it.
         """
         waveform = values.get("waveform", "").strip()
+        known = self._params_by_waveform.get(waveform)
+        return known if known is not None else self._params_of(waveform)
+
+    def _params_of(self, waveform: str) -> list[ParamDef]:
         return [p for p in self.params if not p.waveforms or waveform in p.waveforms]
 
     def _check_placeholder(self, placeholder: str, pins: list[str], params: list[str]) -> None:
@@ -367,12 +387,17 @@ def check_engine_rules(where: str, text: str) -> None:
 
 
 def add_models(
-    library: dict[str, ComponentType], model_file: ModelFile, where: str
+    library: dict[str, ComponentType],
+    model_file: ModelFile,
+    where: str,
+    taken: set[str] | None = None,
 ) -> dict[str, ComponentType]:
     """A copy of `library` where the models of `model_file` are choices of their type.
 
     Raises ValueError, with `where` (the file name) in the message, if one model is refused:
     then nothing of the file is added.
+    `taken`: the model names of `library` in lower case, when the caller keeps them (#534: not
+    gathered again for each file). It gets the new names only if the whole file is added.
     """
     target = library.get(model_file.type)
     if target is None:
@@ -382,12 +407,14 @@ def add_models(
         raise ValueError(f"{where}: type {model_file.type!r} has no 'model' list")
     expected = model_shape(target.models[choice.default])
 
-    taken = {name.lower() for component in library.values() for name in component.models}
+    if taken is None:
+        taken = model_names(library)
+    new_names: set[str] = set()
     data = target.model_dump()
     model_param = next(p for p in data["params"] if p["name"] == "model")
     for entry in model_file.models:
         name = f"{where}: model {entry.value!r}"
-        if entry.value.lower() in taken:
+        if entry.value.lower() in taken or entry.value.lower() in new_names:
             raise ValueError(f"{name}: this name is already used, choose another one")
         try:
             check_model(model_file.type, entry.value, entry.text)
@@ -397,14 +424,20 @@ def add_models(
         shape = model_shape(entry.text)
         if shape != expected:
             raise ValueError(f"{name}: {describe(shape)} cannot replace {describe(expected)}")
-        taken.add(entry.value.lower())
+        new_names.add(entry.value.lower())
         model_param["options"].append({"value": entry.value, "label": entry.label})
         data["models"][entry.value] = entry.text.strip()
     try:
         extended = ComponentType.model_validate(data)
     except ValidationError as error:
         raise ValueError(f"{where}: {error}") from error
+    taken |= new_names
     return {**library, model_file.type: extended}
+
+
+def model_names(library: dict[str, ComponentType]) -> set[str]:
+    """Every model name of the library, in lower case (two models cannot share a name)."""
+    return {name.lower() for component in library.values() for name in component.models}
 
 
 def describe(shape: tuple[str, str | int]) -> str:
@@ -436,11 +469,12 @@ def load_model_files(
     problems: list[str] = []
     if not directory.is_dir():
         return problems
+    taken = model_names(library)
     for path in sorted(directory.glob("*.json")):
         if path.name.lower() == skip.lower():
             continue
         try:
-            updated = add_models(library, read_model_file(path), path.name)
+            updated = add_models(library, read_model_file(path), path.name, taken)
         except ValueError as error:
             if strict:
                 raise

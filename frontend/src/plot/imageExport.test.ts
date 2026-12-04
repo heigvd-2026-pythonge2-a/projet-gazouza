@@ -1,0 +1,358 @@
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+
+import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
+import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
+import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
+import type { SimulationResult } from "../api/client";
+import { PALETTES, useThemeStore } from "../store";
+import { installFakeCanvas } from "../test/canvas";
+import {
+  PLOT_EXPORT_BACKGROUND_KEY,
+  PLOT_EXPORT_FORMAT_KEY,
+  buildPlotExportLayout,
+  buildPlotSvg,
+  exportPlotImage,
+  loadPlotExportBackground,
+  loadPlotExportFormat,
+  renderPlotPng,
+  savePlotExportBackground,
+  savePlotExportFormat,
+  type ExportChartSpec,
+} from "./imageExport";
+import { buildBodePlotData, buildPlotData } from "./plotData";
+
+const rcResult = rcTranResult as SimulationResult;
+const acResult = acResultJson as SimulationResult;
+const dcResult = dcResultJson as SimulationResult;
+
+const parseSvg = (svg: string) => new DOMParser().parseFromString(svg, "image/svg+xml");
+
+beforeEach(() => {
+  window.localStorage.clear();
+  useThemeStore.setState({ theme: "light", chosen: false });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("plot image export preferences", () => {
+  it("defaults to PNG and white background, and persists choices in localStorage", () => {
+    expect(loadPlotExportFormat()).toBe("png");
+    expect(loadPlotExportBackground()).toBe("white");
+
+    savePlotExportFormat("svg");
+    savePlotExportBackground("transparent");
+    expect(window.localStorage.getItem(PLOT_EXPORT_FORMAT_KEY)).toBe("svg");
+    expect(window.localStorage.getItem(PLOT_EXPORT_BACKGROUND_KEY)).toBe("transparent");
+    expect(loadPlotExportFormat()).toBe("svg");
+    expect(loadPlotExportBackground()).toBe("transparent");
+  });
+
+  it("falls back safely when localStorage throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("blocked");
+    });
+    expect(loadPlotExportFormat()).toBe("png");
+    expect(loadPlotExportBackground()).toBe("white");
+    expect(() => savePlotExportFormat("svg")).not.toThrow();
+    expect(() => savePlotExportBackground("transparent")).not.toThrow();
+  });
+});
+
+describe("buildPlotSvg", () => {
+  it("renders a crisp light-theme SVG for .tran even when app theme is dark", () => {
+    useThemeStore.setState({ theme: "dark", chosen: true });
+    const plotData = buildPlotData(rcResult)!;
+    const svg = buildPlotSvg(
+      [
+        {
+          id: "tran",
+          plotData,
+          visibleNames: new Set(["v(in)", "v(out)", "i(R1)"]),
+        },
+      ],
+      { background: "white" },
+    );
+
+    const doc = parseSvg(svg);
+    expect(doc.querySelector("parsererror")).toBeNull();
+    const bg = doc.querySelector('rect[data-role="background"]');
+    expect(bg?.getAttribute("fill")).toBe(PALETTES.light.background);
+
+    // Axes and titles
+    expect(svg).toContain("Temps (s)");
+    expect(svg).toContain("Tension (V)");
+    expect(svg).toContain("Courant (A)");
+    expect(svg).toContain(PALETTES.light.text);
+    expect(svg).not.toContain(PALETTES.dark.background);
+
+    // Legend and visible trace polylines (hidden trace i(C1) omitted)
+    const legendTexts = [...doc.querySelectorAll(".plot-legend text")].map((n) => n.textContent);
+    expect(legendTexts).toEqual(["v(in)", "v(out)", "i(R1)"]);
+    expect(doc.querySelector('polyline[data-trace="v(out)"]')).not.toBeNull();
+    expect(doc.querySelector('polyline[data-trace="i(R1)"]')).not.toBeNull();
+    expect(doc.querySelector('polyline[data-trace="i(C1)"]')).toBeNull();
+  });
+
+  it("omits background rect when background is transparent", () => {
+    const plotData = buildPlotData(dcResult)!;
+    const svg = buildPlotSvg(
+      [
+        {
+          id: "dc",
+          plotData,
+          visibleNames: new Set(["v(n2)"]),
+        },
+      ],
+      { background: "transparent" },
+    );
+    const doc = parseSvg(svg);
+    expect(doc.querySelector("parsererror")).toBeNull();
+    expect(doc.querySelector('rect[data-role="background"]')).toBeNull();
+    expect(svg).toContain("V1 (V)");
+    expect(doc.querySelector('polyline[data-trace="v(n2)"]')).not.toBeNull();
+  });
+
+  it("includes C1/C2 cursor lines, tags, sample dots, and readout labels when cursors are shown", () => {
+    const plotData = buildPlotData(rcResult)!;
+    const withCursors = buildPlotSvg([
+      {
+        id: "tran",
+        plotData,
+        visibleNames: new Set(["v(out)"]),
+        showCursors: true,
+        c1X: 0.001,
+        c2X: 0.003,
+      },
+    ]);
+    const docWith = parseSvg(withCursors);
+    expect(docWith.querySelector('g[data-cursor="C1"]')).not.toBeNull();
+    expect(docWith.querySelector('g[data-cursor="C2"]')).not.toBeNull();
+    expect(withCursors).toContain("Δ :");
+
+    const withoutCursors = buildPlotSvg([
+      {
+        id: "tran",
+        plotData,
+        visibleNames: new Set(["v(out)"]),
+        showCursors: false,
+        c1X: 0.001,
+        c2X: 0.003,
+      },
+    ]);
+    const docWithout = parseSvg(withoutCursors);
+    expect(docWithout.querySelector('g[data-cursor="C1"]')).toBeNull();
+    expect(docWithout.querySelector('g[data-cursor="C2"]')).toBeNull();
+  });
+
+  it("stacks Bode Gain and Phase vertically with aligned X plot boxes and supports partial selection", () => {
+    const bode = buildBodePlotData(acResult, "db")!;
+    const specs: ExportChartSpec[] = [
+      {
+        id: "gain",
+        title: "Gain (dB)",
+        plotData: bode.gain,
+        visibleNames: new Set(["v(out)"]),
+        showCursors: true,
+        c1X: 100,
+        c2X: 10000,
+      },
+      {
+        id: "phase",
+        title: "Phase (°)",
+        plotData: bode.phase,
+        visibleNames: new Set(["v(out)"]),
+        showCursors: true,
+        c1X: 100,
+        c2X: 10000,
+      },
+    ];
+
+    const layout = buildPlotExportLayout(specs);
+    expect(layout.charts).toHaveLength(2);
+    const [gainLayout, phaseLayout] = layout.charts;
+    expect(gainLayout!.plotLeft).toBe(phaseLayout!.plotLeft);
+    expect(gainLayout!.plotWidth).toBe(phaseLayout!.plotWidth);
+    expect(phaseLayout!.plotTop).toBeGreaterThan(gainLayout!.plotTop + gainLayout!.plotHeight);
+    expect(gainLayout!.minorXPositions.length).toBeGreaterThan(0);
+
+    const fullSvg = buildPlotSvg(specs);
+    const fullDoc = parseSvg(fullSvg);
+    expect(fullDoc.querySelector('g[data-chart-id="gain"]')).not.toBeNull();
+    expect(fullDoc.querySelector('g[data-chart-id="phase"]')).not.toBeNull();
+    expect(fullSvg).toContain("1 kHz");
+
+    const phaseOnlySvg = buildPlotSvg([specs[1]!]);
+    const phaseDoc = parseSvg(phaseOnlySvg);
+    expect(phaseDoc.querySelector('g[data-chart-id="gain"]')).toBeNull();
+    expect(phaseDoc.querySelector('g[data-chart-id="phase"]')).not.toBeNull();
+  });
+
+  it("supports zoomed xRange and per-chart legends when charts show different traces", () => {
+    const plotData = buildPlotData(rcResult)!;
+    const layout = buildPlotExportLayout([
+      {
+        id: "c1",
+        title: "Tensions",
+        plotData,
+        visibleNames: new Set(["v(in)", "v(out)"]),
+        xRange: { min: 0.001, max: 0.002 },
+      },
+      {
+        id: "c2",
+        title: "Courants",
+        plotData,
+        visibleNames: new Set(["i(R1)"]),
+        xRange: { min: 0.001, max: 0.002 },
+      },
+    ]);
+    expect(layout.sharedLegend).toBeNull();
+    expect(layout.charts[0]!.legend?.items.map((i) => i.name)).toEqual(["v(in)", "v(out)"]);
+    expect(layout.charts[1]!.legend?.items.map((i) => i.name)).toEqual(["i(R1)"]);
+    expect(layout.charts[0]!.plotLeft).toBe(layout.charts[1]!.plotLeft);
+    expect(layout.charts[0]!.plotWidth).toBe(layout.charts[1]!.plotWidth);
+  });
+  it("draws cursors placed between samples at their exact X with interpolated values (#243)", () => {
+    const ramp: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1, 2] },
+      traces: [
+        {
+          name: "v(a)",
+          kind: "voltage",
+          unit: "V",
+          net: "a",
+          component_id: null,
+          pin: null,
+          values: [0, 10, 20],
+          imag: null,
+        },
+      ],
+    } as SimulationResult;
+    const plotData = buildPlotData(ramp)!;
+    const layout = buildPlotExportLayout([
+      {
+        id: "tran",
+        plotData,
+        visibleNames: new Set(["v(a)"]),
+        showCursors: true,
+        c1X: 0.5,
+        c2X: 1.5,
+      },
+    ]);
+    const lines = layout.charts[0]!.readoutLines.map((l) => l.text);
+    expect(lines[0]).toMatch(/^C1 \(500 ms\) : v\(a\): 5 V$/);
+    expect(lines[1]).toMatch(/^C2 \(1[.,]5 s\) : v\(a\): 15 V$/);
+    expect(lines[2]).toContain("v(a): +10 V");
+    const [c1, c2] = layout.charts[0]!.cursors;
+    expect(c2!.xPos - c1!.xPos).toBeGreaterThan(0);
+  });
+});
+
+describe("renderPlotPng & exportPlotImage", () => {
+  it("draws light-theme graphics to a 2x canvas and resolves an image/png Blob", async () => {
+    installFakeCanvas();
+    const fillRectCalls: Array<{ fillStyle: unknown; args: number[] }> = [];
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+      this: HTMLCanvasElement,
+      type: string,
+    ) {
+      const ctx = origGetContext.call(this, type as "2d") as CanvasRenderingContext2D;
+      const origFillRect = ctx.fillRect.bind(ctx);
+      ctx.fillRect = (...args: [number, number, number, number]) => {
+        fillRectCalls.push({ fillStyle: ctx.fillStyle, args });
+        origFillRect(...args);
+      };
+      return ctx;
+    });
+
+    const plotData = buildPlotData(rcResult)!;
+    const whiteBlob = await renderPlotPng(
+      [{ id: "tran", plotData, visibleNames: new Set(["v(out)"]), showCursors: true, c1Index: 2 }],
+      { background: "white" },
+    );
+    expect(whiteBlob).toBeInstanceOf(Blob);
+    expect(whiteBlob?.type).toBe("image/png");
+    expect(fillRectCalls.some((c) => c.fillStyle === PALETTES.light.background)).toBe(true);
+
+    fillRectCalls.length = 0;
+    const transparentBlob = await renderPlotPng(
+      [{ id: "tran", plotData, visibleNames: new Set(["v(out)"]) }],
+      { background: "transparent" },
+    );
+    expect(transparentBlob).toBeInstanceOf(Blob);
+    expect(fillRectCalls.some((c) => c.fillStyle === PALETTES.light.background)).toBe(false);
+  });
+
+  it("downloads SVG via anchor fallback and uses showSaveFilePicker when available", async () => {
+    const plotData = buildPlotData(rcResult)!;
+    URL.createObjectURL = vi.fn(() => "blob:plot");
+    URL.revokeObjectURL = vi.fn();
+    onTestFinished(() => {
+      delete (URL as { createObjectURL?: unknown }).createObjectURL;
+      delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    const blob = await exportPlotImage(
+      [{ id: "tran", plotData, visibleNames: new Set(["v(out)"]) }],
+      { format: "svg", background: "white", filenameBase: "mon-graphe" },
+    );
+    expect(blob?.type).toBe("image/svg+xml");
+    expect(click).toHaveBeenCalledOnce();
+    const anchor = click.mock.contexts[0] as HTMLAnchorElement;
+    expect(anchor.download).toBe("mon-graphe.svg");
+
+    const write = vi.fn(async () => {});
+    const close = vi.fn(async () => {});
+    const showSaveFilePicker = vi.fn(async () => ({
+      createWritable: async () => ({ write, close }),
+    }));
+    vi.stubGlobal("showSaveFilePicker", showSaveFilePicker);
+    installFakeCanvas();
+
+    await exportPlotImage([{ id: "tran", plotData, visibleNames: new Set(["v(out)"]) }], {
+      format: "png",
+      background: "transparent",
+      filenameBase: "courbes",
+    });
+    expect(showSaveFilePicker).toHaveBeenCalledWith(
+      expect.objectContaining({ suggestedName: "courbes.png" }),
+    );
+    expect(write).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+
+    // AbortError must neither alert nor fall back to anchor download
+    const alertSpy = vi.fn();
+    vi.stubGlobal("alert", alertSpy);
+    showSaveFilePicker.mockRejectedValueOnce(new DOMException("aborted", "AbortError"));
+    await exportPlotImage([{ id: "tran", plotData }], { format: "svg" });
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledOnce();
+
+    // Non-AbortError falls back to <a download> without alerting
+    showSaveFilePicker.mockRejectedValueOnce(new Error("picker blocked"));
+    await exportPlotImage([{ id: "tran", plotData }], { format: "svg", filenameBase: "repli" });
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledTimes(2);
+    const fallbackAnchor = click.mock.contexts[1] as HTMLAnchorElement;
+    expect(fallbackAnchor.download).toBe("repli.svg");
+  });
+
+  it("returns null without calling window.alert when PNG rendering fails", async () => {
+    const alertSpy = vi.fn();
+    vi.stubGlobal("alert", alertSpy);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
+    const plotData = buildPlotData(rcResult)!;
+    const blob = await exportPlotImage([{ id: "tran", plotData }], { format: "png" });
+    expect(blob).toBeNull();
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+});

@@ -304,9 +304,55 @@ function liftedLabel(
 }
 
 /**
+ * The part of the segment from `a` to `b` inside `box` (edges included), or null if it misses it
+ * (Liang-Barsky clipping).
+ */
+function clipToBox(a: GridPoint, b: GridPoint, box: Area): [GridPoint, GridPoint] | null {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  const sides: [number, number][] = [
+    [-dx, a.x - box.min.x],
+    [dx, box.max.x - a.x],
+    [-dy, a.y - box.min.y],
+    [dy, box.max.y - a.y],
+  ];
+  for (const [p, q] of sides) {
+    if (p === 0) {
+      if (q < 0) return null;
+    } else if (p < 0) t0 = Math.max(t0, q / p);
+    else t1 = Math.min(t1, q / p);
+  }
+  if (t0 > t1) return null;
+  const at = (t: number) => ({ x: a.x + t * dx, y: a.y + t * dy });
+  return [at(t0), at(t1)];
+}
+
+/**
+ * True if the symbol of `c` covers a wire of `doc` anywhere but at one of its pins: a wire drawn
+ * under the triangle of a ground, for instance, which would look connected to it. Every segment
+ * counts, the diagonal ones of an import included.
+ */
+function symbolCoversWire(doc: EditorDoc, c: PlacedComponent): boolean {
+  const box = boxOf(c);
+  const pins = getDef(c.type).pins.map((pin) => pinPosition(c, pin.name));
+  return doc.wires.some((w) => {
+    const path = pathOf(doc, w);
+    for (let i = 0; i + 1 < path.length; i++) {
+      const part = clipToBox(path[i] as GridPoint, path[i + 1] as GridPoint, box);
+      if (!part) continue;
+      const [from, to] = part;
+      if (!(samePoint(from, to) && pins.some((p) => samePoint(p, from)))) return true;
+    }
+    return false;
+  });
+}
+
+/**
  * New place of the ground of a net that joins a ground to one other pin: just under the way out
  * of that pin (one step out, then down), as one would draw it. Null to leave the ground where it
- * is: another net, a pin leaving upwards, or no free place there.
+ * is: another net, a pin leaving upwards, or no free place there (for its pin and its symbol).
  */
 function groundUnderPin(
   doc: EditorDoc,
@@ -328,6 +374,7 @@ function groundUnderPin(
     const free =
       !blocked.has(key(at)) &&
       !taken.has(key(at)) &&
+      !symbolCoversWire(doc, moved) &&
       !doc.components.some((c) => c.id !== component.id && componentsOverlap(moved, c));
     if (free) return { id: component.id, at };
   }

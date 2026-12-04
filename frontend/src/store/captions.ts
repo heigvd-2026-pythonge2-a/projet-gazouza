@@ -144,17 +144,25 @@ function segmentCrosses(p: GridPoint, q: GridPoint, r: GridRect): boolean {
   return overlaps(segment, r);
 }
 
+/** Side of a cell of the index of `Obstacles`, in grid units. */
+const CELL = 4;
+
 /** What a text must not cover: symbols, wires, free texts and the texts already placed. */
 export class Obstacles {
   private boxes: GridRect[] = [];
   private segments: [GridPoint, GridPoint][] = [];
+  /**
+   * The boxes and wire segments by cell of a `CELL` grid, each in every cell it touches: a text
+   * is only checked against what lies near it, not against the whole schematic (#500).
+   */
+  private cells = new Map<string, GridRect[]>();
 
   constructor(doc: EditorDoc) {
-    for (const c of doc.components) this.boxes.push(symbolRect(c));
+    for (const c of doc.components) this.add(symbolRect(c));
     for (const t of doc.texts) {
       // The box a selected text shows, margin included: nothing may land on it.
       const { min, max } = textBounds(t);
-      this.boxes.push({
+      this.add({
         min: { x: min.x - TEXT_PAD, y: min.y - TEXT_PAD },
         max: { x: max.x + TEXT_PAD, y: max.y + TEXT_PAD },
       });
@@ -164,20 +172,48 @@ export class Obstacles {
       for (let i = 0; i + 1 < path.length; i++) {
         const p = path[i];
         const q = path[i + 1];
-        if (p && q) this.segments.push([p, q]);
+        if (!p || !q) continue;
+        this.segments.push([p, q]);
+        // A segment is a box with no thickness (see `segmentCrosses`).
+        this.index({
+          min: { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y) },
+          max: { x: Math.max(p.x, q.x), y: Math.max(p.y, q.y) },
+        });
       }
     }
   }
 
+  /** Calls `visit` with the key of each cell `r` touches. */
+  private static forCells(r: GridRect, visit: (key: string) => void) {
+    const x0 = Math.floor(r.min.x / CELL);
+    const x1 = Math.floor(r.max.x / CELL);
+    const y0 = Math.floor(r.min.y / CELL);
+    const y1 = Math.floor(r.max.y / CELL);
+    for (let x = x0; x <= x1; x++) {
+      for (let y = y0; y <= y1; y++) visit(`${x},${y}`);
+    }
+  }
+
+  private index(r: GridRect) {
+    Obstacles.forCells(r, (key) => {
+      const list = this.cells.get(key);
+      if (list) list.push(r);
+      else this.cells.set(key, [r]);
+    });
+  }
+
   add(r: GridRect) {
     this.boxes.push(r);
+    this.index(r);
   }
 
   hits(r: GridRect): boolean {
-    return (
-      this.boxes.some((b) => overlaps(b, r)) ||
-      this.segments.some(([p, q]) => segmentCrosses(p, q, r))
-    );
+    // Two boxes that overlap share a point inside both, so they share a cell.
+    let hit = false;
+    Obstacles.forCells(r, (key) => {
+      if (!hit) hit = this.cells.get(key)?.some((b) => overlaps(b, r)) ?? false;
+    });
+    return hit;
   }
 
   /**

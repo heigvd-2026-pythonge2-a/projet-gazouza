@@ -9,9 +9,14 @@ import {
   computeCursorReadout,
   type BodeGainUnit,
   type BodePlotData,
+  type CursorTargetSeries,
   type CursorTraceDelta,
+  type PlotUnit,
 } from "./plotData";
+import { PlotExportButton } from "./PlotExportButton";
+import type { ExportChartSpec } from "./imageExport";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_TABLE_CELL } from "./plotStyles";
+import { useCursorNavigation } from "./useCursorNavigation";
 import { formatSI, formatSignedSI } from "./siFormat";
 
 interface BodeChartProps {
@@ -36,46 +41,121 @@ export function BodeChart({
   rawExportHint,
 }: BodeChartProps) {
   const pointCount = bode.gain.xValues.length;
-  const defaultC1 = Math.floor(pointCount * 0.2);
-  const defaultC2 = Math.max(defaultC1, Math.floor(pointCount * 0.75));
+  const defaultC1Idx = Math.floor(pointCount * 0.2);
+  const defaultC2Idx = Math.max(defaultC1Idx, Math.floor(pointCount * 0.75));
+  const defaultC1X = bode.gain.xValues[defaultC1Idx] ?? bode.gain.xMin;
+  const defaultC2X = bode.gain.xValues[defaultC2Idx] ?? bode.gain.xMax;
 
   const [showCursors, setShowCursors] = useState(true);
   const [mode, setMode] = useState<InteractionMode>("zoom");
-  const [c1Index, setC1Index] = useState(defaultC1);
-  const [c2Index, setC2Index] = useState(defaultC2);
+  const [rawC1X, setRawC1X] = useState(defaultC1X);
+  const [rawC2X, setRawC2X] = useState(defaultC2X);
   const [xRange, setXRange] = useState<XRange>({
     min: bode.gain.xMin,
     max: bode.gain.xMax,
   });
 
-  const handleCursorChange = useCallback((which: "c1" | "c2", idx: number) => {
-    if (which === "c1") setC1Index(idx);
-    else setC2Index(idx);
+  const c1X = rawC1X >= bode.gain.xMin && rawC1X <= bode.gain.xMax ? rawC1X : defaultC1X;
+  const c2X = rawC2X >= bode.gain.xMin && rawC2X <= bode.gain.xMax ? rawC2X : defaultC2X;
+
+  const targetSeries = useMemo<CursorTargetSeries[]>(() => {
+    const list: CursorTargetSeries[] = [];
+    for (const pane of [bode.gain, bode.phase]) {
+      for (const s of pane.series) {
+        if (!visibleNames.has(s.name)) continue;
+        const yValues = pane.data[s.seriesIndex];
+        if (!yValues) continue;
+        list.push({
+          name: s.name,
+          unit: s.unit,
+          xValues: pane.xValues,
+          yValues,
+          xLog: pane.xLog,
+        });
+      }
+    }
+    return list;
+  }, [bode, visibleNames]);
+
+  const availableYUnits = useMemo<PlotUnit[]>(
+    () => [bode.gain.leftAxis?.scale ?? "dB", "°"],
+    [bode.gain.leftAxis],
+  );
+
+  const handleMoveCursor = useCallback((which: "c1" | "c2", x: number) => {
+    if (which === "c1") setRawC1X(x);
+    else setRawC2X(x);
   }, []);
+
+  const cursorNav = useCursorNavigation({
+    xUnit: bode.gain.xUnit,
+    xMin: bode.gain.xMin,
+    xMax: bode.gain.xMax,
+    c1X,
+    c2X,
+    onMoveCursor: handleMoveCursor,
+    targetSeries,
+    availableYUnits,
+    placeholder: gainUnit === "linear" ? "1kHz ou 0,7V/V" : "1kHz ou -3dB",
+  });
+
+  const handleCursorDrag = useCallback(
+    (which: "c1" | "c2", x: number) => {
+      cursorNav.clearError();
+      handleMoveCursor(which, x);
+    },
+    [cursorNav, handleMoveCursor],
+  );
 
   const controlledCursors = useMemo(
     () => ({
       showCursors,
       mode,
-      c1Index,
-      c2Index,
-      onCursorChange: handleCursorChange,
+      c1X,
+      c2X,
+      onCursorChange: handleCursorDrag,
     }),
-    [showCursors, mode, c1Index, c2Index, handleCursorChange],
+    [showCursors, mode, c1X, c2X, handleCursorDrag],
   );
 
   const gainReadout = useMemo(
-    () => computeCursorReadout(bode.gain, c1Index, c2Index, visibleNames),
-    [bode.gain, c1Index, c2Index, visibleNames],
+    () => computeCursorReadout(bode.gain, c1X, c2X, visibleNames),
+    [bode.gain, c1X, c2X, visibleNames],
   );
   const phaseReadout = useMemo(
-    () => computeCursorReadout(bode.phase, c1Index, c2Index, visibleNames),
-    [bode.phase, c1Index, c2Index, visibleNames],
+    () => computeCursorReadout(bode.phase, c1X, c2X, visibleNames),
+    [bode.phase, c1X, c2X, visibleNames],
   );
 
   const resetZoom = () => {
     setXRange({ min: bode.gain.xMin, max: bode.gain.xMax });
   };
+
+  const getExportCharts = useCallback(
+    (): readonly ExportChartSpec[] => [
+      {
+        id: "gain",
+        title: bode.gain.leftAxis?.label ?? "Gain",
+        plotData: bode.gain,
+        visibleNames,
+        xRange,
+        showCursors,
+        c1X,
+        c2X,
+      },
+      {
+        id: "phase",
+        title: bode.phase.leftAxis?.label ?? "Phase (°)",
+        plotData: bode.phase,
+        visibleNames,
+        xRange,
+        showCursors,
+        c1X,
+        c2X,
+      },
+    ],
+    [bode.gain, bode.phase, visibleNames, xRange, showCursors, c1X, c2X],
+  );
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -86,7 +166,10 @@ export function BodeChart({
         onResetZoom={resetZoom}
         onToggleCursors={() =>
           setShowCursors((prev) => {
-            if (prev) setMode("zoom");
+            if (prev) {
+              setMode("zoom");
+              cursorNav.clearError();
+            }
             return !prev;
           })
         }
@@ -96,6 +179,7 @@ export function BodeChart({
         exportRawCsvDisabled={bode.gain.series.length === 0 || bode.gain.xValues.length === 0}
         rawExportHint={rawExportHint}
         resetTitle="Revenir à toute la plage de fréquences"
+        cursorJump={cursorNav.controls}
         extraControls={
           onGainUnitChange ? (
             <div role="group" aria-label="Unité du gain" style={{ display: "inline-flex", gap: 4 }}>
@@ -120,6 +204,7 @@ export function BodeChart({
             </div>
           ) : undefined
         }
+        exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="bode" />}
       />
 
       <TranChart

@@ -156,7 +156,22 @@ class Text(BaseModel):
     align: TextAlign = Field(default="left", description="Alignment of the lines in the block.")
     color: TextColor = "default"
     frame: bool = Field(default=False, description="Border around the text (no background).")
-    rotation: Literal[0, 90] = Field(default=0, description="Degrees, counter-clockwise.")
+    rotation: Literal[0, 90, 180, 270] = Field(
+        default=0,
+        description=(
+            "Degrees, counter-clockwise (unlike a component, so that an older `90` keeps its "
+            "meaning), around `position`. The letters are never upside down: 180 and 270 only "
+            "change the side the block grows on."
+        ),
+    )
+    mirror: bool = Field(
+        default=False,
+        description=(
+            "Flipped left to right (x -> -x) before the rotation, like a component: the block "
+            "grows on the other side of `position` and its lines look aligned the other way "
+            "(`align` itself is unchanged). The letters are never mirrored."
+        ),
+    )
 
 
 class Wire(BaseModel):
@@ -164,7 +179,7 @@ class Wire(BaseModel):
 
     # `from` is a Python keyword, so the field is called `from_` in Python and `from` in JSON.
     # `serialize_by_alias` makes every dump write "from", even without `by_alias=True`
-    # (e.g. when the LTspice importer saves a `.psice.json` itself).
+    # (e.g. when the LTspice importer saves a `.psice` file itself).
     model_config = ConfigDict(extra="ignore", populate_by_name=True, serialize_by_alias=True)
 
     id: str
@@ -177,7 +192,7 @@ class Wire(BaseModel):
 
 
 class Schematic(BaseModel):
-    """Root document, saved as-is on disk (`.psice.json`)."""
+    """Root document, saved as-is on disk (`.psice`; older files: `.psice.json`)."""
 
     model_config = ConfigDict(extra="ignore")
 

@@ -222,10 +222,15 @@ remet les broches dans l'ordre de Psice et vérifie le fichier.
 
 ### L'installer
 
-1. Copie le fichier dans le dossier `%APPDATA%\Psice\models\` (crée-le s'il n'existe pas ;
-   colle ce chemin dans la barre d'adresse de l'Explorateur).
-2. Redémarre Psice : le modèle apparaît dans la liste **Modèle** du composant, dans le panneau
-   Propriétés.
+Clique sur le bouton **Ajouter un modèle** (la puce, dans le groupe Fichier de la barre
+d'outils) et choisis le fichier. Psice le vérifie, le garde dans ton dossier de modèles et
+recharge sa bibliothèque : le modèle apparaît tout de suite dans la liste **Modèle** du
+composant, dans le panneau Propriétés. Un fichier refusé n'est pas installé, et le message dit
+pourquoi. Choisir de nouveau un fichier du même nom le remplace (pour corriger un modèle).
+
+Sans le bouton, tu peux aussi copier le fichier dans le dossier `%APPDATA%\Psice\models\`
+(crée-le s'il n'existe pas ; colle ce chemin dans la barre d'adresse de l'Explorateur), puis
+redémarrer Psice.
 
 Pour vérifier un fichier avant de l'installer, dans le dossier `backend/` du dépôt :
 `uv run python scripts/check_models.py mon-modele.json`. La commande dit ce qui ne va pas, à
@@ -235,8 +240,9 @@ recopier tel quel à Claude.
 Pour ta sécurité, un modèle ne peut pas lire de fichier (`.include`, `.lib`) ni utiliser
 d'élément que le moteur refuse (sources `B`, modèles XSPICE `A`). Il doit aussi remplacer un
 modèle de la même forme : un ampli-op réel attend un `.subckt` à 5 broches dans l'ordre
-`+`, `-`, `out`, `V+`, `V-` ; un NPN attend un `.model … NPN`. Un fichier refusé est ignoré au
-démarrage (le reste de Psice fonctionne normalement) et le modèle n'apparaît pas dans la liste.
+`+`, `-`, `out`, `V+`, `V-` ; un NPN attend un `.model … NPN`. Un fichier refusé n'est pas
+installé par le bouton ; copié à la main dans le dossier, il est ignoré au démarrage (le reste
+de Psice fonctionne normalement) et le modèle n'apparaît pas dans la liste.
 Un schéma qui utilise un modèle absent (fichier supprimé, autre ordinateur) donne une erreur à
 la simulation : le fichier de modèles doit voyager avec le schéma.
 :::

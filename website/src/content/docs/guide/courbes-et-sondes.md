@@ -16,12 +16,34 @@ bas du schéma, et peut passer en plein écran.
 C'est le cœur de Psice : pas besoin de connaître le nom SPICE d'un nœud. Après une simulation,
 appuie sur <kbd>P</kbd> (ou le bouton **Sonder** de la barre d'outils), puis clique :
 
-| Tu cliques sur…  | Psice affiche…                                                          |
-| ---------------- | ----------------------------------------------------------------------- |
-| un **fil**       | la **tension** de son nœud par rapport à la masse, par exemple `v(out)` |
-| un **composant** | le **courant** qui le traverse, par exemple `i(R1)`                     |
+| Tu cliques sur…                        | Psice affiche…                                                          |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| un **fil** ou un **point de jonction** | la **tension** de son nœud par rapport à la masse, par exemple `v(out)` |
+| une **étiquette** de nœud              | la **tension** du nœud qu'elle nomme, comme un clic sur un de ses fils  |
+| un **composant**                       | le **courant** qui le traverse, par exemple `i(R1)`                     |
 
-Un nouveau clic sur le même nœud ou le même composant retire la sonde.
+Un nouveau clic sur le même nœud (fil, jonction ou étiquette) ou le même composant retire la sonde
+et enlève sa courbe du graphique.
+
+Avant de cliquer, une bulle près du pointeur dit ce que le clic ferait : la grandeur mesurée et
+le nom de sa courbe (« Tension du nœud out — v(out) », « Courant dans R1 — i(R1) »), « Retirer
+v(out) » si la sonde est déjà posée, ou pourquoi le clic ne donnerait rien (la masse, un élément
+ajouté après la simulation…). Le nœud ou le composant visé est mis en évidence.
+
+Chaque sonde est marquée sur le schéma avec le nom de sa courbe, dans la couleur de cette courbe
+sur le graphique : un point sur le fil (ou l'étiquette) cliqué pour une tension, un anneau sur la première broche du
+composant pour un courant (le sens où il est compté positif).
+
+### La différence de deux sondes
+
+Pour la tension aux bornes d'un dipôle (ou la différence de deux courants), garde <kbd>Ctrl</kbd>
+enfoncé et clique sur les deux points l'un après l'autre : le premier clic donne le point `+`, le
+second le point `−`, et Psice trace `v(a) - v(b)`. Les deux points portent le même nom sur le
+schéma, précédé de `+` et `−`. On ne soustrait que deux grandeurs du même genre (deux tensions
+ou deux courants), et seulement en transitoire (`.tran`) et en balayage DC (`.dc`) : en `.ac`,
+la barre d'état explique pourquoi. Un clic simple sur l'un des deux points retire la différence,
+et un clic simple avant le second point abandonne le premier. Une fois le point `+` posé, la bulle
+montre au survol la différence complète que donnerait le second <kbd>Ctrl</kbd> + clic.
 
 Dès qu'au moins une sonde est posée sur le schéma, le panneau **Résultats** n'affiche sur le
 graphique que les courbes sondées (pour `.tran`, `.ac` et `.dc`) et met en avant les grandeurs
@@ -82,6 +104,11 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
   d'une simulation à l'autre tant que la trace existe. En **`.tran`** et **`.dc`**, les tensions
   utilisent l'axe gauche et les courants l'axe droit ; en **`.ac`**, les courants cochés
   partagent le même axe gauche que les tensions (en `dB` ou en `V/V`).
+- **Plusieurs graphiques (`.tran`, `.dc`)** : clique sur _Ajouter un graphique_ (ou _Séparer par
+  grandeur_) pour répartir tensions et courants sur plusieurs graphiques empilés avec leur propre
+  axe vertical. Chaque courbe peut être déplacée d'un graphique à l'autre depuis son en-tête, et
+  tout graphique ajouté peut être fermé (ses courbes reviennent sur le premier). Le zoom horizontal
+  et les curseurs restent synchronisés sur tous les graphiques.
 - **Diagramme de Bode (`.ac`)** : deux graphiques liés (**gain en dB ou linéaire en V/V** et
   **phase en degrés**) sur une **échelle de fréquence logarithmique**. Les boutons `dB` /
   `Linéaire (V/V)` basculent l'unité du gain et des curseurs pendant toute la session (en mode
@@ -92,9 +119,25 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
   balayée (`V` ou `A`) en abscisse.
 - **Zoom** : glisse horizontalement sur le graphe ou utilise la molette de la souris ;
   double-clique (ou clique sur _Réinitialiser le zoom_) pour revenir à la vue complète.
+- **Hauteur du graphique** : glisse la poignée sous un graphique (ou sous chaque volet d'un
+  diagramme de Bode) pour l'étirer ou le rétrécir ; les graduations des axes s'adaptent sans
+  perdre le zoom ni les curseurs (double-clic sur la poignée pour revenir à la hauteur par défaut).
 - **Curseurs** : deux curseurs verticaux (`C1` et `C2`) déplaçables directement à la souris (ou
   via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
   (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
+  - **Positionnement exact au clavier** : saisis une valeur dans le champ à côté de _Placer C1_ ou
+    _Placer C2_ puis appuie sur **Entrée** (la virgule décimale est acceptée ; devant une unité comme
+    `5MHz`, `2MV` ou `5ms`, `M` majuscule vaut méga `10⁶` et `m` minuscule vaut milli `10⁻³`, tandis
+    que sans unité comme `2.5u` ou `1meg`, les suffixes SPICE s'appliquent où `M` vaut milli et
+    `meg` méga) :
+    - une abscisse (`5ms`, `4,5ms`, `2.5u`, `1kHz`, `5MHz` ou un nombre sans unité) place le curseur
+      exactement à cet instant ou à cette fréquence, en interpolant la valeur des courbes entre deux
+      points de simulation ;
+    - un niveau (`5V`, `10mA`, `-3dB`, `0,707 V/V`, `-45°`) place le curseur au prochain passage par
+      ce niveau sur la trace choisie dans le menu **sur : …**. Appuie de nouveau sur **Entrée**
+      pour avancer au passage suivant, ou sur **Maj+Entrée** pour revenir au passage précédent.
+      Après le dernier passage, **Entrée** repart du premier (et **Maj+Entrée** du dernier) ; le
+      sélecteur **Tout / Montant / Descendant** filtre le sens des fronts cherchés.
 
 ## Mesures
 
@@ -110,14 +153,27 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 
 ## Export
 
+- Les **courbes en image** (bouton **Exporter image** dans la barre d'outils des analyses
+  `.tran`, `.ac` et `.dc`) :
+  - Format **PNG** ou **SVG** (vectoriel, net à toutes les tailles) et **Fond blanc** ou
+    **Transparent** ; tes deux derniers choix sont conservés pour les exports suivants.
+  - L'image reprend fidèlement l'affichage courant (traces cochées, plage zoomée, axes et titres,
+    légende, et curseurs `C1`/`C2` avec leurs valeurs s'ils sont affichés) dans les couleurs du
+    **thème clair**, quel que soit le thème actif de l'application, pour rester lisible à
+    l'impression.
+  - Lorsqu'il y a **plusieurs graphiques** (le **Gain** et la **Phase** d'un diagramme de Bode, ou
+    les graphiques ajoutés en `.tran` et `.dc`), tu peux cocher ceux à inclure : ils sont réunis dans une seule image, l'un sous
+    l'autre, avec leurs axes X alignés.
 - Les **courbes** en CSV (bouton **Exporter CSV** et son menu **▾** dans le panneau Résultats) :
   - **Courbes affichées** (clic direct sur **Exporter CSV**) : exporte l'axe des abscisses et les
     traces cochées dans la légende (avec leurs unités ; Gain et Phase en `.ac`, ou le tableau
     complet du `.op`).
   - **Toutes les valeurs brutes** (via le menu **▾** à droite de **Exporter CSV**) : exporte
-    **toutes** les traces calculées par la simulation, même celles masquées dans la légende ; en
-    `.ac`, chaque trace est exportée avec ses parties réelle et imaginaire (`Re` et `Im`) afin de
-    pouvoir refaire n'importe quel calcul complexe dans Excel, LibreOffice Calc ou Python
+    **toutes** les traces calculées par la simulation, même celles masquées dans la légende (sans
+    inclure les sondes différentielles ni d'éventuelles formules personnalisées). En `.dc`
+    décroissant, les lignes sont triées par abscisse croissante comme sur les courbes ; en `.ac`,
+    chaque trace est exportée avec ses parties réelle et imaginaire (`Re` et `Im`) afin de pouvoir
+    refaire n'importe quel calcul complexe dans Excel, LibreOffice Calc ou Python
     (`pandas.read_csv`).
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.

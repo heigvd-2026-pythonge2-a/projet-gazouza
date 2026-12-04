@@ -35,7 +35,7 @@ afficher cette liste à tout moment.
 | <kbd>Ctrl</kbd> + glisser             | Déplacer sans que les fils suivent                                                                |
 | Flèches                               | Déplacer la sélection d'un pas                                                                    |
 | <kbd>R</kbd>                          | Tourner                                                                                           |
-| <kbd>Maj+R</kbd>                      | Tourner de 45° (composants à deux broches)                                                        |
+| <kbd>Maj+R</kbd>                      | Tourner de 45° (composants à deux broches) ; un texte libre : tourner dans l'autre sens           |
 | <kbd>M</kbd>                          | Miroir                                                                                            |
 | Glisser un nom ou une valeur          | Déplacer ce texte seul (demi-case, près de son composant)                                         |
 | <kbd>O</kbd>                          | Replacer automatiquement les textes de la sélection                                               |
@@ -79,13 +79,14 @@ afficher cette liste à tout moment.
 
 ## Sonde
 
-| Geste                         | Action                            |
-| ----------------------------- | --------------------------------- |
-| <kbd>P</kbd>                  | Sonder (après une simulation)     |
-| Clic sur un fil (sonde)       | Tracer la tension de son nœud     |
-| Clic sur un composant (sonde) | Tracer le courant qui le traverse |
-| Nouveau clic (sonde)          | Retirer la sonde                  |
-| <kbd>Échap</kbd> (sonde)      | Arrêter de sonder                 |
+| Geste                                          | Action                                            |
+| ---------------------------------------------- | ------------------------------------------------- |
+| <kbd>P</kbd>                                   | Sonder (après une simulation)                     |
+| Clic sur un fil (sonde)                        | Tracer la tension de son nœud                     |
+| Clic sur un composant (sonde)                  | Tracer le courant qui le traverse                 |
+| Nouveau clic (sonde)                           | Retirer la sonde                                  |
+| <kbd>Ctrl</kbd> + clic sur deux points (sonde) | Tracer leur différence (point `+` puis point `−`) |
+| <kbd>Échap</kbd> (sonde)                       | Arrêter de sonder                                 |
 
 ## Vue
 
