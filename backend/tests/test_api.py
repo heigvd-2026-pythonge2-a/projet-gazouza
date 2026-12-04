@@ -155,6 +155,8 @@ def test_simulate_with_real_ngspice_gives_the_rc_charge() -> None:
 def test_library_route() -> None:
     response = client.get("/api/library")
     assert response.status_code == 200
+    assert response.headers["content-type"] == "application/json"
+    assert client.get("/api/library").content == response.content  # built once, sent as is
     library = TypeAdapter(list[LibraryComponent]).validate_python(response.json())
 
     types = [c.type for c in library]

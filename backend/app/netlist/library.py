@@ -367,12 +367,17 @@ def check_engine_rules(where: str, text: str) -> None:
 
 
 def add_models(
-    library: dict[str, ComponentType], model_file: ModelFile, where: str
+    library: dict[str, ComponentType],
+    model_file: ModelFile,
+    where: str,
+    taken: set[str] | None = None,
 ) -> dict[str, ComponentType]:
     """A copy of `library` where the models of `model_file` are choices of their type.
 
     Raises ValueError, with `where` (the file name) in the message, if one model is refused:
     then nothing of the file is added.
+    `taken`: the model names of `library` in lower case, when the caller keeps them (#534: not
+    gathered again for each file). It gets the new names only if the whole file is added.
     """
     target = library.get(model_file.type)
     if target is None:
@@ -382,12 +387,14 @@ def add_models(
         raise ValueError(f"{where}: type {model_file.type!r} has no 'model' list")
     expected = model_shape(target.models[choice.default])
 
-    taken = {name.lower() for component in library.values() for name in component.models}
+    if taken is None:
+        taken = model_names(library)
+    new_names: set[str] = set()
     data = target.model_dump()
     model_param = next(p for p in data["params"] if p["name"] == "model")
     for entry in model_file.models:
         name = f"{where}: model {entry.value!r}"
-        if entry.value.lower() in taken:
+        if entry.value.lower() in taken or entry.value.lower() in new_names:
             raise ValueError(f"{name}: this name is already used, choose another one")
         try:
             check_model(model_file.type, entry.value, entry.text)
@@ -397,14 +404,20 @@ def add_models(
         shape = model_shape(entry.text)
         if shape != expected:
             raise ValueError(f"{name}: {describe(shape)} cannot replace {describe(expected)}")
-        taken.add(entry.value.lower())
+        new_names.add(entry.value.lower())
         model_param["options"].append({"value": entry.value, "label": entry.label})
         data["models"][entry.value] = entry.text.strip()
     try:
         extended = ComponentType.model_validate(data)
     except ValidationError as error:
         raise ValueError(f"{where}: {error}") from error
+    taken |= new_names
     return {**library, model_file.type: extended}
+
+
+def model_names(library: dict[str, ComponentType]) -> set[str]:
+    """Every model name of the library, in lower case (two models cannot share a name)."""
+    return {name.lower() for component in library.values() for name in component.models}
 
 
 def describe(shape: tuple[str, str | int]) -> str:
@@ -436,11 +449,12 @@ def load_model_files(
     problems: list[str] = []
     if not directory.is_dir():
         return problems
+    taken = model_names(library)
     for path in sorted(directory.glob("*.json")):
         if path.name.lower() == skip.lower():
             continue
         try:
-            updated = add_models(library, read_model_file(path), path.name)
+            updated = add_models(library, read_model_file(path), path.name, taken)
         except ValueError as error:
             if strict:
                 raise
