@@ -490,7 +490,7 @@ export function EditorToolbar() {
           onClick={() => (writingText ? s().cancel() : s().startText())}
         />
         <ToolButton
-          label="Sonder : clic sur un fil pour sa tension, sur un composant pour son courant (P)"
+          label="Sonder : clic sur un fil (tension), sur un composant (courant) ou Alt + clic sur un composant (puissance) (P)"
           icon="probe"
           pressed={probing}
           onClick={() => (probing ? s().cancel() : s().startProbe())}

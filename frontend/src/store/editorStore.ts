@@ -8,9 +8,11 @@ import {
   keptProbes,
   pairProbe,
   PROBE_DIFF_PLUS,
+  togglePowerProbe,
   toggleProbe,
   type Probe,
   type ProbeTarget,
+  type SignalProbe,
 } from "./probes";
 import {
   addComponent,
@@ -88,7 +90,7 @@ export type Tool =
    * Click on a wire or a component to probe its voltage or its current (#105). `plus`: the first
    * point of a differential probe, placed with Ctrl + click, waiting for the second one (#167).
    */
-  | { kind: "probe"; plus?: Probe };
+  | { kind: "probe"; plus?: SignalProbe };
 
 /** Why Shift+R did nothing (#161). */
 export const DIAGONAL_NOTICE = "Seuls les composants à deux broches se tournent de 45°.";
@@ -230,10 +232,12 @@ interface EditorState {
   /**
    * Click with the probe tool on a wire or a component: adds the probe of its voltage or current,
    * or removes it if it is already there. When there is nothing to probe (no simulation, the
-   * ground...), says why in `notice`. With `differential` (Ctrl held, #167), the first click
-   * places the `+` point and the second one adds the difference of the two (see `pairProbe`).
+   * ground...), says why in `notice`. With `differential` (`true` or `"differential"`, Ctrl held,
+   * #167), the first click places the `+` point and the second one adds the difference of the two
+   * (see `pairProbe`). With `"power"` (Alt held, #535), toggles the instantaneous power `p(comp)`
+   * on a component.
    */
-  probeAt: (target: ProbeTarget, differential?: boolean) => void;
+  probeAt: (target: ProbeTarget, mode?: boolean | "differential" | "power") => void;
   /** Removes every probe. */
   clearProbes: () => void;
   /**
@@ -550,10 +554,16 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   startProbe: () =>
     set({ tool: { kind: "probe" }, selection: [], wirePart: null, segments: [], draft: null }),
 
-  probeAt: (target, differential = false) =>
+  probeAt: (target, mode = false) =>
     set((s) => {
       if (s.tool.kind !== "probe") return {};
-      if (differential) {
+      if (mode === "power") {
+        const next = togglePowerProbe(s.probes, s.simulation, target);
+        return "error" in next
+          ? { tool: { kind: "probe" }, notice: next.error }
+          : { probes: next.probes, tool: { kind: "probe" }, notice: null };
+      }
+      if (mode === true || mode === "differential") {
         const next = pairProbe(s.probes, s.simulation, target, s.tool.plus ?? null);
         if ("error" in next) return { notice: next.error };
         return {

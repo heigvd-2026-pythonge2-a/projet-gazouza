@@ -112,6 +112,14 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { keys: "P", action: "Sonder (après une simulation)" },
       { keys: "Clic sur un fil (sonde)", action: "Tracer la tension de son nœud" },
       { keys: "Clic sur un composant (sonde)", action: "Tracer le courant qui le traverse" },
+      {
+        keys: "Alt + clic sur un composant (sonde)",
+        action: "Tracer la puissance dissipée (v·i, en W)",
+      },
+      {
+        keys: "Ctrl + clic sur deux points (sonde)",
+        action: "Tracer leur différence (point + puis point −)",
+      },
       { keys: "Nouveau clic (sonde)", action: "Retirer la sonde" },
       { keys: "Échap (sonde)", action: "Arrêter de sonder" },
     ],
