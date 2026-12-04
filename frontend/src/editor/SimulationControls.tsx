@@ -216,7 +216,14 @@ function SimulationProgressBadge() {
           />
         </span>
       )}
-      <span style={{ fontVariantNumeric: "tabular-nums" }}>{formatted.text}</span>
+      <span
+        style={{
+          fontVariantNumeric: "tabular-nums",
+          minWidth: formatted.detail ? "21ch" : "4ch",
+        }}
+      >
+        {formatted.text}
+      </span>
     </div>
   );
 }
@@ -457,7 +464,6 @@ function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
 /** Errors and warnings of the last simulation, and the values of an operating point. */
 export function SimulationReport() {
   const simulating = useEditorStore((s) => s.simulating);
-  const progress = useEditorStore((s) => s.simulationProgress);
   const error = useEditorStore((s) => s.simulationError);
   const result = useEditorStore(freshSimulation);
   const stale = useEditorStore((s) => s.simulation !== null && freshSimulation(s) === null);
@@ -480,14 +486,7 @@ export function SimulationReport() {
   // A line hovered when the table goes away (new simulation, edit) must not stay highlighted.
   useEffect(() => () => setReportHighlight(null), [table, setReportHighlight]);
 
-  if (simulating) {
-    const formatted = formatSimulationProgress(progress);
-    return (
-      <p style={{ color: UI.muted, fontVariantNumeric: "tabular-nums" }}>
-        {formatted ? `Simulation en cours… (${formatted.text})` : "Simulation en cours…"}
-      </p>
-    );
-  }
+  if (simulating) return <p style={{ color: UI.muted }}>Simulation en cours…</p>;
   if (error) return <p style={{ color: UI.error }}>{error}</p>;
   if (stale) {
     return (

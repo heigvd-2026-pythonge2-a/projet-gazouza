@@ -220,7 +220,7 @@ describe("simulation progress (#242)", () => {
     expect(screen.getByText("Simulation en cours…")).toBeInTheDocument();
   });
 
-  it("shows progress next to Stop and in SimulationReport, and hides it when finished", () => {
+  it("shows progress next to Stop without duplicating it in SimulationReport, and hides it when finished", () => {
     render(
       <>
         <SimulationControls />
@@ -244,7 +244,7 @@ describe("simulation progress (#242)", () => {
     expect(bar).toHaveTextContent("42 % · 4,2 ms / 10 ms");
     expect(screen.getByRole("button", { name: /Arrêter/ }).nextElementSibling).toBe(bar);
     expect(screen.getByRole("group", { name: "Réglages de l'analyse" })).not.toContainElement(bar);
-    expect(screen.getByText("Simulation en cours… (42 % · 4,2 ms / 10 ms)")).toBeInTheDocument();
+    expect(screen.getByText("Simulation en cours…")).toBeInTheDocument();
 
     act(() => editorState().setSimulating(false));
     expect(screen.queryByRole("progressbar")).toBeNull();

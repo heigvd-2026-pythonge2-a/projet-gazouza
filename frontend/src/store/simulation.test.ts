@@ -268,6 +268,19 @@ describe("formatSimulationProgress (#242)", () => {
     });
   });
 
+  it("floors fraction instead of rounding so 99.6 % does not show 100 % before completion", () => {
+    expect(formatSimulationProgress({ fraction: 0.996 })).toEqual({
+      percent: 99,
+      detail: null,
+      text: "99 %",
+    });
+    expect(formatSimulationProgress({ fraction: 1 })).toEqual({
+      percent: 100,
+      detail: null,
+      text: "100 %",
+    });
+  });
+
   it("clamps fraction between 0 and 1", () => {
     expect(formatSimulationProgress({ fraction: -0.2 })).toEqual({
       percent: 0,

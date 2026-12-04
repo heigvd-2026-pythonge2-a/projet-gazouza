@@ -498,7 +498,7 @@ export interface SimulationProgress {
 
 /** Ready-to-render representation of `SimulationProgress` (#242). */
 export interface FormattedSimulationProgress {
-  /** Rounded percentage in `[0, 100]`, or null when `fraction` is unknown. */
+  /** Floored percentage in `[0, 100]`, or null when `fraction` is unknown (avoids showing 100 % before completion). */
   percent: number | null;
   /** Formatted axis value, e.g. "4,2 ms / 10 ms" or "4,2 ms", or null when `value` is unknown. */
   detail: string | null;
@@ -518,7 +518,7 @@ export function formatSimulationProgress(
   if (progress === null) return null;
   const percent =
     typeof progress.fraction === "number" && Number.isFinite(progress.fraction)
-      ? Math.round(Math.min(1, Math.max(0, progress.fraction)) * 100)
+      ? Math.floor(Math.min(1, Math.max(0, progress.fraction)) * 100)
       : null;
   let detail: string | null = null;
   if (typeof progress.value === "number" && Number.isFinite(progress.value)) {
