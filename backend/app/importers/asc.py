@@ -132,8 +132,11 @@ def _grid(value: float) -> int:
 
 def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
     placed: list[_Placed] = []
-    # A renamed component must not take the name of another one of the file.
-    file_names: set[str | None] = {s.attributes.get("InstName") for s in asc.symbols}
+    # Names already taken, in upper case, kept up to date as the parts are placed (#534): a
+    # renamed component must not take the name of another one of the file, and an op-amp must
+    # not take the name, or the netlist name, of a part placed before it.
+    taken_by_file = {n.upper() for s in asc.symbols if (n := s.attributes.get("InstName"))}
+    taken_in_netlist: set[str] = set()  # placed names and their netlist names ('XU1')
     for symbol in asc.symbols:
         name = symbol.attributes.get("InstName", "?")
         definition = find_symbol(symbol.name)
@@ -158,21 +161,17 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             rotation, mirror = turned_over(rotation, mirror)
 
         prefix = PREFIXES[definition.psice_type]
-        placed_names = {p.component.name for p in placed}
         if prefix == SUBCIRCUIT_PREFIX:
             # An op-amp keeps its name (#417): it only has to differ, in the netlist, from the
             # parts placed before it (the first one keeps its name).
-            netlist_names = {
-                spice_name(p.component.name, PREFIXES[p.component.type]) for p in placed
-            }
-            new_name = _spice_name(name, prefix, placed_names | netlist_names)
+            new_name = _spice_name(name, prefix, taken_in_netlist)
             if new_name != name:
                 result.warnings.append(
                     f"{name} est renommé {new_name} : un autre composant porte déjà ce nom "
                     "dans la netlist."
                 )
         else:
-            new_name = _spice_name(name, prefix, file_names | placed_names)
+            new_name = _spice_name(name, prefix, taken_by_file)
             if new_name != name:
                 result.warnings.append(
                     f"{name} est renommé {new_name} : en SPICE, le nom de ce composant doit "
@@ -192,26 +191,28 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
         ):
             result.ac_sources.append(component.id)
         placed.append(_Placed(component, pins, symbol.name))
+        taken_by_file.add(new_name.upper())
+        taken_in_netlist |= {new_name.upper(), spice_name(new_name, prefix).upper()}
     return placed
 
 
-def _spice_name(name: str, prefix: str, taken: set[str | None]) -> str:
+def _spice_name(name: str, prefix: str, taken: set[str]) -> str:
     """'D1' for a LED stays, 'Load' for a resistor -> 'RLoad', unique among the names.
 
     An op-amp keeps its name ('U1'): the netlist adds the X of the subcircuits itself (#417).
     It only changes if it would give the netlist name of another part ('U1' next to 'XU1'):
     for an op-amp, `taken` holds the names of the placed parts and their netlist names.
+    `taken` is in upper case: SPICE names ignore the case.
     """
-    upper = {t.upper() for t in taken if t}
     if prefix == SUBCIRCUIT_PREFIX:
         candidate, number = name, 2
-        while candidate.upper() in upper or spice_name(candidate.upper(), prefix) in upper:
+        while candidate.upper() in taken or spice_name(candidate.upper(), prefix) in taken:
             candidate, number = f"{name}_{number}", number + 1
         return candidate
     if name.upper().startswith(prefix):
         return name
     candidate, number = f"{prefix}{name}", 2
-    while candidate.upper() in upper:
+    while candidate.upper() in taken:
         candidate, number = f"{prefix}{name}_{number}", number + 1
     return candidate
 
@@ -230,6 +231,7 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
         if pin.direction.lower() in IOPIN_DIRECTIONS
     }
     names: dict[str, str] = {}  # LTspice name (lower case) -> Psice name
+    taken: set[str] = set()  # the Psice names, in lower case (#534: not rebuilt for each flag)
     for flag in asc.flags:
         comp_id = f"c{first + len(placed) + 1}"
         position = Point(x=_grid(flag.x), y=_grid(flag.y))
@@ -237,7 +239,10 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
             component = Component(id=comp_id, type="ground", position=position)
         else:
             known = flag.name.lower() in names
-            net = names.setdefault(flag.name.lower(), _label_name(flag.name, set(names.values())))
+            if not known:
+                names[flag.name.lower()] = _label_name(flag.name, taken)
+                taken.add(names[flag.name.lower()].lower())
+            net = names[flag.name.lower()]
             if net != flag.name and not known:
                 result.warnings.append(
                     f"Le nœud « {flag.name} » est renommé « {net} » (lettres, chiffres et _ "
@@ -298,12 +303,12 @@ def _merge_labels(schematic: Schematic, result: AscImport) -> None:
 def _label_name(name: str, taken: set[str]) -> str:
     """A valid Psice node name close to the LTspice one: '+15' -> 'P15', '-15' -> 'M15',
     'V out' -> 'V_out', '2x' -> 'N_2x'. Two different LTspice names never give the same one
-    (that would join two nodes, e.g. short +15 V and -15 V)."""
+    (that would join two nodes, e.g. short +15 V and -15 V). `taken` is in lower case."""
     cleaned = re.sub(r"[^A-Za-z0-9_]", "_", name.replace("+", "P").replace("-", "M"))
     if not LABEL_NAME.fullmatch(cleaned) or re.fullmatch(r"n\d+", cleaned, re.IGNORECASE):
         cleaned = f"N_{cleaned}"
     candidate, number = cleaned, 2
-    while candidate.lower() in {t.lower() for t in taken}:
+    while candidate.lower() in taken:
         candidate, number = f"{cleaned}_{number}", number + 1
     return candidate
 
