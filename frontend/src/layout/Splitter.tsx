@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
+import { useT } from "../i18n";
 import { UI } from "../store";
 
 import { SPLITTER_SIZE } from "./sizes";
@@ -39,6 +40,7 @@ export function Splitter({
   onReset,
   onRelease,
 }: Props) {
+  const t = useT();
   const drag = useRef<{ start: number; value: number; wanted: number | null } | null>(null);
   const [active, setActive] = useState(false);
   const [hover, setHover] = useState(false);
@@ -78,7 +80,7 @@ export function Splitter({
       aria-label={label}
       aria-valuenow={Math.round(value)}
       tabIndex={0}
-      title="Glisser pour redimensionner · Double-clic : taille par défaut"
+      title={t("layout.splitter.title")}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={() => endDrag(true)}

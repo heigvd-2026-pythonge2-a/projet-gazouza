@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LOCALE_STORAGE_KEY, useLocaleStore } from "../i18n";
 import {
   EXPORT_FORMAT_KEY,
   PLOT_EXPORT_BACKGROUND_KEY,
@@ -68,6 +69,9 @@ describe("SettingsDialog (#520)", () => {
 
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("tab", { name: "Export" })).toHaveFocus();
+
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("tab", { name: "Langue" })).toHaveFocus();
 
     await user.keyboard("{Home}");
     expect(displayTab).toHaveFocus();
@@ -156,6 +160,27 @@ describe("SettingsDialog (#520)", () => {
     expect(within(plotGroup).getByRole("radio", { name: "Fond blanc" })).toBeChecked();
   });
 
+  it("switches language in the Langue tab and resets the section", async () => {
+    const user = userEvent.setup();
+    const { dialog } = setup();
+
+    await user.click(within(dialog).getByRole("tab", { name: "Langue" }));
+    expect(within(dialog).getByRole("radio", { name: "Français" })).toBeChecked();
+
+    await user.click(within(dialog).getByRole("radio", { name: "English" }));
+    expect(useLocaleStore.getState().locale).toBe("en");
+    expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en");
+    expect(within(dialog).getByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("tab", { name: "Display" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Reset this section" }));
+    expect(useLocaleStore.getState().locale).toBe("fr");
+    expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
+    expect(within(dialog).getByRole("heading", { name: "Paramètres" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: "Français" })).toBeChecked();
+  });
+
   it("resets all sections on Tout réinitialiser while keeping psice.recovery", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem("psice.recovery", '{"keep":true}');
@@ -164,9 +189,16 @@ describe("SettingsDialog (#520)", () => {
     usePreferencesStore.getState().setPlotExportBackground("transparent");
 
     const { dialog, onResetLayout } = setup();
-    await user.click(within(dialog).getByRole("button", { name: "Tout réinitialiser" }));
+    await user.click(within(dialog).getByRole("tab", { name: "Langue" }));
+    await user.click(within(dialog).getByRole("radio", { name: "English" }));
+    expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en");
+
+    await user.click(within(dialog).getByRole("button", { name: "Reset all" }));
 
     expect(useThemeStore.getState().chosen).toBe(false);
+    expect(useLocaleStore.getState().locale).toBe("fr");
+    expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
+    expect(within(dialog).getByRole("heading", { name: "Paramètres" })).toBeInTheDocument();
     expect(onResetLayout).toHaveBeenCalledOnce();
     expect(usePreferencesStore.getState()).toMatchObject({
       schematicExportFormat: "png",

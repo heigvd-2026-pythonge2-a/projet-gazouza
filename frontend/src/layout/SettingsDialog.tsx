@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { LOCALES, useLocaleStore, useT, type MessageKey } from "../i18n";
 import {
   COLORS,
   UI,
@@ -29,30 +30,35 @@ export interface SettingsDialogProps {
   onClose: () => void;
 }
 
-type SectionId = "display" | "layout" | "export";
+type SectionId = "display" | "layout" | "export" | "language";
 
-const SECTIONS: readonly { id: SectionId; label: string }[] = [
-  { id: "display", label: "Affichage" },
-  { id: "layout", label: "Disposition" },
-  { id: "export", label: "Export" },
+const SECTIONS: readonly { id: SectionId; labelKey: MessageKey }[] = [
+  { id: "display", labelKey: "settings.tab.display" },
+  { id: "layout", labelKey: "settings.tab.layout" },
+  { id: "export", labelKey: "settings.tab.export" },
+  { id: "language", labelKey: "settings.tab.language" },
 ];
 
-const THEME_MODES: readonly { value: ThemeMode; label: string; help: string }[] = [
-  { value: "system", label: "Système", help: "Suit le réglage clair ou sombre du système." },
-  { value: "light", label: "Clair", help: "Fond blanc, idéal dans une pièce éclairée." },
-  { value: "dark", label: "Bleu nuit", help: "Fond sombre, plus reposant en faible luminosité." },
+const THEME_MODES: readonly { value: ThemeMode; labelKey: MessageKey; helpKey: MessageKey }[] = [
+  { value: "system", labelKey: "settings.theme.system", helpKey: "settings.theme.systemHelp" },
+  { value: "light", labelKey: "settings.theme.light", helpKey: "settings.theme.lightHelp" },
+  { value: "dark", labelKey: "settings.theme.dark", helpKey: "settings.theme.darkHelp" },
 ];
 
-const RESULTS_POSITIONS: readonly { value: ResultsPosition; label: string; help: string }[] = [
+const RESULTS_POSITIONS: readonly {
+  value: ResultsPosition;
+  labelKey: MessageKey;
+  helpKey: MessageKey;
+}[] = [
   {
     value: "bottom",
-    label: "En bas (sous le schéma)",
-    help: "Les courbes profitent de toute la largeur (par défaut).",
+    labelKey: "settings.layout.bottom",
+    helpKey: "settings.layout.bottomHelp",
   },
   {
     value: "right",
-    label: "À droite (au-dessus des propriétés)",
-    help: "Garde toute la hauteur pour le schéma.",
+    labelKey: "settings.layout.right",
+    helpKey: "settings.layout.rightHelp",
   },
 ];
 
@@ -61,9 +67,9 @@ const IMAGE_FORMATS: readonly { value: ExportImageFormat; label: string }[] = [
   { value: "svg", label: "SVG" },
 ];
 
-const PLOT_BACKGROUNDS: readonly { value: PlotImageBackground; label: string }[] = [
-  { value: "white", label: "Fond blanc" },
-  { value: "transparent", label: "Transparent" },
+const PLOT_BACKGROUNDS: readonly { value: PlotImageBackground; labelKey: MessageKey }[] = [
+  { value: "white", labelKey: "settings.export.whiteBackground" },
+  { value: "transparent", labelKey: "settings.export.transparentBackground" },
 ];
 
 const BUTTON: CSSProperties = {
@@ -160,6 +166,11 @@ export function SettingsDialog({
   const setPlotBackground = usePreferencesStore((p) => p.setPlotExportBackground);
   const resetExport = usePreferencesStore((p) => p.resetExport);
 
+  const locale = useLocaleStore((s) => s.locale);
+  const setLocale = useLocaleStore((s) => s.setLocale);
+  const resetLocale = useLocaleStore((s) => s.resetLocale);
+  const t = useT();
+
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     tabRefs.current[0]?.focus();
@@ -221,6 +232,7 @@ export function SettingsDialog({
     setThemeMode("system");
     onResetLayout();
     resetExport();
+    resetLocale();
   };
 
   return createPortal(
@@ -271,12 +283,12 @@ export function SettingsDialog({
           }}
         >
           <h2 id="psice-settings-title" style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>
-            Paramètres
+            {t("settings.title")}
           </h2>
           <button
             type="button"
-            aria-label="Fermer les paramètres"
-            title="Fermer (Échap)"
+            aria-label={t("settings.closeAria")}
+            title={t("settings.closeTitle")}
             onClick={onClose}
             style={{
               display: "grid",
@@ -301,7 +313,7 @@ export function SettingsDialog({
           <div
             role="tablist"
             aria-orientation="vertical"
-            aria-label="Sections des paramètres"
+            aria-label={t("settings.sectionsAria")}
             style={{
               display: "flex",
               flexDirection: "column",
@@ -341,7 +353,7 @@ export function SettingsDialog({
                     cursor: "pointer",
                   }}
                 >
-                  {item.label}
+                  {t(item.labelKey)}
                 </button>
               );
             })}
@@ -363,7 +375,7 @@ export function SettingsDialog({
             {section === "display" && (
               <>
                 <fieldset style={FIELDSET}>
-                  <legend style={LEGEND}>Thème</legend>
+                  <legend style={LEGEND}>{t("settings.theme.legend")}</legend>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     {THEME_MODES.map((choice) => (
                       <label key={choice.value} style={CHOICE_LABEL}>
@@ -376,8 +388,8 @@ export function SettingsDialog({
                           style={{ margin: "3px 0 0" }}
                         />
                         <span>
-                          {choice.label}
-                          <span style={HELP_TEXT}>{choice.help}</span>
+                          {t(choice.labelKey)}
+                          <span style={HELP_TEXT}>{t(choice.helpKey)}</span>
                         </span>
                       </label>
                     ))}
@@ -385,7 +397,7 @@ export function SettingsDialog({
                 </fieldset>
                 <div>
                   <button type="button" style={BUTTON} onClick={() => setThemeMode("system")}>
-                    Réinitialiser cette section
+                    {t("settings.resetSection")}
                   </button>
                 </div>
               </>
@@ -394,7 +406,7 @@ export function SettingsDialog({
             {section === "layout" && (
               <>
                 <fieldset style={FIELDSET}>
-                  <legend style={LEGEND}>Position du panneau Résultats</legend>
+                  <legend style={LEGEND}>{t("settings.layout.resultsPosition")}</legend>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     {RESULTS_POSITIONS.map((choice) => (
                       <label key={choice.value} style={CHOICE_LABEL}>
@@ -407,8 +419,8 @@ export function SettingsDialog({
                           style={{ margin: "3px 0 0" }}
                         />
                         <span>
-                          {choice.label}
-                          <span style={HELP_TEXT}>{choice.help}</span>
+                          {t(choice.labelKey)}
+                          <span style={HELP_TEXT}>{t(choice.helpKey)}</span>
                         </span>
                       </label>
                     ))}
@@ -423,12 +435,9 @@ export function SettingsDialog({
                   }}
                 >
                   <button type="button" style={BUTTON} onClick={onResetLayout}>
-                    Réinitialiser la disposition
+                    {t("settings.layout.reset")}
                   </button>
-                  <span style={HELP_TEXT}>
-                    Rétablit les tailles et positions par défaut et déplie les catégories de la
-                    palette.
-                  </span>
+                  <span style={HELP_TEXT}>{t("settings.layout.resetHelp")}</span>
                 </div>
               </>
             )}
@@ -436,7 +445,7 @@ export function SettingsDialog({
             {section === "export" && (
               <>
                 <fieldset style={FIELDSET}>
-                  <legend style={LEGEND}>Schéma</legend>
+                  <legend style={LEGEND}>{t("settings.export.schematic")}</legend>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     <div style={{ display: "flex", gap: 16 }}>
                       {IMAGE_FORMATS.map((f) => (
@@ -468,15 +477,15 @@ export function SettingsDialog({
                         style={{ margin: "3px 0 0" }}
                       />
                       <span>
-                        Fond transparent
-                        <span style={HELP_TEXT}>Sinon, fond blanc.</span>
+                        {t("settings.export.transparent")}
+                        <span style={HELP_TEXT}>{t("settings.export.transparentHelp")}</span>
                       </span>
                     </label>
                   </div>
                 </fieldset>
 
                 <fieldset style={FIELDSET}>
-                  <legend style={LEGEND}>Courbes</legend>
+                  <legend style={LEGEND}>{t("settings.export.plot")}</legend>
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     <div style={{ display: "flex", gap: 16 }}>
                       {IMAGE_FORMATS.map((f) => (
@@ -518,7 +527,7 @@ export function SettingsDialog({
                             checked={plotBackground === bg.value}
                             onChange={() => setPlotBackground(bg.value)}
                           />
-                          {bg.label}
+                          {t(bg.labelKey)}
                         </label>
                       ))}
                     </div>
@@ -527,7 +536,36 @@ export function SettingsDialog({
 
                 <div>
                   <button type="button" style={BUTTON} onClick={resetExport}>
-                    Réinitialiser cette section
+                    {t("settings.resetSection")}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {section === "language" && (
+              <>
+                <fieldset style={FIELDSET}>
+                  <legend style={LEGEND}>{t("settings.language.legend")}</legend>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {LOCALES.map((item) => (
+                      <label key={item.id} style={CHOICE_LABEL}>
+                        <input
+                          type="radio"
+                          name="settings-language"
+                          value={item.id}
+                          checked={locale === item.id}
+                          onChange={() => setLocale(item.id)}
+                          style={{ margin: "3px 0 0" }}
+                        />
+                        <span>{item.nativeLabel}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <span style={{ ...HELP_TEXT, marginTop: 8 }}>{t("settings.language.help")}</span>
+                </fieldset>
+                <div>
+                  <button type="button" style={BUTTON} onClick={resetLocale}>
+                    {t("settings.resetSection")}
                   </button>
                 </div>
               </>
@@ -546,10 +584,10 @@ export function SettingsDialog({
           }}
         >
           <button type="button" style={BUTTON} onClick={resetAll}>
-            Tout réinitialiser
+            {t("settings.resetAll")}
           </button>
           <button type="button" style={MAIN_BUTTON} onClick={onClose}>
-            Fermer
+            {t("settings.close")}
           </button>
         </div>
       </div>

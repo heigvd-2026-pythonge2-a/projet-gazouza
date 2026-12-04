@@ -35,6 +35,7 @@ import {
   useElementSize,
   type Layout,
 } from "./layout";
+import { useT } from "./i18n";
 import { COLORS, UI, freshSimulation, useEditorStore, usePreferencesStore } from "./store";
 
 /** Panel shown in full screen; the schematic keeps the palette beside it to stay editable. */
@@ -113,6 +114,7 @@ export default function App() {
   const toggle = (panel: Exclude<Maximized, null>) =>
     setFullScreen(maximized === panel ? null : panel);
   const returnToFullScreen = () => setFullScreen("schematic");
+  const t = useT();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const resetLayout = useCallback(() => {
@@ -217,19 +219,19 @@ export default function App() {
   /** Results panel: a slot for the plot module (src/plot). */
   const resultsPanel = (style: CSSProperties) => (
     <section
-      aria-label="Résultats"
+      aria-label={t("app.panel.results")}
       style={{ ...style, boxSizing: "border-box", padding: "8px 10px", overflow: "auto" }}
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <b>Résultats</b>
+        <b>{t("app.panel.results")}</b>
         <div style={{ display: "flex", gap: 4 }}>
           <MaximizeButton
-            panel="les résultats"
+            panel={t("app.panelName.results")}
             maximized={maximized === "results"}
             onClick={() => toggle("results")}
           />
           <CloseButton
-            label="Masquer les résultats"
+            label={t("app.results.close")}
             onClick={() => {
               setFullScreen(null);
               update({ resultsVisible: false });
@@ -237,7 +239,7 @@ export default function App() {
           />
         </div>
       </div>
-      <PanelErrorBoundary panel="les résultats">
+      <PanelErrorBoundary panel={t("app.panelName.results")}>
         {showPlot ? <PlotPanel /> : <SimulationReport />}
       </PanelErrorBoundary>
     </section>
@@ -267,8 +269,8 @@ export default function App() {
         }}
       >
         {/* Line 1: the editing tools, then the panels (properties, results, layout). */}
-        <div role="toolbar" aria-label="Outils" style={ROW}>
-          <PanelErrorBoundary panel="la barre d'outils" onRescue={saveRescueCopy} compact>
+        <div role="toolbar" aria-label={t("app.toolbar.tools")} style={ROW}>
+          <PanelErrorBoundary panel={t("app.panelName.toolbar")} onRescue={saveRescueCopy} compact>
             <EditorToolbar
               settingsOpen={settingsOpen}
               onOpenSettings={() => setSettingsOpen(true)}
@@ -277,11 +279,7 @@ export default function App() {
           <button
             type="button"
             aria-pressed={layout.resultsVisible}
-            title={
-              layout.resultsVisible
-                ? "Masquer le panneau des résultats"
-                : "Afficher le panneau des résultats"
-            }
+            title={layout.resultsVisible ? t("app.results.hideTitle") : t("app.results.showTitle")}
             style={{
               ...TOOL_BUTTON,
               marginLeft: "auto",
@@ -292,41 +290,49 @@ export default function App() {
               update({ resultsVisible: !layout.resultsVisible });
             }}
           >
-            Résultats
+            {t("app.panel.results")}
           </button>
           <button
             type="button"
             aria-pressed={layout.inspectorVisible}
             title={
               layout.inspectorVisible
-                ? "Masquer le panneau des propriétés"
-                : "Afficher le panneau des propriétés"
+                ? t("app.properties.hideTitle")
+                : t("app.properties.showTitle")
             }
             style={{ ...TOOL_BUTTON, ...(layout.inspectorVisible ? PRESSED : {}) }}
             onClick={() => update({ inspectorVisible: !layout.inspectorVisible })}
           >
-            Propriétés
+            {t("app.panel.properties")}
           </button>
           <button
             type="button"
-            title={right ? "Placer les résultats sous le schéma" : "Placer les résultats à droite"}
+            title={
+              right ? t("app.resultsPosition.toBottomTitle") : t("app.resultsPosition.toRightTitle")
+            }
             style={TOOL_BUTTON}
             onClick={() => update({ resultsPosition: right ? "bottom" : "right" })}
           >
-            Résultats : {right ? "à droite" : "en bas"}
+            {t("app.resultsPosition.button", {
+              position: right ? t("app.resultsPosition.right") : t("app.resultsPosition.bottom"),
+            })}
           </button>
           <button
             type="button"
-            title="Revenir à la disposition et aux tailles par défaut"
+            title={t("app.resetLayout.title")}
             style={TOOL_BUTTON}
             onClick={resetLayout}
           >
-            Réinitialiser la disposition
+            {t("app.resetLayout.label")}
           </button>
         </div>
         {/* Line 2: everything about the simulation. */}
-        <div role="toolbar" aria-label="Simulation" style={{ ...ROW, paddingTop: 0 }}>
-          <PanelErrorBoundary panel="la simulation" compact>
+        <div
+          role="toolbar"
+          aria-label={t("app.toolbar.simulation")}
+          style={{ ...ROW, paddingTop: 0 }}
+        >
+          <PanelErrorBoundary panel={t("app.panelName.simulation")} compact>
             <SimulationControls />
           </PanelErrorBoundary>
           <AnimateButton style={TOOL_BUTTON} />
@@ -335,14 +341,14 @@ export default function App() {
 
       <div ref={rowRef} style={{ display: "flex", flex: 1, minHeight: 0 }}>
         <div style={{ display: shown(showSchematic), width: paletteWidth, flex: "none" }}>
-          <PanelErrorBoundary panel="la palette">
+          <PanelErrorBoundary panel={t("app.panelName.palette")}>
             <Palette />
           </PanelErrorBoundary>
         </div>
         {showSchematic && (
           <Splitter
             orientation="vertical"
-            label="Redimensionner la palette"
+            label={t("app.splitter.palette")}
             value={paletteWidth}
             direction={1}
             onChange={(w) => update({ paletteWidth: clampPaletteWidth(w) })}
@@ -362,12 +368,12 @@ export default function App() {
           <div
             style={{ display: shown(showSchematic), flex: 1, minHeight: 0, position: "relative" }}
           >
-            <PanelErrorBoundary panel="le schéma" onRescue={saveRescueCopy}>
+            <PanelErrorBoundary panel={t("app.panelName.schematic")} onRescue={saveRescueCopy}>
               <SchematicCanvas />
             </PanelErrorBoundary>
             <div style={{ position: "absolute", top: 8, right: 8 }}>
               <MaximizeButton
-                panel="le schéma"
+                panel={t("app.panelName.schematic")}
                 maximized={maximized === "schematic"}
                 onClick={() => toggle("schematic")}
               />
@@ -375,7 +381,7 @@ export default function App() {
           </div>
           {!right && normal && !resultsShown && (
             <PanelHandle
-              panel="Résultats"
+              panel={t("app.panel.results")}
               opens="up"
               onOpen={() => update({ resultsVisible: true })}
             />
@@ -383,7 +389,7 @@ export default function App() {
           {!right && normal && resultsShown && (
             <Splitter
               orientation="horizontal"
-              label="Redimensionner les résultats"
+              label={t("app.splitter.results")}
               value={results}
               direction={-1}
               onChange={(h) => {
@@ -411,7 +417,7 @@ export default function App() {
         {normal && sideShown && (
           <Splitter
             orientation="vertical"
-            label="Redimensionner le panneau de droite"
+            label={t("app.splitter.side")}
             value={sideWidth}
             direction={-1}
             onChange={(w) => {
@@ -442,7 +448,7 @@ export default function App() {
         >
           {right && normal && !resultsShown && (
             <PanelHandle
-              panel="Résultats"
+              panel={t("app.panel.results")}
               opens="down"
               onOpen={() => update({ resultsVisible: true })}
             />
@@ -457,7 +463,7 @@ export default function App() {
           {right && resultsShown && inspectorShown && (
             <Splitter
               orientation="horizontal"
-              label="Redimensionner les propriétés"
+              label={t("app.splitter.properties")}
               value={inspector}
               direction={-1}
               onChange={(h) => {
@@ -501,19 +507,19 @@ export default function App() {
                 : { flex: 1, minHeight: 0 }),
             }}
           >
-            <PanelErrorBoundary panel="les propriétés" onRescue={saveRescueCopy}>
+            <PanelErrorBoundary panel={t("app.panelName.properties")} onRescue={saveRescueCopy}>
               <Inspector />
             </PanelErrorBoundary>
             <div style={{ position: "absolute", top: 6, right: 8 }}>
               <CloseButton
-                label="Masquer les propriétés"
+                label={t("app.properties.close")}
                 onClick={() => update({ inspectorVisible: false })}
               />
             </div>
           </div>
           {right && normal && !inspectorShown && (
             <PanelHandle
-              panel="Propriétés"
+              panel={t("app.panel.properties")}
               opens="up"
               onOpen={() => update({ inspectorVisible: true })}
             />
@@ -524,13 +530,13 @@ export default function App() {
           <div style={{ display: "flex", flexDirection: "column", flex: "none" }}>
             {right && (
               <PanelHandle
-                panel="Résultats"
+                panel={t("app.panel.results")}
                 opens="left"
                 onOpen={() => update({ resultsVisible: true })}
               />
             )}
             <PanelHandle
-              panel="Propriétés"
+              panel={t("app.panel.properties")}
               opens="left"
               onOpen={() => update({ inspectorVisible: true })}
             />
@@ -538,7 +544,7 @@ export default function App() {
         )}
       </div>
 
-      <PanelErrorBoundary panel="la barre d'état" compact>
+      <PanelErrorBoundary panel={t("app.panelName.statusBar")} compact>
         <StatusBar />
       </PanelErrorBoundary>
       {settingsOpen && (

@@ -249,4 +249,23 @@ describe("App", () => {
     await user.keyboard("{Escape}");
     expect(properties).toBeVisible();
   });
+
+  it("translates the app shell live when changing language in Settings (#521)", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(button("Résultats")).toBeInTheDocument();
+    expect(button("Propriétés")).toBeInTheDocument();
+
+    await user.keyboard("{Control>},{/Control}");
+    const dialog = screen.getByRole("dialog", { name: "Paramètres" });
+    await user.click(within(dialog).getByRole("tab", { name: "Langue" }));
+    await user.click(within(dialog).getByRole("radio", { name: "English" }));
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+
+    expect(button("Results")).toBeInTheDocument();
+    expect(button("Properties")).toBeInTheDocument();
+    expect(button("Results: bottom")).toBeInTheDocument();
+    expect(button("Reset layout")).toBeInTheDocument();
+  });
 });
