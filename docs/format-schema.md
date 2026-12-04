@@ -252,9 +252,10 @@ permettrait de convertir). L'éditeur fait tourner un texte dans le sens horaire
 composant, et fait la conversion lui-même.
 
 `version` reste `2` : un ancien fichier s'ouvre tel quel. Une ancienne version de Psice qui ouvre
-un fichier récent ignore les clés qu'elle ne connaît pas (`mirror`, ou toute la mise en forme
-avant #376) et perd seulement cette mise en forme. Elle **refuse** en revanche un texte avec
-`rotation: 180` ou `270`, des valeurs ajoutées par #518 : avant, seuls `0` et `90` existaient.
+un fichier récent ignore ce qu'elle ne connaît pas (`mirror`, une `rotation` de `180` ou `270`, ou
+toute la mise en forme avant #376) : le texte s'affiche droit, seule la mise en forme est perdue.
+Seul l'ancien backend, appelé directement (API ou serveur MCP), **refuse** un texte avec
+`rotation: 180` ou `270` : avant #518, seuls `0` et `90` existaient.
 
 ```json
 { "id": "t2", "position": { "x": 0, "y": -8 }, "content": "Filtre RC", "size": "title", "bold": true, "frame": true }
