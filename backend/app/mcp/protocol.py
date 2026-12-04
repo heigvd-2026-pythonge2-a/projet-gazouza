@@ -149,6 +149,8 @@ class Server:
         except ValueError:  # JSON has no NaN: a diverging simulation must not break it
             result = json_safe(result)
             text = to_json(result)
+        # structuredContent is the tool's own object, not a copy (list_components gives its
+        # cached list, #541): do not modify it, the JSON already written would be wrong too.
         return _ToolResult(
             {
                 "content": [{"type": "text", "text": text}],
