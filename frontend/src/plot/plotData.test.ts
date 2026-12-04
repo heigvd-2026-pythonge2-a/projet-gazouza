@@ -491,13 +491,13 @@ describe("findCrossing & resolveCursorJump (#243)", () => {
     expect(c3).toEqual({ status: "found", x: 0.005 });
 
     const c4 = findCrossing(xs, ys, 5, 0.005, "next", "rising");
-    expect(c4).toEqual({ status: "end" });
+    expect(c4).toEqual({ status: "found", x: 0.001, wrapped: true });
 
     const back = findCrossing(xs, ys, 5, 0.005, "prev", "rising");
     expect(back).toEqual({ status: "found", x: 0.001 });
 
     const start = findCrossing(xs, ys, 5, 0.001, "prev", "rising");
-    expect(start).toEqual({ status: "start" });
+    expect(start).toEqual({ status: "found", x: 0.005, wrapped: true });
 
     const fall1 = findCrossing(xs, ys, 5, 0, "next", "falling");
     expect(fall1).toEqual({ status: "found", x: 0.003 });

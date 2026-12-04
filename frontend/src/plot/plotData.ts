@@ -553,7 +553,7 @@ export function parseCursorInput(
 export type CrossingDirection = "next" | "prev";
 export type CrossingEdge = "both" | "rising" | "falling";
 
-export type CrossingResult = { status: "found"; x: number } | { status: "never" | "end" | "start" };
+export type CrossingResult = { status: "found"; x: number; wrapped?: true } | { status: "never" };
 
 /**
  * Find the next or previous exact X crossing where `yValues` crosses `targetY` relative to `fromX`,
@@ -659,17 +659,20 @@ export function findCrossing(
 
   if (crossings.length === 0) return { status: "never" };
 
+  // Past the last crossing, "next" wraps around to the first one (and "prev" to the last one).
   const eps = Math.max(Math.abs(fromX), span, 1e-30) * 1e-9;
   if (direction === "next") {
     const found = crossings.find((c) => c > fromX + eps);
-    return found !== undefined ? { status: "found", x: found } : { status: "end" };
+    return found !== undefined
+      ? { status: "found", x: found }
+      : { status: "found", x: crossings[0]!, wrapped: true };
   }
   for (let i = crossings.length - 1; i >= 0; i--) {
     if (crossings[i]! < fromX - eps) {
       return { status: "found", x: crossings[i]! };
     }
   }
-  return { status: "start" };
+  return { status: "found", x: crossings[crossings.length - 1]!, wrapped: true };
 }
 
 export interface CursorTargetSeries {
@@ -748,17 +751,11 @@ export function resolveCursorJump(params: {
   if (crossing.status === "found") {
     return { x: crossing.x, matchedTraceName: chosen.name };
   }
-  if (crossing.status === "never") {
-    const edgeNote =
-      edge === "rising" ? " (front montant)" : edge === "falling" ? " (front descendant)" : "";
-    return {
-      error: `${formatSI(parsed.value, parsed.unit)} n'est jamais atteint sur ${chosen.name}${edgeNote}`,
-    };
-  }
-  if (crossing.status === "end") {
-    return { error: "Dernier passage atteint (Maj+Entrée pour le précédent)" };
-  }
-  return { error: "Premier passage atteint (Entrée pour le suivant)" };
+  const edgeNote =
+    edge === "rising" ? " (front montant)" : edge === "falling" ? " (front descendant)" : "";
+  return {
+    error: `${formatSI(parsed.value, parsed.unit)} n'est jamais atteint sur ${chosen.name}${edgeNote}`,
+  };
 }
 
 /**
