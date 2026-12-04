@@ -19,6 +19,7 @@ export {
   buildOpCsv,
   buildPlotCsv,
   buildPlotData,
+  buildRawCsv,
   colorForTrace,
   computeCursorReadout,
   computeTraceMeasurements,
