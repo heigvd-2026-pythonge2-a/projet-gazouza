@@ -719,6 +719,13 @@ export const fr = {
   "editor.canvas.fitTitle": "Ajuster la vue au circuit (touche F)",
   "editor.canvas.fitLabel": "Ajuster",
   "editor.canvas.dropHint": "Déposer pour ouvrir le schéma",
+  "api.aborted": "Requête annulée.",
+  "api.timeout": "Le serveur de simulation n'a pas répondu à temps ({seconds} s).",
+  "api.unreachable": "Le serveur de simulation est injoignable.",
+  "api.httpError": "Le serveur de simulation a renvoyé une erreur (HTTP {status}).",
+  "api.invalid": "Réponse illisible du serveur de simulation ({request}).",
+  "api.demoUnavailable":
+    "La démo en ligne ne simule que les circuits d'exemple, tels quels : installez Psice pour simuler les vôtres.",
 } as const;
 
 export type MessageKey = keyof typeof fr;
