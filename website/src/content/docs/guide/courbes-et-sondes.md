@@ -16,11 +16,12 @@ Après une simulation, le panneau **Résultats** affiche les courbes. Il se plac
 C'est le cœur de Psice : pas besoin de connaître le nom SPICE d'un nœud. Après une simulation,
 appuie sur <kbd>P</kbd> (ou le bouton **Sonder** de la barre d'outils), puis clique :
 
-| Tu cliques sur…                        | Psice affiche…                                                          |
-| -------------------------------------- | ----------------------------------------------------------------------- |
-| un **fil** ou un **point de jonction** | la **tension** de son nœud par rapport à la masse, par exemple `v(out)` |
-| une **étiquette** de nœud              | la **tension** du nœud qu'elle nomme, comme un clic sur un de ses fils  |
-| un **composant**                       | le **courant** qui le traverse, par exemple `i(R1)`                     |
+| Tu cliques sur…                            | Psice affiche…                                                          |
+| ------------------------------------------ | ----------------------------------------------------------------------- |
+| un **fil** ou un **point de jonction**     | la **tension** de son nœud par rapport à la masse, par exemple `v(out)` |
+| une **étiquette** de nœud                  | la **tension** du nœud qu'elle nomme, comme un clic sur un de ses fils  |
+| un **composant**                           | le **courant** qui le traverse, par exemple `i(R1)`                     |
+| <kbd>Alt</kbd> + clic sur un **composant** | la **puissance** instantanée dissipée dans le composant (`p(R1)`, en W) |
 
 Un nouveau clic sur le même nœud (fil, jonction ou étiquette) ou le même composant retire la sonde
 et enlève sa courbe du graphique.
@@ -32,7 +33,15 @@ ajouté après la simulation…). Le nœud ou le composant visé est mis en évi
 
 Chaque sonde est marquée sur le schéma avec le nom de sa courbe, dans la couleur de cette courbe
 sur le graphique : un point sur le fil (ou l'étiquette) cliqué pour une tension, un anneau sur la première broche du
-composant pour un courant (le sens où il est compté positif).
+composant pour un courant (le sens où il est compté positif), et un losange au centre du composant pour sa puissance.
+
+### La puissance dans un composant
+
+Garde <kbd>Alt</kbd> enfoncé avec l'outil sonde (le curseur devient un thermomètre) et clique sur un
+composant pour sonder sa puissance instantanée `p(R1)` en watts (`v · i`, en transitoire `.tran` et
+en balayage DC `.dc`). Une puissance positive suit la convention récepteur (puissance absorbée ou
+dissipée dans le composant) ; un nouveau <kbd>Alt</kbd> + clic sur le composant retire la sonde, sans
+toucher aux éventuelles sondes de tension ou de courant déjà posées.
 
 ### La différence de deux sondes
 

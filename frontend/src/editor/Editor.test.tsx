@@ -13,6 +13,7 @@ import {
   PROBE_GROUND,
   PROBE_NEW_ITEM,
   PROBE_NO_SIMULATION,
+  PROBE_POWER_COMPONENT,
   useEditorStore,
 } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
@@ -26,7 +27,10 @@ import { exportImage, fitView, zoomIn, zoomOut } from "./viewCommands";
 
 installFakeCanvas();
 
-beforeEach(resetEditorStore);
+beforeEach(() => {
+  localStorage.clear();
+  resetEditorStore();
+});
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -410,6 +414,52 @@ describe("SchematicCanvas tools", () => {
     fire(wire("w6"), "mousedown");
     expect(editorState().probes).toEqual([]);
     expect(texts(stage).some((t) => t.includes("v(out)"))).toBe(false);
+  });
+
+  it("probes component power with Alt + click, previews it, and switches cursor (#535)", () => {
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    act(() => {
+      editorState().setSimulation(fixtureResult("rc_tran"), rcNetlist.nets);
+      editorState().startProbe();
+    });
+    const { stage, container } = renderCanvas();
+    const area = container.firstElementChild as HTMLElement;
+    const defaultCursor = area.style.cursor;
+    const r1 = componentNode(stage, { x: 4, y: -2 });
+    const wire = (id: string) =>
+      wireLines(stage)[editorState().doc.wires.findIndex((w) => w.id === id)]!;
+
+    // Holding Alt switches to the thermometer cursor and previews power on a component.
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Alt", altKey: true, bubbles: true }),
+      );
+    });
+    expect(area.style.cursor).not.toBe(defaultCursor);
+    fire(stage, "mousemove", 4, -2);
+    fire(r1, "mouseenter");
+    expect(texts(stage)).toContain("Alt + clic : puissance dans R1 — p(R1)");
+
+    // Alt + click adds p(R1) and draws its diamond mark; preview now offers to remove it.
+    fire(r1, "mousedown", 4, -2, { altKey: true });
+    expect(editorState().probes.map(probeName)).toEqual(["p(R1)"]);
+    expect(texts(stage)).toContain("p(R1)");
+    expect(texts(stage)).toContain("Alt + clic : retirer p(R1)");
+
+    // Alt + click on a wire sets the status-bar notice.
+    fire(wire("w1"), "mousedown", 0, 0, { altKey: true });
+    expect(editorState().notice).toBe(PROBE_POWER_COMPONENT);
+
+    // Alt + click on R1 again removes p(R1); releasing Alt restores the probe cursor.
+    fire(r1, "mousedown", 4, -2, { altKey: true });
+    expect(editorState().probes).toEqual([]);
+    expect(editorState().notice).toBeNull();
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keyup", { key: "Alt", altKey: false, bubbles: true }),
+      );
+    });
+    expect(area.style.cursor).toBe(defaultCursor);
   });
 
   it("drops a component dragged from the palette", () => {

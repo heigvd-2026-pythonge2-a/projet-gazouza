@@ -5,6 +5,7 @@
 import type { SimulationResult } from "../api/client";
 import { partPath, pinPosition, type EditorDoc, type GridPoint } from "./document";
 import { getDef } from "./library";
+import { netItem } from "./netNames";
 import { nodeIndex } from "./nodes";
 
 /**
@@ -13,8 +14,18 @@ import { nodeIndex } from "./nodes";
  */
 export type ProbeTarget = { wire: string } | { component: string };
 
-/** A probed trace of the last simulation, and where it was clicked on the schematic. */
-export interface Probe {
+/**
+ * One term `sign * voltage * current` of the instantaneous power absorbed by a component.
+ * Ground pins have 0 V potential and are omitted.
+ */
+export interface PowerTerm {
+  voltage: string;
+  current: string;
+  sign: 1 | -1;
+}
+
+/** A voltage or current probe, optionally paired as a differential probe (#167). */
+export interface SignalProbe {
   /** Name of the trace in `SimulationResult.traces` ("v(out)", "i(R1)"). */
   trace: string;
   kind: "voltage" | "current";
@@ -27,14 +38,80 @@ export interface Probe {
   minus?: { trace: string; at: ProbeTarget };
 }
 
-/** The probe's key and the name of its curve: "v(out)", or "v(a) - v(b)" for a differential one. */
-export function probeName(probe: Probe): string {
-  return probe.minus ? `${probe.trace} - ${probe.minus.trace}` : probe.trace;
+/**
+ * Instantaneous power probe on a component (`Alt` + click, in watts, #535).
+ * `minus` is always `undefined` so callers that narrow on `!probe.minus` stay compatible with
+ * `SignalProbe` without touching `src/plot/`.
+ */
+export interface PowerProbe {
+  /** Name of the curve ("p(R1)"). */
+  trace: string;
+  kind: "power";
+  at: { component: string };
+  componentName: string;
+  /** Terms summed to obtain instantaneous absorbed power (`v·i`). */
+  terms: readonly PowerTerm[];
+  minus?: undefined;
 }
 
-/** The traces a probe needs from the result: one, or two for a differential probe. */
+/** A probed trace of the last simulation, and where it was clicked on the schematic. */
+export type Probe = SignalProbe | PowerProbe;
+
+/** The probe's key and the name of its curve: "v(out)", "v(a) - v(b)", or "p(R1)". */
+export function probeName(probe: Probe): string {
+  return probe.kind !== "power" && probe.minus
+    ? `${probe.trace} - ${probe.minus.trace}`
+    : probe.trace;
+}
+
+/** The raw traces a probe needs from the simulation result. */
 export function probeTraces(probe: Probe): string[] {
+  if (probe.kind === "power") {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const term of probe.terms) {
+      if (!seen.has(term.voltage)) {
+        seen.add(term.voltage);
+        out.push(term.voltage);
+      }
+      if (!seen.has(term.current)) {
+        seen.add(term.current);
+        out.push(term.current);
+      }
+    }
+    return out;
+  }
   return probe.minus ? [probe.trace, probe.minus.trace] : [probe.trace];
+}
+
+/**
+ * Formats a `PowerProbe` into a human- and expression-bar-readable arithmetic formula in watts
+ * (e.g. `"(v(in) - v(out)) * i(R1)"`, `"v(out) * i(C1)"`, or `"v(vc) * i(Q1:C) + v(vb) * i(Q1:B)"`).
+ */
+export function powerExpression(probe: PowerProbe): string {
+  const { terms } = probe;
+  if (terms.length === 0) return "0";
+  const firstCurrent = terms[0]!.current;
+  if (terms.every((t) => t.current === firstCurrent)) {
+    if (terms.length === 1) {
+      const only = terms[0]!;
+      return only.sign === 1
+        ? `${only.voltage} * ${firstCurrent}`
+        : `-${only.voltage} * ${firstCurrent}`;
+    }
+    if (terms.length === 2) {
+      const pos = terms.find((t) => t.sign === 1);
+      const neg = terms.find((t) => t.sign === -1);
+      if (pos && neg) return `(${pos.voltage} - ${neg.voltage}) * ${firstCurrent}`;
+    }
+  }
+  return terms
+    .map((t, index) => {
+      const prod = `${t.voltage} * ${t.current}`;
+      if (index === 0) return t.sign === -1 ? `-${prod}` : prod;
+      return t.sign === -1 ? `- ${prod}` : `+ ${prod}`;
+    })
+    .join(" ");
 }
 
 /** The last simulation, as kept by the store. */
@@ -57,19 +134,24 @@ export const PROBE_DIFF_KIND =
   "On ne peut soustraire que deux tensions ou deux courants : choisis le même genre de sonde.";
 export const PROBE_DIFF_PLUS =
   "Premier point de la différence placé : Ctrl + clic sur le point à soustraire.";
+export const PROBE_POWER_ANALYSIS =
+  "La sonde de puissance n'est possible qu'en transitoire et en balayage DC.";
+export const PROBE_POWER_COMPONENT = "Alt + clic sur un composant pour mesurer sa puissance.";
+export const PROBE_POWER_GROUND =
+  "Toutes les broches de ce composant sont à la masse : sa puissance vaut toujours 0 W.";
 
 /** The probe for a click on `target`, or why there is none (in French, for the status bar). */
 export function probeFor(
   simulation: ProbedSimulation | null,
   target: ProbeTarget,
-): { probe: Probe } | { error: string } {
+): { probe: SignalProbe } | { error: string } {
   if (!simulation) return { error: PROBE_NO_SIMULATION };
   const { result, doc, nets } = simulation;
   // The voltage of the netlist node `net`, probed on `at`.
   const voltage = (
     net: string | undefined,
     at: ProbeTarget,
-  ): { probe: Probe } | { error: string } => {
+  ): { probe: SignalProbe } | { error: string } => {
     if (net === undefined) return { error: PROBE_NEW_ITEM };
     if (net === "0") return { error: PROBE_GROUND };
     const trace = (result.traces ?? []).find((t) => t.kind === "voltage" && t.net === net);
@@ -109,10 +191,119 @@ export function probeFor(
   return { probe: { trace: trace.name, kind: "current", at: target } };
 }
 
+type PinVoltage = { kind: "ground" } | { kind: "trace"; name: string };
+
+/** Resolves the voltage trace (or ground) of one pin of a component in a simulated circuit. */
+function pinVoltageTrace(
+  doc: EditorDoc,
+  result: SimulationResult,
+  nets: Record<string, string[]>,
+  compId: string,
+  pinName: string,
+): PinVoltage | null {
+  const index = nodeIndex(doc);
+  const pinNode = index({ comp: compId, pin: pinName });
+  if (!pinNode) return null;
+
+  const isGroundByComponent = pinNode.pins.some(
+    (p) => doc.components.find((c) => c.id === p.comp)?.type === "ground",
+  );
+  const groundItem = nets["0"] ? netItem(doc, nets["0"]) : null;
+  if (isGroundByComponent || (groundItem !== null && index(groundItem) === pinNode)) {
+    return { kind: "ground" };
+  }
+
+  const voltageTraces = (result.traces ?? []).filter((t) => t.kind === "voltage" && t.net);
+  for (const trace of voltageTraces) {
+    const item = netItem(doc, nets[trace.net!] ?? []);
+    if (item && index(item) === pinNode) {
+      return { kind: "trace", name: trace.name };
+    }
+  }
+
+  // Fallback for label-only nodes without wires: match a label's net name against voltage traces.
+  const labelNames = new Set(
+    pinNode.pins
+      .map((p) => doc.components.find((c) => c.id === p.comp))
+      .filter((c) => c?.type === "label")
+      .map((c) => (c?.params.net ?? "").trim().toLowerCase())
+      .filter(Boolean),
+  );
+  if (labelNames.size > 0) {
+    for (const trace of voltageTraces) {
+      if (labelNames.has(trace.net!.toLowerCase())) {
+        return { kind: "trace", name: trace.name };
+      }
+    }
+  }
+
+  return null;
+}
+
 /**
- * The probes after a click on `target`: every probe that shows its trace is removed if there was
- * one (a second click, on the same wire, on another wire of the same node, or on either mark of a
- * differential probe), else the probe is added at the end.
+ * The instantaneous power probe (`Alt` + click) for a component, or why there is none (in French).
+ * Only available in transient and DC sweep analyses, and for components whose pin voltages and
+ * branch/pin currents are all present in the simulation result.
+ */
+export function powerProbeFor(
+  simulation: ProbedSimulation | null,
+  target: ProbeTarget,
+): { probe: PowerProbe } | { error: string } {
+  if (!simulation) return { error: PROBE_NO_SIMULATION };
+  if (!("component" in target)) return { error: PROBE_POWER_COMPONENT };
+  const { result, doc, nets } = simulation;
+  const component = doc.components.find((c) => c.id === target.component);
+  if (!component) return { error: PROBE_NEW_ITEM };
+  if (component.type === "ground" || component.type === "label") {
+    return { error: PROBE_POWER_COMPONENT };
+  }
+  if (result.analysis !== "tran" && result.analysis !== "dc") {
+    return { error: PROBE_POWER_ANALYSIS };
+  }
+
+  const pins = getDef(component.type).pins;
+  const traces = result.traces ?? [];
+  const wholeCurrent = traces.find(
+    (t) => t.kind === "current" && t.component_id === component.id && !t.pin,
+  );
+  const terms: PowerTerm[] = [];
+
+  if (wholeCurrent && pins.length === 2) {
+    const v0 = pinVoltageTrace(doc, result, nets, component.id, pins[0]!.name);
+    const v1 = pinVoltageTrace(doc, result, nets, component.id, pins[1]!.name);
+    if (!v0 || !v1) return { error: PROBE_NO_TRACE };
+    if (v0.kind === "trace") terms.push({ voltage: v0.name, current: wholeCurrent.name, sign: 1 });
+    if (v1.kind === "trace") terms.push({ voltage: v1.name, current: wholeCurrent.name, sign: -1 });
+  } else {
+    if (pins.length === 0) return { error: PROBE_NO_TRACE };
+    for (const pin of pins) {
+      const pinCurrent = traces.find(
+        (t) => t.kind === "current" && t.component_id === component.id && t.pin === pin.name,
+      );
+      if (!pinCurrent) return { error: PROBE_NO_TRACE };
+      const v = pinVoltageTrace(doc, result, nets, component.id, pin.name);
+      if (!v) return { error: PROBE_NO_TRACE };
+      if (v.kind === "trace") terms.push({ voltage: v.name, current: pinCurrent.name, sign: 1 });
+    }
+  }
+
+  if (terms.length === 0) return { error: PROBE_POWER_GROUND };
+  const componentName = component.name ?? component.id;
+  return {
+    probe: {
+      trace: `p(${componentName})`,
+      kind: "power",
+      at: { component: component.id },
+      componentName,
+      terms,
+    },
+  };
+}
+
+/**
+ * The probes after a click on `target`: every voltage/current probe that shows its trace is
+ * removed if there was one (a second click, on the same wire, on another wire of the same node,
+ * or on either mark of a differential probe), else the probe is added at the end.
  */
 export function toggleProbe(
   probes: readonly Probe[],
@@ -122,9 +313,27 @@ export function toggleProbe(
   const found = probeFor(simulation, target);
   if ("error" in found) return found;
   const { probe } = found;
-  const shows = (p: Probe) => probeTraces(p).includes(probe.trace);
+  const shows = (p: Probe) => p.kind !== "power" && probeTraces(p).includes(probe.trace);
   return probes.some(shows)
     ? { probes: probes.filter((p) => !shows(p)) }
+    : { probes: [...probes, probe] };
+}
+
+/**
+ * The probes after an `Alt` + click on `target` (#535): removes an existing power probe on that
+ * component, or adds `p(name)`. Coexists independently with voltage/current probes on the same part.
+ */
+export function togglePowerProbe(
+  probes: readonly Probe[],
+  simulation: ProbedSimulation | null,
+  target: ProbeTarget,
+): { probes: Probe[] } | { error: string } {
+  const found = powerProbeFor(simulation, target);
+  if ("error" in found) return found;
+  const { probe } = found;
+  const same = (p: Probe) => p.kind === "power" && p.trace === probe.trace;
+  return probes.some(same)
+    ? { probes: probes.filter((p) => !same(p)) }
     : { probes: [...probes, probe] };
 }
 
@@ -139,8 +348,8 @@ export function pairProbe(
   probes: readonly Probe[],
   simulation: ProbedSimulation | null,
   target: ProbeTarget,
-  plus: Probe | null,
-): { probes: Probe[]; plus: Probe | null } | { error: string } {
+  plus: SignalProbe | null,
+): { probes: Probe[]; plus: SignalProbe | null } | { error: string } {
   const found = probeFor(simulation, target);
   if ("error" in found) return found;
   const { probe } = found;
@@ -149,7 +358,7 @@ export function pairProbe(
   if (!plus) return { probes: [...probes], plus: probe };
   if (probe.trace === plus.trace) return { probes: [...probes], plus: null };
   if (probe.kind !== plus.kind) return { error: PROBE_DIFF_KIND };
-  const pair: Probe = { ...plus, minus: { trace: probe.trace, at: probe.at } };
+  const pair: SignalProbe = { ...plus, minus: { trace: probe.trace, at: probe.at } };
   const name = probeName(pair);
   return probes.some((p) => probeName(p) === name)
     ? { probes: probes.filter((p) => probeName(p) !== name), plus: null }
@@ -166,15 +375,28 @@ export interface ProbePreview {
 
 /**
  * The preview of a click on `target` with the probe tool (#522), worked out by the same
- * functions as the click (`toggleProbe`, `pairProbe`), so that they cannot disagree. With a `+`
- * point waiting for its pair (`plus`), it is the difference a Ctrl + click would give.
+ * functions as the click (`toggleProbe`, `pairProbe`, `togglePowerProbe`), so that they cannot
+ * disagree. With `power` (`Alt` held), previews the power probe; with `plus`, previews the
+ * differential probe.
  */
 export function probePreview(
   probes: readonly Probe[],
   simulation: ProbedSimulation | null,
   target: ProbeTarget,
-  plus: Probe | null = null,
+  plus: SignalProbe | null = null,
+  power = false,
 ): ProbePreview {
+  if (power) {
+    const next = togglePowerProbe(probes, simulation, target);
+    if ("error" in next) return { text: next.error, kind: "error" };
+    const removed = probes.find((p) => !next.probes.includes(p));
+    if (removed) return { text: `Alt + clic : retirer ${probeName(removed)}`, kind: "remove" };
+    const added = next.probes[next.probes.length - 1] as PowerProbe;
+    return {
+      text: `Alt + clic : puissance dans ${added.componentName} — ${added.trace}`,
+      kind: "add",
+    };
+  }
   if (plus) {
     const next = pairProbe(probes, simulation, target, plus);
     if ("error" in next) return { text: next.error, kind: "error" };
@@ -204,15 +426,16 @@ export function probePreview(
 
 /**
  * The probes still meaningful for a new result: those whose traces are all still in it (both for
- * a differential probe, which also needs a transient or a DC sweep). A result without any trace
- * (a simulation that failed) keeps them all, for the next one.
+ * a differential probe and a power probe, which also need a transient or a DC sweep). A result
+ * without any trace (a simulation that failed) keeps them all, for the next one.
  */
 export function keptProbes(probes: readonly Probe[], result: SimulationResult | null): Probe[] {
   if (!result || (result.traces ?? []).length === 0) return [...probes];
   const names = new Set((result.traces ?? []).map((t) => t.name));
-  const differences = result.analysis === "tran" || result.analysis === "dc";
+  const tranOrDc = result.analysis === "tran" || result.analysis === "dc";
   return probes.filter(
-    (p) => (differences || !p.minus) && probeTraces(p).every((t) => names.has(t)),
+    (p) =>
+      (tranOrDc || (p.kind !== "power" && !p.minus)) && probeTraces(p).every((t) => names.has(t)),
   );
 }
 
@@ -220,18 +443,22 @@ export function keptProbes(probes: readonly Probe[], result: SimulationResult | 
 export interface ProbeMark {
   /** `probeName` of its probe: the name of its curve, written next to the mark. */
   name: string;
-  /** A flag on a wire for a voltage, a ring on the first pin of the component for a current. */
-  kind: "voltage" | "current";
+  /**
+   * A flag on a wire for a voltage, a ring on the first pin of the component for a current, or a
+   * diamond on the component centre for power.
+   */
+  kind: "voltage" | "current" | "power";
   /** Point of a differential probe (or the `+` point waiting for its pair); null for a plain one. */
   sign: "+" | "-" | null;
   at: GridPoint;
 }
 
 /**
- * Where a probe target is drawn: the middle of the longest segment of the wire, or the first pin
- * of the component (its current flows in there). Null when the item is no longer in `doc`.
+ * Where a probe target is drawn: the middle of the longest segment of the wire, the centre of the
+ * component for power, or the first pin of the component (its current flows in there). Null when
+ * the item is no longer in `doc`.
  */
-function targetPoint(doc: EditorDoc, target: ProbeTarget): GridPoint | null {
+function targetPoint(doc: EditorDoc, target: ProbeTarget, kind: Probe["kind"]): GridPoint | null {
   if ("wire" in target) {
     const wire = doc.wires.find((w) => w.id === target.wire);
     if (!wire) return null;
@@ -248,28 +475,30 @@ function targetPoint(doc: EditorDoc, target: ProbeTarget): GridPoint | null {
     return { x: (best[0].x + best[1].x) / 2, y: (best[0].y + best[1].y) / 2 };
   }
   const component = doc.components.find((c) => c.id === target.component);
-  const pin = component && getDef(component.type).pins[0];
-  return component && pin ? pinPosition(component, pin.name) : null;
+  if (!component) return null;
+  if (kind === "power") return component.position;
+  const pin = getDef(component.type).pins[0];
+  return pin ? pinPosition(component, pin.name) : null;
 }
 
 /**
- * The marks of the probes on `doc`: one per plain probe, two (`+` and `-`) per differential one,
- * and the `+` point still waiting for its pair. A probe on an item deleted since has no mark.
+ * The marks of the probes on `doc`: one per plain/power probe, two (`+` and `-`) per differential
+ * one, and the `+` point still waiting for its pair. A probe on an item deleted since has no mark.
  */
 export function probeMarks(
   doc: EditorDoc,
   probes: readonly Probe[],
-  plus: Probe | null = null,
+  plus: SignalProbe | null = null,
 ): ProbeMark[] {
   const marks: ProbeMark[] = [];
   const add = (name: string, kind: Probe["kind"], sign: ProbeMark["sign"], at: ProbeTarget) => {
-    const point = targetPoint(doc, at);
+    const point = targetPoint(doc, at, kind);
     if (point) marks.push({ name, kind, sign, at: point });
   };
   for (const p of probes) {
     const name = probeName(p);
-    add(name, p.kind, p.minus ? "+" : null, p.at);
-    if (p.minus) add(name, p.kind, "-", p.minus.at);
+    add(name, p.kind, p.kind !== "power" && p.minus ? "+" : null, p.at);
+    if (p.kind !== "power" && p.minus) add(name, p.kind, "-", p.minus.at);
   }
   if (plus) add(plus.trace, plus.kind, "+", plus.at);
   return marks;
