@@ -204,3 +204,76 @@ describe("warning about many points (#409)", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
+
+describe("simulation progress (#242)", () => {
+  it("stays hidden when idle or when progress is unknown", () => {
+    render(
+      <>
+        <SimulationControls />
+        <SimulationReport />
+      </>,
+    );
+    expect(screen.queryByRole("progressbar")).toBeNull();
+
+    act(() => editorState().setSimulating(true));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByText("Simulation en cours…")).toBeInTheDocument();
+  });
+
+  it("shows progress next to Stop without duplicating it in SimulationReport, and hides it when finished", () => {
+    render(
+      <>
+        <SimulationControls />
+        <SimulationReport />
+      </>,
+    );
+
+    act(() => {
+      editorState().setSimulating(true);
+      editorState().setSimulationProgress({
+        fraction: 0.42,
+        value: 0.0042,
+        target: 0.01,
+        unit: "s",
+      });
+    });
+
+    const bar = screen.getByRole("progressbar", { name: "Progression de la simulation" });
+    expect(bar).toHaveAttribute("aria-valuenow", "42");
+    expect(bar).toHaveAttribute("aria-valuetext", "42 % · 4,2 ms / 10 ms");
+    expect(bar).toHaveTextContent("42 % · 4,2 ms / 10 ms");
+    expect(screen.getByRole("button", { name: /Arrêter/ }).nextElementSibling).toBe(bar);
+    expect(screen.getByRole("group", { name: "Réglages de l'analyse" })).not.toContainElement(bar);
+    expect(screen.getByText("Simulation en cours…")).toBeInTheDocument();
+
+    act(() => editorState().setSimulating(false));
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("renders indeterminate progress without aria-valuenow when fraction is unknown", () => {
+    render(<SimulationControls />);
+    act(() => {
+      editorState().setSimulating(true);
+      editorState().setSimulationProgress({ value: 0.0025, unit: "s" });
+    });
+
+    const bar = screen.getByRole("progressbar", { name: "Progression de la simulation" });
+    expect(bar).not.toHaveAttribute("aria-valuenow");
+    expect(bar).toHaveTextContent("2,5 ms");
+  });
+
+  it("coexists with SlowWarning without colliding on role status", async () => {
+    const user = userEvent.setup();
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tran");
+    await user.type(screen.getByLabelText("Nombre de points"), "1000000");
+
+    act(() => {
+      editorState().setSimulating(true);
+      editorState().setSimulationProgress({ fraction: 0.25 });
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(/Au moins 1.000.000 points/);
+    expect(screen.getByRole("progressbar")).toHaveTextContent("25 %");
+  });
+});

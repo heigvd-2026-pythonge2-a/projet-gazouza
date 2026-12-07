@@ -1,7 +1,8 @@
 // Checks of the values typed in the properties panel (#122), shown while typing. Same syntax as
 // the netlist module (backend/app/netlist/values.py), which reports the same errors (BAD_VALUE,
-// MILLI_SUFFIX) at simulation time: these checks only warn the user earlier. Texts in French.
+// MILLI_SUFFIX) at simulation time: these checks only warn the user earlier.
 
+import { t } from "../i18n";
 import { nameProblem, netNameProblem, type EditorDoc } from "./document";
 import { getDef, visibleParams, type ParamDef } from "./library";
 
@@ -20,36 +21,35 @@ export interface ValueProblem {
   message: string;
 }
 
-const HINT = "utilise un nombre avec un suffixe (1k, 10u, 2.2Meg)";
-
 /**
  * What is wrong with a value typed for a parameter whose unit is `unit` ("Ω", "F"...), or null if
  * it is fine.
  */
 export function valueProblem(text: string, unit = ""): ValueProblem | null {
   const value = text.trim();
-  if (value === "") return { level: "error", message: "La valeur est obligatoire." };
+  if (value === "") return { level: "error", message: t("store.value.required") };
   if (value.includes(",")) {
     const fixed = value.replace(",", ".");
-    const suggestion = VALUE.test(fixed) ? ` : écris « ${fixed} »` : "";
     return {
       level: "error",
-      message: `Le séparateur décimal est le point, pas la virgule${suggestion}.`,
+      message: VALUE.test(fixed)
+        ? t("store.value.decimalCommaSuggestion", { fixed })
+        : t("store.value.decimalComma"),
     };
   }
   const match = VALUE.exec(value);
-  if (!match?.groups) return { level: "error", message: `Valeur non reconnue : ${HINT}.` };
-  const { number, suffix, unit: typedUnit } = match.groups;
+  if (!match?.groups) return { level: "error", message: t("store.value.unrecognized") };
+  const { number = "", suffix, unit: typedUnit } = match.groups;
   if (suffix === "M") {
     return {
       level: "warning",
-      message: `« M » veut dire milli en SPICE. Pour méga, écris « ${number}Meg${typedUnit ?? ""} ».`,
+      message: t("store.value.milliWarning", { suggestion: `${number}Meg${typedUnit ?? ""}` }),
     };
   }
   if (unit === "F" && suffix?.toLowerCase() === "f" && !typedUnit) {
     return {
       level: "warning",
-      message: `« ${value} » se lit ${number} femto (fF). Pour des farads, écris « ${number} ».`,
+      message: t("store.value.femtoWarning", { value, number }),
     };
   }
   return null;

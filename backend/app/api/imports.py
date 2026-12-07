@@ -15,10 +15,14 @@ def import_ltspice(request: AscImportRequest) -> ImportResult:
     try:
         result = import_asc(request.text, title=request.title)
     except AscFormatError as error:
-        return ImportResult(errors=[Diagnostic(code="IMPORT_UNREADABLE", message=str(error))])
+        return ImportResult(
+            errors=[Diagnostic(code="IMPORT_UNREADABLE", message=str(error), params=error.params)]
+        )
+    skipped = zip(result.errors, result.error_params, strict=True)
+    changed = zip(result.warnings, result.warning_params, strict=True)
     return ImportResult(
         schematic=result.schematic,
         analysis=result.analysis,
-        warnings=[Diagnostic(code="IMPORT_SKIPPED", message=m) for m in result.errors]
-        + [Diagnostic(code="IMPORT_CHANGED", message=m) for m in result.warnings],
+        warnings=[Diagnostic(code="IMPORT_SKIPPED", message=m, params=p) for m, p in skipped]
+        + [Diagnostic(code="IMPORT_CHANGED", message=m, params=p) for m, p in changed],
     )

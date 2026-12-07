@@ -8,59 +8,35 @@
 // Every operation returns a new document and never mutates its input, so undo/redo can later
 // be implemented by keeping snapshots.
 
+import { t } from "../i18n";
+import {
+  isDiagonalRotation,
+  samePoint,
+  toWorld,
+  turnedRect,
+  type GridPoint,
+  type GridRect,
+  type Rotation,
+} from "./geometry";
 import { getDef, symbolBounds } from "./library";
 import { pathBlocked, routeBetween } from "./routing";
 import { endKey, pinKey, wireGroups, WireGroups } from "./wireGroups";
 
-export interface GridPoint {
-  x: number;
-  y: number;
-}
-
-/**
- * Clockwise, in degrees: quarter turns, or a diagonal (45, 135, 225, 315, #161). On a diagonal
- * the pins are put back on the grid (`toWorld`), so their leads grow a little.
- */
-export type Rotation = 0 | 45 | 90 | 135 | 180 | 225 | 270 | 315;
-
-/** True for 45, 135, 225 and 315. */
-export const isDiagonalRotation = (r: Rotation): boolean => r % 90 !== 0;
+export {
+  isDiagonalRotation,
+  samePoint,
+  toWorld,
+  toWorldExact,
+  turnedRect,
+  turnPoint,
+  type GridPlacement,
+  type GridPoint,
+  type GridRect,
+  type Rotation,
+} from "./geometry";
 
 /** Only the components with two pins turn by 45 degrees (resistor, diode, source...). */
 export const canTurnDiagonally = (type: string): boolean => getDef(type).pins.length === 2;
-
-/**
- * A point of the component's own frame, mirrored (x -> -x) then turned clockwise, exactly: on a
- * diagonal the result is not on the grid. Written with the integers s = x + y and d = x - y
- * rather than cos and sin, as docs/format-schema.md asks, so that a 0 stays exactly 0.
- */
-export function turnPoint(local: GridPoint, rotation: Rotation, mirror: boolean): GridPoint {
-  const x = mirror ? -local.x : local.x;
-  const y = local.y;
-  const s = (x + y) / Math.SQRT2;
-  const d = (x - y) / Math.SQRT2;
-  switch (rotation) {
-    case 0:
-      return { x, y };
-    case 45:
-      return { x: d, y: s };
-    case 90:
-      return { x: -y, y: x };
-    case 135:
-      return { x: -s, y: d };
-    case 180:
-      return { x: -x, y: -y };
-    case 225:
-      return { x: -d, y: -s };
-    case 270:
-      return { x: y, y: -x };
-    case 315:
-      return { x: s, y: -d };
-  }
-}
-
-/** Rounding of a diagonal pin coordinate (docs/format-schema.md): away from zero, 0 stays 0. */
-const awayFromZero = (v: number): number => (v === 0 ? 0 : Math.sign(v) * Math.ceil(Math.abs(v)));
 
 export interface PlacedComponent {
   id: string;
@@ -320,56 +296,11 @@ export const textAlignAsShown = (t: EditorText, shown: TextAlign): TextAlign => 
  */
 export const textBounds = (t: EditorText): GridRect => textLayout(t).box;
 
-/**
- * Local symbol coordinates of a grid point (a pin) -> grid coordinates.
- * Convention (same as Konva): mirror (x -> -x) first, then clockwise rotation, then translate.
- * On a diagonal, each coordinate is rounded away from zero, as the backend does
- * (docs/format-schema.md): the pins stay on the grid, a little further from the body.
- */
-export function toWorld(
-  local: GridPoint,
-  c: Pick<PlacedComponent, "position" | "rotation" | "mirror">,
-): GridPoint {
-  const r = turnPoint(local, c.rotation, c.mirror);
-  const x = isDiagonalRotation(c.rotation) ? awayFromZero(r.x) : r.x;
-  const y = isDiagonalRotation(c.rotation) ? awayFromZero(r.y) : r.y;
-  // `+ 0` turns -0 into 0, which keeps positions clean when compared or serialized.
-  return { x: x + c.position.x + 0, y: y + c.position.y + 0 };
-}
-
-/** Like `toWorld`, without the rounding of the diagonals: for drawings, boxes and texts. */
-export function toWorldExact(
-  local: GridPoint,
-  c: Pick<PlacedComponent, "position" | "rotation" | "mirror">,
-): GridPoint {
-  const r = turnPoint(local, c.rotation, c.mirror);
-  return { x: r.x + c.position.x + 0, y: r.y + c.position.y + 0 };
-}
-
-/** The box `local` of the component's frame, turned like the component, on the grid. */
-export function turnedRect(
-  local: { min: GridPoint; max: GridPoint },
-  c: Pick<PlacedComponent, "position" | "rotation" | "mirror">,
-): GridRect {
-  const { min, max } = local;
-  const corners = [min, max, { x: min.x, y: max.y }, { x: max.x, y: min.y }].map((p) =>
-    toWorldExact(p, c),
-  );
-  const xs = corners.map((p) => p.x);
-  const ys = corners.map((p) => p.y);
-  return {
-    min: { x: Math.min(...xs), y: Math.min(...ys) },
-    max: { x: Math.max(...xs), y: Math.max(...ys) },
-  };
-}
-
 export function pinPosition(c: PlacedComponent, pinName: string): GridPoint {
   const pin = getDef(c.type).pins.find((p) => p.name === pinName);
   if (!pin) throw new Error(`${c.name ?? c.id} has no pin ${pinName}`);
   return toWorld(pin, c);
 }
-
-export const samePoint = (a: GridPoint, b: GridPoint): boolean => a.x === b.x && a.y === b.y;
 
 /** True if `p` lies on the segment [a, b], ends included. Exact on integer coordinates. */
 export function onSegment(p: GridPoint, a: GridPoint, b: GridPoint): boolean {
@@ -460,7 +391,6 @@ export function anchorAt(doc: EditorDoc, p: GridPoint): Anchor | null {
   return null;
 }
 
-/** Axis-aligned rectangle in grid units (not necessarily on grid points). */
 /** A component pin that nothing is connected to, with its grid position. */
 export interface UnconnectedPin {
   comp: string;
@@ -527,11 +457,6 @@ export function connectionDots(doc: EditorDoc): ConnectionDot[] {
     .map(([k, { position, junction }]) =>
       junction ? { id: junction, position, junction } : { id: `dot-${k}`, position },
     );
-}
-
-export interface GridRect {
-  min: GridPoint;
-  max: GridPoint;
 }
 
 /** Rectangle with corners `a` and `b`, in any order. */
@@ -1903,13 +1828,13 @@ const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
  */
 export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string): string | null {
   const name = c.name ?? "";
-  if (name === "") return "Le nom est obligatoire.";
+  if (name === "") return t("store.name.required");
   if (prefix !== SUBCIRCUIT_PREFIX && !name.toUpperCase().startsWith(prefix.toUpperCase()))
-    return `Le nom doit commencer par « ${prefix} ».`;
+    return t("store.name.prefix", { prefix });
   if (!IDENTIFIER.test(name)) {
     return prefix === SUBCIRCUIT_PREFIX
-      ? "Une lettre puis des lettres, chiffres ou _ (par ex. U1)."
-      : "Lettres, chiffres et _ seulement.";
+      ? t("store.name.identifierSubcircuit")
+      : t("store.name.identifier");
   }
   // SPICE ignores case (R1 and r1 are the same element) and an op-amp gets an X in the netlist
   // (U1 and XU1 are the same element).
@@ -1918,17 +1843,21 @@ export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string):
     (o) => o.id !== c.id && o.name && spiceName(o.name, prefixOf(o.type)).toUpperCase() === asked,
   );
   if (!other?.name) return null;
-  if (other.name.toUpperCase() === name.toUpperCase())
-    return `Un autre composant s'appelle déjà ${name}.`;
-  return `${name} et ${other.name} donnent le même nom ${spiceName(other.name, prefixOf(other.type))} dans la netlist : renomme l'un des deux.`;
+  if (other.name.toUpperCase() === name.toUpperCase()) {
+    return t("store.name.duplicate", { name });
+  }
+  return t("store.name.netlistCollision", {
+    name,
+    other: other.name,
+    spice: spiceName(other.name, prefixOf(other.type)),
+  });
 }
 
 /** Problem with a label's node name, or null if it is fine (docs/format-schema.md). */
 export function netNameProblem(net: string): string | null {
-  if (net === "") return "Le nom du nœud est obligatoire.";
-  if (!IDENTIFIER.test(net))
-    return "Lettres, chiffres et _ seulement, en commençant par une lettre.";
-  if (/^n\d+$/i.test(net)) return "Ce nom est réservé aux nœuds automatiques (n1, n2…).";
+  if (net === "") return t("store.netName.required");
+  if (!IDENTIFIER.test(net)) return t("store.netName.identifier");
+  if (/^n\d+$/i.test(net)) return t("store.netName.reserved");
   return null;
 }
 

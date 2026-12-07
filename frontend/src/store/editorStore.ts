@@ -4,10 +4,10 @@
 import { create } from "zustand";
 
 import type { SimulationResult } from "../api/client";
+import { t } from "../i18n";
 import {
   keptProbes,
   pairProbe,
-  PROBE_DIFF_PLUS,
   togglePowerProbe,
   toggleProbe,
   type Probe,
@@ -70,6 +70,7 @@ import {
   withoutShownPointsWarning,
   type AnalysisSettings,
   type OperatingPointRow,
+  type SimulationProgress,
 } from "./simulation";
 
 /** Grid units a component placed on top of another one is shifted by, until it is free. */
@@ -91,9 +92,6 @@ export type Tool =
    * point of a differential probe, placed with Ctrl + click, waiting for the second one (#167).
    */
   | { kind: "probe"; plus?: SignalProbe };
-
-/** Why Shift+R did nothing (#161). */
-export const DIAGONAL_NOTICE = "Seuls les composants à deux broches se tournent de 45°.";
 
 /** Content of a free text just placed, selected in the properties panel to be typed over. */
 export const NEW_TEXT = "Texte";
@@ -178,6 +176,8 @@ interface EditorState {
   analysis: AnalysisSettings;
   /** A simulation is running (the Simulate button then stops it). */
   simulating: boolean;
+  /** Live progress reported by the backend while a simulation runs (#242), or null. */
+  simulationProgress: SimulationProgress | null;
   /** Why the last simulation could not run (backend unreachable, invalid settings...), in French. */
   simulationError: string | null;
   /** Show the operating point values (.op) on the schematic. */
@@ -326,6 +326,8 @@ interface EditorState {
   setAnalysis: (patch: Partial<AnalysisSettings>) => void;
   /** Records that a simulation started (`true`), or ended with this error (or none). */
   setSimulating: (running: boolean, error?: string | null) => void;
+  /** Updates live simulation progress while `simulating` is true (#242). */
+  setSimulationProgress: (progress: SimulationProgress | null) => void;
   setShowValues: (show: boolean) => void;
   setReportHighlight: (highlight: OperatingPointRow["highlight"]) => void;
   setAnimation: (patch: Partial<CurrentAnimation>) => void;
@@ -449,9 +451,6 @@ function turned(doc: EditorDoc, selection: string[]): EditorDoc {
 const tidy = (doc: EditorDoc): EditorDoc =>
   orientLabels(removeHiddenWires(mergeOverlappingWires(normalizeContacts(straightenWires(doc)))));
 
-/** Why a wire is not added (see `closesWireLoop`), shown in the status bar (#257). */
-export const WIRE_LOOP_NOTICE = "Fil non ajouté : ces deux points sont déjà reliés par des fils.";
-
 /** Keeps only the selected ids that still exist (after an undo or a redo). */
 function existing(doc: EditorDoc, selection: string[]): string[] {
   const ids = new Set(docIds(doc));
@@ -464,6 +463,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   animation: { on: false, electrons: false, playing: true, speed: 1 },
   analysis: DEFAULT_ANALYSIS,
   simulating: false,
+  simulationProgress: null,
   simulationError: null,
   notice: null,
   showValues: true,
@@ -569,7 +569,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         return {
           probes: next.probes,
           tool: next.plus ? { kind: "probe", plus: next.plus } : { kind: "probe" },
-          notice: next.plus ? PROBE_DIFF_PLUS : null,
+          notice: next.plus ? t("store.probe.diffPlus") : null,
         };
       }
       // A plain click forgets a `+` point still waiting for its pair.
@@ -632,7 +632,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       return {
         ...(doc && !loop ? change(s, doc) : {}),
         draft: null,
-        notice: loop ? WIRE_LOOP_NOTICE : null,
+        notice: loop ? t("store.notice.wireLoop") : null,
         ...(draft.returnToSelect ? { tool: { kind: "select" } as const } : {}),
       };
     }),
@@ -654,7 +654,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   rotate: (step = 90) =>
     set((s) => {
       if (s.tool.kind === "place") {
-        if (step === 45 && !canTurnDiagonally(s.tool.type)) return { notice: DIAGONAL_NOTICE };
+        if (step === 45 && !canTurnDiagonally(s.tool.type)) {
+          return { notice: t("store.notice.diagonal") };
+        }
         return { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation, step) } };
       }
       if (s.tool.kind === "paste") {
@@ -670,7 +672,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       const comps = s.doc.components.filter((c) => ids.has(c.id));
       const notice =
         step === 45 && comps.length > 0 && !comps.some((c) => canTurnDiagonally(c.type))
-          ? { notice: DIAGONAL_NOTICE }
+          ? { notice: t("store.notice.diagonal") }
           : {};
       if (comps.length === 0) return { ...change(s, texts), ...notice };
       return {
@@ -739,7 +741,14 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setAnalysis: (patch) => set((s) => ({ analysis: { ...s.analysis, ...patch } })),
 
   setSimulating: (running, error = null) =>
-    set({ simulating: running, simulationError: running ? null : error }),
+    set({
+      simulating: running,
+      simulationError: running ? null : error,
+      simulationProgress: null,
+    }),
+
+  setSimulationProgress: (progress) =>
+    set((s) => (s.simulating ? { simulationProgress: progress } : {})),
 
   setShowValues: (show) => set({ showValues: show }),
 

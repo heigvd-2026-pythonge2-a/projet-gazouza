@@ -1,5 +1,6 @@
 // Thin client for the FastAPI backend. Types come from src/api/schema.gen.ts,
 // generated from the Pydantic contract: never edit that file by hand, run `pnpm gen:api`.
+import { t } from "../i18n";
 import type { components } from "./schema.gen";
 
 export type Schematic = components["schemas"]["Schematic"];
@@ -33,7 +34,7 @@ const HEALTH_TIMEOUT_MS = 5_000;
  */
 export type ApiErrorKind = "unreachable" | "timeout" | "aborted" | "http" | "invalid";
 
-/** A failed request. `message` is in French and can be shown to the user as is. */
+/** A failed request. `message` is localized for the user and can be shown as is. */
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   /** HTTP status, for kind "http". */
@@ -83,10 +84,10 @@ async function request<T>(
   // Online demo on the website: no backend, answers come from the fixtures. Vite replaces
   // MODE at build time, so this branch and its import are left out of the app's build.
   if (import.meta.env.MODE === "demo") {
-    const { demoAnswer, DEMO_UNAVAILABLE } = await import("./demoBackend");
+    const { demoAnswer, demoUnavailable } = await import("./demoBackend");
     const body: unknown = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     const answer = demoAnswer(init.method ?? "GET", path, body);
-    if (answer === undefined) throw new ApiError("unreachable", DEMO_UNAVAILABLE);
+    if (answer === undefined) throw new ApiError("unreachable", demoUnavailable());
     return answer as T;
   }
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -98,15 +99,13 @@ async function request<T>(
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch (error: unknown) {
-    if (signal?.aborted) throw new ApiError("aborted", "Requête annulée.", { cause: error });
+    if (signal?.aborted) throw new ApiError("aborted", t("api.aborted"), { cause: error });
     if (timeout.aborted) {
-      throw new ApiError(
-        "timeout",
-        `Le serveur de simulation n'a pas répondu à temps (${Math.ceil(timeoutMs / 1000)} s).`,
-        { cause: error },
-      );
+      throw new ApiError("timeout", t("api.timeout", { seconds: Math.ceil(timeoutMs / 1000) }), {
+        cause: error,
+      });
     }
-    throw new ApiError("unreachable", "Le serveur de simulation est injoignable.", {
+    throw new ApiError("unreachable", t("api.unreachable"), {
       cause: error,
     });
   }
@@ -119,16 +118,15 @@ async function request<T>(
       // Not JSON: only the status is known.
     }
     const text = describeDetail(detail);
-    throw new ApiError(
-      "http",
-      text ?? `Le serveur de simulation a renvoyé une erreur (HTTP ${response.status}).`,
-      { status: response.status, detail },
-    );
+    throw new ApiError("http", text ?? t("api.httpError", { status: response.status }), {
+      status: response.status,
+      detail,
+    });
   }
   try {
     return (await response.json()) as T;
   } catch (error: unknown) {
-    throw new ApiError("invalid", `Réponse illisible du serveur de simulation (${what}).`, {
+    throw new ApiError("invalid", t("api.invalid", { request: what }), {
       cause: error,
     });
   }

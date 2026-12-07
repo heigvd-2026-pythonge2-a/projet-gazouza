@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { useEditorStore } from "../store";
-import { WIRE_LABEL, paletteLayout, searchPalette, type PaletteEntry } from "./paletteLayout";
+import { useT } from "../i18n";
+import { useEditorStore, usePreferencesStore } from "../store";
+import { paletteLayout, searchPalette, wireLabel, type PaletteEntry } from "./paletteLayout";
 import { SymbolIcon } from "./SymbolIcon";
 import { COLORS, UI } from "./theme";
 
@@ -57,11 +58,12 @@ function Tile(props: {
   children: ReactNode;
 }) {
   const { label, active, onClick, dragType, shortcut, children } = props;
-  const help = dragType ? `${label} : glisser sur le schéma, ou cliquer puis poser` : label;
+  const t = useT();
+  const help = dragType ? t("editor.palette.tileDragHelp", { label }) : label;
   return (
     <button
       type="button"
-      title={shortcut ? `${help} (touche ${shortcut})` : help}
+      title={shortcut ? t("editor.palette.tileShortcut", { help, shortcut }) : help}
       aria-keyshortcuts={shortcut}
       style={tileStyle(active)}
       onClick={onClick}
@@ -121,27 +123,6 @@ const groupTitleStyle: CSSProperties = {
   cursor: "pointer",
 };
 
-/** Where the folded groups of the palette are kept between launches (#331). */
-export const COLLAPSED_GROUPS_KEY = "psice.palette.collapsed";
-
-/** The groups folded last time (unreadable: none). */
-function loadCollapsed(): Set<string> {
-  try {
-    const saved: unknown = JSON.parse(window.localStorage.getItem(COLLAPSED_GROUPS_KEY) ?? "[]");
-    return new Set(Array.isArray(saved) ? saved.filter((g) => typeof g === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveCollapsed(groups: ReadonlySet<string>) {
-  try {
-    window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...groups]));
-  } catch {
-    // Storage full or refused: the groups stay folded until the window closes.
-  }
-}
-
 /** Chevron of a group title: pointing down when the group is open, right when it is folded. */
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -181,21 +162,16 @@ const isSearchShortcut = (e: KeyboardEvent) =>
  * searching, every group with a result is open. The digit keys keep their tiles, folded or not.
  */
 export function Palette() {
+  const t = useT();
   const tool = useEditorStore((s) => s.tool);
   const startPlacing = useEditorStore((s) => s.startPlacing);
   const startWiring = useEditorStore((s) => s.startWiring);
   const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState(loadCollapsed);
+  const collapsed = usePreferencesStore((p) => p.collapsedGroups);
+  const toggleGroup = usePreferencesStore((p) => p.togglePaletteGroup);
   const searchRef = useRef<HTMLInputElement>(null);
   const groups = searchPalette(paletteLayout(), query);
   const searching = query.trim() !== "";
-
-  const toggleGroup = (id: string) => {
-    const next = new Set(collapsed);
-    if (!next.delete(id)) next.add(id);
-    setCollapsed(next);
-    saveCollapsed(next);
-  };
 
   const pick = (entry: PaletteEntry) => {
     if (entry.kind === "wire") startWiring();
@@ -225,15 +201,15 @@ export function Palette() {
         overflowY: "auto",
       }}
     >
-      <h3 style={UI.heading}>Composants</h3>
+      <h3 style={UI.heading}>{t("editor.palette.heading")}</h3>
       <input
         ref={searchRef}
         type="search"
         value={query}
-        placeholder="Rechercher (Ctrl+F)"
-        aria-label="Rechercher un composant"
+        placeholder={t("editor.palette.searchPlaceholder")}
+        aria-label={t("editor.palette.searchAria")}
         aria-keyshortcuts="Control+F"
-        title="Filtrer les composants par nom. Entrée : choisir le premier, Échap : effacer"
+        title={t("editor.palette.searchTitle")}
         spellCheck={false}
         style={searchStyle}
         onChange={(e) => setQuery(e.target.value)}
@@ -254,7 +230,7 @@ export function Palette() {
       />
       {groups.length === 0 && (
         <p role="status" style={{ fontSize: 12, color: UI.muted, marginTop: 8 }}>
-          Aucun composant
+          {t("editor.palette.empty")}
         </p>
       )}
       {groups.map((group) => {
@@ -268,7 +244,7 @@ export function Palette() {
                 style={groupTitleStyle}
                 aria-expanded={open}
                 aria-controls={panel}
-                title={open ? "Replier ce groupe" : "Déplier ce groupe"}
+                title={open ? t("editor.palette.foldGroup") : t("editor.palette.unfoldGroup")}
                 onClick={() => toggleGroup(group.id)}
               >
                 <Chevron open={open} />
@@ -280,7 +256,7 @@ export function Palette() {
                 entry.kind === "wire" ? (
                   <Tile
                     key="wire"
-                    label={WIRE_LABEL}
+                    label={wireLabel()}
                     active={tool.kind === "wire"}
                     onClick={startWiring}
                     shortcut={shortcut}
@@ -304,7 +280,7 @@ export function Palette() {
           </section>
         );
       })}
-      <p style={{ fontSize: 12, color: UI.muted, marginTop: 8 }}>Glisser sur le schéma</p>
+      <p style={{ fontSize: 12, color: UI.muted, marginTop: 8 }}>{t("editor.palette.dragHint")}</p>
     </aside>
   );
 }

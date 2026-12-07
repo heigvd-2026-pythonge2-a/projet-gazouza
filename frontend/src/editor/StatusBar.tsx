@@ -1,25 +1,25 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { tPlural, useT, type MessageKey } from "../i18n";
 import { unconnectedPins, useEditorStore, type Tool } from "../store";
-import { SHORTCUT_GROUPS } from "./shortcuts";
+import { shortcutGroups } from "./shortcuts";
 import { isTeamShortcut } from "./team";
 import { TeamDialog } from "./TeamDialog";
 import { COLORS, UI } from "./theme";
 
 /** Main gestures of the active tool; the full list is in the shortcuts panel. */
-const HINTS: Record<Tool["kind"], string> = {
-  select:
-    "Clic : sélectionner · Glisser : déplacer · R : tourner · Suppr : supprimer · F : ajuster la vue",
-  place: "Clic : poser · R : tourner · M : miroir · Échap : arrêter",
-  wire: "Clic : coude ou fin du fil · Double-clic : finir dans le vide · Échap : dernier coude",
-  paste: "Clic : poser la copie · R : tourner · M : miroir · Échap ou clic droit : annuler",
-  text: "Clic : poser un texte, à écrire dans les propriétés · Échap : arrêter",
-  probe:
-    "Clic sur un fil : tension · Clic sur un composant : courant · Alt + clic : puissance · Ctrl + clic : différence · Nouveau clic : retirer · Échap : arrêter",
+const HINT_KEYS: Record<Tool["kind"], MessageKey> = {
+  select: "editor.status.hint.select",
+  place: "editor.status.hint.place",
+  wire: "editor.status.hint.wire",
+  paste: "editor.status.hint.paste",
+  text: "editor.status.hint.text",
+  probe: "editor.status.hint.probe",
 };
 
 /** Panel listing every shortcut, above the status bar. Escape or a click outside closes it. */
 function ShortcutsPanel({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -45,7 +45,7 @@ function ShortcutsPanel({ onClose }: { onClose: () => void }) {
     <div
       ref={ref}
       role="dialog"
-      aria-label="Raccourcis"
+      aria-label={t("editor.status.shortcutsDialog")}
       style={{
         position: "fixed",
         right: 8,
@@ -65,7 +65,7 @@ function ShortcutsPanel({ onClose }: { onClose: () => void }) {
         whiteSpace: "normal",
       }}
     >
-      {SHORTCUT_GROUPS.map((group) => (
+      {shortcutGroups().map((group) => (
         <section key={group.title}>
           <h4 style={{ ...UI.heading, margin: "8px 0 4px" }}>{group.title}</h4>
           <dl
@@ -94,6 +94,7 @@ function ShortcutsPanel({ onClose }: { onClose: () => void }) {
  * that shows every shortcut, and the "À propos" window (Ctrl+Shift+E: the team, animated).
  */
 export function StatusBar() {
+  const t = useT();
   const [help, setHelp] = useState(false);
   const closeHelp = useCallback(() => setHelp(false), []);
   const [about, setAbout] = useState<"about" | "team" | null>(null);
@@ -128,23 +129,28 @@ export function StatusBar() {
 
   let selected = "";
   if (wirePart) {
-    selected = wirePart.kind === "bend" ? "Sélection : coude de fil" : "Sélection : tronçon de fil";
+    selected =
+      wirePart.kind === "bend"
+        ? t("editor.status.selection.bend")
+        : t("editor.status.selection.segment");
   } else if (segments > 0) {
     const items = selection.length + segments;
     selected =
       items === 1
-        ? "Sélection : tronçon de fil"
-        : `${items} éléments sélectionnés (tronçons compris)`;
+        ? t("editor.status.selection.segment")
+        : t("editor.status.selection.multiWithSegments", { count: items });
   } else if (selection.length === 1) {
     const c = doc.components.find((x) => x.id === selection[0]);
-    const isText = doc.texts.some((t) => t.id === selection[0]);
+    const isText = doc.texts.some((item) => item.id === selection[0]);
     selected = c
-      ? `Sélection : ${c.name ?? c.params.net ?? "masse"}`
+      ? t("editor.status.selection.item", {
+          name: c.name ?? c.params.net ?? t("editor.status.selection.ground"),
+        })
       : isText
-        ? "Sélection : texte"
-        : "Sélection : fil";
+        ? t("editor.status.selection.text")
+        : t("editor.status.selection.wire");
   } else if (selection.length > 1) {
-    selected = `${selection.length} éléments sélectionnés`;
+    selected = t("editor.status.selection.multi", { count: selection.length });
   }
 
   return (
@@ -172,22 +178,24 @@ export function StatusBar() {
           {notice}
         </span>
       ) : (
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{HINTS[tool.kind]}</span>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>
+          {t(HINT_KEYS[tool.kind])}
+        </span>
       )}
       <span style={{ marginLeft: "auto" }}>{selected}</span>
       {unconnected > 0 && (
-        <span
-          title="Ces broches sont marquées en rouge sur le schéma : reliez-les avant de simuler."
-          style={{ color: UI.error }}
-        >
-          {unconnected === 1 ? "1 broche non connectée" : `${unconnected} broches non connectées`}
+        <span title={t("editor.status.unconnectedTitle")} style={{ color: UI.error }}>
+          {tPlural(unconnected, {
+            one: "editor.status.unconnected.one",
+            other: "editor.status.unconnected.other",
+          })}
         </span>
       )}
       <button
         type="button"
         data-shortcuts-toggle
         aria-expanded={help}
-        title="Tous les raccourcis (touche ?)"
+        title={t("editor.status.shortcutsTitle")}
         onClick={() => setHelp((open) => !open)}
         style={{
           font: "inherit",
@@ -201,12 +209,12 @@ export function StatusBar() {
           cursor: "pointer",
         }}
       >
-        Raccourcis (?)
+        {t("editor.status.shortcutsButton")}
       </button>
       {help && <ShortcutsPanel onClose={closeHelp} />}
       <button
         type="button"
-        title="Version, auteurs et licence de Psice"
+        title={t("editor.status.aboutTitle")}
         onClick={() => setAbout("about")}
         style={{
           font: "inherit",
@@ -219,7 +227,7 @@ export function StatusBar() {
           cursor: "pointer",
         }}
       >
-        À propos
+        {t("editor.status.aboutButton")}
       </button>
       {about && <TeamDialog animated={about === "team"} onClose={closeAbout} />}
     </footer>

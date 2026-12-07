@@ -1,21 +1,18 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { isUnsaved, useEditorStore, useThemeStore } from "../store";
+import { useT } from "../i18n";
+import { isUnsaved, useEditorStore, usePreferencesStore } from "../store";
 import {
   addModelFile,
-  exportFormat,
   exportImage,
-  exportTransparent,
   importLtspice,
   newFile,
   openExample,
   openFile,
   saveFile,
   saveFileAs,
-  setExportFormat,
-  setExportTransparent,
 } from "./fileActions";
-import { EXAMPLES, type Example } from "./examples";
+import { examples, type Example } from "./examples";
 import { exportNetlist } from "./simulationActions";
 import { COLORS, UI } from "./theme";
 import { fitView, zoomIn, zoomOut, type ImageFormat } from "./viewCommands";
@@ -46,8 +43,8 @@ const ICONS = {
   zoomIn: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.2 10.2l3.8 3.8 M5 7h4 M7 5v4",
   zoomOut: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.2 10.2l3.8 3.8 M5 7h4",
   fit: "M2 5.5V2h3.5 M10.5 2H14v3.5 M14 10.5V14h-3.5 M5.5 14H2v-3.5",
-  moon: "M13.5 9.5A6 6 0 1 1 6.5 2.5a4.8 4.8 0 0 0 7 7z",
-  sun: "M8 5a3 3 0 1 0 0 6a3 3 0 1 0 0-6z M8 1v1.5 M8 13.5V15 M1 8h1.5 M13.5 8H15 M3 3l1 1 M12 12l1 1 M3 13l1-1 M12 4l1-1",
+  settings:
+    "M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z M6.7 1.8l-.4 1.5a4.8 4.8 0 0 0-1.3.7L3.5 3.4L2.2 4.7l.6 1.5a4.8 4.8 0 0 0-.7 1.3L.6 7.9v1.8l1.5.4c.1.5.3.9.6 1.3l-.6 1.5l1.3 1.3l1.5-.6c.4.3.8.5 1.3.6l.4 1.5h1.8l.4-1.5c.5-.1.9-.3 1.3-.6l1.5.6l1.3-1.3l-.6-1.5c.3-.4.5-.8.6-1.3l1.5-.4V7.9l-1.5-.4a4.8 4.8 0 0 0-.6-1.3l.6-1.5L12.5 3.4L11 4a4.8 4.8 0 0 0-1.3-.7L9.3 1.8z",
 } as const;
 
 function Icon({ name }: { name: keyof typeof ICONS }) {
@@ -133,12 +130,20 @@ function ToolButton(props: {
 }
 
 /** The image formats offered by the export panel, with their explanation. */
-const IMAGE_FORMATS: { value: ImageFormat; label: string; help: string }[] = [
-  { value: "png", label: "PNG", help: "Une image à coller partout." },
+const IMAGE_FORMATS: {
+  value: ImageFormat;
+  labelKey: "editor.toolbar.exportImage.png.label" | "editor.toolbar.exportImage.svg.label";
+  helpKey: "editor.toolbar.exportImage.png.help" | "editor.toolbar.exportImage.svg.help";
+}[] = [
+  {
+    value: "png",
+    labelKey: "editor.toolbar.exportImage.png.label",
+    helpKey: "editor.toolbar.exportImage.png.help",
+  },
   {
     value: "svg",
-    label: "SVG",
-    help: "Reste net à toutes les tailles, se modifie dans Inkscape ou Word.",
+    labelKey: "editor.toolbar.exportImage.svg.label",
+    helpKey: "editor.toolbar.exportImage.svg.help",
   },
 ];
 
@@ -148,9 +153,12 @@ const IMAGE_FORMATS: { value: ImageFormat; label: string; help: string }[] = [
  * outside it. Both choices are kept for the next time.
  */
 function ExportButton() {
+  const t = useT();
   const [open, setOpen] = useState(false);
-  const [transparent, setTransparent] = useState(exportTransparent);
-  const [format, setFormat] = useState(exportFormat);
+  const transparent = usePreferencesStore((p) => p.schematicExportTransparent);
+  const format = usePreferencesStore((p) => p.schematicExportFormat);
+  const setTransparent = usePreferencesStore((p) => p.setSchematicExportTransparent);
+  const setFormat = usePreferencesStore((p) => p.setSchematicExportFormat);
   const ref = useRef<HTMLSpanElement>(null);
   const chosenFormat = useRef<HTMLInputElement>(null);
 
@@ -178,7 +186,7 @@ function ExportButton() {
   return (
     <span ref={ref} style={{ position: "relative", display: "inline-flex" }}>
       <ToolButton
-        label="Exporter le schéma en image (PNG ou SVG)…"
+        label={t("editor.toolbar.exportImage")}
         icon="export"
         expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -186,7 +194,7 @@ function ExportButton() {
       {open && (
         <div
           role="dialog"
-          aria-label="Exporter en image"
+          aria-label={t("editor.toolbar.exportImage.aria")}
           onKeyDown={onKeyDown}
           style={{
             position: "absolute",
@@ -207,7 +215,9 @@ function ExportButton() {
           }}
         >
           <fieldset style={{ margin: 0, padding: 0, border: 0 }}>
-            <legend style={{ padding: 0, marginBottom: 4, fontWeight: 600 }}>Format</legend>
+            <legend style={{ padding: 0, marginBottom: 4, fontWeight: 600 }}>
+              {t("editor.toolbar.exportImage.format")}
+            </legend>
             {IMAGE_FORMATS.map((f) => (
               <label
                 key={f.value}
@@ -220,15 +230,14 @@ function ExportButton() {
                   name="export-format"
                   value={f.value}
                   checked={format === f.value}
-                  onChange={() => {
-                    setFormat(f.value);
-                    setExportFormat(f.value);
-                  }}
+                  onChange={() => setFormat(f.value)}
                   style={{ margin: "2px 0 0" }}
                 />
                 <span>
-                  {f.label}
-                  <span style={{ display: "block", fontSize: 12, color: UI.muted }}>{f.help}</span>
+                  {t(f.labelKey)}
+                  <span style={{ display: "block", fontSize: 12, color: UI.muted }}>
+                    {t(f.helpKey)}
+                  </span>
                 </span>
               </label>
             ))}
@@ -237,16 +246,13 @@ function ExportButton() {
             <input
               type="checkbox"
               checked={transparent}
-              onChange={(e) => {
-                setTransparent(e.target.checked);
-                setExportTransparent(e.target.checked);
-              }}
+              onChange={(e) => setTransparent(e.target.checked)}
               style={{ margin: "2px 0 0" }}
             />
             <span>
-              Fond transparent
+              {t("editor.toolbar.exportImage.transparent")}
               <span style={{ display: "block", fontSize: 12, color: UI.muted }}>
-                Pour poser le schéma sur n'importe quel fond, dans un rapport. Sinon, fond blanc.
+                {t("editor.toolbar.exportImage.transparentHelp")}
               </span>
             </span>
           </label>
@@ -264,7 +270,7 @@ function ExportButton() {
               cursor: "pointer",
             }}
           >
-            Exporter…
+            {t("editor.toolbar.exportImage.submit")}
           </button>
         </div>
       )}
@@ -315,6 +321,7 @@ function ExampleItem(props: {
  * them, Enter or a click opens one, Escape or a press outside closes the menu.
  */
 function ExamplesButton() {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
@@ -329,6 +336,8 @@ function ExamplesButton() {
     return () => window.removeEventListener("pointerdown", outside, true);
   }, [open]);
 
+  const exampleList = examples();
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The editor's shortcuts must not also see the keys pressed in the menu.
     e.stopPropagation();
@@ -341,7 +350,7 @@ function ExamplesButton() {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
     const at = items.current.findIndex((b) => b === document.activeElement);
-    const next = (at + (e.key === "ArrowDown" ? 1 : -1) + EXAMPLES.length) % EXAMPLES.length;
+    const next = (at + (e.key === "ArrowDown" ? 1 : -1) + exampleList.length) % exampleList.length;
     items.current[next]?.focus();
   };
 
@@ -353,7 +362,7 @@ function ExamplesButton() {
   return (
     <span ref={ref} style={{ position: "relative", display: "inline-flex" }}>
       <ToolButton
-        label="Ouvrir un exemple prêt à simuler"
+        label={t("editor.toolbar.examples.label")}
         icon="examples"
         expanded={open}
         popup="menu"
@@ -362,7 +371,7 @@ function ExamplesButton() {
       {open && (
         <div
           role="menu"
-          aria-label="Exemples"
+          aria-label={t("editor.toolbar.examples.aria")}
           onKeyDown={onKeyDown}
           // Tab out of the menu closes it, like a press outside.
           onBlur={(e) => {
@@ -385,7 +394,7 @@ function ExamplesButton() {
             color: COLORS.symbol,
           }}
         >
-          {EXAMPLES.map((example, i) => (
+          {exampleList.map((example, i) => (
             <ExampleItem
               key={example.name}
               example={example}
@@ -424,7 +433,14 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
  * Editor buttons of the app toolbar: file, edit and view actions. Each one does the same as its
  * keyboard shortcut and is greyed out when it cannot apply (nothing selected, nothing to undo…).
  */
-export function EditorToolbar() {
+export function EditorToolbar({
+  settingsOpen = false,
+  onOpenSettings,
+}: {
+  settingsOpen?: boolean;
+  onOpenSettings?: () => void;
+} = {}) {
+  const t = useT();
   const unsaved = useEditorStore(isUnsaved);
   const canUndo = useEditorStore((s) => s.history.past.length > 0);
   const canRedo = useEditorStore((s) => s.history.future.length > 0);
@@ -445,113 +461,101 @@ export function EditorToolbar() {
   const canPaste = useEditorStore((s) => s.clipboard !== null);
   const writingText = useEditorStore((s) => s.tool.kind === "text");
   const probing = useEditorStore((s) => s.tool.kind === "probe");
-  const dark = useThemeStore((t) => t.theme === "dark");
   const s = useEditorStore.getState;
 
   return (
     <>
-      <Group label="Fichier">
-        <ToolButton label="Nouveau schéma (Ctrl+N)" icon="new" onClick={() => void newFile()} />
-        <ToolButton label="Ouvrir un schéma (Ctrl+O)" icon="open" onClick={openFile} />
+      <Group label={t("editor.toolbar.group.file")}>
+        <ToolButton label={t("editor.toolbar.new")} icon="new" onClick={() => void newFile()} />
+        <ToolButton label={t("editor.toolbar.open")} icon="open" onClick={openFile} />
         <ExamplesButton />
         <ToolButton
-          label={
-            unsaved
-              ? "Enregistrer le schéma (Ctrl+S) — modifications non enregistrées"
-              : "Enregistrer le schéma (Ctrl+S)"
-          }
+          label={unsaved ? t("editor.toolbar.saveUnsaved") : t("editor.toolbar.save")}
           icon="save"
           badge={unsaved}
           onClick={() => saveFile()}
         />
-        <ToolButton label="Enregistrer sous… (Ctrl+Maj+S)" icon="saveAs" onClick={saveFileAs} />
-        <ToolButton
-          label="Importer un schéma LTspice (.asc)"
-          icon="import"
-          onClick={importLtspice}
-        />
-        <ToolButton
-          label="Ajouter un modèle de composant (fichier .json de modèles)"
-          icon="model"
-          onClick={addModelFile}
-        />
+        <ToolButton label={t("editor.toolbar.saveAs")} icon="saveAs" onClick={saveFileAs} />
+        <ToolButton label={t("editor.toolbar.import")} icon="import" onClick={importLtspice} />
+        <ToolButton label={t("editor.toolbar.addModel")} icon="model" onClick={addModelFile} />
         <ExportButton />
         <ToolButton
-          label="Exporter la netlist SPICE (.cir), avec l'analyse choisie"
+          label={t("editor.toolbar.exportNetlist")}
           icon="netlist"
           onClick={() => void exportNetlist()}
         />
       </Group>
-      <Group label="Édition">
+      <Group label={t("editor.toolbar.group.edit")}>
         <ToolButton
-          label="Ajouter un texte sur le schéma (T)"
+          label={t("editor.toolbar.text")}
           icon="text"
           pressed={writingText}
           onClick={() => (writingText ? s().cancel() : s().startText())}
         />
         <ToolButton
-          label="Sonder : clic sur un fil (tension), sur un composant (courant) ou Alt + clic sur un composant (puissance) (P)"
+          label={t("editor.toolbar.probe")}
           icon="probe"
           pressed={probing}
           onClick={() => (probing ? s().cancel() : s().startProbe())}
         />
         <ToolButton
-          label="Annuler (Ctrl+Z)"
+          label={t("editor.toolbar.undo")}
           icon="undo"
           disabled={!canUndo}
           onClick={() => s().undo()}
         />
         <ToolButton
-          label="Rétablir (Ctrl+Y)"
+          label={t("editor.toolbar.redo")}
           icon="redo"
           disabled={!canRedo}
           onClick={() => s().redo()}
         />
         <ToolButton
-          label="Supprimer (Suppr)"
+          label={t("editor.toolbar.delete")}
           icon="delete"
           disabled={!canDelete}
           onClick={() => s().deleteSelection()}
         />
         <ToolButton
-          label="Tourner (R)"
+          label={t("editor.toolbar.rotate")}
           icon="rotate"
           disabled={!canTurn}
           onClick={() => s().rotate()}
         />
         <ToolButton
-          label="Miroir (M)"
+          label={t("editor.toolbar.mirror")}
           icon="mirror"
           disabled={!canTurn}
           onClick={() => s().mirror()}
         />
         <ToolButton
-          label="Copier (Ctrl+C)"
+          label={t("editor.toolbar.copy")}
           icon="copy"
           disabled={!hasSelection}
           onClick={() => s().copy()}
         />
         <ToolButton
-          label="Coller (Ctrl+V)"
+          label={t("editor.toolbar.paste")}
           icon="paste"
           disabled={!canPaste}
           onClick={() => s().paste()}
         />
         <ToolButton
-          label="Dupliquer (Ctrl+D)"
+          label={t("editor.toolbar.duplicate")}
           icon="duplicate"
           disabled={!hasSelection}
           onClick={() => s().duplicate()}
         />
       </Group>
-      <Group label="Vue">
-        <ToolButton label="Zoom avant (molette)" icon="zoomIn" onClick={zoomIn} />
-        <ToolButton label="Zoom arrière (molette)" icon="zoomOut" onClick={zoomOut} />
-        <ToolButton label="Ajuster la vue au circuit (F)" icon="fit" onClick={fitView} />
+      <Group label={t("editor.toolbar.group.view")}>
+        <ToolButton label={t("editor.toolbar.zoomIn")} icon="zoomIn" onClick={zoomIn} />
+        <ToolButton label={t("editor.toolbar.zoomOut")} icon="zoomOut" onClick={zoomOut} />
+        <ToolButton label={t("editor.toolbar.fitView")} icon="fit" onClick={fitView} />
         <ToolButton
-          label={dark ? "Passer au thème clair" : "Passer au thème bleu nuit"}
-          icon={dark ? "sun" : "moon"}
-          onClick={() => useThemeStore.getState().toggle()}
+          label={t("editor.toolbar.settings")}
+          icon="settings"
+          expanded={settingsOpen}
+          onClick={onOpenSettings}
         />
       </Group>
     </>

@@ -2,6 +2,7 @@
 // toolbar to the backend. Errors are shown to the user in French.
 
 import { ApiError, generateNetlist, simulate, type SimulationRequest } from "../api/client";
+import { t, translateDiagnostic } from "../i18n";
 import {
   analysisSources,
   namesNets,
@@ -19,7 +20,7 @@ let stop: AbortController | null = null;
 function request(): { request: SimulationRequest } | { error: string } {
   const s = useEditorStore.getState();
   if (s.doc.components.length === 0) {
-    return { error: "Le schéma est vide : pose des composants avant de simuler." };
+    return { error: t("editor.sim.action.emptySchematic") };
   }
   const analysis = toAnalysis(s.analysis, analysisSources(s.doc));
   if ("error" in analysis) return analysis;
@@ -29,7 +30,7 @@ function request(): { request: SimulationRequest } | { error: string } {
 }
 
 const message = (error: unknown) =>
-  error instanceof ApiError ? error.message : "La simulation a échoué de façon inattendue.";
+  error instanceof ApiError ? error.message : t("editor.sim.action.unexpectedError");
 
 /**
  * Runs the simulation of the current document. The result is kept with the document it was run
@@ -73,7 +74,7 @@ export async function runSimulation(): Promise<void> {
     const now = useEditorStore.getState();
     // Edited meanwhile: the result is of another schematic, it would show as stale at once.
     if (now.doc !== doc) {
-      now.setSimulating(false, "Le schéma a changé pendant la simulation : relance-la.");
+      now.setSimulating(false, t("editor.sim.action.changedDuringSim"));
       return;
     }
     now.setSimulation(result, nets);
@@ -123,15 +124,16 @@ export async function exportNetlist(): Promise<void> {
     const errors = result.errors ?? [];
     if (errors.length > 0 || !result.netlist) {
       window.alert(
-        ["La netlist ne peut pas être générée :", ...errors.map((e) => `• ${e.message}`)].join(
-          "\n",
-        ),
+        [
+          t("editor.sim.action.netlistFailed"),
+          ...errors.map((e) => `• ${translateDiagnostic(e)}`),
+        ].join("\n"),
       );
       return;
     }
     const content = new Blob([result.netlist], { type: "text/plain" });
     await saveNewFile(NETLIST_FILE_NAME, content, [
-      { description: "Netlist SPICE", accept: { "text/plain": [".cir"] } },
+      { description: t("editor.sim.action.netlistPicker"), accept: { "text/plain": [".cir"] } },
     ]);
   } catch (error: unknown) {
     window.alert(message(error));

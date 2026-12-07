@@ -3,6 +3,7 @@
 // node); this finds them in the document, to highlight them and point a bubble at them.
 
 import type { SimulationResult } from "../api/client";
+import { translateDiagnostic } from "../i18n";
 import {
   componentBox,
   partPath,
@@ -143,7 +144,7 @@ export function diagnosticMarks(
     marks.push({
       key: `${level}:${index}`,
       level,
-      message: d.message,
+      message: translateDiagnostic(d),
       wires: [...wires],
       components: [...components],
       junctions: [...junctions],

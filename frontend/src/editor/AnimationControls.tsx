@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type CSSProperties } from "react";
 
+import { useNumberLocale, useT } from "../i18n";
 import { animatable, freshSimulation, timeSpan, useEditorStore } from "../store";
 import { getAnimationTime, subscribeAnimationTime } from "./animationClock";
 import { COLORS, UI } from "./theme";
@@ -18,7 +19,7 @@ const control: CSSProperties = {
 };
 
 /** Time in seconds with an SI prefix, e.g. "1,25 ms". */
-function formatTime(t: number): string {
+function formatTime(t: number, numLocale: string): string {
   const units: [number, string][] = [
     [1, "s"],
     [1e-3, "ms"],
@@ -26,15 +27,16 @@ function formatTime(t: number): string {
     [1e-9, "ns"],
   ];
   const [scale, unit] = units.find(([u]) => Math.abs(t) >= u) ?? [1e-9, "ns"];
-  const value = (t / scale).toLocaleString("fr-CH", { maximumFractionDigits: 2 });
+  const value = (t / scale).toLocaleString(numLocale, { maximumFractionDigits: 2 });
   return `${t === 0 ? "0" : value} ${t === 0 ? "s" : unit}`;
 }
 
 function TimeReadout({ end }: { end: number }) {
+  const numLocale = useNumberLocale();
   const t = useSyncExternalStore(subscribeAnimationTime, getAnimationTime);
   return (
     <span style={{ fontVariantNumeric: "tabular-nums" }}>
-      t = {formatTime(t)} / {formatTime(end)}
+      t = {formatTime(t, numLocale)} / {formatTime(end, numLocale)}
     </span>
   );
 }
@@ -44,17 +46,18 @@ function TimeReadout({ end }: { end: number }) {
  * current schematic has succeeded (operating point or transient analysis).
  */
 export function AnimateButton({ style }: { style?: CSSProperties }) {
+  const t = useT();
   const result = useEditorStore(freshSimulation);
   const on = useEditorStore((s) => s.animation.on);
   const setAnimation = useEditorStore((s) => s.setAnimation);
   const enabled = result !== null && animatable(result);
   const title = !result
-    ? "Animer le courant sur le schéma — disponible après une simulation"
+    ? t("editor.animation.button.needSim")
     : !enabled
-      ? "L'animation est disponible pour les analyses .op et .tran"
+      ? t("editor.animation.button.needOpOrTran")
       : on
-        ? "Arrêter l'animation du courant"
-        : "Animer le courant sur le schéma";
+        ? t("editor.animation.button.stopTitle")
+        : t("editor.animation.button.startTitle");
   const active = enabled && on;
   return (
     <button
@@ -77,7 +80,7 @@ export function AnimateButton({ style }: { style?: CSSProperties }) {
           : {}),
       }}
     >
-      {active ? "Arrêter l'animation" : "Animer le courant"}
+      {active ? t("editor.animation.button.stop") : t("editor.animation.button.start")}
     </button>
   );
 }
@@ -88,6 +91,8 @@ export function AnimateButton({ style }: { style?: CSSProperties }) {
  * the simulation shows why the animation stopped instead.
  */
 export function AnimationControls() {
+  const t = useT();
+  const numLocale = useNumberLocale();
   const result = useEditorStore(freshSimulation);
   const stale = useEditorStore((s) => s.simulation !== null && freshSimulation(s) === null);
   const settings = useEditorStore((s) => s.animation);
@@ -112,48 +117,44 @@ export function AnimationControls() {
   };
 
   if (stale && settings.on) {
-    return (
-      <div style={{ ...box, color: UI.muted }}>
-        Schéma modifié depuis la simulation : relancez-la pour animer le courant.
-      </div>
-    );
+    return <div style={{ ...box, color: UI.muted }}>{t("editor.animation.stale")}</div>;
   }
   if (!result || !animatable(result) || !settings.on) return null;
 
   const transient = result.analysis === "tran";
   const [, end] = timeSpan(result);
   return (
-    <div role="group" aria-label="Animation du courant" style={box}>
+    <div role="group" aria-label={t("editor.animation.group.aria")} style={box}>
       <select
-        aria-label="Sens du courant"
+        aria-label={t("editor.animation.direction.aria")}
         value={settings.electrons ? "electrons" : "conventional"}
         onChange={(e) => setAnimation({ electrons: e.target.value === "electrons" })}
         style={control}
       >
-        <option value="conventional">Sens conventionnel</option>
-        <option value="electrons">Sens des électrons</option>
+        <option value="conventional">{t("editor.animation.direction.conventional")}</option>
+        <option value="electrons">{t("editor.animation.direction.electrons")}</option>
       </select>
       {transient && (
         <>
           <button
             type="button"
-            title={settings.playing ? "Pause" : "Lecture"}
-            aria-label={settings.playing ? "Pause" : "Lecture"}
+            title={settings.playing ? t("editor.animation.pause") : t("editor.animation.play")}
+            aria-label={settings.playing ? t("editor.animation.pause") : t("editor.animation.play")}
             onClick={() => setAnimation({ playing: !settings.playing })}
             style={{ ...control, width: 28, padding: 0 }}
           >
             {settings.playing ? "❚❚" : "▶"}
           </button>
           <select
-            aria-label="Vitesse de lecture"
-            title="Vitesse de lecture"
+            aria-label={t("editor.animation.speed")}
+            title={t("editor.animation.speed")}
             value={settings.speed}
             onChange={(e) => setAnimation({ speed: Number(e.target.value) })}
             style={control}
           >
             {SPEEDS.map((v) => (
               <option key={v} value={v}>
-                ×{v.toLocaleString("fr-CH")}
+                ×{v.toLocaleString(numLocale)}
               </option>
             ))}
           </select>

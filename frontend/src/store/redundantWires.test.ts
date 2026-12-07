@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { t } from "../i18n";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import {
   addComponent,
@@ -14,7 +15,6 @@ import {
   type EditorDoc,
   type GridPoint,
 } from "./document";
-import { WIRE_LOOP_NOTICE } from "./editorStore";
 
 const p = (x: number, y: number): GridPoint => ({ x, y });
 
@@ -103,7 +103,7 @@ describe("drawing a wire that only closes a loop of wires (#257)", () => {
       const before = editorState().doc;
       wire(...(wires.at(-1) as [number, number][]));
       expect(editorState().doc).toBe(before);
-      expect(editorState().notice).toBe(WIRE_LOOP_NOTICE);
+      expect(editorState().notice).toBe(t("store.notice.wireLoop"));
       expect(editorState().draft).toBeNull();
       // The next change clears the message.
       editorState().setTool({ kind: "select" });

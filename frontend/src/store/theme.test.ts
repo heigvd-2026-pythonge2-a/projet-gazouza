@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   applyTheme,
+  clearTheme,
   COLORS,
   cssVariable,
   cssVariables,
@@ -11,6 +12,7 @@ import {
   saveTheme,
   systemTheme,
   THEME_STORAGE_KEY,
+  themeMode,
   UI,
   useThemeStore,
 } from "./theme";
@@ -95,6 +97,34 @@ describe("theme store", () => {
     useThemeStore.getState().toggle();
     useThemeStore.getState().followSystem("dark");
     expect(useThemeStore.getState().theme).toBe("light");
+  });
+
+  it("pins a theme or returns to following the system with setMode (#520)", () => {
+    vi.stubGlobal("matchMedia", fakeMatchMedia(true));
+    expect(themeMode(useThemeStore.getState())).toBe("system");
+
+    useThemeStore.getState().setMode("light");
+    expect(useThemeStore.getState()).toMatchObject({ theme: "light", chosen: true });
+    expect(themeMode(useThemeStore.getState())).toBe("light");
+    expect(loadTheme()).toBe("light");
+
+    useThemeStore.getState().setMode("dark");
+    expect(useThemeStore.getState()).toMatchObject({ theme: "dark", chosen: true });
+    expect(themeMode(useThemeStore.getState())).toBe("dark");
+    expect(loadTheme()).toBe("dark");
+
+    useThemeStore.getState().setMode("system");
+    expect(useThemeStore.getState()).toMatchObject({ theme: "dark", chosen: false });
+    expect(themeMode(useThemeStore.getState())).toBe("system");
+    expect(loadTheme()).toBeNull();
+
+    // Once back on system mode, OS changes apply again.
+    useThemeStore.getState().followSystem("light");
+    expect(useThemeStore.getState().theme).toBe("light");
+
+    saveTheme("dark");
+    clearTheme();
+    expect(loadTheme()).toBeNull();
   });
 });
 

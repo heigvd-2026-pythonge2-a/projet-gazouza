@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { SimulationResult } from "../api/client";
 import { COLORS, UI, probeName, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
 import { MultiTranChart } from "./MultiTranChart";
+import { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
 import { saveCsvFile } from "./csvExport";
 import {
   activeProbeNames,
@@ -11,22 +12,33 @@ import {
   buildBodePlotData,
   buildOpCsv,
   buildPlotData,
+  buildRawCsv,
   computeVisibleTraceNames,
   createInitialChartGroups,
   moveTraceToChart,
   pruneTraceChoices,
   reconcileChartGroups,
   removeChartGroup,
+  slicePlotDataForGroup,
   splitChartGroups,
+  ungraduatedSeries,
   withDifferentialProbes,
   type BodeGainUnit,
   type BodePlotData,
+  type ComputedTraceInput,
   type PlotChartGroup,
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
 import { PLOT_BTN } from "./plotStyles";
 import { formatSI } from "./siFormat";
+import { evaluateTraceExpression, type ExpressionContext } from "./traceExpressions";
+
+interface TraceEquationEntry {
+  id: string;
+  expression: string;
+  visible: boolean;
+}
 
 const BODE_GAIN_UNIT_KEY = "psice.bodeGainUnit.v1";
 
@@ -195,13 +207,17 @@ function TraceLegend({
   series,
   visibleNames,
   probedNames,
+  ungraduatedNames,
   onToggle,
+  onRemoveEquation,
   onClearProbes,
 }: {
   series: readonly PlotSeriesMeta[];
   visibleNames: ReadonlySet<string>;
   probedNames: ReadonlySet<string>;
+  ungraduatedNames: ReadonlySet<string>;
   onToggle: (name: string) => void;
+  onRemoveEquation?: (name: string) => void;
   onClearProbes: () => void;
 }) {
   return (
@@ -213,24 +229,23 @@ function TraceLegend({
       {series.map((s) => {
         const checked = visibleNames.has(s.name);
         const probed = probedNames.has(s.name);
-        return (
-          <label
-            key={s.name}
-            title={probed ? "Trace sondée sur le schéma" : undefined}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 5,
-              padding: "2px 8px",
-              borderRadius: 999,
-              border: `1px solid ${checked ? s.color : UI.border}`,
-              background: checked ? UI.surface : UI.panel,
-              color: checked ? COLORS.text : UI.muted,
-              fontWeight: probed ? 600 : undefined,
-              cursor: "pointer",
-              userSelect: "none",
-            }}
-          >
+        const ungraduated = ungraduatedNames.has(s.name);
+        const pillStyle = {
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 5,
+          padding: s.isEquation ? "2px 6px 2px 8px" : "2px 8px",
+          borderRadius: 999,
+          borderWidth: 1,
+          borderStyle: "solid",
+          borderColor: checked ? s.color : UI.border,
+          background: checked ? UI.surface : UI.panel,
+          color: checked ? COLORS.text : UI.muted,
+          fontWeight: probed ? 600 : undefined,
+          userSelect: "none" as const,
+        };
+        const labelContent = (
+          <>
             <input
               type="checkbox"
               checked={checked}
@@ -247,6 +262,82 @@ function TraceLegend({
               }}
             />
             <span>{s.name}</span>
+          </>
+        );
+        const ungraduatedBadge = ungraduated ? (
+          <span
+            style={{
+              fontSize: 10,
+              padding: "0 4px",
+              borderRadius: 999,
+              border: `1px solid ${UI.warning}`,
+              background: UI.warningBackground,
+              color: UI.warning,
+            }}
+          >
+            sans axe
+          </span>
+        ) : null;
+        if (s.isEquation && onRemoveEquation) {
+          return (
+            <span
+              key={s.name}
+              style={pillStyle}
+              title={
+                ungraduated
+                  ? "Trace calculée par équation (sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe)"
+                  : "Trace calculée par équation"
+              }
+            >
+              <label
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}
+              >
+                {labelContent}
+              </label>
+              {ungraduatedBadge}
+              <button
+                type="button"
+                aria-label={`Supprimer l'équation ${s.name}`}
+                title="Supprimer cette équation"
+                onClick={() => onRemoveEquation(s.name)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: UI.muted,
+                  cursor: "pointer",
+                  padding: "0 2px",
+                  lineHeight: 1,
+                  fontSize: 13,
+                }}
+              >
+                ×
+              </button>
+            </span>
+          );
+        }
+        if (ungraduatedBadge) {
+          return (
+            <span
+              key={s.name}
+              title="Sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe"
+              style={pillStyle}
+            >
+              <label
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}
+              >
+                {labelContent}
+              </label>
+              {ungraduatedBadge}
+            </span>
+          );
+        }
+        return (
+          <label
+            key={s.name}
+            title={probed ? "Trace sondée sur le schéma" : undefined}
+            style={{ ...pillStyle, cursor: "pointer" }}
+          >
+            {labelContent}
           </label>
         );
       })}
@@ -274,9 +365,18 @@ function TraceLegend({
 }
 
 function CurveSection({
+  result,
   series,
   plotData,
   bodeData,
+  exprContext,
+  equations,
+  brokenEquations,
+  equationWarnings,
+  onAddEquation,
+  onToggleEquation,
+  onRemoveEquationById,
+  onRemoveEquationByName,
   labeledTraces,
   gainUnit,
   onGainUnitChange,
@@ -285,9 +385,18 @@ function CurveSection({
   onUserChoice,
   onClearProbes,
 }: {
+  result: SimulationResult;
   series: readonly PlotSeriesMeta[];
   plotData: TranPlotData | null;
   bodeData: BodePlotData | null;
+  exprContext: ExpressionContext | null;
+  equations: readonly TraceEquationEntry[];
+  brokenEquations: readonly BrokenEquation[];
+  equationWarnings: readonly EquationWarning[];
+  onAddEquation: (expression: string) => string | null;
+  onToggleEquation: (name: string) => void;
+  onRemoveEquationById: (id: string) => void;
+  onRemoveEquationByName: (name: string) => void;
   labeledTraces: ReadonlySet<string>;
   gainUnit: BodeGainUnit;
   onGainUnitChange: (unit: BodeGainUnit) => void;
@@ -309,14 +418,24 @@ function CurveSection({
     [toggled, probesKey],
   );
 
+  const equationNames = useMemo(() => new Set(equations.map((eq) => eq.expression)), [equations]);
+  const effectiveChoices = useMemo(() => {
+    if (equations.length === 0) return userChoices;
+    const next = new Map(userChoices);
+    for (const eq of equations) {
+      next.set(eq.expression, eq.visible);
+    }
+    return next;
+  }, [userChoices, equations]);
+
   const visibleNames = useMemo(
     () =>
       computeVisibleTraceNames(series, probedNames, {
         labeledTraces,
-        userChoices,
+        userChoices: effectiveChoices,
         probeToggles,
       }),
-    [series, probedNames, labeledTraces, userChoices, probeToggles],
+    [series, probedNames, labeledTraces, effectiveChoices, probeToggles],
   );
 
   // The chart layout survives re-simulations of the same analysis (traces are reconciled by
@@ -338,6 +457,10 @@ function CurveSection({
   );
 
   const toggleTrace = (name: string) => {
+    if (equationNames.has(name)) {
+      onToggleEquation(name);
+      return;
+    }
     if (probedNames.size > 0) {
       setToggled((prev) => {
         const next = new Set(prev.forKey === probesKey ? prev.names : []);
@@ -349,6 +472,13 @@ function CurveSection({
     }
     onUserChoice(name, !visibleNames.has(name));
   };
+
+  const handleExportRawCsv = () =>
+    void saveCsvFile(buildRawCsv(result), `psice-${result.analysis}-brut.csv`);
+  const rawExportHint =
+    result.analysis === "ac"
+      ? "Toutes les traces, parties Re/Im incluses"
+      : "Toutes les traces, même masquées";
 
   const handleAddChart = () => {
     setRawChartGroups((prev) => addChartGroup(reconcileChartGroups(prev, series)));
@@ -368,15 +498,40 @@ function CurveSection({
     setRawChartGroups(splitChartGroups(series));
   };
 
+  const ungraduatedNames = useMemo(() => {
+    if (!plotData) return new Set<string>();
+    const names = new Set<string>();
+    for (const group of chartGroups) {
+      const groupPlot = slicePlotDataForGroup(plotData, group.traceNames);
+      if (!groupPlot) continue;
+      for (const s of ungraduatedSeries(groupPlot, visibleNames)) {
+        names.add(s.name);
+      }
+    }
+    return names;
+  }, [plotData, chartGroups, visibleNames]);
+
   return (
     <>
       <TraceLegend
         series={series}
         visibleNames={visibleNames}
         probedNames={probedNames}
+        ungraduatedNames={ungraduatedNames}
         onToggle={toggleTrace}
+        onRemoveEquation={equations.length > 0 ? onRemoveEquationByName : undefined}
         onClearProbes={onClearProbes}
       />
+      {plotData && exprContext && (
+        <TraceEquationBar
+          traces={exprContext.traces}
+          axisName={exprContext.axisName}
+          brokenEquations={brokenEquations}
+          equationWarnings={equationWarnings}
+          onAddEquation={onAddEquation}
+          onRemoveEquation={onRemoveEquationById}
+        />
+      )}
       {bodeData ? (
         <BodeChart
           key={`${bodeData.gain.xValues.length}:${bodeData.gain.xMin}:${bodeData.gain.xMax}`}
@@ -384,6 +539,8 @@ function CurveSection({
           visibleNames={visibleNames}
           gainUnit={gainUnit}
           onGainUnitChange={onGainUnitChange}
+          onExportRawCsv={handleExportRawCsv}
+          rawExportHint={rawExportHint}
         />
       ) : plotData ? (
         <MultiTranChart
@@ -395,6 +552,8 @@ function CurveSection({
           onRemoveChart={handleRemoveChart}
           onMoveTrace={handleMoveTrace}
           onSplitCharts={handleSplitCharts}
+          onExportRawCsv={handleExportRawCsv}
+          rawExportHint={rawExportHint}
         />
       ) : null}
     </>
@@ -403,7 +562,7 @@ function CurveSection({
 
 /**
  * Main Results panel content: displays `.tran`, `.ac` (Bode), `.dc` waveforms,
- * `.op` tables, interactive trace legends, cursors and diagnostics.
+ * `.op` tables, interactive trace legends, custom trace equations, cursors and diagnostics.
  */
 export function PlotPanel() {
   const simulation = useEditorStore((s) => s.simulation);
@@ -418,6 +577,8 @@ export function PlotPanel() {
   const probes = useEditorStore((s) => s.probes);
   const clearProbes = useEditorStore((s) => s.clearProbes);
   const [userChoices, setUserChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [equations, setEquations] = useState<TraceEquationEntry[]>([]);
+  const nextEquationIdRef = useRef(1);
 
   // Preserve manual trace visibility choices across re-simulations while those traces still exist
   // (keeping them across failed simulations with no traces, like `keptProbes`); reset only when
@@ -428,6 +589,7 @@ export function PlotPanel() {
         if (state.simulation === prevState.simulation) return;
         if (state.simulation === null) {
           setUserChoices(new Map());
+          setEquations([]);
           return;
         }
         const nextTraces = state.simulation.result.traces ?? [];
@@ -468,6 +630,102 @@ export function PlotPanel() {
     [result, probes],
   );
 
+  const exprContext = useMemo<ExpressionContext | null>(() => {
+    if (!result || (result.analysis !== "tran" && result.analysis !== "dc") || !result.axis) {
+      return null;
+    }
+    return {
+      axisName: result.axis.name,
+      axisUnit: result.axis.unit,
+      axisValues: result.axis.values,
+      traces: result.traces ?? [],
+    };
+  }, [result]);
+
+  const augmentedTraceNames = useMemo(
+    () => new Set((augmentedResult?.traces ?? []).map((t) => t.name)),
+    [augmentedResult],
+  );
+
+  const { computedTraces, brokenEquations, equationWarnings } = useMemo(() => {
+    if (!exprContext || equations.length === 0) {
+      return {
+        computedTraces: [] as ComputedTraceInput[],
+        brokenEquations: [] as BrokenEquation[],
+        equationWarnings: [] as EquationWarning[],
+      };
+    }
+    const computed: ComputedTraceInput[] = [];
+    const broken: BrokenEquation[] = [];
+    const warnings: EquationWarning[] = [];
+    for (const eq of equations) {
+      if (augmentedTraceNames.has(eq.expression)) {
+        broken.push({
+          id: eq.id,
+          expression: eq.expression,
+          error: `Une trace nommée « ${eq.expression} » existe déjà.`,
+        });
+        continue;
+      }
+      const evalRes = evaluateTraceExpression(eq.expression, exprContext);
+      if (evalRes.ok) {
+        computed.push({
+          name: eq.expression,
+          unit: evalRes.value.unit,
+          values: evalRes.value.values,
+        });
+        if (evalRes.value.warnings && evalRes.value.warnings.length > 0) {
+          warnings.push({
+            id: eq.id,
+            expression: eq.expression,
+            warning: evalRes.value.warnings.join(" "),
+          });
+        }
+      } else {
+        broken.push({ id: eq.id, expression: eq.expression, error: evalRes.error });
+      }
+    }
+    return { computedTraces: computed, brokenEquations: broken, equationWarnings: warnings };
+  }, [exprContext, equations, augmentedTraceNames]);
+
+  const handleAddEquation = (raw: string): string | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return "Saisis une équation (ex. v(in) - v(out)).";
+    }
+    if (!exprContext) {
+      return "Aucune simulation compatible pour évaluer cette équation.";
+    }
+    const existingNames = new Set([
+      ...augmentedTraceNames,
+      ...equations.map((eq) => eq.expression),
+    ]);
+    if (existingNames.has(trimmed)) {
+      return `Une trace nommée « ${trimmed} » existe déjà.`;
+    }
+    const evalRes = evaluateTraceExpression(trimmed, exprContext);
+    if (!evalRes.ok) {
+      return evalRes.error;
+    }
+    const id = `eq-${nextEquationIdRef.current++}`;
+    setEquations((prev) => [...prev, { id, expression: trimmed, visible: true }]);
+    return null;
+  };
+
+  const handleToggleEquation = (name: string) => {
+    setEquations((prev) =>
+      prev.map((eq) => (eq.expression === name ? { ...eq, visible: !eq.visible } : eq)),
+    );
+  };
+
+  const handleRemoveEquationById = (id: string) => {
+    setEquations((prev) => prev.filter((eq) => eq.id !== id));
+  };
+
+  const handleRemoveEquationByName = (name: string) => {
+    setEquations((prev) => prev.filter((eq) => eq.expression !== name));
+  };
+
   const bodeData = useMemo(
     () => (result?.analysis === "ac" ? buildBodePlotData(result, bodeGainUnit) : null),
     [result, bodeGainUnit],
@@ -475,9 +733,9 @@ export function PlotPanel() {
   const plotData = useMemo(
     () =>
       augmentedResult && (augmentedResult.analysis === "tran" || augmentedResult.analysis === "dc")
-        ? buildPlotData(augmentedResult)
+        ? buildPlotData(augmentedResult, computedTraces)
         : null,
-    [augmentedResult],
+    [augmentedResult, computedTraces],
   );
 
   if (!result) {
@@ -511,9 +769,18 @@ export function PlotPanel() {
 
       {result.analysis !== "op" && (plotData || bodeData) && (
         <CurveSection
+          result={result}
           series={series}
           plotData={plotData}
           bodeData={bodeData}
+          exprContext={exprContext}
+          equations={equations}
+          brokenEquations={brokenEquations}
+          equationWarnings={equationWarnings}
+          onAddEquation={handleAddEquation}
+          onToggleEquation={handleToggleEquation}
+          onRemoveEquationById={handleRemoveEquationById}
+          onRemoveEquationByName={handleRemoveEquationByName}
           labeledTraces={labeledTraces}
           gainUnit={bodeGainUnit}
           onGainUnitChange={handleBodeGainUnitChange}

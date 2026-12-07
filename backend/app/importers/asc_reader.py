@@ -20,7 +20,12 @@ MAX_FILE_BYTES = 1_048_576  # a student schematic is a few kilobytes
 
 
 class AscFormatError(ValueError):
-    """The file is not a readable LTspice schematic. The message is in French."""
+    """The file is not a readable LTspice schematic. The message is in French; `params` says
+    which case it is (`variant`, and `line` when known), so the editor can translate it."""
+
+    def __init__(self, message: str, variant: str, **params: str | float | int) -> None:
+        super().__init__(message)
+        self.params: dict[str, str | float | int] = {"variant": variant, **params}
 
 
 @dataclass
@@ -78,7 +83,7 @@ class AscFile:
 def decode(data: bytes) -> str:
     """LTspice saves either UTF-16 (LTspice XVII and later) or an 8-bit encoding."""
     if len(data) > MAX_FILE_BYTES:
-        raise AscFormatError("Le fichier est trop volumineux pour un schéma LTspice.")
+        raise AscFormatError("Le fichier est trop volumineux pour un schéma LTspice.", "too_large")
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
         return data.decode("utf-16")
     if b"\x00" in data[:200]:  # UTF-16 without BOM: every other byte is zero
@@ -93,7 +98,9 @@ def _ints(values: list[str], line_number: int) -> list[int]:
     try:
         return [int(v) for v in values]
     except ValueError:
-        raise AscFormatError(f"Ligne {line_number} : coordonnées invalides.") from None
+        raise AscFormatError(
+            f"Ligne {line_number} : coordonnées invalides.", "bad_coordinates", line=line_number
+        ) from None
 
 
 def read_asc(text: str) -> AscFile:
@@ -101,11 +108,13 @@ def read_asc(text: str) -> AscFile:
     # The route POST /api/import/asc receives text already decoded by the editor: decode()
     # never sees it, so the size is checked here too.
     if len(text) > MAX_FILE_BYTES:
-        raise AscFormatError("Le fichier est trop volumineux pour un schéma LTspice.")
+        raise AscFormatError("Le fichier est trop volumineux pour un schéma LTspice.", "too_large")
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     first = next((line.strip() for line in lines if line.strip()), "")  # skip blank lines
     if not first.startswith("Version"):
-        raise AscFormatError("Ce fichier n'est pas un schéma LTspice (.asc) : « Version » attendu.")
+        raise AscFormatError(
+            "Ce fichier n'est pas un schéma LTspice (.asc) : « Version » attendu.", "not_asc"
+        )
 
     asc = AscFile()
     current: AscSymbol | None = None
@@ -117,11 +126,15 @@ def read_asc(text: str) -> AscFile:
         parts = rest.split()
         if keyword == "WIRE":
             if len(parts) < 4:
-                raise AscFormatError(f"Ligne {number} : fil incomplet.")
+                raise AscFormatError(
+                    f"Ligne {number} : fil incomplet.", "incomplete_wire", line=number
+                )
             asc.wires.append(AscWire(*_ints(parts[:4], number)))
         elif keyword == "FLAG":
             if len(parts) < 3:
-                raise AscFormatError(f"Ligne {number} : étiquette incomplète.")
+                raise AscFormatError(
+                    f"Ligne {number} : étiquette incomplète.", "incomplete_flag", line=number
+                )
             x, y = _ints(parts[:2], number)
             asc.flags.append(AscFlag(x, y, " ".join(parts[2:])))
         elif keyword == "IOPIN":
@@ -135,7 +148,9 @@ def read_asc(text: str) -> AscFile:
                 asc.iopins.append(AscIopin(x, y, parts[2]))
         elif keyword == "SYMBOL":
             if len(parts) < 4:
-                raise AscFormatError(f"Ligne {number} : symbole incomplet.")
+                raise AscFormatError(
+                    f"Ligne {number} : symbole incomplet.", "incomplete_symbol", line=number
+                )
             x, y = _ints(parts[1:3], number)
             current = AscSymbol(parts[0], x, y, parts[3])
             asc.symbols.append(current)

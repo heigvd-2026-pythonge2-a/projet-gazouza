@@ -6,16 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SimulationResult } from "../api/client";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import rcNetlist from "../../../shared/fixtures/rc_tran/netlist.json";
+import { t } from "../i18n";
 import { colorForTrace } from "../plot";
-import {
-  diagnosticMarks,
-  probeName,
-  PROBE_GROUND,
-  PROBE_NEW_ITEM,
-  PROBE_NO_SIMULATION,
-  PROBE_POWER_COMPONENT,
-  useEditorStore,
-} from "../store";
+import { diagnosticMarks, probeName, useEditorStore } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
@@ -343,10 +336,10 @@ describe("SchematicCanvas tools", () => {
     const dot = stage.find("Circle").find((c) => c.isListening())!;
     fire(dot, "mouseenter");
     // Not "Tension du nœud out" through w2: the junction is not in the simulated document.
-    expect(texts(stage)).toContain(PROBE_NEW_ITEM);
+    expect(texts(stage)).toContain(t("store.probe.newItem"));
     fire(dot, "mousedown");
     expect(editorState().probes).toEqual([]);
-    expect(editorState().notice).toBe(PROBE_NEW_ITEM);
+    expect(editorState().notice).toBe(t("store.probe.newItem"));
   });
 
   it("highlights nothing where the probe would measure nothing (#522)", () => {
@@ -358,7 +351,7 @@ describe("SchematicCanvas tools", () => {
     const before = shapes();
     // No simulation yet: the bubble says so, R1 is not highlighted.
     fire(componentNode(stage, { x: 4, y: -2 }), "mouseenter");
-    expect(texts(stage)).toContain(PROBE_NO_SIMULATION);
+    expect(texts(stage)).toContain(t("store.probe.noSimulation"));
     expect(shapes()).toBe(before);
     fire(componentNode(stage, { x: 4, y: -2 }), "mouseleave");
 
@@ -367,7 +360,7 @@ describe("SchematicCanvas tools", () => {
     const wire = wireLines(stage)[editorState().doc.wires.findIndex((w) => w.id === "w3")]!;
     const lines = content(stage).find("Line").length;
     fire(wire, "mouseenter");
-    expect(texts(stage)).toContain(PROBE_GROUND);
+    expect(texts(stage)).toContain(t("store.probe.ground"));
     expect(content(stage).find("Line")).toHaveLength(lines);
   });
 
@@ -448,7 +441,7 @@ describe("SchematicCanvas tools", () => {
 
     // Alt + click on a wire sets the status-bar notice.
     fire(wire("w1"), "mousedown", 0, 0, { altKey: true });
-    expect(editorState().notice).toBe(PROBE_POWER_COMPONENT);
+    expect(editorState().notice).toBe(t("store.probe.powerComponent"));
 
     // Alt + click on R1 again removes p(R1); releasing Alt restores the probe cursor.
     fire(r1, "mousedown", 4, -2, { altKey: true });
