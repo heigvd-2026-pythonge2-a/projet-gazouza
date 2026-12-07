@@ -25,6 +25,8 @@ interface BodeChartProps {
   visibleNames: ReadonlySet<string>;
   gainUnit?: BodeGainUnit;
   onGainUnitChange?: (unit: BodeGainUnit) => void;
+  onExportRawCsv?: () => void;
+  rawExportHint?: string;
 }
 
 /**
@@ -36,6 +38,8 @@ export function BodeChart({
   visibleNames,
   gainUnit = "db",
   onGainUnitChange,
+  onExportRawCsv,
+  rawExportHint,
 }: BodeChartProps) {
   const t = useT();
   const pointCount = bode.gain.xValues.length;
@@ -176,6 +180,9 @@ export function BodeChart({
         }
         exportCsvDisabled={!bode.gain.series.some((s) => visibleNames.has(s.name))}
         onExportCsv={() => void saveCsvFile(buildBodeCsv(bode, visibleNames), "psice-bode.csv")}
+        onExportRawCsv={onExportRawCsv}
+        exportRawCsvDisabled={bode.gain.series.length === 0 || bode.gain.xValues.length === 0}
+        rawExportHint={rawExportHint}
         resetTitle={t("plot.toolbar.resetZoomFreqTitle")}
         cursorJump={cursorNav.controls}
         extraControls={

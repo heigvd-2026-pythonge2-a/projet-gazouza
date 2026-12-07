@@ -19,14 +19,17 @@ import { fixtureDoc } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { PlotPanel } from "./PlotPanel";
-import { colorForTrace } from "./plotData";
+import { TranChart } from "./TranChart";
+import { buildPlotData, colorForTrace } from "./plotData";
 
 interface MockOpts {
-  scales?: { x?: { time?: boolean; distr?: number; log?: number } };
+  scales?: Record<string, { time?: boolean; distr?: number; log?: number; auto?: boolean }>;
   axes?: Array<{
+    scale?: string;
+    label?: string;
     values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
   }>;
-  series?: unknown[];
+  series?: Array<{ label?: string; scale?: string; stroke?: string; show?: boolean }>;
   hooks?: {
     setScale?: Array<(u: unknown, key: string) => void>;
     draw?: Array<(u: unknown) => void>;
@@ -35,13 +38,15 @@ interface MockOpts {
 
 const mockInstances: Array<{
   opts: MockOpts;
-  data: unknown;
+  data: ArrayLike<number | null | undefined>[];
   over: HTMLDivElement;
   ctx: Record<string, unknown>;
   bbox: { left: number; top: number; width: number; height: number };
   axes: Array<{ show?: boolean }>;
   scales: Record<string, { min: number; max: number }>;
-  setScale: ReturnType<typeof vi.fn>;
+  setData: ReturnType<typeof vi.fn>;
+  batch: ReturnType<typeof vi.fn>;
+  setScale: ReturnType<typeof vi.fn<(key: string, limits: { min: number; max: number }) => void>>;
   setSeries: ReturnType<typeof vi.fn>;
   setSize: ReturnType<typeof vi.fn>;
   redraw: ReturnType<typeof vi.fn>;
@@ -51,24 +56,35 @@ const mockInstances: Array<{
 vi.mock("uplot", () => {
   class MockUPlot {
     opts: MockOpts;
-    data: number[][];
+    data: ArrayLike<number | null | undefined>[];
     over: HTMLDivElement;
     ctx: Record<string, unknown> = {};
     bbox = { left: 0, top: 0, width: 400, height: 240 };
     axes: Array<{ show?: boolean }>;
     scales: Record<string, { min: number; max: number }>;
+    setData = vi.fn((nextData: ArrayLike<number | null | undefined>[]) => {
+      this.data = nextData;
+    });
+    batch = vi.fn((fn: (u: MockUPlot) => void) => {
+      fn(this);
+    });
     setScale = vi.fn((key: string, limits: { min: number; max: number }) => {
       this.scales[key] = limits;
       for (const hook of this.opts.hooks?.setScale ?? []) {
         hook(this, key);
       }
     });
-    setSeries = vi.fn();
+    setSeries = vi.fn((idx: number, opts: { show?: boolean }) => {
+      if (this.opts.series?.[idx] && typeof opts.show === "boolean") {
+        this.opts.series[idx]!.show = opts.show;
+      }
+      this.syncYScales();
+    });
     setSize = vi.fn();
     redraw = vi.fn();
     destroy = vi.fn();
 
-    constructor(opts: MockOpts, data: number[][], host: HTMLElement) {
+    constructor(opts: MockOpts, data: ArrayLike<number | null | undefined>[], host: HTMLElement) {
       this.opts = opts;
       this.data = data;
       const xVals = data[0] ?? [0, 1];
@@ -76,6 +92,7 @@ vi.mock("uplot", () => {
       this.scales = {
         x: { min: xVals[0] ?? 0, max: xVals[xVals.length - 1] ?? 1 },
       };
+      this.syncYScales();
       this.over = document.createElement("div");
       const selectEl = document.createElement("div");
       selectEl.className = "u-select";
@@ -86,18 +103,53 @@ vi.mock("uplot", () => {
       mockInstances.push(this);
     }
 
-    posToVal(leftCss: number) {
+    syncYScales() {
+      const series = this.opts.series ?? [];
+      for (const key of Object.keys(this.opts.scales ?? {})) {
+        if (key === "x") continue;
+        let min = Infinity;
+        let max = -Infinity;
+        series.forEach((s, idx) => {
+          if (idx === 0 || s.scale !== key || s.show === false) return;
+          const arr = this.data[idx] ?? [];
+          for (let i = 0; i < arr.length; i++) {
+            const v = arr[i];
+            if (typeof v === "number" && Number.isFinite(v)) {
+              if (v < min) min = v;
+              if (v > max) max = v;
+            }
+          }
+        });
+        if (Number.isFinite(min) && Number.isFinite(max)) {
+          if (min === max) {
+            min -= 1;
+            max += 1;
+          }
+          this.scales[key] = { min, max };
+        }
+      }
+    }
+
+    posToVal(posCss: number, scaleKey = "x") {
+      if (scaleKey !== "x") {
+        const { min, max } = this.scales[scaleKey] ?? { min: 0, max: 1 };
+        return max - (posCss / 240) * (max - min);
+      }
       const { min, max } = this.scales.x ?? { min: 0, max: 1 };
       const isLog = this.opts.scales?.x?.distr === 3;
       if (isLog && min > 0 && max > 0) {
         const lMin = Math.log10(min);
         const lMax = Math.log10(max);
-        return 10 ** (lMin + (leftCss / 400) * (lMax - lMin));
+        return 10 ** (lMin + (posCss / 400) * (lMax - lMin));
       }
-      return min + (leftCss / 400) * (max - min);
+      return min + (posCss / 400) * (max - min);
     }
 
-    valToPos(val: number) {
+    valToPos(val: number, scaleKey = "x") {
+      if (scaleKey !== "x") {
+        const { min, max } = this.scales[scaleKey] ?? { min: 0, max: 1 };
+        return max === min ? 0 : ((max - val) / (max - min)) * 240;
+      }
       const { min, max } = this.scales.x ?? { min: 0, max: 1 };
       const isLog = this.opts.scales?.x?.distr === 3;
       if (isLog && min > 0 && max > 0 && val > 0) {
@@ -1083,6 +1135,230 @@ describe("PlotPanel", () => {
     }
   });
 
+  it("supports equations in .dc, hides the bar in .ac Bode, and resets when simulation becomes null (#170)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(dcResult));
+    const { rerender } = render(<PlotPanel />);
+
+    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(input, "V1 - v(n2)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("V1 - v(n2)")).toBeChecked();
+
+    // Switching to .ac renders BodeChart cleanly without the equation bar.
+    act(() => editorState().setSimulation(acResult));
+    rerender(<PlotPanel />);
+    expect(
+      screen.queryByRole("combobox", { name: "Ajouter une équation de trace" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(mockInstances.length).toBeGreaterThanOrEqual(2));
+
+    // Closing document (simulation = null) clears stored equations.
+    act(() => editorState().setSimulation(null));
+    rerender(<PlotPanel />);
+    act(() => editorState().setSimulation(dcResult));
+    rerender(<PlotPanel />);
+    const resetLegend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(resetLegend).queryByLabelText("V1 - v(n2)")).not.toBeInTheDocument();
+  });
+
+  it("exports all raw traces even when hidden and exports Re/Im in .ac (#487)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(rcResult));
+      const { rerender } = render(<PlotPanel />);
+
+      // Uncheck every trace so "Exporter CSV" (visible curves) is disabled.
+      const legend = screen.getByRole("group", { name: "Traces affichées" });
+      for (const box of within(legend).getAllByRole("checkbox") as HTMLInputElement[]) {
+        if (box.checked) await user.click(box);
+      }
+      expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+
+      const optionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+      expect(optionsBtn).toBeEnabled();
+      expect(optionsBtn).toHaveAttribute("aria-expanded", "false");
+      await user.click(optionsBtn);
+      expect(optionsBtn).toHaveAttribute("aria-expanded", "true");
+
+      expect(screen.getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+      const rawMenuItem = screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
+      expect(rawMenuItem).toHaveFocus();
+      await user.click(rawMenuItem);
+
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).toBe("psice-tran-brut.csv");
+      const tranBytes = new Uint8Array(await savedBlob!.arrayBuffer());
+      expect(Array.from(tranBytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const tranText = await savedBlob!.text();
+      expect(
+        tranText.startsWith("Temps (s),v(in) (V),v(out) (V),i(V1) (A),i(R1) (A),i(C1) (A)\n"),
+      ).toBe(true);
+
+      // Escape closes the dropdown menu and returns focus to the trigger button.
+      await user.click(optionsBtn);
+      expect(screen.getByRole("menu", { name: "Options d'export CSV" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+      expect(optionsBtn).toHaveFocus();
+
+      // Clicking outside closes the dropdown menu.
+      await user.click(optionsBtn);
+      expect(screen.getByRole("menu", { name: "Options d'export CSV" })).toBeInTheDocument();
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+
+      // Switch to .dc (descending sweep) and verify raw export in MultiTranChart sorts ascending.
+      const descendingDc: SimulationResult = {
+        analysis: "dc",
+        axis: { name: "V1", unit: "V", values: [10, 0] },
+        traces: [
+          { name: "v(n1)", kind: "voltage", unit: "V", net: "n1", values: [10, 0], imag: null },
+          {
+            name: "i(R1)",
+            kind: "current",
+            unit: "A",
+            component_id: "r1",
+            values: [0.01, 0],
+            imag: null,
+          },
+        ],
+      };
+      act(() => editorState().setSimulation(descendingDc));
+      rerender(<PlotPanel />);
+
+      await user.click(screen.getByRole("button", { name: "Options d'export CSV" }));
+      // ArrowDown/ArrowUp cycles between enabled menu items when at least one trace is visible.
+      const visibleItem = screen.getByRole("menuitem", { name: /Courbes affichées/ });
+      const dcRawItem = screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
+      expect(visibleItem).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(dcRawItem).toHaveFocus();
+      await user.keyboard("{ArrowUp}");
+      expect(visibleItem).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      await user.click(dcRawItem);
+
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+      expect((clickSpy.mock.contexts[1] as HTMLAnchorElement).download).toBe("psice-dc-brut.csv");
+      const dcText = await savedBlob!.text();
+      expect(dcText).toBe("V1 (V),v(n1) (V),i(R1) (A)\n0,0,0\n10,10,0.01");
+
+      // Switch to .ac (BodeChart) and export raw Re/Im values even when all traces are hidden.
+      act(() => {
+        editorState().openDocument(fixtureDoc("lowpass_ac"));
+        editorState().setSimulation(acResult);
+      });
+      rerender(<PlotPanel />);
+
+      const acLegend = screen.getByRole("group", { name: "Traces affichées" });
+      for (const box of within(acLegend).getAllByRole("checkbox") as HTMLInputElement[]) {
+        if (box.checked) await user.click(box);
+      }
+      expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+
+      const acOptionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+      await user.click(acOptionsBtn);
+      expect(screen.getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+      await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+
+      expect(clickSpy).toHaveBeenCalledTimes(3);
+      expect((clickSpy.mock.contexts[2] as HTMLAnchorElement).download).toBe("psice-ac-brut.csv");
+      const acText = await savedBlob!.text();
+      const acLines = acText.trimEnd().split("\n");
+      expect(acLines[0]).toBe(
+        "Fréquence (Hz),v(in) Re (V),v(in) Im (V),v(out) Re (V),v(out) Im (V),i(V1) Re (A),i(V1) Im (A),i(R1) Re (A),i(R1) Im (A),i(C1) Re (A),i(C1) Im (A)",
+      );
+      expect(acLines).toHaveLength(acResult.axis!.values.length + 1);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("excludes differential probes from raw CSV export and preserves raw export when charts are split (#487, #420)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => {
+        editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+        editorState().startProbe();
+        editorState().probeAt({ wire: "w1" }, true);
+        editorState().probeAt({ wire: "w2" }, true);
+      });
+      render(<PlotPanel />);
+
+      await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+      expect(screen.getByRole("region", { name: "Graphique 2" })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Options d'export CSV" }));
+      await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+
+      expect(clickSpy).toHaveBeenCalledOnce();
+      const rawHeader = (await savedBlob!.text()).split("\n")[0];
+      expect(rawHeader).toBe("Temps (s),v(in) (V),v(out) (V),i(V1) (A),i(R1) (A),i(C1) (A)");
+      expect(rawHeader).not.toContain("v(in) - v(out)");
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("supports accessible CSV export menu in standalone TranChart (#487)", async () => {
+    const user = userEvent.setup();
+    const onExportRawCsv = vi.fn();
+    const plotData = buildPlotData(rcResult)!;
+
+    render(
+      <TranChart
+        plotData={plotData}
+        visibleNames={new Set()}
+        showControls={true}
+        onExportRawCsv={onExportRawCsv}
+        rawExportHint="Toutes les traces, même masquées"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+    const optionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+    await user.click(optionsBtn);
+
+    const menu = screen.getByRole("menu", { name: "Options d'export CSV" });
+    expect(within(menu).getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+    const rawItem = within(menu).getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
+    expect(rawItem).toBeEnabled();
+    expect(rawItem).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+    expect(optionsBtn).toHaveFocus();
+
+    await user.click(optionsBtn);
+    await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+    expect(onExportRawCsv).toHaveBeenCalledOnce();
+  });
+
   it("plots differential probes (v(in) - v(out)) with matching colorForTrace and subtracted data (#167)", async () => {
     const user = userEvent.setup();
     act(() => {
@@ -1341,5 +1617,402 @@ describe("PlotPanel", () => {
     expect(handles[1]).toHaveAttribute("aria-valuenow", "150");
     expect(phaseChart!.setSize).toHaveBeenCalledWith(expect.objectContaining({ height: 150 }));
     expect(mockInstances).toHaveLength(2);
+  });
+
+  it("supports Vertical, Horizontal, and Croix cursor modes in toolbar and standalone TranChart (#270)", async () => {
+    const user = userEvent.setup();
+    const plot = buildPlotData(rcResult)!;
+    render(<TranChart plotData={plot} visibleNames={new Set(["v(in)", "v(out)", "i(R1)"])} />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+
+    const modeGroup = screen.getByRole("group", { name: "Type de curseurs" });
+    const vertBtn = within(modeGroup).getByRole("button", { name: "Vertical" });
+    const horizBtn = within(modeGroup).getByRole("button", { name: "Horizontal" });
+    const crossBtn = within(modeGroup).getByRole("button", { name: "Croix" });
+
+    expect(vertBtn).toHaveAttribute("aria-pressed", "true");
+    expect(horizBtn).toHaveAttribute("aria-pressed", "false");
+    expect(crossBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(horizBtn);
+    expect(horizBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Placer H1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Placer H2" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Axe du curseur H1")).toHaveValue("V");
+    expect(screen.getByLabelText("Axe du curseur H2")).toHaveValue("V");
+
+    await user.click(crossBtn);
+    expect(crossBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Placer C1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Placer C2" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Axe du curseur C1")).toHaveValue("V");
+    expect(screen.getByLabelText("Axe du curseur C2")).toHaveValue("V");
+  });
+
+  it("draws and drags horizontal cursors H1/H2 with dual Y-axis support and ΔY readout (#270)", async () => {
+    const user = userEvent.setup();
+    const mkCtx = () => {
+      const texts: Array<{ text: string; x: number; y: number }> = [];
+      const lines: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+      let lastX = 0;
+      let lastY = 0;
+      return {
+        texts,
+        lines,
+        ctx: {
+          strokeStyle: "",
+          lineWidth: 1,
+          font: "",
+          fillStyle: "",
+          textAlign: "left",
+          textBaseline: "middle",
+          save: vi.fn(),
+          restore: vi.fn(),
+          setLineDash: vi.fn(),
+          beginPath: vi.fn(),
+          moveTo(x: number, y: number) {
+            lastX = x;
+            lastY = y;
+          },
+          lineTo(x: number, y: number) {
+            lines.push({ x1: lastX, y1: lastY, x2: x, y2: y });
+          },
+          stroke: vi.fn(),
+          measureText: (text: string) => ({ width: text.length * 6 }),
+          fillRect: vi.fn(),
+          strokeRect: vi.fn(),
+          fillText(text: string, x: number, y: number) {
+            texts.push({ text, x, y });
+          },
+          arc: vi.fn(),
+          fill: vi.fn(),
+        },
+      };
+    };
+
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+
+    // Show i(R1) so both V (left) and A (right) axes are active.
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    await user.click(within(legend).getByLabelText("i(R1)"));
+
+    await user.click(screen.getByRole("button", { name: "Horizontal" }));
+
+    // Drag H1 using "Placer H1" to top quarter (clientY = 60 of 240 -> 3.75 V on 0..5 V),
+    // then drag it directly in Zoom mode without triggering uPlot drag-zoom.
+    const uplotOwnListener = vi.fn();
+    chart.over.addEventListener("mousedown", uplotOwnListener);
+    await user.click(screen.getByRole("button", { name: "Placer H1" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 150, clientY: 60 });
+    fireEvent.mouseUp(window);
+
+    await user.click(screen.getByRole("button", { name: "Zoom (glisser)" }));
+    uplotOwnListener.mockClear();
+    chart.setScale.mockClear();
+
+    fireEvent.mouseMove(chart.over, { clientX: 150, clientY: 60 });
+    expect(chart.over.style.cursor).toBe("ns-resize");
+
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 150, clientY: 60 });
+    fireEvent.mouseMove(window, { clientX: 150, clientY: 120 });
+    fireEvent.mouseUp(window);
+
+    expect(uplotOwnListener).not.toHaveBeenCalled();
+    expect(chart.setScale).not.toHaveBeenCalled();
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText("H1 (V)")).toBeInTheDocument();
+    expect(within(table).getByText("H2 (V)")).toBeInTheDocument();
+    expect(within(table).getByText("2,5 V")).toBeInTheDocument();
+
+    // Switch H2 to right axis (A): badge renders on right side of plot and ΔY shows "—".
+    await user.selectOptions(screen.getByLabelText("Axe du curseur H2"), "A");
+    expect(within(table).getByText("H2 (A)")).toBeInTheDocument();
+    expect(within(table).getByText("—")).toBeInTheDocument();
+
+    const spy = mkCtx();
+    chart.ctx = spy.ctx;
+    for (const hook of chart.opts.hooks?.draw ?? []) hook(chart);
+
+    expect(spy.lines).toHaveLength(2);
+    expect(spy.texts).toHaveLength(2);
+    const h1Text = spy.texts.find((t) => t.text.startsWith("H1:"))!;
+    const h2Text = spy.texts.find((t) => t.text.startsWith("H2:"))!;
+    expect(h1Text.text).toMatch(/^H1: 2[.,]5 V$/);
+    expect(h2Text.text).toMatch(/^H2: .*A$/);
+    // H1 is on left axis (near x=0), H2 is on right axis (near x=400).
+    expect(h1Text.x).toBeLessThan(50);
+    expect(h2Text.x).toBeGreaterThan(250);
+  });
+
+  it("supports crosshair cursors (free X/Y, intersection/line drag & hover cursors, ΔY/ΔX slope) (#270)", async () => {
+    const user = userEvent.setup();
+    const synthSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.002, 0.004] },
+      traces: [
+        { name: "v(out)", kind: "voltage", unit: "V", values: [0, 2, 4] },
+        { name: "i(R1)", kind: "current", unit: "A", values: [0, 0.005, 0.01] },
+      ],
+    };
+
+    act(() => editorState().setSimulation(synthSim));
+    render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+
+    await user.click(screen.getByRole("button", { name: "Croix" }));
+
+    // Place C1 at free (X=1 ms -> x=100px, Y=1 V -> y=180px) — 1 ms is NOT a sample point!
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 100, clientY: 180 });
+    fireEvent.mouseUp(window);
+
+    // Place C2 at free (X=3 ms -> x=300px, Y=3 V -> y=60px).
+    await user.click(screen.getByRole("button", { name: "Placer C2" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 300, clientY: 60 });
+    fireEvent.mouseUp(window);
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText("1 ms")).toBeInTheDocument();
+    expect(within(table).getByText("1 V")).toBeInTheDocument();
+    expect(within(table).getByText("3 ms")).toBeInTheDocument();
+    expect(within(table).getByText("3 V")).toBeInTheDocument();
+    expect(within(table).getByText(/\+2 ms \(500 Hz\)/)).toBeInTheDocument();
+    expect(within(table).getByText("+2 V")).toBeInTheDocument();
+    expect(within(table).getByText("+1 kV/s")).toBeInTheDocument();
+
+    // Switch back to Zoom mode and verify hover cursors: move at intersection, ew-resize on vertical, ns-resize on horizontal.
+    await user.click(screen.getByRole("button", { name: "Zoom (glisser)" }));
+
+    fireEvent.mouseMove(chart.over, { clientX: 101, clientY: 179 });
+    expect(chart.over.style.cursor).toBe("move");
+
+    fireEvent.mouseMove(chart.over, { clientX: 101, clientY: 30 });
+    expect(chart.over.style.cursor).toBe("ew-resize");
+
+    fireEvent.mouseMove(chart.over, { clientX: 30, clientY: 179 });
+    expect(chart.over.style.cursor).toBe("ns-resize");
+
+    // Dragging C1 intersection moves both X and Y to (2 ms = 200px, 2 V = 120px).
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 100, clientY: 180 });
+    fireEvent.mouseMove(window, { clientX: 200, clientY: 120 });
+    fireEvent.mouseUp(window);
+    expect(within(table).getByText("2 ms")).toBeInTheDocument();
+    expect(within(table).getByText("2 V")).toBeInTheDocument();
+    expect(within(table).getByText(/\+1 ms \(1 kHz\)/)).toBeInTheDocument();
+    expect(within(table).getByText("+1 V")).toBeInTheDocument();
+
+    // Dragging only the horizontal line of C2 (y=60, x=20) moves only Y to 4 V (y=0), keeping X at 3 ms.
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 20, clientY: 60 });
+    fireEvent.mouseMove(window, { clientX: 50, clientY: 0 });
+    fireEvent.mouseUp(window);
+    expect(within(table).getByText("3 ms")).toBeInTheDocument();
+    expect(within(table).getByText("4 V")).toBeInTheDocument();
+    expect(within(table).getByText("+2 kV/s")).toBeInTheDocument();
+  });
+
+  it("keeps cursor data values invariant across zoom/clipping and uses theme surface color (#270)", async () => {
+    const user = userEvent.setup();
+    const synthSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.002, 0.004] },
+      traces: [{ name: "v(out)", kind: "voltage", unit: "V", values: [0, 2, 4] }],
+    };
+
+    act(() => {
+      applyTheme("dark");
+      useThemeStore.setState({ theme: "dark" });
+      editorState().setSimulation(synthSim);
+    });
+    render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+
+    await user.click(screen.getByRole("button", { name: "Croix" }));
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(mockInstances[0]!.over, { button: 0, clientX: 100, clientY: 120 });
+    fireEvent.mouseUp(window);
+
+    // Zoom into [0.002, 0.004] and zoom Y into [3, 4] so C1 (1 ms, 2 V) is outside viewport.
+    const chart = mockInstances[mockInstances.length - 1]!;
+    act(() => {
+      chart.setScale("x", { min: 0.002, max: 0.004 });
+      chart.scales.V = { min: 3, max: 4 };
+    });
+
+    const drawnArcs: Array<{ fillStyle: unknown }> = [];
+    const drawnLines: number[] = [];
+    chart.ctx = {
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      fillStyle: "",
+      textAlign: "left",
+      textBaseline: "middle",
+      save: vi.fn(),
+      restore: vi.fn(),
+      setLineDash: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: () => drawnLines.push(1),
+      stroke: vi.fn(),
+      measureText: (text: string) => ({ width: text.length * 6 }),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      arc: vi.fn(),
+      fill() {
+        drawnArcs.push({ fillStyle: this.fillStyle });
+      },
+    };
+
+    for (const hook of chart.opts.hooks?.draw ?? []) hook(chart);
+    // Only C2 (default 3 ms, 3 V) is visible; C1 (1 ms, 2 V) is clipped outside viewport.
+    expect(drawnLines).toHaveLength(2);
+    // Intersection outer circle uses dark theme surface color.
+    expect(drawnArcs.some((a) => a.fillStyle === PALETTES.dark.surface)).toBe(true);
+
+    // Table still shows C1's exact physical values (1 ms, 2 V).
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText("1 ms")).toBeInTheDocument();
+    expect(within(table).getByText("2 V")).toBeInTheDocument();
+
+    // Resetting zoom brings C1 back into viewport at the exact same physical values.
+    await user.click(screen.getByRole("button", { name: "Réinitialiser le zoom" }));
+    act(() => {
+      chart.scales.V = { min: 0, max: 4 };
+    });
+    drawnLines.length = 0;
+    for (const hook of chart.opts.hooks?.draw ?? []) hook(chart);
+    expect(drawnLines).toHaveLength(4);
+  });
+
+  it("preserves horizontal cursor Y positions and axis choice across plotData refreshes with compatible bounds (#270)", async () => {
+    const user = userEvent.setup();
+    const plot1 = buildPlotData(rcResult)!;
+    const { rerender } = render(
+      <TranChart plotData={plot1} visibleNames={new Set(["v(in)", "v(out)", "i(R1)"])} />,
+    );
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart1 = mockInstances[0]!;
+
+    await user.click(screen.getByRole("button", { name: "Horizontal" }));
+    await user.click(screen.getByRole("button", { name: "Placer H1" }));
+    // clientY = 120 of 240 -> 2.5 V on 0..5 V.
+    fireEvent.mouseDown(chart1.over, { button: 0, clientX: 150, clientY: 120 });
+    fireEvent.mouseUp(window);
+    await user.selectOptions(screen.getByLabelText("Axe du curseur H2"), "A");
+
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText("2,5 V")).toBeInTheDocument();
+    expect(within(table).getByText("H2 (A)")).toBeInTheDocument();
+
+    // Recreate plotData with a new object identity (e.g. adding/removing a probe) and same bounds.
+    const plot2 = buildPlotData(rcResult)!;
+    expect(plot2).not.toBe(plot1);
+    rerender(<TranChart plotData={plot2} visibleNames={new Set(["v(in)", "v(out)", "i(R1)"])} />);
+
+    expect(within(table).getByText("2,5 V")).toBeInTheDocument();
+    expect(within(table).getByText("H2 (A)")).toBeInTheDocument();
+
+    // Switching to a dataset with incompatible Y bounds resets H1 to the new default (25% of 0..100 V = 25 V).
+    const highVoltageSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.005] },
+      traces: [{ name: "v(in)", kind: "voltage", unit: "V", values: [50, 100] }],
+    };
+    const plot3 = buildPlotData(highVoltageSim)!;
+    rerender(<TranChart plotData={plot3} visibleNames={new Set(["v(in)"])} />);
+    expect(within(table).getByText("62,5 V")).toBeInTheDocument();
+    expect(within(table).getByText("H2 (V)")).toBeInTheDocument();
+  });
+
+  it("decimates large transient data for uPlot, re-decimates on zoom, and keeps full-resolution CSV, cursors, and measurements (#501)", async () => {
+    const user = userEvent.setup();
+    const n = 20_000;
+    const xValues = Array.from({ length: n }, (_, i) => i * 1e-6);
+    const vIn = Array.from({ length: n }, (_, i) => Math.sin(i * 0.01));
+    // Inject a narrow 1-sample spike at index 5000 (t = 5 ms) that would be lost by naive sampling.
+    vIn[5000] = 9.5;
+    const vOut = Array.from({ length: n }, (_, i) => Math.cos(i * 0.01) * 2);
+
+    const largeTran: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: xValues },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: vIn },
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: vOut },
+      ],
+    };
+
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:large-csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(largeTran));
+      render(<PlotPanel />);
+
+      await waitFor(() => expect(mockInstances).toHaveLength(1));
+      const chart = mockInstances[0]!;
+
+      // Initial render sends decimated Float64Array data (<< 20,000 points) while keeping spike peak.
+      expect(chart.data[0]).toBeInstanceOf(Float64Array);
+      expect(chart.data[0]!.length).toBeLessThan(1200);
+      expect(Math.max(...Array.from(chart.data[1] as Float64Array))).toBe(9.5);
+
+      // Measurements table shows full-resolution peak (9.5 V).
+      const measTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+      expect(within(measTable).getByText(/9[.,]5 V/)).toBeInTheDocument();
+
+      // Wheel zoom re-decimates to the zoomed window via setData without resetting scales.
+      chart.setData.mockClear();
+      fireEvent.wheel(chart.over, { deltaY: -100, clientX: 200 });
+      expect(chart.setData).toHaveBeenCalledTimes(1);
+      expect(chart.setData.mock.calls[0]![1]).toBe(false);
+
+      // Drag-zoom (or setScale) deep into a ~200-sample window switches to exact full-resolution points.
+      chart.setData.mockClear();
+      act(() => {
+        chart.setScale("x", { min: 0.0049, max: 0.0051 });
+      });
+      await waitFor(() => expect(chart.setData).toHaveBeenCalled());
+      const zoomedLen = chart.data[0]!.length;
+      expect(zoomedLen).toBeGreaterThanOrEqual(201);
+      expect(zoomedLen).toBeLessThanOrEqual(205);
+      expect(Array.from(chart.data[1] as number[])).toContain(9.5);
+
+      // Reset zoom restores decimated full-span view.
+      chart.setData.mockClear();
+      await user.click(screen.getByRole("button", { name: "Réinitialiser le zoom" }));
+      expect(chart.setData).toHaveBeenCalled();
+      expect(chart.scales.x).toEqual({ min: 0, max: xValues[n - 1] });
+
+      // Cursor jump to exact spike position works on full-resolution data.
+      const c1Input = screen.getByRole("textbox", { name: "Position ou valeur pour C1" });
+      await user.clear(c1Input);
+      await user.type(c1Input, "5ms{enter}");
+      const cursorTable = screen.getByRole("table", { name: "Mesures des curseurs" });
+      expect(within(cursorTable).getByText(/9[.,]5 V/)).toBeInTheDocument();
+
+      // CSV export still contains all 20,000 full-resolution rows (+ 1 header line).
+      await user.click(screen.getByRole("button", { name: "Exporter CSV" }));
+      expect(savedBlob).not.toBeNull();
+      const csvLines = (await savedBlob!.text()).split("\n");
+      expect(csvLines).toHaveLength(n + 1);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
   });
 });

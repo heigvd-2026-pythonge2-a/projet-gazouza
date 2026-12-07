@@ -3,11 +3,12 @@ import { useCallback, useMemo, useState } from "react";
 import { useT } from "../i18n";
 import { COLORS, UI } from "../store";
 import {
+  CrossCursorReadoutTable,
   CursorReadoutTable,
+  HorizontalCursorReadoutTable,
   MeasurementsTable,
   PlotToolbar,
   TranChart,
-  type InteractionMode,
   type XRange,
 } from "./TranChart";
 import { PlotExportButton } from "./PlotExportButton";
@@ -15,18 +16,15 @@ import { saveCsvFile } from "./csvExport";
 import type { ExportChartSpec } from "./imageExport";
 import {
   buildPlotCsv,
-  computeCursorReadout,
   computeTraceMeasurements,
   slicePlotDataForGroup,
-  type CursorTargetSeries,
   type MeasurementRange,
   type PlotChartGroup,
   type PlotSeriesMeta,
-  type PlotUnit,
   type TranPlotData,
 } from "./plotData";
 import { PLOT_BTN } from "./plotStyles";
-import { useCursorNavigation } from "./useCursorNavigation";
+import { usePlotCursors } from "./usePlotCursors";
 
 interface MultiTranChartProps {
   plotData: TranPlotData;
@@ -36,6 +34,8 @@ interface MultiTranChartProps {
   onRemoveChart: (groupId: number) => void;
   onMoveTrace: (traceName: string, targetGroupId: number) => void;
   onSplitCharts: () => void;
+  onExportRawCsv?: () => void;
+  rawExportHint?: string;
 }
 
 function ChartPaneHeader({
@@ -154,94 +154,15 @@ export function MultiTranChart({
   onRemoveChart,
   onMoveTrace,
   onSplitCharts,
+  onExportRawCsv,
+  rawExportHint,
 }: MultiTranChartProps) {
   const t = useT();
-  const pointCount = plotData.xValues.length;
-  const defaultC1Idx = Math.floor(pointCount * 0.2);
-  const defaultC2Idx = Math.max(defaultC1Idx, Math.floor(pointCount * 0.75));
-  const defaultC1X = plotData.xValues[defaultC1Idx] ?? plotData.xMin;
-  const defaultC2X = plotData.xValues[defaultC2Idx] ?? plotData.xMax;
-
-  const [showCursors, setShowCursors] = useState(true);
-  const [mode, setMode] = useState<InteractionMode>("zoom");
-  const [rawC1X, setRawC1X] = useState(defaultC1X);
-  const [rawC2X, setRawC2X] = useState(defaultC2X);
+  const cursors = usePlotCursors({ plotData, visibleNames });
   const [xRange, setXRange] = useState<XRange>({
     min: plotData.xMin,
     max: plotData.xMax,
   });
-
-  // Cursors are continuous X positions (#243), shared by every chart.
-  const c1X = rawC1X >= plotData.xMin && rawC1X <= plotData.xMax ? rawC1X : defaultC1X;
-  const c2X = rawC2X >= plotData.xMin && rawC2X <= plotData.xMax ? rawC2X : defaultC2X;
-
-  const handleMoveCursor = useCallback((which: "c1" | "c2", x: number) => {
-    if (which === "c1") setRawC1X(x);
-    else setRawC2X(x);
-  }, []);
-
-  // Typed positions or levels search every visible trace, whichever chart shows it.
-  const targetSeries = useMemo<CursorTargetSeries[]>(
-    () =>
-      plotData.series
-        .filter((s) => visibleNames.has(s.name))
-        .flatMap((s) => {
-          const yValues = plotData.data[s.seriesIndex];
-          return yValues
-            ? [
-                {
-                  name: s.name,
-                  unit: s.unit,
-                  xValues: plotData.xValues,
-                  yValues,
-                  xLog: plotData.xLog,
-                },
-              ]
-            : [];
-        }),
-    [plotData, visibleNames],
-  );
-  const availableYUnits = useMemo<PlotUnit[]>(() => {
-    const units: PlotUnit[] = [];
-    if (plotData.leftAxis) units.push(plotData.leftAxis.scale);
-    if (plotData.rightAxis) units.push(plotData.rightAxis.scale);
-    return units;
-  }, [plotData.leftAxis, plotData.rightAxis]);
-  const cursorNav = useCursorNavigation({
-    xUnit: plotData.xUnit,
-    xMin: plotData.xMin,
-    xMax: plotData.xMax,
-    c1X,
-    c2X,
-    onMoveCursor: handleMoveCursor,
-    targetSeries,
-    availableYUnits,
-    placeholder:
-      plotData.xUnit === "s"
-        ? t("plot.cursor.placeholder.time")
-        : plotData.xUnit === "A"
-          ? t("plot.cursor.placeholder.current")
-          : t("plot.cursor.placeholder.voltage"),
-  });
-
-  const handleCursorDrag = useCallback(
-    (which: "c1" | "c2", x: number) => {
-      cursorNav.clearError();
-      handleMoveCursor(which, x);
-    },
-    [cursorNav, handleMoveCursor],
-  );
-
-  const controlledCursors = useMemo(
-    () => ({
-      showCursors,
-      mode,
-      c1X,
-      c2X,
-      onCursorChange: handleCursorDrag,
-    }),
-    [showCursors, mode, c1X, c2X, handleCursorDrag],
-  );
 
   const groupPlots = useMemo(
     () => groups.map((g) => slicePlotDataForGroup(plotData, g.traceNames)),
@@ -261,25 +182,32 @@ export function MultiTranChart({
           plotData: groupPlot,
           visibleNames,
           xRange,
-          showCursors,
-          c1X,
-          c2X,
+          showCursors: cursors.showCursors && cursors.cursorMode !== "horizontal",
+          c1X: cursors.c1X,
+          c2X: cursors.c2X,
         },
       ];
     });
-  }, [groups, groupPlots, visibleNames, xRange, showCursors, c1X, c2X, t]);
-
-  const readout = useMemo(
-    () => computeCursorReadout(plotData, c1X, c2X, visibleNames),
-    [plotData, c1X, c2X, visibleNames],
-  );
+  }, [
+    t,
+    groups,
+    groupPlots,
+    visibleNames,
+    xRange,
+    cursors.showCursors,
+    cursors.cursorMode,
+    cursors.c1X,
+    cursors.c2X,
+  ]);
 
   const [measureScope, setMeasureScope] = useState<"all" | "cursors">("all");
-  const canUseCursors = showCursors && c1X !== c2X;
+  const canUseCursors =
+    cursors.showCursors && cursors.cursorMode !== "horizontal" && cursors.c1X !== cursors.c2X;
   const effectiveMeasureScope = canUseCursors ? measureScope : "all";
   const measureRange = useMemo<MeasurementRange | undefined>(
-    () => (effectiveMeasureScope === "cursors" ? { startX: c1X, endX: c2X } : undefined),
-    [effectiveMeasureScope, c1X, c2X],
+    () =>
+      effectiveMeasureScope === "cursors" ? { startX: cursors.c1X, endX: cursors.c2X } : undefined,
+    [effectiveMeasureScope, cursors.c1X, cursors.c2X],
   );
   const measurements = useMemo(
     () => computeTraceMeasurements(plotData, visibleNames, measureRange),
@@ -290,33 +218,37 @@ export function MultiTranChart({
     setXRange({ min: plotData.xMin, max: plotData.xMax });
   };
 
+  const distinctUnitCount = useMemo(
+    () => new Set(plotData.series.map((s) => s.unit)).size,
+    [plotData.series],
+  );
   const canSplit = plotData.series.length >= 2;
   const splitTitle =
-    plotData.hasVoltage && plotData.hasCurrent
+    distinctUnitCount === 2 && plotData.hasVoltage && plotData.hasCurrent
       ? t("plot.chart.splitByUnitTitle")
-      : t("plot.chart.splitEachTitle");
+      : distinctUnitCount >= 2
+        ? t("plot.chart.splitEachUnitTitle")
+        : t("plot.chart.splitEachTitle");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <PlotToolbar
-        mode={mode}
-        showCursors={showCursors}
-        onModeChange={setMode}
+        mode={cursors.mode}
+        showCursors={cursors.showCursors}
+        cursorMode={cursors.cursorMode}
+        onCursorModeChange={cursors.onCursorModeChange}
+        onModeChange={cursors.setMode}
         onResetZoom={resetZoom}
         exportCsvDisabled={!plotData.series.some((s) => visibleNames.has(s.name))}
         onExportCsv={() =>
           void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
         }
-        onToggleCursors={() =>
-          setShowCursors((prev) => {
-            if (prev) {
-              setMode("zoom");
-              cursorNav.clearError();
-            }
-            return !prev;
-          })
-        }
-        cursorJump={cursorNav.controls}
+        onExportRawCsv={onExportRawCsv}
+        exportRawCsvDisabled={plotData.series.length === 0 || plotData.xValues.length === 0}
+        rawExportHint={rawExportHint}
+        onToggleCursors={cursors.onToggleCursors}
+        cursorJump={cursors.cursorJump}
+        yAxisControls={cursors.yAxisControls}
         exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="courbes" />}
         extraControls={
           <div style={{ display: "inline-flex", flexWrap: "wrap", gap: 6 }}>
@@ -347,7 +279,7 @@ export function MultiTranChart({
             showReadout={false}
             xRange={xRange}
             onXRangeChange={setXRange}
-            controlledCursors={controlledCursors}
+            controlledCursors={cursors.controlledCursors}
           />
         ) : (
           <div
@@ -393,8 +325,22 @@ export function MultiTranChart({
         );
       })}
 
-      {showCursors && (
-        <CursorReadoutTable xLabel={plotData.xLabel} xUnit={plotData.xUnit} readout={readout} />
+      {cursors.showCursors && cursors.cursorMode === "vertical" && (
+        <CursorReadoutTable
+          xLabel={plotData.xLabel}
+          xUnit={plotData.xUnit}
+          readout={cursors.verticalReadout}
+        />
+      )}
+      {cursors.showCursors && cursors.cursorMode === "horizontal" && (
+        <HorizontalCursorReadoutTable readout={cursors.horizontalReadout} />
+      )}
+      {cursors.showCursors && cursors.cursorMode === "cross" && (
+        <CrossCursorReadoutTable
+          xLabel={plotData.xLabel}
+          xUnit={plotData.xUnit}
+          readout={cursors.crossReadout}
+        />
       )}
 
       <MeasurementsTable

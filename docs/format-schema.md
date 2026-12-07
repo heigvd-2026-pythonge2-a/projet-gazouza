@@ -471,7 +471,8 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 {
   "code": "DUPLICATE_NAME",
   "message": "Deux composants s'appellent R1.",
-  "targets": [ { "comp": "c2" }, { "comp": "c5" } ]
+  "targets": [ { "comp": "c2" }, { "comp": "c5" } ],
+  "params": { "variant": "same", "name": "R1" }
 }
 ```
 
@@ -480,6 +481,7 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 | `code` | Valeur d'une **liste fermée** (ci-dessous). En Pydantic un `Literal`, donc une union de chaînes en TypeScript. Stable : c'est ce que les tests vérifient. |
 | `message` | En français, pour l'étudiant, avec le nom du composant. Peut changer. |
 | `targets` | Les éléments à surligner. **Peut être vide** (`NO_GROUND` n'a rien à montrer). |
+| `params` | Valeurs structurées facultatives (chaînes ou nombres) permettant au frontend de traduire `code` sans parser `message`. |
 
 Une cible est l'une de ces formes :
 
@@ -550,6 +552,11 @@ câblé donne donc une erreur `PIN_NOT_CONNECTED` par broche.
 
 L'import est **partiel** : un composant inconnu ne bloque pas le reste du schéma.
 
+Chaque message d'import a un `params.variant` qui dit de quel cas il s'agit (`renamed_prefix`,
+`unknown_symbol`, `not_asc`…), plus les valeurs du message (`name`, `new_name`, `line`…) : le
+frontend s'en sert pour le traduire (`frontend/src/i18n/diagnostics.ts`). La liste des cas est
+dans `backend/tests/test_api_import.py` ; un nouveau message s'ajoute aux deux endroits.
+
 **Installation d'un fichier de modèles** (`POST /api/models`, réponse `ModelFileResult`, #472) :
 
 | Code | Type | Quand | Cible |
@@ -585,6 +592,20 @@ Les tableaux forment **une seule liste fermée** de codes.
 - `netlist` : directement exécutable par ngspice. Chaîne vide `""` s'il y a des erreurs.
 - `nets` : nœud → fils qui le forment. Clic sur un fil → tension du nœud (`v(out)`).
 - `components` : nom SPICE → id. Clic sur un composant → son courant.
+
+### Progression d'une simulation (`POST /api/simulate/stream`, #548)
+
+Pour afficher l'avancement d'une longue simulation, cette route renvoie un flux NDJSON
+(`application/x-ndjson`) : 0 ou plusieurs lignes `{"type": "progress", "progress": {...}}`, puis
+exactement une ligne `{"type": "result", "result": SimulationResult}`. `SimulationProgress` a
+quatre champs facultatifs : `fraction` (0 à 1), `value` et `target` (valeur atteinte et valeur
+finale de l'axe, en SI) et leur `unit` (`s`, `Hz`, `V`, `A`). Le moteur calcule `fraction`, ce
+qui couvre aussi un balayage décroissant ou logarithmique sans logique dans l'éditeur.
+
+Choix : NDJSON plutôt que SSE (lisible ligne par ligne avec `fetch`, et `EventSource` ne fait
+pas de `POST`) ; flux plutôt que polling (pas de table de tâches dans le backend, l'arrêt reste
+la fermeture de la connexion, #241). `POST /api/simulate` ne change pas. Exemple et détails :
+page « API du backend » du site.
 
 ## 10. Questions tranchées
 

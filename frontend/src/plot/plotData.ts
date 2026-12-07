@@ -5,7 +5,14 @@ import type uPlot from "uplot";
 import type { SimulationResult } from "../api/client";
 import { t } from "../i18n";
 import { parseSpiceNumber, probeName, type Probe } from "../store";
-import { formatSI } from "./siFormat";
+import { formatSI, formatSignedSI } from "./siFormat";
+
+export {
+  MIN_DECIMATE_BUCKETS,
+  decimatePlotDataForView,
+  type DecimateViewOptions,
+  type DecimatedPlotView,
+} from "./decimate";
 
 /** High-contrast color palette for traces on light and dark backgrounds. */
 export const TRACE_COLORS = [
@@ -24,7 +31,7 @@ export const CURSOR_COLORS = {
   c2: "#d97706",
 } as const;
 
-export type PlotUnit = "V" | "A" | "dB" | "V/V" | "°";
+export type PlotUnit = "V" | "A" | "W" | "Ω" | "s" | "Hz" | "dB" | "V/V" | "°" | "";
 
 export type BodeGainUnit = "db" | "linear";
 
@@ -47,9 +54,17 @@ export interface PlotSeriesMeta {
   /** Index in `uPlot.AlignedData` (1-based, since index 0 is the X axis). */
   seriesIndex: number;
   name: string;
-  kind: "voltage" | "current";
+  kind: "voltage" | "current" | "computed";
   unit: PlotUnit;
   color: string;
+  /** True when the trace was defined by a user equation rather than a raw simulation trace. */
+  isEquation?: boolean;
+}
+
+export interface ComputedTraceInput {
+  name: string;
+  unit: PlotUnit;
+  values: readonly (number | null)[];
 }
 
 export interface TranPlotData {
@@ -164,44 +179,140 @@ function axisLabelFor(name: string, unit: string): string {
   return unit ? `${label} (${unit})` : label;
 }
 
+export function axisLabelForUnit(unit: PlotUnit): string {
+  switch (unit) {
+    case "V":
+      return t("plot.axis.voltage");
+    case "A":
+      return t("plot.axis.current");
+    case "W":
+      return t("plot.axis.power");
+    case "Ω":
+      return t("plot.axis.resistance");
+    case "s":
+      return t("plot.axis.timeSeconds");
+    case "Hz":
+      return t("plot.axis.frequencyHz");
+    case "dB":
+      return t("plot.axis.gainDb");
+    case "V/V":
+      return t("plot.axis.gainLinear");
+    case "°":
+      return t("plot.axis.phase");
+    case "":
+      return t("plot.axis.none");
+    default:
+      return unit;
+  }
+}
+
+function buildAxesForSeries(series: readonly Pick<PlotSeriesMeta, "unit">[]): {
+  leftAxis: PlotAxisMeta | null;
+  rightAxis: PlotAxisMeta | null;
+  hasVoltage: boolean;
+  hasCurrent: boolean;
+} {
+  let hasVoltage = false;
+  let hasCurrent = false;
+  const extraUnits: PlotUnit[] = [];
+
+  for (const s of series) {
+    if (s.unit === "V") hasVoltage = true;
+    else if (s.unit === "A") hasCurrent = true;
+    else if (!extraUnits.includes(s.unit)) extraUnits.push(s.unit);
+  }
+
+  let leftAxis: PlotAxisMeta | null = hasVoltage
+    ? { scale: "V", label: t("plot.axis.voltage") }
+    : null;
+  let rightAxis: PlotAxisMeta | null = hasCurrent
+    ? { scale: "A", label: t("plot.axis.current") }
+    : null;
+  for (const extra of extraUnits) {
+    if (!leftAxis) {
+      leftAxis = { scale: extra, label: axisLabelForUnit(extra) };
+    } else if (!rightAxis) {
+      rightAxis = { scale: extra, label: axisLabelForUnit(extra) };
+    }
+  }
+  return { leftAxis, rightAxis, hasVoltage, hasCurrent };
+}
+
+/**
+ * Return true when `series` has a graduated vertical axis (`leftAxis` or `rightAxis`) on `plotData`.
+ */
+export function seriesHasGraduatedAxis(
+  plotData: TranPlotData,
+  series: Pick<PlotSeriesMeta, "unit">,
+): boolean {
+  return plotData.leftAxis?.scale === series.unit || plotData.rightAxis?.scale === series.unit;
+}
+
+/**
+ * Return series in `plotData` (optionally filtered to `visibleNames`) whose unit has no
+ * graduated vertical axis because the chart already displays two other axes.
+ */
+export function ungraduatedSeries(
+  plotData: TranPlotData,
+  visibleNames?: ReadonlySet<string>,
+): PlotSeriesMeta[] {
+  return plotData.series.filter(
+    (s) => (!visibleNames || visibleNames.has(s.name)) && !seriesHasGraduatedAxis(plotData, s),
+  );
+}
+
 /**
  * Align `(x, yArrays)` to a common length and reverse all arrays if `x` is descending
  * (e.g. a decreasing `.dc` sweep), since uPlot and binary search require ascending X.
+ * Reuses input arrays directly without copying when X is already ascending and lengths match.
  */
 function normalizeOrderedArrays<T>(
-  axisValues: readonly number[],
+  axisValues: number[],
   yArrays: readonly (readonly T[])[],
-): { xValues: number[]; yArrays: T[][] } | null {
+): { xValues: number[]; yArrays: (readonly T[])[] } | null {
   let pointCount = axisValues.length;
   for (const arr of yArrays) {
-    pointCount = Math.min(pointCount, arr.length);
+    if (arr.length < pointCount) pointCount = arr.length;
   }
   if (pointCount === 0) return null;
 
-  const xValues = axisValues.slice(0, pointCount);
-  const alignedY = yArrays.map((arr) => arr.slice(0, pointCount));
+  const isDescending = pointCount >= 2 && (axisValues[pointCount - 1] ?? 0) < (axisValues[0] ?? 0);
 
-  if (pointCount >= 2 && (xValues[pointCount - 1] ?? 0) < (xValues[0] ?? 0)) {
-    xValues.reverse();
-    for (const arr of alignedY) arr.reverse();
+  if (!isDescending) {
+    const xValues = axisValues.length === pointCount ? axisValues : axisValues.slice(0, pointCount);
+    const alignedY = yArrays.map((arr) =>
+      arr.length === pointCount ? arr : arr.slice(0, pointCount),
+    );
+    return { xValues, yArrays: alignedY };
   }
+
+  const xValues = axisValues.slice(0, pointCount).reverse();
+  const alignedY = yArrays.map((arr) => arr.slice(0, pointCount).reverse());
   return { xValues, yArrays: alignedY };
 }
 
 /**
- * Convert a `.tran` or `.dc` `SimulationResult` into aligned arrays and series metadata for uPlot.
- * Returns `null` when there is no axis or no plottable points.
+ * Convert a `.tran` or `.dc` `SimulationResult` (and optional computed equation traces) into
+ * aligned arrays and series metadata for uPlot. Returns `null` when there is no axis or no points.
  */
-export function buildPlotData(result: SimulationResult): TranPlotData | null {
+export function buildPlotData(
+  result: SimulationResult,
+  computedTraces: readonly ComputedTraceInput[] = [],
+): TranPlotData | null {
   const traces = result.traces ?? [];
-  if (!result.axis || result.axis.values.length === 0 || traces.length === 0) {
+  if (
+    !result.axis ||
+    result.axis.values.length === 0 ||
+    (traces.length === 0 && computedTraces.length === 0)
+  ) {
     return null;
   }
 
-  const normalized = normalizeOrderedArrays(
-    result.axis.values,
-    traces.map((t) => t.values),
-  );
+  const allValues: Array<readonly (number | null)[]> = [
+    ...traces.map((t) => t.values),
+    ...computedTraces.map((t) => t.values),
+  ];
+  const normalized = normalizeOrderedArrays(result.axis.values, allValues);
   if (!normalized) return null;
 
   const { xValues, yArrays } = normalized;
@@ -209,31 +320,40 @@ export function buildPlotData(result: SimulationResult): TranPlotData | null {
   const xMax = xValues[xValues.length - 1] ?? xMin;
 
   const series: PlotSeriesMeta[] = [];
-  let hasVoltage = false;
-  let hasCurrent = false;
 
   traces.forEach((trace, idx) => {
-    const unit = trace.unit;
-    if (unit === "V") hasVoltage = true;
-    if (unit === "A") hasCurrent = true;
     series.push({
       seriesIndex: idx + 1,
       name: trace.name,
       kind: trace.kind,
-      unit,
+      unit: trace.unit,
       color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? "#2563eb",
     });
   });
+
+  computedTraces.forEach((trace, idx) => {
+    const seriesIdx = traces.length + idx;
+    series.push({
+      seriesIndex: seriesIdx + 1,
+      name: trace.name,
+      kind: "computed",
+      unit: trace.unit,
+      color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
+      isEquation: true,
+    });
+  });
+
+  const { leftAxis, rightAxis, hasVoltage, hasCurrent } = buildAxesForSeries(series);
 
   return {
     xLabel: axisLabelFor(result.axis.name, result.axis.unit),
     xUnit: result.axis.unit,
     xLog: false,
     xValues,
-    leftAxis: hasVoltage ? { scale: "V", label: t("plot.axis.voltage") } : null,
-    rightAxis: hasCurrent ? { scale: "A", label: t("plot.axis.current") } : null,
+    leftAxis,
+    rightAxis,
     series,
-    data: [xValues, ...yArrays],
+    data: [xValues, ...yArrays] as uPlot.AlignedData,
     xMin,
     xMax,
     hasVoltage,
@@ -814,6 +934,371 @@ export function computeCursorReadout(
   return { x1, x2, dx, freqHz, traces };
 }
 
+export type CursorMode = "vertical" | "horizontal" | "cross";
+export type CursorDragAxis = "x" | "y" | "xy";
+
+export interface CursorHit {
+  which: "c1" | "c2";
+  axis: CursorDragAxis;
+}
+
+export interface CursorScreenPosition {
+  xPos: number | null;
+  yPos: number | null;
+}
+
+export interface HorizontalCursorReadout {
+  y1: number;
+  y1Unit: PlotUnit;
+  y2: number;
+  y2Unit: PlotUnit;
+  dy: number | null;
+  deltaUnit: PlotUnit | null;
+}
+
+export interface CrossCursorReadout {
+  x1: number;
+  x2: number;
+  dx: number;
+  freqHz: number | null;
+  y1: number;
+  y1Unit: PlotUnit;
+  y2: number;
+  y2Unit: PlotUnit;
+  dy: number | null;
+  deltaYUnit: PlotUnit | null;
+  slope: number | null;
+  slopeUnit: string | null;
+}
+
+/**
+ * Return the ordered Y-axis units (`leftAxis` then `rightAxis`) that currently have at least one
+ * visible trace, falling back to all declared axes when no trace is visible.
+ */
+export function visibleYAxes(
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+): PlotUnit[] {
+  const axes: PlotUnit[] = [];
+  if (
+    plotData.leftAxis &&
+    plotData.series.some((s) => s.unit === plotData.leftAxis!.scale && visibleNames.has(s.name))
+  ) {
+    axes.push(plotData.leftAxis.scale);
+  }
+  if (
+    plotData.rightAxis &&
+    plotData.series.some((s) => s.unit === plotData.rightAxis!.scale && visibleNames.has(s.name))
+  ) {
+    axes.push(plotData.rightAxis.scale);
+  }
+  if (axes.length > 0) return axes;
+  if (plotData.leftAxis) axes.push(plotData.leftAxis.scale);
+  if (plotData.rightAxis) axes.push(plotData.rightAxis.scale);
+  return axes;
+}
+
+/**
+ * Pick `preferred` when it exists in `available`, otherwise default to the first available axis
+ * (normally the left voltage axis) or `"V"`.
+ */
+export function resolveCursorYAxis(
+  preferred: PlotUnit | undefined,
+  available: readonly PlotUnit[],
+): PlotUnit {
+  if (preferred && available.includes(preferred)) return preferred;
+  return available[0] ?? "V";
+}
+
+/**
+ * Compute `[min, max]` data bounds for `unit` across visible series (falling back to all series of
+ * `unit` if none are visible). Pads flat signals symmetrically so default cursors stay distinct.
+ */
+export function computeAxisDataBounds(
+  plotData: TranPlotData,
+  unit: PlotUnit,
+  visibleNames: ReadonlySet<string>,
+): { min: number; max: number } | null {
+  const matching = plotData.series.filter((s) => s.unit === unit);
+  if (matching.length === 0) return null;
+  const visible = matching.filter((s) => visibleNames.has(s.name));
+  const pool = visible.length > 0 ? visible : matching;
+
+  let min = Infinity;
+  let max = -Infinity;
+  for (const s of pool) {
+    const yArr = plotData.data[s.seriesIndex];
+    if (!yArr) continue;
+    for (let i = 0; i < yArr.length; i++) {
+      const y = yArr[i];
+      if (typeof y === "number" && Number.isFinite(y)) {
+        if (y < min) min = y;
+        if (y > max) max = y;
+      }
+    }
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  if (min === max) {
+    const pad = min === 0 ? 1 : Math.max(0.5, Math.abs(min) * 0.1);
+    return { min: min - pad, max: max + pad };
+  }
+  return { min, max };
+}
+
+/** Default vertical cursor positions at 20 % and 75 % of the X samples. */
+export function computeDefaultVerticalPositions(plotData: TranPlotData): {
+  x1: number;
+  x2: number;
+} {
+  const pointCount = plotData.xValues.length;
+  const idx1 = Math.floor(pointCount * 0.2);
+  const idx2 = Math.max(idx1, Math.floor(pointCount * 0.75));
+  return {
+    x1: plotData.xValues[idx1] ?? plotData.xMin,
+    x2: plotData.xValues[idx2] ?? plotData.xMax,
+  };
+}
+
+/** Default horizontal cursor levels at 25 % and 75 % of the active Y axis span. */
+export function computeDefaultHorizontalPositions(
+  plotData: TranPlotData,
+  unit: PlotUnit,
+  visibleNames: ReadonlySet<string>,
+): { y1: number; y2: number } {
+  const bounds = computeAxisDataBounds(plotData, unit, visibleNames);
+  if (!bounds) return { y1: 0, y2: 1 };
+  const span = bounds.max - bounds.min;
+  return {
+    y1: bounds.min + 0.25 * span,
+    y2: bounds.min + 0.75 * span,
+  };
+}
+
+/**
+ * Map a physical data value `val` within `[min, max]` to a pixel coordinate in `[originPx, originPx + spanPx]`.
+ * Set `invert` to `true` for Y axes where larger values are toward smaller pixel coordinates (top).
+ */
+export function valueToPixel(
+  val: number,
+  min: number,
+  max: number,
+  originPx: number,
+  spanPx: number,
+  options: { invert?: boolean; log?: boolean } = {},
+): number | null {
+  if (
+    !Number.isFinite(val) ||
+    !Number.isFinite(min) ||
+    !Number.isFinite(max) ||
+    !Number.isFinite(originPx) ||
+    !Number.isFinite(spanPx) ||
+    spanPx <= 0 ||
+    max <= min
+  ) {
+    return null;
+  }
+  let t: number;
+  if (options.log) {
+    if (val <= 0 || min <= 0 || max <= 0) return null;
+    const lMin = Math.log10(min);
+    const lMax = Math.log10(max);
+    if (lMax <= lMin) return null;
+    t = (Math.log10(val) - lMin) / (lMax - lMin);
+  } else {
+    t = (val - min) / (max - min);
+  }
+  return options.invert ? originPx + (1 - t) * spanPx : originPx + t * spanPx;
+}
+
+/**
+ * Inverse of `valueToPixel`: convert a pixel coordinate `px` into a physical value on `[min, max]`.
+ */
+export function pixelToValue(
+  px: number,
+  min: number,
+  max: number,
+  originPx: number,
+  spanPx: number,
+  options: { invert?: boolean; log?: boolean; clampToBounds?: boolean } = {},
+): number | null {
+  if (
+    !Number.isFinite(px) ||
+    !Number.isFinite(min) ||
+    !Number.isFinite(max) ||
+    !Number.isFinite(originPx) ||
+    !Number.isFinite(spanPx) ||
+    spanPx <= 0 ||
+    max <= min
+  ) {
+    return null;
+  }
+  const effectivePx = options.clampToBounds
+    ? Math.min(Math.max(px, originPx), originPx + spanPx)
+    : px;
+  const frac = (effectivePx - originPx) / spanPx;
+  const t = options.invert ? 1 - frac : frac;
+  if (options.log) {
+    if (min <= 0 || max <= 0) return null;
+    const lMin = Math.log10(min);
+    const lMax = Math.log10(max);
+    return 10 ** (lMin + t * (lMax - lMin));
+  }
+  return min + t * (max - min);
+}
+
+/**
+ * Compute horizontal cursor readout (`H1`, `H2`, and `ΔY = H2 - H1` when both share the same unit).
+ */
+export function computeHorizontalCursorReadout(
+  y1: number,
+  y1Unit: PlotUnit,
+  y2: number,
+  y2Unit: PlotUnit,
+): HorizontalCursorReadout {
+  const safeY1 = Number.isFinite(y1) ? y1 : 0;
+  const safeY2 = Number.isFinite(y2) ? y2 : 0;
+  const sameUnit = y1Unit === y2Unit;
+  const dy = sameUnit && Number.isFinite(y1) && Number.isFinite(y2) ? safeY2 - safeY1 : null;
+  return {
+    y1: safeY1,
+    y1Unit,
+    y2: safeY2,
+    y2Unit,
+    dy,
+    deltaUnit: sameUnit ? y1Unit : null,
+  };
+}
+
+/**
+ * Compute crosshair cursor readout (`X1/Y1`, `X2/Y2`, `ΔX`, `1/|ΔX|` for time, `ΔY`, and `ΔY/ΔX`).
+ * `ΔY` and slope are `null` when cursors are bound to different Y axes (or `ΔX === 0` for slope).
+ */
+export function computeCrossCursorReadout(
+  plotData: TranPlotData,
+  c1X: number,
+  c1Y: number,
+  c1YUnit: PlotUnit,
+  c2X: number,
+  c2Y: number,
+  c2YUnit: PlotUnit,
+): CrossCursorReadout {
+  const clampX = (x: number) =>
+    plotData.xValues.length === 0
+      ? 0
+      : Number.isFinite(x)
+        ? Math.min(Math.max(x, plotData.xMin), plotData.xMax)
+        : plotData.xMin;
+  const x1 = clampX(c1X);
+  const x2 = clampX(c2X);
+  const dx = x2 - x1;
+  const freqHz = dx !== 0 && plotData.xUnit === "s" ? 1 / Math.abs(dx) : null;
+  const safeY1 = Number.isFinite(c1Y) ? c1Y : 0;
+  const safeY2 = Number.isFinite(c2Y) ? c2Y : 0;
+  const sameYAxis = c1YUnit === c2YUnit;
+  const dy = sameYAxis && Number.isFinite(c1Y) && Number.isFinite(c2Y) ? safeY2 - safeY1 : null;
+  const slope = dy !== null && dx !== 0 ? dy / dx : null;
+  const slopeUnit =
+    sameYAxis && slope !== null
+      ? plotData.xUnit
+        ? `${c1YUnit}/${plotData.xUnit}`
+        : c1YUnit
+      : null;
+
+  return {
+    x1,
+    x2,
+    dx,
+    freqHz,
+    y1: safeY1,
+    y1Unit: c1YUnit,
+    y2: safeY2,
+    y2Unit: c2YUnit,
+    dy,
+    deltaYUnit: sameYAxis ? c1YUnit : null,
+    slope,
+    slopeUnit,
+  };
+}
+
+/** Format a signed slope `ΔY/ΔX` with SI prefixes (e.g. `+5 kV/s`), or `—` when undefined. */
+export function formatSlope(slope: number | null, yUnit: PlotUnit | null, xUnit: string): string {
+  if (slope === null || !Number.isFinite(slope) || !yUnit) return "—";
+  const unit = xUnit ? `${yUnit}/${xUnit}` : yUnit;
+  return formatSignedSI(slope, unit);
+}
+
+/**
+ * Hit-test cursor lines and crosshair intersections at pointer `(px, py)` in CSS pixels.
+ * In `cross` mode, intersections (`xy`) take priority over individual vertical (`x`) or
+ * horizontal (`y`) lines when the pointer is within `thresholdPx` of both lines of a cursor.
+ */
+export function hitTestCursors(
+  px: number,
+  py: number,
+  mode: CursorMode,
+  c1: CursorScreenPosition,
+  c2: CursorScreenPosition,
+  thresholdPx = 8,
+): CursorHit | null {
+  if (!Number.isFinite(px) || !Number.isFinite(py) || thresholdPx < 0) return null;
+
+  const distX = (pos: CursorScreenPosition) =>
+    pos.xPos !== null && Number.isFinite(pos.xPos) ? Math.abs(px - pos.xPos) : Infinity;
+  const distY = (pos: CursorScreenPosition) =>
+    pos.yPos !== null && Number.isFinite(pos.yPos) ? Math.abs(py - pos.yPos) : Infinity;
+
+  if (mode === "vertical") {
+    const d1 = distX(c1);
+    const d2 = distX(c2);
+    if (Math.min(d1, d2) > thresholdPx) return null;
+    return { which: d1 <= d2 ? "c1" : "c2", axis: "x" };
+  }
+
+  if (mode === "horizontal") {
+    const d1 = distY(c1);
+    const d2 = distY(c2);
+    if (Math.min(d1, d2) > thresholdPx) return null;
+    return { which: d1 <= d2 ? "c1" : "c2", axis: "y" };
+  }
+
+  const dx1 = distX(c1);
+  const dy1 = distY(c1);
+  const dx2 = distX(c2);
+  const dy2 = distY(c2);
+
+  const hitCross1 = dx1 <= thresholdPx && dy1 <= thresholdPx;
+  const hitCross2 = dx2 <= thresholdPx && dy2 <= thresholdPx;
+  if (hitCross1 || hitCross2) {
+    const dist1 = hitCross1 ? Math.hypot(dx1, dy1) : Infinity;
+    const dist2 = hitCross2 ? Math.hypot(dx2, dy2) : Infinity;
+    return { which: dist1 <= dist2 ? "c1" : "c2", axis: "xy" };
+  }
+
+  const candidates: Array<{ which: "c1" | "c2"; axis: "x" | "y"; dist: number }> = [];
+  if (dx1 <= thresholdPx) candidates.push({ which: "c1", axis: "x", dist: dx1 });
+  if (dy1 <= thresholdPx) candidates.push({ which: "c1", axis: "y", dist: dy1 });
+  if (dx2 <= thresholdPx) candidates.push({ which: "c2", axis: "x", dist: dx2 });
+  if (dy2 <= thresholdPx) candidates.push({ which: "c2", axis: "y", dist: dy2 });
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => a.dist - b.dist);
+  const best = candidates[0]!;
+  return { which: best.which, axis: best.axis };
+}
+
+/** Return the CSS cursor name corresponding to a cursor hit-test result. */
+export function hoverCursorForHit(hit: CursorHit | null): string {
+  if (!hit) return "";
+  switch (hit.axis) {
+    case "xy":
+      return "move";
+    case "x":
+      return "ew-resize";
+    case "y":
+      return "ns-resize";
+  }
+}
+
 /**
  * Compute new `[min, max]` X bounds when zooming by `factor` (< 1 zooms in, > 1 zooms out)
  * around `anchorX`, clamped to `[dataMin, dataMax]`. Works in log10 space when `log` is true.
@@ -930,6 +1415,13 @@ export function computeVisibleTraceNames(
   if (activeProbes.size > 0) {
     const visible = new Set<string>();
     for (const s of series) {
+      if (s.isEquation) {
+        const manual = userChoices?.get(s.name);
+        if (manual !== undefined ? manual : true) {
+          visible.add(s.name);
+        }
+        continue;
+      }
       const baseline = activeProbes.has(s.name);
       if (baseline !== Boolean(probeToggles?.has(s.name))) {
         visible.add(s.name);
@@ -942,7 +1434,8 @@ export function computeVisibleTraceNames(
   const visible = new Set<string>();
   for (const s of series) {
     const manual = userChoices?.get(s.name);
-    if (manual !== undefined ? manual : defaults.has(s.name)) {
+    const baseline = s.isEquation ? true : defaults.has(s.name);
+    if (manual !== undefined ? manual : baseline) {
       visible.add(s.name);
     }
   }
@@ -1051,26 +1544,31 @@ export function moveTraceToChart(
 }
 
 /**
- * Split series into separate charts: voltages (V) vs currents (A) when both exist,
+ * Split series into separate charts by unit when multiple units exist (`V`, `A`, `W`, `Ω`, …),
  * or one trace per chart when all series share the same unit.
  */
 export function splitChartGroups(series: readonly PlotSeriesMeta[]): PlotChartGroup[] {
   if (series.length <= 1) {
     return createInitialChartGroups(series);
   }
-  const voltages = series.filter((s) => s.unit === "V").map((s) => s.name);
-  const currents = series.filter((s) => s.unit === "A").map((s) => s.name);
-  const others = series.filter((s) => s.unit !== "V" && s.unit !== "A").map((s) => s.name);
+  const byUnit = new Map<PlotUnit, string[]>();
+  for (const s of series) {
+    const list = byUnit.get(s.unit);
+    if (list) list.push(s.name);
+    else byUnit.set(s.unit, [s.name]);
+  }
 
-  if (voltages.length > 0 && currents.length > 0) {
-    const groups: PlotChartGroup[] = [
-      { id: 1, traceNames: voltages },
-      { id: 2, traceNames: currents },
-    ];
-    if (others.length > 0) {
-      groups.push({ id: 3, traceNames: others });
+  if (byUnit.size >= 2) {
+    const orderedUnits: PlotUnit[] = [];
+    if (byUnit.has("V")) orderedUnits.push("V");
+    if (byUnit.has("A")) orderedUnits.push("A");
+    for (const unit of byUnit.keys()) {
+      if (unit !== "V" && unit !== "A") orderedUnits.push(unit);
     }
-    return groups;
+    return orderedUnits.map((unit, idx) => ({
+      id: idx + 1,
+      traceNames: byUnit.get(unit)!,
+    }));
   }
 
   return series.map((s, idx) => ({ id: idx + 1, traceNames: [s.name] }));
@@ -1078,7 +1576,7 @@ export function splitChartGroups(series: readonly PlotSeriesMeta[]): PlotChartGr
 
 /**
  * Build a `TranPlotData` subset containing only `traceNames`, preserving colors, X axis,
- * and deriving left (V) / right (A) axis metadata for the remaining series.
+ * and dynamically deriving up to two Y axes (`leftAxis`, `rightAxis`) for the remaining units.
  * Returns `null` when no series in `plotData` match `traceNames`.
  */
 export function slicePlotDataForGroup(
@@ -1091,17 +1589,12 @@ export function slicePlotDataForGroup(
   if (matched.length === 0) return null;
   if (matched.length === plotData.series.length) return plotData;
 
-  const hasVoltage = matched.some((s) => s.unit === "V");
-  const hasCurrent = matched.some((s) => s.unit === "A");
+  const { leftAxis, rightAxis, hasVoltage, hasCurrent } = buildAxesForSeries(matched);
 
   return {
     ...plotData,
-    leftAxis: hasVoltage
-      ? (plotData.leftAxis ?? { scale: "V", label: t("plot.axis.voltage") })
-      : null,
-    rightAxis: hasCurrent
-      ? (plotData.rightAxis ?? { scale: "A", label: t("plot.axis.current") })
-      : null,
+    leftAxis,
+    rightAxis,
     series: matched.map((s, idx) => ({ ...s, seriesIndex: idx + 1 })),
     data: [plotData.xValues, ...matched.map((s) => plotData.data[s.seriesIndex]!)],
     hasVoltage,
@@ -1128,34 +1621,32 @@ export interface TraceMeasurement {
   riseTime: number | null;
 }
 
-function computeRiseTime(
-  pts: readonly { x: number; y: number }[],
-  min: number,
-  max: number,
-): number | null {
-  const span = max - min;
-  if (span <= 0 || pts.length < 2) return null;
-  const y10 = min + 0.1 * span;
-  const y90 = min + 0.9 * span;
-
-  const lerpX = (a: { x: number; y: number }, b: { x: number; y: number }, targetY: number) =>
-    a.y === b.y ? a.x : a.x + ((targetY - a.y) / (b.y - a.y)) * (b.x - a.x);
-
-  let t10: number | null = null;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i]!;
-    const b = pts[i + 1]!;
-    if (a.y <= y10 && b.y > y10) {
-      t10 = lerpX(a, b, y10);
-    } else if (b.y < y10) {
-      t10 = null;
-    }
-    if (t10 !== null && a.y < y90 && b.y >= y90) {
-      const t90 = lerpX(a, b, y90);
-      return t90 >= t10 ? t90 - t10 : null;
+function firstIndexGt(arr: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((arr[mid] ?? 0) <= target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
     }
   }
-  return null;
+  return lo;
+}
+
+function lastIndexLt(arr: readonly number[], target: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if ((arr[mid] ?? 0) < target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo - 1;
 }
 
 /**
@@ -1185,48 +1676,78 @@ export function computeTraceMeasurements(
   const hiX = isXRange
     ? Math.min(Math.max(plotData.xMin, Math.max(range.startX, range.endX)), plotData.xMax)
     : null;
+  const scanStart = loX !== null ? firstIndexGt(plotData.xValues, loX) : loIdx;
+  const scanEnd = hiX !== null ? Math.min(last, lastIndexLt(plotData.xValues, hiX)) : hiIdx;
 
   return plotData.series
     .filter((s) => visibleNames.has(s.name))
     .map((s) => {
       const yArr = plotData.data[s.seriesIndex];
-      const pts: Array<{ x: number; y: number }> = [];
-      if (loX !== null && hiX !== null && yArr) {
-        const startY = interpolateAt(plotData.xValues, yArr, loX, plotData.xLog);
-        if (startY !== null) pts.push({ x: loX, y: startY });
-        for (let i = 0; i <= last; i++) {
+      const visitSamples = (visit: (x: number, y: number) => boolean | void) => {
+        if (!yArr) return;
+        if (loX !== null && hiX !== null) {
+          const startY = interpolateAt(plotData.xValues, yArr, loX, plotData.xLog);
+          if (startY !== null && visit(loX, startY) === false) return;
+          for (let i = scanStart; i <= scanEnd; i++) {
+            const x = plotData.xValues[i];
+            const y = yArr[i];
+            if (
+              typeof x === "number" &&
+              Number.isFinite(x) &&
+              x > loX &&
+              x < hiX &&
+              typeof y === "number" &&
+              Number.isFinite(y)
+            ) {
+              if (visit(x, y) === false) return;
+            }
+          }
+          if (hiX > loX) {
+            const endY = interpolateAt(plotData.xValues, yArr, hiX, plotData.xLog);
+            if (endY !== null) visit(hiX, endY);
+          }
+          return;
+        }
+        for (let i = loIdx; i <= hiIdx; i++) {
           const x = plotData.xValues[i];
           const y = yArr[i];
           if (
             typeof x === "number" &&
             Number.isFinite(x) &&
-            x > loX &&
-            x < hiX &&
             typeof y === "number" &&
             Number.isFinite(y)
           ) {
-            pts.push({ x, y });
+            if (visit(x, y) === false) return;
           }
         }
-        if (hiX > loX) {
-          const endY = interpolateAt(plotData.xValues, yArr, hiX, plotData.xLog);
-          if (endY !== null) pts.push({ x: hiX, y: endY });
+      };
+
+      let count = 0;
+      let min = Infinity;
+      let max = -Infinity;
+      let firstX = 0;
+      let prevX = 0;
+      let prevY = 0;
+      let area = 0;
+      let sumY = 0;
+
+      visitSamples((x, y) => {
+        if (count === 0) {
+          firstX = x;
+          min = y;
+          max = y;
+        } else {
+          if (y < min) min = y;
+          if (y > max) max = y;
+          area += ((prevY + y) / 2) * (x - prevX);
         }
-      } else {
-        for (let i = loIdx; i <= hiIdx; i++) {
-          const x = plotData.xValues[i];
-          const y = yArr?.[i];
-          if (
-            typeof x === "number" &&
-            Number.isFinite(x) &&
-            typeof y === "number" &&
-            Number.isFinite(y)
-          ) {
-            pts.push({ x, y });
-          }
-        }
-      }
-      if (pts.length === 0) {
+        prevX = x;
+        prevY = y;
+        sumY += y;
+        count++;
+      });
+
+      if (count === 0) {
         return {
           name: s.name,
           unit: s.unit,
@@ -1240,24 +1761,41 @@ export function computeTraceMeasurements(
         };
       }
 
-      let min = pts[0]!.y;
-      let max = pts[0]!.y;
-      for (const p of pts) {
-        if (p.y < min) min = p.y;
-        if (p.y > max) max = p.y;
-      }
+      const span = prevX - firstX;
+      const mean = span > 0 ? area / span : sumY / count;
 
-      const span = pts[pts.length - 1]!.x - pts[0]!.x;
-      let mean: number;
-      if (span > 0) {
-        let area = 0;
-        for (let i = 0; i < pts.length - 1; i++) {
-          const dx = pts[i + 1]!.x - pts[i]!.x;
-          area += ((pts[i]!.y + pts[i + 1]!.y) / 2) * dx;
-        }
-        mean = area / span;
-      } else {
-        mean = pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
+      let riseTime: number | null = null;
+      if (plotData.xUnit === "s" && count >= 2 && max - min > 0) {
+        const ySpan = max - min;
+        const y10 = min + 0.1 * ySpan;
+        const y90 = min + 0.9 * ySpan;
+        let hasPrev = false;
+        let rPrevX = 0;
+        let rPrevY = 0;
+        let t10: number | null = null;
+
+        visitSamples((x, y) => {
+          if (!hasPrev) {
+            hasPrev = true;
+            rPrevX = x;
+            rPrevY = y;
+            return;
+          }
+          if (rPrevY <= y10 && y > y10) {
+            t10 = rPrevY === y ? rPrevX : rPrevX + ((y10 - rPrevY) / (y - rPrevY)) * (x - rPrevX);
+          } else if (y < y10) {
+            t10 = null;
+          }
+          if (t10 !== null && rPrevY < y90 && y >= y90) {
+            const t90 =
+              rPrevY === y ? rPrevX : rPrevX + ((y90 - rPrevY) / (y - rPrevY)) * (x - rPrevX);
+            riseTime = t90 >= t10 ? t90 - t10 : null;
+            return false;
+          }
+          rPrevX = x;
+          rPrevY = y;
+          return undefined;
+        });
       }
 
       return {
@@ -1269,7 +1807,7 @@ export function computeTraceMeasurements(
         peak: Math.max(Math.abs(min), Math.abs(max)),
         peakToPeak: max - min,
         mean,
-        riseTime: plotData.xUnit === "s" ? computeRiseTime(pts, min, max) : null,
+        riseTime,
       };
     });
 }
@@ -1298,7 +1836,7 @@ export function buildPlotCsv(
 
   const header = [
     csvCell(plotData.xLabel),
-    ...visible.map((s) => csvCell(`${s.name} (${s.unit})`)),
+    ...visible.map((s) => csvCell(s.unit ? `${s.name} (${s.unit})` : s.name)),
   ].join(",");
 
   const rows = plotData.xValues.map((x, idx) =>
@@ -1348,6 +1886,59 @@ export function buildOpCsv(result: SimulationResult): string | null {
   const header = t("plot.csv.opHeader");
   const rows = traces.map((t) =>
     [csvCell(t.name), formatCsvNumber(t.values[0]), csvCell(t.unit)].join(","),
+  );
+  return [header, ...rows].join("\n");
+}
+
+/**
+ * Build RFC 4180 CSV content containing ALL raw simulation traces (regardless of legend selection).
+ * - `.op`: exports all operating-point values (`Grandeur,Valeur,Unité`).
+ * - `.tran` / `.dc`: X axis column followed by `<name> (<unit>)` for every trace.
+ * - `.ac`: frequency column followed by `<name> Re (<unit>)` and `<name> Im (<unit>)` for every trace.
+ * Returns `null` when there are no traces or no samples.
+ */
+export function buildRawCsv(result: SimulationResult): string | null {
+  if (result.analysis === "op") {
+    return buildOpCsv(result);
+  }
+  const traces = result.traces ?? [];
+  if (!result.axis || result.axis.values.length === 0 || traces.length === 0) {
+    return null;
+  }
+
+  let pointCount = result.axis.values.length;
+  for (const t of traces) {
+    pointCount = Math.min(pointCount, t.values.length);
+  }
+  if (pointCount === 0) return null;
+
+  const indices = Array.from({ length: pointCount }, (_, i) => i);
+  if (pointCount >= 2 && (result.axis.values[pointCount - 1] ?? 0) < (result.axis.values[0] ?? 0)) {
+    indices.reverse();
+  }
+
+  const xHeader = csvCell(axisLabelFor(result.axis.name, result.axis.unit));
+  if (result.analysis === "ac") {
+    const headerCells = [xHeader];
+    for (const t of traces) {
+      headerCells.push(csvCell(`${t.name} Re (${t.unit})`), csvCell(`${t.name} Im (${t.unit})`));
+    }
+    const rows = indices.map((i) => {
+      const cells = [formatCsvNumber(result.axis!.values[i])];
+      for (const t of traces) {
+        cells.push(formatCsvNumber(t.values[i]), formatCsvNumber(t.imag?.[i] ?? 0));
+      }
+      return cells.join(",");
+    });
+    return [headerCells.join(","), ...rows].join("\n");
+  }
+
+  const header = [xHeader, ...traces.map((t) => csvCell(`${t.name} (${t.unit})`))].join(",");
+  const rows = indices.map((i) =>
+    [
+      formatCsvNumber(result.axis!.values[i]),
+      ...traces.map((t) => formatCsvNumber(t.values[i])),
+    ].join(","),
   );
   return [header, ...rows].join("\n");
 }

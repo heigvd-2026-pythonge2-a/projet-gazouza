@@ -1024,6 +1024,7 @@ def test_dc_missing_source_id_returns_dc_source_not_found() -> None:
             code="DC_SOURCE_NOT_FOUND",
             message="La source balayée de l'analyse DC est introuvable dans la netlist.",
             targets=[],
+            params={"variant": "not_in_netlist"},
         )
     ]
     assert res_parse.warnings == [warning]
@@ -1843,3 +1844,78 @@ def test_parse_raw_binary_rejects_non_finite_in_duplicate_variable_column(
     )
     with pytest.raises(RawParseError, match="Non-finite"):
         parse_raw_binary(raw_bytes)
+
+
+def test_parse_raw_binary_all_and_parse_raw_all_multiple_plots() -> None:
+    from app.engines.parser import parse_raw_all, parse_raw_binary_all
+
+    plot1 = _build_binary_raw(
+        title="* noise_spectrum",
+        plotname="Noise Spectral Density Curves",
+        flags="real",
+        variables=[("frequency", "frequency"), ("onoise_spectrum", "voltage-density")],
+        points=[[100.0, 1.2e-8], [1000.0, 1.1e-8]],
+    )
+    plot2 = _build_binary_raw(
+        title="* noise_total",
+        plotname="Integrated Noise",
+        flags="real",
+        variables=[("v(onoise_total)", "voltage")],
+        points=[[3.5e-7]],
+    )
+    combined = plot1 + plot2
+
+    plots = parse_raw_binary_all(combined)
+    assert len(plots) == 2
+    assert plots[0].plotname == "Noise Spectral Density Curves"
+    assert plots[0].columns["frequency"] == [100.0, 1000.0]
+    assert plots[1].plotname == "Integrated Noise"
+    assert plots[1].columns["v(onoise_total)"] == [3.5e-7]
+
+    auto_plots = parse_raw_all(combined)
+    assert len(auto_plots) == 2
+
+    with pytest.raises(RawParseError, match="empty|aucune"):
+        parse_raw_binary_all(b"")
+
+
+def test_parse_raw_ascii_all_and_parse_raw_all_multiple_plots() -> None:
+    from app.engines.parser import parse_raw_all, parse_raw_ascii_all
+
+    ascii_combined = (
+        "Title: * noise\n"
+        "Date: Mon Dec  7 09:00:00  2026\n"
+        "Plotname: Noise Spectral Density Curves\n"
+        "Flags: real\n"
+        "No. Variables: 2\n"
+        "No. Points: 2\n"
+        "Variables:\n"
+        "\t0\tfrequency\tfrequency\n"
+        "\t1\tonoises\tvoltage-density\n"
+        "Values:\n"
+        " 0\t100.0\n"
+        "\t1.2e-8\n"
+        " 1\t1000.0\n"
+        "\t1.1e-8\n"
+        "Title: * noise\n"
+        "Date: Mon Dec  7 09:00:00  2026\n"
+        "Plotname: Integrated Noise\n"
+        "Flags: real\n"
+        "No. Variables: 1\n"
+        "No. Points: 1\n"
+        "Variables:\n"
+        "\t0\tv(onoise_total)\tvoltage\n"
+        "Values:\n"
+        " 0\t3.5e-7\n"
+    )
+    plots = parse_raw_ascii_all(ascii_combined)
+    assert len(plots) == 2
+    assert plots[0].plotname == "Noise Spectral Density Curves"
+    assert plots[1].plotname == "Integrated Noise"
+    assert plots[1].columns["v(onoise_total)"] == [3.5e-7]
+
+    auto_plots = parse_raw_all(ascii_combined)
+    assert len(auto_plots) == 2
+
+    with pytest.raises(RawParseError, match="empty|aucune"):
+        parse_raw_ascii_all("   \n")

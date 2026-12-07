@@ -107,6 +107,15 @@ const PROBE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
     `<path d="${PROBE_BODY}" fill="#f59e0b" stroke="#1f2937" stroke-width="1.5"/>` +
     `<path d="${PROBE_TIP}" stroke="#1f2937" stroke-width="2"/></svg>`,
 )}") 2 30, crosshair`;
+/** Thermometer cursor shown while Alt is held with the probe tool (power probe, #535). */
+const THERMO_BODY = "M15.5 4.5a2 2 0 0 1 2.8 2.8L9.6 16a3.2 3.2 0 1 1-2.8-2.8z";
+const POWER_PROBE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" stroke-linejoin="round" stroke-linecap="round">' +
+    `<path d="${THERMO_BODY}" fill="none" stroke="#ffffff" stroke-width="4.5"/>` +
+    `<path d="${PROBE_TIP}" stroke="#ffffff" stroke-width="5"/>` +
+    `<path d="${THERMO_BODY}" fill="#ef4444" stroke="#1f2937" stroke-width="1.5"/>` +
+    `<path d="${PROBE_TIP}" stroke="#1f2937" stroke-width="2"/></svg>`,
+)}") 2 30, crosshair`;
 /** A right press that moves more than this (screen pixels) pans the view instead of clicking. */
 const DRAG_THRESHOLD = 4;
 /** A left press in the void that moves more than this (screen pixels) draws a selection box. */
@@ -352,6 +361,22 @@ export function SchematicCanvas() {
       : storeDoc;
   // The probes on the schematic (#167), following what is dragged.
   const probePlus = tool.kind === "probe" ? (tool.plus ?? null) : null;
+  const [altHeld, setAltHeld] = useState(false);
+  useEffect(() => {
+    if (tool.kind !== "probe") return;
+    const onKey = (e: KeyboardEvent) => setAltHeld(e.altKey);
+    const onBlur = () => setAltHeld(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      setAltHeld(false);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [tool.kind]);
+  const probeAlt = tool.kind === "probe" && altHeld;
   const shownProbeMarks = useMemo(
     () => probeMarks(doc, probes, probePlus),
     [doc, probes, probePlus],
@@ -435,7 +460,7 @@ export function SchematicCanvas() {
           ? { wire: hoveredJunction ?? hovered.wire }
           : null;
   const shownProbePreview = probeTarget
-    ? probePreview(probes, probedSimulation, probeTarget, probePlus)
+    ? probePreview(probes, probedSimulation, probeTarget, probePlus, probeAlt)
     : null;
   // Nothing is highlighted where the click would probe nothing.
   const probeWouldMeasure = shownProbePreview !== null && shownProbePreview.kind !== "error";
@@ -964,7 +989,10 @@ export function SchematicCanvas() {
     itemHandlers.current = {
       wireSelect: (id, e) =>
         tool.kind === "probe"
-          ? probeAt({ wire: id }, e.evt.ctrlKey || e.evt.metaKey)
+          ? probeAt(
+              { wire: id },
+              e.evt.ctrlKey || e.evt.metaKey ? "differential" : e.evt.altKey ? "power" : false,
+            )
           : selectItem(id, e),
       wirePress: startWirePartPress,
       wireDoubleClick: (id) => select([id]),
@@ -974,7 +1002,10 @@ export function SchematicCanvas() {
       },
       componentPress: (c, e) =>
         tool.kind === "probe"
-          ? probeAt({ component: c.id }, e.evt.ctrlKey || e.evt.metaKey)
+          ? probeAt(
+              { component: c.id },
+              e.evt.ctrlKey || e.evt.metaKey ? "differential" : e.evt.altKey ? "power" : false,
+            )
           : tool.kind === "select" && isSwitch(c.type) && !e.evt.shiftKey
             ? pressSwitch(c)
             : selectItem(c.id, e),
@@ -1056,7 +1087,9 @@ export function SchematicCanvas() {
             : tool.kind === "text"
               ? "text"
               : tool.kind === "probe"
-                ? PROBE_CURSOR
+                ? probeAlt
+                  ? POWER_PROBE_CURSOR
+                  : PROBE_CURSOR
                 : "crosshair",
       }}
       onContextMenu={(e) => e.preventDefault()}

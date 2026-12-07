@@ -92,3 +92,45 @@ class SimulationResult(BaseModel):
     traces: list[Trace] = Field(default_factory=list)
     errors: list[Diagnostic] = Field(default_factory=list)
     warnings: list[Diagnostic] = Field(default_factory=list)
+
+
+class SimulationProgress(BaseModel):
+    """Live progress reported while ngspice is running (#242, #548)."""
+
+    fraction: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Progress between 0 and 1, or None when the total is unknown.",
+    )
+    value: float | None = Field(
+        default=None,
+        description="Current simulated axis value in SI units (e.g. time in s for .tran).",
+    )
+    target: float | None = Field(
+        default=None,
+        description="Axis value at which the analysis ends, in SI units (e.g. stop_time for "
+        ".tran).",
+    )
+    unit: str | None = Field(
+        default=None, description="Unit of `value` and `target`: 's', 'Hz', 'V' or 'A'."
+    )
+
+
+class SimulationProgressEvent(BaseModel):
+    """One line of POST /api/simulate/stream while ngspice runs."""
+
+    type: Literal["progress"] = "progress"
+    progress: SimulationProgress
+
+
+class SimulationResultEvent(BaseModel):
+    """Last line of POST /api/simulate/stream: the same result as POST /api/simulate."""
+
+    type: Literal["result"] = "result"
+    result: SimulationResult
+
+
+SimulationEvent = Annotated[
+    SimulationProgressEvent | SimulationResultEvent, Field(discriminator="type")
+]

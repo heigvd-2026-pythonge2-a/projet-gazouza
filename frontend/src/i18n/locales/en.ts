@@ -155,12 +155,167 @@ export const en: Record<MessageKey, string> = {
   "lib.option.D_Z5V1": "5.1 V",
   "lib.option.D_Z12": "12 V",
 
+  "diag.subject.ground": "ground",
+  "diag.subject.groundCap": "Ground",
+  "diag.subject.label": "label {name}",
+  "diag.subject.labelCap": "Label {name}",
+  "diag.subject.unnamed": "component {id}",
+  "diag.subject.unnamedCap": "Component {id}",
   "diag.NO_GROUND": "The circuit has no ground.",
   "diag.NO_CONVERGENCE":
     "The simulation did not converge (time step too small or iteration limit reached).",
   "diag.SINGULAR_MATRIX":
     "Singular matrix: a circuit node is floating or has no DC path to ground.",
+  "diag.SINGULAR_MATRIX.node":
+    'Singular matrix: node "{node}" is floating or has no DC path to ground.',
   "diag.VOLTAGE_SOURCE_LOOP": "Voltage source loop (or shorted voltage source) detected.",
+  "diag.VOLTAGE_SOURCE_LOOP.one": "Voltage source or inductor loop detected around {name}.",
+  "diag.VOLTAGE_SOURCE_LOOP.many": "Voltage source or inductor loop detected ({names}).",
+  "diag.DUPLICATE_ID": "Two elements share the same ID {id}.",
+  "diag.UNKNOWN_TYPE": 'Component type "{type}" does not exist in the library.',
+  "diag.MISSING_NAME": 'A "{label}" component has no name.',
+  "diag.BAD_PREFIX.subcircuit":
+    '{name} is not a valid name for "{label}": it must start with a letter and contain only letters, digits, and _ (e.g. U1).',
+  "diag.BAD_PREFIX.regular":
+    '{name} is not a valid name for "{label}": it must start with {prefix} and contain only letters, digits, and _.',
+  "diag.MISSING_PARAM": '{subject}: "{param}" is missing.',
+  "diag.BAD_VALUE.choice": '{subject}: "{value}" is not a valid choice.',
+  "diag.BAD_VALUE.param": '{subject}: "{value}" is not a valid value for "{param}".',
+  "diag.BAD_VALUE.analysis": "The analysis contains an infinite or invalid value.",
+  "diag.BAD_LABEL_NAME":
+    '"{value}" is not a valid node name: letters, digits, and _, starting with a letter, and not n1, n2… (reserved for automatic node names).',
+  "diag.MILLI_SUFFIX": '{subject}: "{value}" means "milli" in SPICE. For "mega", write "{mega}".',
+  "diag.DUPLICATE_NAME.same": "Multiple components are named {name}.",
+  "diag.DUPLICATE_NAME.spice": "{names} produce the same netlist name {spice}: rename one of them.",
+  "diag.UNKNOWN_ENDPOINT.pin": "Wire {wire} is attached to a non-existent component or pin.",
+  "diag.UNKNOWN_ENDPOINT.junction": "Wire {wire} is attached to a non-existent junction.",
+  "diag.WIRE_DANGLING": "Wire {wire} has an unconnected end.",
+  "diag.JUNCTION_DANGLING": "Junction {junction} connects fewer than 2 wires.",
+  "diag.AC_SOURCE_NOT_FOUND.missing":
+    "The AC analysis input source does not exist or is not a source.",
+  "diag.AC_SOURCE_NOT_FOUND.notInNetlist":
+    "The AC analysis input source could not be found in the netlist.",
+  "diag.DC_SOURCE_NOT_FOUND.missing": "The swept source does not exist or is not a source.",
+  "diag.DC_SOURCE_NOT_FOUND.notInNetlist": "The DC sweep source could not be found in the netlist.",
+  "diag.PIN_NOT_CONNECTED.single": "{subject} is not connected to anything.",
+  "diag.PIN_NOT_CONNECTED.pin": "Pin {pin} of {subject} is not connected to anything.",
+  "diag.LABEL_CONFLICT": "The node has multiple names: {names}.",
+  "diag.LABEL_ON_GROUND": "{subject} is connected to ground.",
+  "diag.SHORTED_COMPONENT.ground":
+    "{subject} is shorted: all its pins are connected to ground, so it has no effect.",
+  "diag.SHORTED_COMPONENT.node":
+    "{subject} is shorted: all its pins are connected to the same node ({node}), so it has no effect.",
+  "diag.LED_OVERCURRENT":
+    "LED {name} receives {current} mA: it would burn out (max ~30 mA). Add a series resistor.",
+  "diag.LED_REVERSE_VOLTAGE":
+    "LED {name} has {voltage} V reverse voltage: it would burn out (max ~5 V).",
+  "diag.TRAN_STEP_TOO_LARGE.sin": "{frequency} sine wave",
+  "diag.TRAN_STEP_TOO_LARGE.pulseHigh": "pulse, high duration {plateau}",
+  "diag.TRAN_STEP_TOO_LARGE.pulseLow": "pulse, low duration {plateau}",
+  "diag.TRAN_STEP_TOO_LARGE.advicePoints": "Request at least {minPoints} points.",
+  "diag.TRAN_STEP_TOO_LARGE.adviceStopTime":
+    "An excessive number of points would be required: reduce the simulation duration.",
+  "diag.TRAN_STEP_TOO_LARGE":
+    "{comp} ({source}): one point every {step}, the waveform will be poorly drawn. {advice}",
+  "diag.SIMULATION_TIMEOUT":
+    "The ngspice simulation exceeded the {timeout} s timeout and was aborted.",
+  "diag.SIMULATION_FAILED.manyPoints":
+    "The simulation will produce at least {points} points: it may be slow and the curves heavy to render. To speed it up, {advice}.",
+  "diag.SIMULATION_FAILED.tooManyPoints":
+    "The simulation will produce an excessive number of points: it may be slow and the curves heavy to render. To speed it up, {advice}.",
+  "diag.SIMULATION_FAILED.adviceTranPoints": "reduce the number of points or the duration",
+  "diag.SIMULATION_FAILED.adviceTranMaxStep": "increase the maximum step or reduce the duration",
+  "diag.SIMULATION_FAILED.adviceDcStep": "increase the sweep step",
+  "diag.SIMULATION_FAILED.adviceAcPoints": "reduce the points per decade or the frequency range",
+  "diag.SIMULATION_FAILED.emptyNetlist": "The SPICE netlist is empty.",
+  "diag.SIMULATION_FAILED.unsupportedAnalysis": 'Analysis type "{kind}" is not supported yet.',
+  "diag.SIMULATION_FAILED.badTimeout": "The maximum simulation timeout must be strictly positive.",
+  "diag.SIMULATION_FAILED.badMaxPoints":
+    "The maximum measurement points must be strictly positive.",
+  "diag.SIMULATION_FAILED.badMaxRawBytes":
+    "The maximum result file size must be strictly positive.",
+  "diag.SIMULATION_FAILED.cancelled": "The simulation was cancelled.",
+  "diag.SIMULATION_FAILED.netlistTooLarge":
+    "The SPICE netlist exceeds the maximum allowed size ({bytes} > {maxBytes} bytes).",
+  "diag.SIMULATION_FAILED.ngspiceNotFound":
+    "The ngspice simulator could not be found. Check its installation in backend/vendor/ngspice/.",
+  "diag.SIMULATION_FAILED.osError": "Unable to run the ngspice simulator: {detail}.",
+  "diag.SIMULATION_FAILED.syntaxDetail": "Error in SPICE netlist: {summary}",
+  "diag.SIMULATION_FAILED.syntax": "Syntax or model error in SPICE netlist.",
+  "diag.SIMULATION_FAILED.exitCode": "The ngspice simulation failed (exit code {returncode}).",
+  "diag.SIMULATION_FAILED.exitCodeDetail":
+    "The ngspice simulation failed (exit code {returncode}): {summary}",
+  "diag.SIMULATION_FAILED.noRawFile":
+    "The ngspice simulation finished without producing a result file.",
+  "diag.SIMULATION_FAILED.noRawFileDetail":
+    "The ngspice simulation finished without producing a result file: {summary}",
+  "diag.SIMULATION_FAILED.rawTooLarge":
+    "The ngspice result file exceeds the maximum allowed size ({bytes} > {maxBytes} bytes).",
+  "diag.SIMULATION_FAILED.rawInspectError":
+    "Unable to inspect the result file produced by ngspice: {detail}.",
+  "diag.SIMULATION_FAILED.rawReadError":
+    "Unable to read the results produced by ngspice: {detail}.",
+  "diag.MODEL_FILE_INVALID":
+    "This model file was rejected; nothing was added. Reason (for the file author): {reason}",
+  "diag.IMPORT.paramUnresolved":
+    'The parameter "{param}" could not be computed: the values that use it still need fixing.',
+  "diag.IMPORT.paramsReplaced":
+    "Psice has no .param: the parameters ({values}) are replaced by their value in the components and analyses.",
+  "diag.IMPORT.renamedTaken":
+    "{name} is renamed {newName}: another component already has this name in the netlist.",
+  "diag.IMPORT.renamedPrefix":
+    "{name} is renamed {newName}: in SPICE, the name of this component must start with {prefix}.",
+  "diag.IMPORT.nodeRenamed":
+    'The node "{node}" is renamed "{newName}" (letters, digits and _ only).',
+  "diag.IMPORT.labelOnGround.one":
+    "Label {names} is connected to ground: LTspice calls this node 0, so it becomes a ground.",
+  "diag.IMPORT.labelOnGround.many":
+    "Labels {names} are connected to ground: LTspice calls this node 0, so they become grounds.",
+  "diag.IMPORT.labelsMerged":
+    'The labels {names} are on the same node: LTspice makes them one, Psice keeps the name "{kept}".',
+  "diag.IMPORT.inductorRser":
+    '{name}: the series resistance "{token}" is replaced by 1 mΩ, the one Psice puts in every inductor (like LTspice by default).',
+  "diag.IMPORT.spiceLineIgnored": '{name}: the LTspice parameters "{spiceLine}" are ignored.',
+  "diag.IMPORT.opampGeneric":
+    '{name}: the LTspice op-amp "{symbol}" is replaced by the generic Psice model {model}.',
+  "diag.IMPORT.noValue": "{name} has no value: the default value is used.",
+  "diag.IMPORT.cyclesIgnored": "{name}: the number of cycles of {waveform} is ignored.",
+  "diag.IMPORT.modelGeneric":
+    '{name}: the LTspice model "{ltspiceModel}" is replaced by the generic Psice model {model}.',
+  "diag.IMPORT.modelReplaced":
+    '{name}: the LTspice model "{ltspiceModel}" is replaced by the Psice model {model}.',
+  "diag.IMPORT.noModel": "(none)",
+  "diag.IMPORT.opampPinout.one":
+    '{name}: pin {pins} is not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
+  "diag.IMPORT.opampPinout.many":
+    '{name}: pins {pins} are not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
+  "diag.IMPORT.directiveIgnored": 'The directive "{directive}" is ignored.',
+  "diag.IMPORT.directiveUnreadable": 'The directive "{directive}" could not be read.',
+  "diag.IMPORT.severalAnalyses": "Several analyses: only the first one is kept.",
+  "diag.IMPORT.dcLinearOnly":
+    '.dc analysis: only the linear sweep is supported (not "dec" or "oct").',
+  "diag.IMPORT.dcTemperature":
+    ".dc analysis: the temperature sweep is not supported, Psice sweeps a source.",
+  "diag.IMPORT.dcFirstSweep":
+    ".dc analysis: only the first sweep ({source}) is kept, Psice sweeps one source at a time.",
+  "diag.IMPORT.acSweepUnsupported": 'Only the .ac analyses "dec", "oct" and "lin" are supported.',
+  "diag.IMPORT.acBadRange":
+    ".ac analysis: at least 1 point and 0 < start frequency < stop frequency are needed.",
+  "diag.IMPORT.acPerDecade":
+    '.ac analysis "{sweep} {points}": Psice counts points per decade, it becomes {perDecade} points per decade.',
+  "diag.IMPORT.acNoSource": '.ac analysis: no source has an "AC" amplitude.',
+  "diag.IMPORT.acManySources":
+    '.ac analysis: several sources have an "AC" amplitude ({sources}); Psice uses only one: {input} is the input.',
+  "diag.IMPORT.unknownSymbol": 'The symbol "{symbol}" ({name}) is not supported by Psice.',
+  "diag.IMPORT.badOrientation": '{name}: unknown orientation "{orientation}".',
+  "diag.IMPORT.unsupportedWaveform":
+    "{name}: the {waveform} waveform is not supported (only DC, PULSE and SIN).",
+  "diag.IMPORT.tooLarge": "The file is too large for an LTspice schematic.",
+  "diag.IMPORT.badCoordinates": "Line {line}: invalid coordinates.",
+  "diag.IMPORT.notAsc": 'This file is not an LTspice schematic (.asc): "Version" expected.',
+  "diag.IMPORT.incompleteWire": "Line {line}: incomplete wire.",
+  "diag.IMPORT.incompleteFlag": "Line {line}: incomplete label.",
+  "diag.IMPORT.incompleteSymbol": "Line {line}: incomplete symbol.",
 
   "store.name.required": "Name is required.",
   "store.name.prefix": 'Name must start with "{prefix}".',
@@ -243,6 +398,12 @@ export const en: Record<MessageKey, string> = {
   "store.probe.preview.voltage": "Voltage — {trace}",
   "store.probe.preview.currentComp": "Current through {name} — {trace}",
   "store.probe.preview.current": "Current — {trace}",
+  "store.probe.powerAnalysis":
+    "Power probes are only available for transient and DC sweep analyses.",
+  "store.probe.powerComponent": "Alt + click a component to measure its power.",
+  "store.probe.powerGround": "All pins of this component are grounded: its power is always 0 W.",
+  "store.probe.preview.power": "Alt + click: power in {name} — {trace}",
+  "store.probe.preview.powerRemove": "Alt + click: remove {name}",
 
   "store.sim.tranStopInvalid": "Invalid simulation duration: for example 10m (10 milliseconds).",
   "store.sim.tranMaxStepInvalid":
@@ -252,6 +413,7 @@ export const en: Record<MessageKey, string> = {
   "store.sim.fewerPoints.tran": "reduce the number of points or the duration",
   "store.sim.fewerPoints.ac": "reduce points per decade or the frequency range",
   "store.sim.fewerPoints.dc": "increase the sweep step",
+  "store.sim.progressPercent": "{percent}%",
   "store.sim.slowWarning":
     "At least {points} points: the simulation may take a while (Stop interrupts it). To go faster, {advice}.",
   "store.sim.acNeedSource": "Frequency analysis requires a voltage or current source.",
@@ -335,7 +497,7 @@ export const en: Record<MessageKey, string> = {
     "Click: place copy · R: rotate · M: mirror · Esc or right-click: cancel",
   "editor.status.hint.text": "Click: place text, edit in properties · Esc: cancel",
   "editor.status.hint.probe":
-    "Click a wire: voltage · Click a component: current · Click again: remove · Esc: stop",
+    "Click a wire: voltage · Click a component: current · Alt + click: power · Click again: remove · Esc: stop",
   "editor.status.shortcutsDialog": "Shortcuts",
   "editor.status.selection.bend": "Selection: wire bend",
   "editor.status.selection.segment": "Selection: wire segment",
@@ -450,6 +612,8 @@ export const en: Record<MessageKey, string> = {
   "editor.shortcuts.probe.wire": "Plot its node voltage",
   "editor.shortcuts.probe.comp.keys": "Click a component (probe)",
   "editor.shortcuts.probe.comp": "Plot current through it",
+  "editor.shortcuts.probe.power.keys": "Alt + click a component (probe)",
+  "editor.shortcuts.probe.power": "Plot dissipated power (v·i, in W)",
   "editor.shortcuts.probe.remove.keys": "Click again (probe)",
   "editor.shortcuts.probe.remove": "Remove probe",
   "editor.shortcuts.probe.stop.keys": "Esc (probe)",
@@ -537,7 +701,8 @@ export const en: Record<MessageKey, string> = {
   "editor.toolbar.exportImage.submit": "Export…",
   "editor.toolbar.exportNetlist": "Export SPICE netlist (.cir), with the selected analysis",
   "editor.toolbar.text": "Add text to the schematic (T)",
-  "editor.toolbar.probe": "Probe: click a wire for its voltage, or a component for its current (P)",
+  "editor.toolbar.probe":
+    "Probe: click a wire for its voltage, a component for its current, or Alt + click for its power (P)",
   "editor.toolbar.undo": "Undo (Ctrl+Z)",
   "editor.toolbar.redo": "Redo (Ctrl+Y)",
   "editor.toolbar.delete": "Delete (Del)",
@@ -562,6 +727,8 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.stop": "■ Stop",
   "editor.sim.stopTitle": "Stop running simulation",
   "editor.sim.settings.aria": "Analysis settings",
+  "editor.sim.progress.aria": "Simulation progress",
+  "editor.sim.progress.title": "Simulation progress: {progress}",
   "editor.sim.op.hint": "Operating point: DC voltages and currents, no settings needed.",
   "editor.sim.tran.stopCaption": "Stop time",
   "editor.sim.tran.stopLabel": "Simulation duration (s)",
@@ -753,10 +920,6 @@ export const en: Record<MessageKey, string> = {
     "Place {cursor} at a position or level (Enter: next, Shift+Enter: previous)",
   "plot.toolbar.zoom": "Zoom (drag)",
   "plot.toolbar.zoomTitle": "Drag on the chart to zoom (or drag a cursor line directly)",
-  "plot.toolbar.placeC1": "Place C1",
-  "plot.toolbar.placeC1Title": "Click on the chart to place cursor 1",
-  "plot.toolbar.placeC2": "Place C2",
-  "plot.toolbar.placeC2Title": "Click on the chart to place cursor 2",
   "plot.toolbar.onTrace": "on:",
   "plot.toolbar.searchTraceAria": "Search trace",
   "plot.toolbar.edgeAria": "Crossing edge",
@@ -822,4 +985,54 @@ export const en: Record<MessageKey, string> = {
   "plot.panel.empty": "Curves will appear here after a simulation.",
   "plot.panel.stale": "The schematic has changed since this simulation.",
   "plot.panel.noCurves": "No curves to display.",
+  "plot.axis.power": "Power (W)",
+  "plot.axis.resistance": "Resistance (Ω)",
+  "plot.axis.timeSeconds": "Time (s)",
+  "plot.axis.frequencyHz": "Frequency (Hz)",
+  "plot.axis.none": "No unit",
+  "plot.cursorMode.aria": "Cursor type",
+  "plot.cursorMode.vertical": "Vertical",
+  "plot.cursorMode.verticalTitle": "Vertical cursors (X measurement and trace values)",
+  "plot.cursorMode.horizontal": "Horizontal",
+  "plot.cursorMode.horizontalTitle": "Horizontal cursors (Y level measurement)",
+  "plot.cursorMode.cross": "Cross",
+  "plot.cursorMode.crossTitle": "Crosshair cursors (free X and Y measurement, and slope ΔY/ΔX)",
+  "plot.cursor.axisCaption": "{cursor} axis:",
+  "plot.cursor.axisAria": "Cursor {cursor} axis",
+  "plot.toolbar.placeCursor": "Place {cursor}",
+  "plot.toolbar.placeCursorTitle": "Click on the chart to place cursor {cursor}",
+  "plot.csv.menuAria": "CSV export options",
+  "plot.csv.menuTitle": "Choose between displayed traces and all raw values",
+  "plot.csv.shown": "Displayed traces",
+  "plot.csv.shownHelp": "Traces checked in the legend",
+  "plot.csv.raw": "All raw values",
+  "plot.csv.rawHint": "All traces of the simulation",
+  "plot.csv.rawHintAc": "All traces, including Re/Im parts",
+  "plot.csv.rawHintAll": "All traces, including hidden ones",
+  "plot.table.deltaY": "Delta (ΔY)",
+  "plot.table.level": "Level ({y1} / {y2})",
+  "plot.table.slope": "Slope (ΔY/ΔX)",
+  "plot.chart.splitEachUnitTitle": "Put each quantity on its own chart",
+  "plot.chart.ungraduatedCaption": "No graduated axis:",
+  "plot.chart.ungraduatedHint": "move to another chart to show its vertical axis.",
+  "plot.chart.ungraduatedTitle":
+    "No graduated axis on this chart — move to another chart to show its axis",
+  "plot.chart.ungraduatedBadge": "no axis",
+  "plot.equation.title": "Trace computed from an equation",
+  "plot.equation.titleUngraduated":
+    "Trace computed from an equation (no graduated axis on this chart — move to another chart to show its axis)",
+  "plot.equation.removeAria": "Remove equation {name}",
+  "plot.equation.removeTitle": "Remove this equation",
+  "plot.equation.duplicate": "A trace named “{name}” already exists.",
+  "plot.equation.empty": "Enter an equation (e.g. v(in) - v(out)).",
+  "plot.equation.noSimulation": "No compatible simulation to evaluate this equation.",
+  "plot.equation.addAria": "Add a trace equation",
+  "plot.equation.suggestionsAria": "Equation suggestions",
+  "api.aborted": "Request cancelled.",
+  "api.timeout": "The simulation server did not respond in time ({seconds} s).",
+  "api.unreachable": "The simulation server is unreachable.",
+  "api.httpError": "The simulation server returned an error (HTTP {status}).",
+  "api.invalid": "Unreadable response from the simulation server ({request}).",
+  "api.demoUnavailable":
+    "The online demo only simulates the built-in example circuits as-is: install Psice to simulate your own.",
 };

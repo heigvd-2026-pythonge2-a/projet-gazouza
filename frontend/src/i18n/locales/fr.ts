@@ -155,12 +155,178 @@ export const fr = {
   "lib.option.D_Z5V1": "5,1 V",
   "lib.option.D_Z12": "12 V",
 
+  "diag.subject.ground": "la masse",
+  "diag.subject.groundCap": "La masse",
+  "diag.subject.label": "l'étiquette {name}",
+  "diag.subject.labelCap": "L'étiquette {name}",
+  "diag.subject.unnamed": "le composant {id}",
+  "diag.subject.unnamedCap": "Le composant {id}",
   "diag.NO_GROUND": "Le circuit n'a pas de masse.",
   "diag.NO_CONVERGENCE":
     "La simulation n'a pas convergé (pas de temps trop petit ou limite d'itérations atteinte).",
   "diag.SINGULAR_MATRIX":
     "Matrice singulière : un nœud du circuit est flottant ou sans chemin DC vers la masse.",
+  "diag.SINGULAR_MATRIX.node":
+    "Matrice singulière : le nœud « {node} » est flottant ou sans chemin DC vers la masse.",
   "diag.VOLTAGE_SOURCE_LOOP": "Boucle de sources de tension (ou source court-circuitée) détectée.",
+  "diag.VOLTAGE_SOURCE_LOOP.one":
+    "Boucle de sources de tension ou d'inductance détectée autour de {name}.",
+  "diag.VOLTAGE_SOURCE_LOOP.many":
+    "Boucle de sources de tension ou d'inductance détectée ({names}).",
+  "diag.DUPLICATE_ID": "Deux éléments ont le même identifiant {id}.",
+  "diag.UNKNOWN_TYPE": "Le type « {type} » n'existe pas dans la bibliothèque.",
+  "diag.MISSING_NAME": "Un composant « {label} » n'a pas de nom.",
+  "diag.BAD_PREFIX.subcircuit":
+    "{name} n'est pas un nom valide pour « {label} » : il doit commencer par une lettre et ne contenir que des lettres, des chiffres et _ (par ex. U1).",
+  "diag.BAD_PREFIX.regular":
+    "{name} n'est pas un nom valide pour « {label} » : il doit commencer par {prefix} et ne contenir que des lettres, des chiffres et _.",
+  "diag.MISSING_PARAM": "{subject} : « {param} » n'est pas renseigné.",
+  "diag.BAD_VALUE.choice": "{subject} : « {value} » n'est pas un choix possible.",
+  "diag.BAD_VALUE.param": "{subject} : « {value} » n'est pas une valeur valide pour « {param} ».",
+  "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
+  "diag.BAD_LABEL_NAME":
+    "« {value} » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques).",
+  "diag.MILLI_SUFFIX":
+    "{subject} : « {value} » se lit « milli » en SPICE. Pour « méga », écris « {mega} ».",
+  "diag.DUPLICATE_NAME.same": "Plusieurs composants s'appellent {name}.",
+  "diag.DUPLICATE_NAME.spice":
+    "{names} donnent le même nom {spice} dans la netlist : renomme l'un des deux.",
+  "diag.UNKNOWN_ENDPOINT.pin":
+    "Le fil {wire} est accroché à un composant ou une broche qui n'existe pas.",
+  "diag.UNKNOWN_ENDPOINT.junction": "Le fil {wire} est accroché à une jonction qui n'existe pas.",
+  "diag.WIRE_DANGLING": "Le fil {wire} a un bout qui n'est relié à rien.",
+  "diag.JUNCTION_DANGLING": "La jonction {junction} est reliée à moins de 2 fils.",
+  "diag.AC_SOURCE_NOT_FOUND.missing":
+    "La source d'entrée de l'analyse AC n'existe pas ou n'est pas une source.",
+  "diag.AC_SOURCE_NOT_FOUND.notInNetlist":
+    "La source d'entrée de l'analyse AC est introuvable dans la netlist.",
+  "diag.DC_SOURCE_NOT_FOUND.missing": "La source balayée n'existe pas ou n'est pas une source.",
+  "diag.DC_SOURCE_NOT_FOUND.notInNetlist":
+    "La source balayée de l'analyse DC est introuvable dans la netlist.",
+  "diag.PIN_NOT_CONNECTED.single": "{subject} n'est reliée à rien.",
+  "diag.PIN_NOT_CONNECTED.pin": "La broche {pin} de {subject} n'est reliée à rien.",
+  "diag.LABEL_CONFLICT": "Le nœud porte plusieurs noms : {names}.",
+  "diag.LABEL_ON_GROUND": "{subject} est reliée à la masse.",
+  "diag.SHORTED_COMPONENT.ground":
+    "{subject} est court-circuité : toutes ses broches sont reliées à la masse, il n'a aucun effet.",
+  "diag.SHORTED_COMPONENT.node":
+    "{subject} est court-circuité : toutes ses broches sont reliées au même nœud ({node}), il n'a aucun effet.",
+  "diag.LED_OVERCURRENT":
+    "La LED {name} reçoit {current} mA : elle grillerait (max ~30 mA). Ajoute une résistance en série.",
+  "diag.LED_REVERSE_VOLTAGE":
+    "La LED {name} est soumise à {voltage} V en inverse : elle grillerait (max ~5 V).",
+  "diag.TRAN_STEP_TOO_LARGE.sin": "sinusoïde de {frequency}",
+  "diag.TRAN_STEP_TOO_LARGE.pulseHigh": "impulsion, durée haute {plateau}",
+  "diag.TRAN_STEP_TOO_LARGE.pulseLow": "impulsion, durée basse {plateau}",
+  "diag.TRAN_STEP_TOO_LARGE.advicePoints": "Demande au moins {minPoints} points.",
+  "diag.TRAN_STEP_TOO_LARGE.adviceStopTime":
+    "Il faudrait un nombre de points démesuré : réduis la durée de la simulation.",
+  "diag.TRAN_STEP_TOO_LARGE":
+    "{comp} ({source}) : un point toutes les {step}, la courbe sera mal dessinée. {advice}",
+  "diag.SIMULATION_TIMEOUT":
+    "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
+  "diag.SIMULATION_FAILED.manyPoints":
+    "La simulation produira au moins {points} points : elle peut être lente et les courbes lourdes à afficher. Pour aller plus vite, {advice}.",
+  "diag.SIMULATION_FAILED.tooManyPoints":
+    "La simulation produira un nombre de points démesuré : elle peut être lente et les courbes lourdes à afficher. Pour aller plus vite, {advice}.",
+  "diag.SIMULATION_FAILED.adviceTranPoints": "réduis le nombre de points ou la durée",
+  "diag.SIMULATION_FAILED.adviceTranMaxStep": "augmente le pas maximal ou réduis la durée",
+  "diag.SIMULATION_FAILED.adviceDcStep": "augmente le pas du balayage",
+  "diag.SIMULATION_FAILED.adviceAcPoints":
+    "réduis le nombre de points par décade ou la plage de fréquences",
+  "diag.SIMULATION_FAILED.emptyNetlist": "La netlist SPICE est vide.",
+  "diag.SIMULATION_FAILED.unsupportedAnalysis":
+    "Le type d'analyse « {kind} » n'est pas encore pris en charge.",
+  "diag.SIMULATION_FAILED.badTimeout":
+    "Le délai maximal de simulation doit être strictement positif.",
+  "diag.SIMULATION_FAILED.badMaxPoints":
+    "Le nombre maximal de points de mesure doit être strictement positif.",
+  "diag.SIMULATION_FAILED.badMaxRawBytes":
+    "La taille maximale du fichier de résultats doit être strictement positive.",
+  "diag.SIMULATION_FAILED.cancelled": "La simulation a été annulée.",
+  "diag.SIMULATION_FAILED.netlistTooLarge":
+    "La netlist SPICE dépasse la taille maximale autorisée ({bytes} > {maxBytes} octets).",
+  "diag.SIMULATION_FAILED.ngspiceNotFound":
+    "Le simulateur ngspice est introuvable. Vérifiez son installation dans backend/vendor/ngspice/.",
+  "diag.SIMULATION_FAILED.osError": "Impossible d'exécuter le simulateur ngspice : {detail}.",
+  "diag.SIMULATION_FAILED.syntaxDetail": "Erreur dans la netlist SPICE : {summary}",
+  "diag.SIMULATION_FAILED.syntax": "Erreur de syntaxe ou de modèle dans la netlist SPICE.",
+  "diag.SIMULATION_FAILED.exitCode": "Échec de la simulation ngspice (code {returncode}).",
+  "diag.SIMULATION_FAILED.exitCodeDetail":
+    "Échec de la simulation ngspice (code {returncode}) : {summary}",
+  "diag.SIMULATION_FAILED.noRawFile":
+    "La simulation ngspice s'est terminée sans produire de fichier de résultats.",
+  "diag.SIMULATION_FAILED.noRawFileDetail":
+    "La simulation ngspice s'est terminée sans produire de fichier de résultats : {summary}",
+  "diag.SIMULATION_FAILED.rawTooLarge":
+    "Le fichier de résultats ngspice dépasse la taille maximale autorisée ({bytes} > {maxBytes} octets).",
+  "diag.SIMULATION_FAILED.rawInspectError":
+    "Impossible d'inspecter le fichier de résultats produit par ngspice : {detail}.",
+  "diag.SIMULATION_FAILED.rawReadError":
+    "Impossible de lire les résultats produits par ngspice : {detail}.",
+  "diag.MODEL_FILE_INVALID":
+    "Ce fichier de modèles est refusé, rien n'a été ajouté. Raison (pour la personne qui a écrit le fichier) : {reason}",
+  "diag.IMPORT.paramUnresolved":
+    "Le paramètre « {param} » n'a pas pu être calculé : les valeurs qui l'utilisent restent à corriger.",
+  "diag.IMPORT.paramsReplaced":
+    "Psice n'a pas de .param : les paramètres ({values}) sont remplacés par leur valeur dans les composants et les analyses.",
+  "diag.IMPORT.renamedTaken":
+    "{name} est renommé {newName} : un autre composant porte déjà ce nom dans la netlist.",
+  "diag.IMPORT.renamedPrefix":
+    "{name} est renommé {newName} : en SPICE, le nom de ce composant doit commencer par {prefix}.",
+  "diag.IMPORT.nodeRenamed":
+    "Le nœud « {node} » est renommé « {newName} » (lettres, chiffres et _ seulement).",
+  "diag.IMPORT.labelOnGround.one":
+    "Étiquette {names} reliée à la masse : LTspice appelle ce nœud 0, elle devient une masse.",
+  "diag.IMPORT.labelOnGround.many":
+    "Étiquettes {names} reliées à la masse : LTspice appelle ce nœud 0, elles deviennent des masses.",
+  "diag.IMPORT.labelsMerged":
+    "Les étiquettes {names} sont sur le même nœud : LTspice n'en fait qu'un, Psice garde le nom « {kept} ».",
+  "diag.IMPORT.inductorRser":
+    "{name} : la résistance série « {token} » est remplacée par 1 mΩ, celle que Psice met dans toutes les bobines (comme LTspice par défaut).",
+  "diag.IMPORT.spiceLineIgnored": "{name} : les paramètres LTspice « {spiceLine} » sont ignorés.",
+  "diag.IMPORT.opampGeneric":
+    "{name} : l'ampli-op LTspice « {symbol} » est remplacé par le modèle générique Psice {model}.",
+  "diag.IMPORT.noValue": "{name} n'a pas de valeur : valeur par défaut utilisée.",
+  "diag.IMPORT.cyclesIgnored": "{name} : le nombre de cycles de {waveform} est ignoré.",
+  "diag.IMPORT.modelGeneric":
+    "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle générique Psice {model}.",
+  "diag.IMPORT.modelReplaced":
+    "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice {model}.",
+  "diag.IMPORT.noModel": "(aucun)",
+  "diag.IMPORT.opampPinout.one":
+    "{name} : la broche {pins} n'est reliée à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
+  "diag.IMPORT.opampPinout.many":
+    "{name} : les broches {pins} ne sont reliées à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
+  "diag.IMPORT.directiveIgnored": "La directive « {directive} » est ignorée.",
+  "diag.IMPORT.directiveUnreadable": "La directive « {directive} » n'a pas pu être lue.",
+  "diag.IMPORT.severalAnalyses": "Plusieurs analyses : seule la première est gardée.",
+  "diag.IMPORT.dcLinearOnly":
+    "Analyse .dc : seul le balayage linéaire est pris en charge (pas « dec » ni « oct »).",
+  "diag.IMPORT.dcTemperature":
+    "Analyse .dc : le balayage en température n'est pas pris en charge, Psice balaie une source.",
+  "diag.IMPORT.dcFirstSweep":
+    "Analyse .dc : seul le premier balayage ({source}) est gardé, Psice ne balaie qu'une source à la fois.",
+  "diag.IMPORT.acSweepUnsupported":
+    "Seules les analyses .ac « dec », « oct » et « lin » sont prises en charge.",
+  "diag.IMPORT.acBadRange":
+    "Analyse .ac : il faut au moins 1 point et 0 < fréquence de départ < fréquence de fin.",
+  "diag.IMPORT.acPerDecade":
+    "Analyse .ac « {sweep} {points} » : Psice compte les points par décade, elle devient {perDecade} points par décade.",
+  "diag.IMPORT.acNoSource": "Analyse .ac : aucune source n'a d'amplitude « AC ».",
+  "diag.IMPORT.acManySources":
+    "Analyse .ac : plusieurs sources ont une amplitude « AC » ({sources}) ; Psice n'en utilise qu'une : {input} sert d'entrée.",
+  "diag.IMPORT.unknownSymbol":
+    "Le symbole « {symbol} » ({name}) n'est pas pris en charge par Psice.",
+  "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
+  "diag.IMPORT.unsupportedWaveform":
+    "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE et SIN).",
+  "diag.IMPORT.tooLarge": "Le fichier est trop volumineux pour un schéma LTspice.",
+  "diag.IMPORT.badCoordinates": "Ligne {line} : coordonnées invalides.",
+  "diag.IMPORT.notAsc": "Ce fichier n'est pas un schéma LTspice (.asc) : « Version » attendu.",
+  "diag.IMPORT.incompleteWire": "Ligne {line} : fil incomplet.",
+  "diag.IMPORT.incompleteFlag": "Ligne {line} : étiquette incomplète.",
+  "diag.IMPORT.incompleteSymbol": "Ligne {line} : symbole incomplet.",
 
   "store.name.required": "Le nom est obligatoire.",
   "store.name.prefix": "Le nom doit commencer par « {prefix} ».",
@@ -246,6 +412,13 @@ export const fr = {
   "store.probe.preview.voltage": "Tension — {trace}",
   "store.probe.preview.currentComp": "Courant dans {name} — {trace}",
   "store.probe.preview.current": "Courant — {trace}",
+  "store.probe.powerAnalysis":
+    "La sonde de puissance n'est possible qu'en transitoire et en balayage DC.",
+  "store.probe.powerComponent": "Alt + clic sur un composant pour mesurer sa puissance.",
+  "store.probe.powerGround":
+    "Toutes les broches de ce composant sont à la masse : sa puissance vaut toujours 0 W.",
+  "store.probe.preview.power": "Alt + clic : puissance dans {name} — {trace}",
+  "store.probe.preview.powerRemove": "Alt + clic : retirer {name}",
 
   "store.sim.tranStopInvalid":
     "Durée de la simulation invalide : par exemple 10m (10 millisecondes).",
@@ -256,6 +429,7 @@ export const fr = {
   "store.sim.fewerPoints.tran": "réduis le nombre de points ou la durée",
   "store.sim.fewerPoints.ac": "réduis les points par décade ou la plage de fréquences",
   "store.sim.fewerPoints.dc": "augmente le pas du balayage",
+  "store.sim.progressPercent": "{percent} %",
   "store.sim.slowWarning":
     "Au moins {points} points : la simulation peut être longue (Stop l'arrête). Pour aller plus vite, {advice}.",
   "store.sim.acNeedSource":
@@ -345,7 +519,7 @@ export const fr = {
   "editor.status.hint.text":
     "Clic : poser un texte, à écrire dans les propriétés · Échap : arrêter",
   "editor.status.hint.probe":
-    "Clic sur un fil : sa tension · Clic sur un composant : son courant · Nouveau clic : retirer · Échap : arrêter",
+    "Clic sur un fil : sa tension · Clic sur un composant : son courant · Alt + clic : sa puissance · Nouveau clic : retirer · Échap : arrêter",
   "editor.status.shortcutsDialog": "Raccourcis",
   "editor.status.selection.bend": "Sélection : coude de fil",
   "editor.status.selection.segment": "Sélection : tronçon de fil",
@@ -461,6 +635,8 @@ export const fr = {
   "editor.shortcuts.probe.wire": "Tracer la tension de son nœud",
   "editor.shortcuts.probe.comp.keys": "Clic sur un composant (sonde)",
   "editor.shortcuts.probe.comp": "Tracer le courant qui le traverse",
+  "editor.shortcuts.probe.power.keys": "Alt + clic sur un composant (sonde)",
+  "editor.shortcuts.probe.power": "Tracer la puissance dissipée (v·i, en W)",
   "editor.shortcuts.probe.remove.keys": "Nouveau clic (sonde)",
   "editor.shortcuts.probe.remove": "Retirer la sonde",
   "editor.shortcuts.probe.stop.keys": "Échap (sonde)",
@@ -552,7 +728,7 @@ export const fr = {
   "editor.toolbar.exportNetlist": "Exporter la netlist SPICE (.cir), avec l'analyse choisie",
   "editor.toolbar.text": "Ajouter un texte sur le schéma (T)",
   "editor.toolbar.probe":
-    "Sonder : clic sur un fil pour sa tension, sur un composant pour son courant (P)",
+    "Sonder : clic sur un fil pour sa tension, sur un composant pour son courant, Alt + clic pour sa puissance (P)",
   "editor.toolbar.undo": "Annuler (Ctrl+Z)",
   "editor.toolbar.redo": "Rétablir (Ctrl+Y)",
   "editor.toolbar.delete": "Supprimer (Suppr)",
@@ -577,6 +753,8 @@ export const fr = {
   "editor.sim.stop": "■ Arrêter",
   "editor.sim.stopTitle": "Arrêter la simulation en cours",
   "editor.sim.settings.aria": "Réglages de l'analyse",
+  "editor.sim.progress.aria": "Progression de la simulation",
+  "editor.sim.progress.title": "Progression de la simulation : {progress}",
   "editor.sim.op.hint": "Point de fonctionnement : tensions et courants continus, sans réglage.",
   "editor.sim.tran.stopCaption": "Durée",
   "editor.sim.tran.stopLabel": "Durée de la simulation (s)",
@@ -771,10 +949,6 @@ export const fr = {
   "plot.toolbar.zoom": "Zoom (glisser)",
   "plot.toolbar.zoomTitle":
     "Glisser sur le graphe pour zoomer (ou glisser directement une ligne de curseur)",
-  "plot.toolbar.placeC1": "Placer C1",
-  "plot.toolbar.placeC1Title": "Cliquer sur le graphe pour placer le curseur 1",
-  "plot.toolbar.placeC2": "Placer C2",
-  "plot.toolbar.placeC2Title": "Cliquer sur le graphe pour placer le curseur 2",
   "plot.toolbar.onTrace": "sur :",
   "plot.toolbar.searchTraceAria": "Trace de recherche",
   "plot.toolbar.edgeAria": "Sens du passage",
@@ -841,6 +1015,56 @@ export const fr = {
   "plot.panel.empty": "Les courbes s'afficheront ici après une simulation.",
   "plot.panel.stale": "Le schéma a été modifié depuis cette simulation.",
   "plot.panel.noCurves": "Aucune courbe à afficher.",
+  "plot.axis.power": "Puissance (W)",
+  "plot.axis.resistance": "Résistance (Ω)",
+  "plot.axis.timeSeconds": "Temps (s)",
+  "plot.axis.frequencyHz": "Fréquence (Hz)",
+  "plot.axis.none": "Sans unité",
+  "plot.cursorMode.aria": "Type de curseurs",
+  "plot.cursorMode.vertical": "Vertical",
+  "plot.cursorMode.verticalTitle": "Curseurs verticaux (mesure en X et valeurs des courbes)",
+  "plot.cursorMode.horizontal": "Horizontal",
+  "plot.cursorMode.horizontalTitle": "Curseurs horizontaux (mesure de niveaux en Y)",
+  "plot.cursorMode.cross": "Croix",
+  "plot.cursorMode.crossTitle": "Curseurs en croix (mesure libre en X et Y, et pente ΔY/ΔX)",
+  "plot.cursor.axisCaption": "Axe {cursor} :",
+  "plot.cursor.axisAria": "Axe du curseur {cursor}",
+  "plot.toolbar.placeCursor": "Placer {cursor}",
+  "plot.toolbar.placeCursorTitle": "Cliquer sur le graphe pour placer le curseur {cursor}",
+  "plot.csv.menuAria": "Options d'export CSV",
+  "plot.csv.menuTitle": "Choisir entre courbes affichées et toutes les valeurs brutes",
+  "plot.csv.shown": "Courbes affichées",
+  "plot.csv.shownHelp": "Traces cochées dans la légende",
+  "plot.csv.raw": "Toutes les valeurs brutes",
+  "plot.csv.rawHint": "Toutes les traces de la simulation",
+  "plot.csv.rawHintAc": "Toutes les traces, parties Re/Im incluses",
+  "plot.csv.rawHintAll": "Toutes les traces, même masquées",
+  "plot.table.deltaY": "Écart (ΔY)",
+  "plot.table.level": "Niveau ({y1} / {y2})",
+  "plot.table.slope": "Pente (ΔY/ΔX)",
+  "plot.chart.splitEachUnitTitle": "Séparer chaque grandeur sur son propre graphique",
+  "plot.chart.ungraduatedCaption": "Sans axe gradué :",
+  "plot.chart.ungraduatedHint": "déplacez sur un autre graphique pour afficher son axe vertical.",
+  "plot.chart.ungraduatedTitle":
+    "Sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe",
+  "plot.chart.ungraduatedBadge": "sans axe",
+  "plot.equation.title": "Trace calculée par équation",
+  "plot.equation.titleUngraduated":
+    "Trace calculée par équation (sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe)",
+  "plot.equation.removeAria": "Supprimer l'équation {name}",
+  "plot.equation.removeTitle": "Supprimer cette équation",
+  "plot.equation.duplicate": "Une trace nommée « {name} » existe déjà.",
+  "plot.equation.empty": "Saisis une équation (ex. v(in) - v(out)).",
+  "plot.equation.noSimulation": "Aucune simulation compatible pour évaluer cette équation.",
+  "plot.equation.addAria": "Ajouter une équation de trace",
+  "plot.equation.suggestionsAria": "Suggestions d'équation",
+  "api.aborted": "Requête annulée.",
+  "api.timeout": "Le serveur de simulation n'a pas répondu à temps ({seconds} s).",
+  "api.unreachable": "Le serveur de simulation est injoignable.",
+  "api.httpError": "Le serveur de simulation a renvoyé une erreur (HTTP {status}).",
+  "api.invalid": "Réponse illisible du serveur de simulation ({request}).",
+  "api.demoUnavailable":
+    "La démo en ligne ne simule que les circuits d'exemple, tels quels : installez Psice pour simuler les vôtres.",
 } as const;
 
 export type MessageKey = keyof typeof fr;
