@@ -257,6 +257,65 @@ export const en: Record<MessageKey, string> = {
     "Unable to read the results produced by ngspice: {detail}.",
   "diag.MODEL_FILE_INVALID":
     "This model file was rejected; nothing was added. Reason (for the file author): {reason}",
+  "diag.IMPORT.paramUnresolved":
+    'The parameter "{param}" could not be computed: the values that use it still need fixing.',
+  "diag.IMPORT.paramsReplaced":
+    "Psice has no .param: the parameters ({values}) are replaced by their value in the components and analyses.",
+  "diag.IMPORT.renamedTaken":
+    "{name} is renamed {newName}: another component already has this name in the netlist.",
+  "diag.IMPORT.renamedPrefix":
+    "{name} is renamed {newName}: in SPICE, the name of this component must start with {prefix}.",
+  "diag.IMPORT.nodeRenamed":
+    'The node "{node}" is renamed "{newName}" (letters, digits and _ only).',
+  "diag.IMPORT.labelOnGround.one":
+    "Label {names} is connected to ground: LTspice calls this node 0, so it becomes a ground.",
+  "diag.IMPORT.labelOnGround.many":
+    "Labels {names} are connected to ground: LTspice calls this node 0, so they become grounds.",
+  "diag.IMPORT.labelsMerged":
+    'The labels {names} are on the same node: LTspice makes them one, Psice keeps the name "{kept}".',
+  "diag.IMPORT.inductorRser":
+    '{name}: the series resistance "{token}" is replaced by 1 mΩ, the one Psice puts in every inductor (like LTspice by default).',
+  "diag.IMPORT.spiceLineIgnored": '{name}: the LTspice parameters "{spiceLine}" are ignored.',
+  "diag.IMPORT.opampGeneric":
+    '{name}: the LTspice op-amp "{symbol}" is replaced by the generic Psice model {model}.',
+  "diag.IMPORT.noValue": "{name} has no value: the default value is used.",
+  "diag.IMPORT.cyclesIgnored": "{name}: the number of cycles of {waveform} is ignored.",
+  "diag.IMPORT.modelGeneric":
+    '{name}: the LTspice model "{ltspiceModel}" is replaced by the generic Psice model {model}.',
+  "diag.IMPORT.modelReplaced":
+    '{name}: the LTspice model "{ltspiceModel}" is replaced by the Psice model {model}.',
+  "diag.IMPORT.noModel": "(none)",
+  "diag.IMPORT.opampPinout.one":
+    '{name}: pin {pins} is not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
+  "diag.IMPORT.opampPinout.many":
+    '{name}: pins {pins} are not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
+  "diag.IMPORT.directiveIgnored": 'The directive "{directive}" is ignored.',
+  "diag.IMPORT.directiveUnreadable": 'The directive "{directive}" could not be read.',
+  "diag.IMPORT.severalAnalyses": "Several analyses: only the first one is kept.",
+  "diag.IMPORT.dcLinearOnly":
+    '.dc analysis: only the linear sweep is supported (not "dec" or "oct").',
+  "diag.IMPORT.dcTemperature":
+    ".dc analysis: the temperature sweep is not supported, Psice sweeps a source.",
+  "diag.IMPORT.dcFirstSweep":
+    ".dc analysis: only the first sweep ({source}) is kept, Psice sweeps one source at a time.",
+  "diag.IMPORT.acSweepUnsupported": 'Only the .ac analyses "dec", "oct" and "lin" are supported.',
+  "diag.IMPORT.acBadRange":
+    ".ac analysis: at least 1 point and 0 < start frequency < stop frequency are needed.",
+  "diag.IMPORT.acPerDecade":
+    '.ac analysis "{sweep} {points}": Psice counts points per decade, it becomes {perDecade} points per decade.',
+  "diag.IMPORT.acNoSource": '.ac analysis: no source has an "AC" amplitude.',
+  "diag.IMPORT.acManySources":
+    '.ac analysis: several sources have an "AC" amplitude ({sources}); Psice uses only one: {input} is the input.',
+  "diag.IMPORT.unknownSymbol": 'The symbol "{symbol}" ({name}) is not supported by Psice.',
+  "diag.IMPORT.badOrientation": '{name}: unknown orientation "{orientation}".',
+  "diag.IMPORT.unsupportedWaveform":
+    "{name}: the {waveform} waveform is not supported (only DC, PULSE and SIN).",
+  "diag.IMPORT.tooLarge": "The file is too large for an LTspice schematic.",
+  "diag.IMPORT.badCoordinates": "Line {line}: invalid coordinates.",
+  "diag.IMPORT.notAsc": 'This file is not an LTspice schematic (.asc): "Version" expected.',
+  "diag.IMPORT.incompleteWire": "Line {line}: incomplete wire.",
+  "diag.IMPORT.incompleteFlag": "Line {line}: incomplete label.",
+  "diag.IMPORT.incompleteSymbol": "Line {line}: incomplete symbol.",
 
   "store.name.required": "Name is required.",
   "store.name.prefix": 'Name must start with "{prefix}".',

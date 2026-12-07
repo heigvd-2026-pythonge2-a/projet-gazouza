@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest";
+
+import { translateDiagnostic, translateImportDiagnostic } from "./diagnostics";
+import { DICTIONARIES } from "./translate";
+
+// The `variant` of every message of the LTspice import, as listed in
+// backend/tests/test_api_import.py (CHANGED_VARIANTS, SKIPPED_VARIANTS, UNREADABLE_VARIANTS).
+const IMPORT_VARIANTS = [
+  "param_unresolved",
+  "params_replaced",
+  "renamed_taken",
+  "renamed_prefix",
+  "node_renamed",
+  "label_on_ground",
+  "labels_merged",
+  "inductor_rser",
+  "spice_line_ignored",
+  "opamp_generic",
+  "no_value",
+  "cycles_ignored",
+  "model_generic",
+  "model_replaced",
+  "opamp_pinout",
+  "directive_ignored",
+  "directive_unreadable",
+  "several_analyses",
+  "dc_linear_only",
+  "dc_temperature",
+  "dc_first_sweep",
+  "ac_sweep_unsupported",
+  "ac_bad_range",
+  "ac_per_decade",
+  "ac_no_source",
+  "ac_many_sources",
+  "unknown_symbol",
+  "bad_orientation",
+  "unsupported_waveform",
+  "too_large",
+  "bad_coordinates",
+  "not_asc",
+  "incomplete_wire",
+  "incomplete_flag",
+  "incomplete_symbol",
+];
+const WITH_COUNT = new Set(["label_on_ground", "opamp_pinout"]);
+
+type Params = Record<string, string | number>;
+
+describe("LTspice import diagnostics (#521)", () => {
+  it("has an English message for every variant sent by the backend", () => {
+    for (const variant of IMPORT_VARIANTS) {
+      const params: Params = WITH_COUNT.has(variant) ? { variant, count: 2 } : { variant };
+      expect(translateImportDiagnostic("fr", params, "en"), variant).not.toBe("fr");
+    }
+  });
+
+  it("rebuilds the backend's French text from the params", () => {
+    // Messages copied from backend/app/importers/asc.py for these params.
+    const cases: { message: string; params: Params }[] = [
+      {
+        message: "7 est renommé R7 : en SPICE, le nom de ce composant doit commencer par R.",
+        params: { variant: "renamed_prefix", name: "7", new_name: "R7", prefix: "R" },
+      },
+      {
+        message:
+          "Étiquettes « A », « B » reliées à la masse : LTspice appelle ce nœud 0, elles " +
+          "deviennent des masses.",
+        params: { variant: "label_on_ground", names: "A, B", count: 2 },
+      },
+      {
+        message:
+          "Q1 : le modèle LTspice « (aucun) » est remplacé par le modèle générique Psice Q_NPN_GP.",
+        params: { variant: "model_generic", name: "Q1", ltspice_model: "", model: "Q_NPN_GP" },
+      },
+      {
+        message:
+          "Analyse .ac « oct 10 » : Psice compte les points par décade, elle devient 34 points " +
+          "par décade.",
+        params: { variant: "ac_per_decade", sweep: "oct", points: "10", per_decade: 34 },
+      },
+    ];
+    for (const { message, params } of cases) {
+      expect(translateImportDiagnostic("?", params, "fr")).toBe(message);
+    }
+  });
+
+  it("translates warnings and errors of the import in English", () => {
+    expect(
+      translateDiagnostic(
+        {
+          code: "IMPORT_CHANGED",
+          message: "Étiquette « out » reliée à la masse…",
+          params: { variant: "label_on_ground", names: "out", count: 1 },
+        },
+        "en",
+      ),
+    ).toBe(
+      'Label "out" is connected to ground: LTspice calls this node 0, so it becomes a ground.',
+    );
+    expect(
+      translateDiagnostic(
+        {
+          code: "IMPORT_CHANGED",
+          message: "U1 : les broches…",
+          params: { variant: "opamp_pinout", name: "U1", pins: "+, -", count: 2, symbol: "LT1" },
+        },
+        "en",
+      ),
+    ).toContain("U1: pins +, - are not connected");
+    expect(
+      translateDiagnostic(
+        {
+          code: "IMPORT_SKIPPED",
+          message: "Le symbole « triode » (U1) n'est pas pris en charge par Psice.",
+          params: { variant: "unknown_symbol", symbol: "triode", name: "U1" },
+        },
+        "en",
+      ),
+    ).toBe('The symbol "triode" (U1) is not supported by Psice.');
+    expect(
+      translateDiagnostic(
+        {
+          code: "IMPORT_UNREADABLE",
+          message: "Ligne 3 : fil incomplet.",
+          params: { variant: "incomplete_wire", line: 3 },
+        },
+        "en",
+      ),
+    ).toBe("Line 3: incomplete wire.");
+  });
+
+  it("keeps the French message when it cannot translate", () => {
+    const message = "Message d'un ancien backend.";
+    expect(translateDiagnostic({ code: "IMPORT_CHANGED", message }, "en")).toBe(message);
+    expect(
+      translateDiagnostic(
+        { code: "IMPORT_CHANGED", message, params: { variant: "new_case" } },
+        "en",
+      ),
+    ).toBe(message);
+    expect(translateDiagnostic({ code: "IMPORT_CHANGED", message, params: {} }, "fr")).toBe(
+      message,
+    );
+  });
+
+  it("keeps the French and English entries in step", () => {
+    const keys = (locale: "fr" | "en") =>
+      Object.keys(DICTIONARIES[locale]).filter((key) => key.startsWith("diag.IMPORT."));
+    expect(keys("en")).toEqual(keys("fr"));
+  });
+});
