@@ -1,8 +1,10 @@
 // Public API of the plot module. Other modules import from "../plot" or "./plot".
 
 export { BodeChart } from "./BodeChart";
+export { FftChart, type FftChartProps, type FftScale } from "./FftChart";
 export { MultiTranChart } from "./MultiTranChart";
 export { PlotPanel } from "./PlotPanel";
+export { computeFft, type FftOptions, type FftResult, type FftWindow } from "./fft";
 export { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
 export {
   CursorReadoutTable,

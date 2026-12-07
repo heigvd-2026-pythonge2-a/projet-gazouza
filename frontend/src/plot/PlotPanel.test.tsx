@@ -1569,4 +1569,59 @@ describe("PlotPanel", () => {
     expect(phaseChart!.setSize).toHaveBeenCalledWith(expect.objectContaining({ height: 150 }));
     expect(mockInstances).toHaveLength(2);
   });
+
+  it("opens FFT spectrum view in .tran, switches traces and options, and closes cleanly (#119)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+
+    const fftToggle = screen.getByRole("button", { name: "FFT" });
+    expect(fftToggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("region", { name: "Spectre FFT" })).not.toBeInTheDocument();
+
+    await user.click(fftToggle);
+    expect(fftToggle).toHaveAttribute("aria-pressed", "true");
+
+    const fftRegion = screen.getByRole("region", { name: "Spectre FFT" });
+    expect(within(fftRegion).getByText(/Pic principal :/)).toBeInTheDocument();
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+
+    const traceSelect = within(fftRegion).getByLabelText("Trace FFT");
+    expect(traceSelect).toHaveValue("v(in)");
+
+    await user.selectOptions(traceSelect, "v(out)");
+    expect(traceSelect).toHaveValue("v(out)");
+
+    await user.click(within(fftRegion).getByRole("button", { name: "dB" }));
+    expect(within(fftRegion).getByRole("button", { name: "dB" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(within(fftRegion).getByRole("button", { name: "Rectangulaire" }));
+    expect(within(fftRegion).getByRole("button", { name: "Rectangulaire" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(within(fftRegion).getByRole("button", { name: "Fermer la vue FFT" }));
+    expect(screen.queryByRole("region", { name: "Spectre FFT" })).not.toBeInTheDocument();
+    expect(fftToggle).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("hides the FFT toggle in .op, .ac, and .dc analyses (#119)", () => {
+    act(() => editorState().setSimulation(opResult));
+    const { rerender } = render(<PlotPanel />);
+    expect(screen.queryByRole("button", { name: "FFT" })).not.toBeInTheDocument();
+
+    act(() => editorState().setSimulation(acResult));
+    rerender(<PlotPanel />);
+    expect(screen.queryByRole("button", { name: "FFT" })).not.toBeInTheDocument();
+
+    act(() => editorState().setSimulation(dcResult));
+    rerender(<PlotPanel />);
+    expect(screen.queryByRole("button", { name: "FFT" })).not.toBeInTheDocument();
+  });
 });
