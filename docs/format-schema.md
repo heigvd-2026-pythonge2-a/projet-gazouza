@@ -250,8 +250,12 @@ Le sens antihoraire diffère de celui des composants (horaire) : c'est voulu, po
 fichier avec `rotation: 90` s'ouvre à l'identique (le format n'a pas de numéro de version qui
 permettrait de convertir). L'éditeur fait tourner un texte dans le sens horaire avec `R`, comme un
 composant, et fait la conversion lui-même.
-`version` reste `2` : un ancien fichier s'ouvre tel quel, et une ancienne version de Psice qui
-ouvre un fichier récent ignore ces clés (elle perd seulement la mise en forme).
+
+`version` reste `2` : un ancien fichier s'ouvre tel quel. Une ancienne version de Psice qui ouvre
+un fichier récent ignore ce qu'elle ne connaît pas (`mirror`, une `rotation` de `180` ou `270`, ou
+toute la mise en forme avant #376) : le texte s'affiche droit, seule la mise en forme est perdue.
+Seul l'ancien backend, appelé directement (API ou serveur MCP), **refuse** un texte avec
+`rotation: 180` ou `270` : avant #518, seuls `0` et `90` existaient.
 
 ```json
 { "id": "t2", "position": { "x": 0, "y": -8 }, "content": "Filtre RC", "size": "title", "bold": true, "frame": true }
@@ -467,7 +471,8 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 {
   "code": "DUPLICATE_NAME",
   "message": "Deux composants s'appellent R1.",
-  "targets": [ { "comp": "c2" }, { "comp": "c5" } ]
+  "targets": [ { "comp": "c2" }, { "comp": "c5" } ],
+  "params": { "variant": "same", "name": "R1" }
 }
 ```
 
@@ -476,6 +481,7 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 | `code` | Valeur d'une **liste fermée** (ci-dessous). En Pydantic un `Literal`, donc une union de chaînes en TypeScript. Stable : c'est ce que les tests vérifient. |
 | `message` | En français, pour l'étudiant, avec le nom du composant. Peut changer. |
 | `targets` | Les éléments à surligner. **Peut être vide** (`NO_GROUND` n'a rien à montrer). |
+| `params` | Valeurs structurées facultatives (chaînes ou nombres) permettant au frontend de traduire `code` sans parser `message`. |
 
 Une cible est l'une de ces formes :
 
@@ -581,6 +587,20 @@ Les tableaux forment **une seule liste fermée** de codes.
 - `netlist` : directement exécutable par ngspice. Chaîne vide `""` s'il y a des erreurs.
 - `nets` : nœud → fils qui le forment. Clic sur un fil → tension du nœud (`v(out)`).
 - `components` : nom SPICE → id. Clic sur un composant → son courant.
+
+### Progression d'une simulation (`POST /api/simulate/stream`, #548)
+
+Pour afficher l'avancement d'une longue simulation, cette route renvoie un flux NDJSON
+(`application/x-ndjson`) : 0 ou plusieurs lignes `{"type": "progress", "progress": {...}}`, puis
+exactement une ligne `{"type": "result", "result": SimulationResult}`. `SimulationProgress` a
+quatre champs facultatifs : `fraction` (0 à 1), `value` et `target` (valeur atteinte et valeur
+finale de l'axe, en SI) et leur `unit` (`s`, `Hz`, `V`, `A`). Le moteur calcule `fraction`, ce
+qui couvre aussi un balayage décroissant ou logarithmique sans logique dans l'éditeur.
+
+Choix : NDJSON plutôt que SSE (lisible ligne par ligne avec `fetch`, et `EventSource` ne fait
+pas de `POST`) ; flux plutôt que polling (pas de table de tâches dans le backend, l'arrêt reste
+la fermeture de la connexion, #241). `POST /api/simulate` ne change pas. Exemple et détails :
+page « API du backend » du site.
 
 ## 10. Questions tranchées
 

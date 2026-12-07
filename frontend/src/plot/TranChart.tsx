@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -12,14 +13,16 @@ import "uplot/dist/uPlot.min.css";
 import "./plot.css";
 
 import { useElementSize } from "../layout";
-import { PALETTES, UI, useThemeStore } from "../store";
+import { COLORS, PALETTES, UI, useThemeStore } from "../store";
 import { saveCsvFile } from "./csvExport";
 import {
   CURSOR_COLORS,
+  axisLabelForUnit,
   buildPlotCsv,
   computeAxisDataBounds,
   computeTraceMeasurements,
   computeZoomBounds,
+  decimatePlotDataForView,
   formatSlope,
   hitTestCursors,
   hoverCursorForHit,
@@ -34,11 +37,13 @@ import {
   type CursorMode,
   type CursorReadout,
   type CursorScreenPosition,
+  type DecimatedPlotView,
   type HorizontalCursorReadout,
   type MeasurementRange,
   type PlotUnit,
   type TraceMeasurement,
   type TranPlotData,
+  ungraduatedSeries,
 } from "./plotData";
 import { PlotExportButton } from "./PlotExportButton";
 import type { ExportChartSpec } from "./imageExport";
@@ -57,6 +62,52 @@ export type { ControlledCursors, InteractionMode, YAxisCursorControls };
 export interface XRange {
   min: number;
   max: number;
+}
+
+function CsvExportMenuItem({
+  buttonRef,
+  label,
+  description,
+  disabled = false,
+  onClick,
+}: {
+  buttonRef: (el: HTMLButtonElement | null) => void;
+  label: string;
+  description: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const [active, setActive] = useState(false);
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      disabled={disabled}
+      onClick={onClick}
+      onMouseEnter={(e) => {
+        if (!disabled) e.currentTarget.focus();
+      }}
+      onFocus={() => setActive(true)}
+      onBlur={() => setActive(false)}
+      style={{
+        padding: "6px 8px",
+        border: 0,
+        borderRadius: 4,
+        background: active && !disabled ? UI.activeBackground : "transparent",
+        color: disabled ? UI.muted : COLORS.text,
+        font: "inherit",
+        textAlign: "left",
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.6 : 1,
+        outline: "none",
+      }}
+    >
+      <span style={{ display: "block", fontWeight: 500 }}>{label}</span>
+      <span style={{ display: "block", fontSize: 11, color: UI.muted }}>{description}</span>
+    </button>
+  );
 }
 
 function CursorInputBox({
@@ -106,7 +157,6 @@ function clampChartHeight(height: number): number {
   if (!Number.isFinite(height)) return MIN_CHART_HEIGHT;
   return Math.min(MAX_CHART_HEIGHT, Math.max(MIN_CHART_HEIGHT, Math.round(height)));
 }
-
 const READOUT_TABLE_STYLE = {
   width: "100%",
   borderCollapse: "collapse" as const,
@@ -115,21 +165,6 @@ const READOUT_TABLE_STYLE = {
   border: `1px solid ${UI.border}`,
   borderRadius: 6,
 };
-
-function axisLabelForUnit(unit: PlotUnit): string {
-  switch (unit) {
-    case "V":
-      return "Tension (V)";
-    case "A":
-      return "Courant (A)";
-    case "dB":
-      return "Gain (dB)";
-    case "V/V":
-      return "Gain (V/V)";
-    case "°":
-      return "Phase (°)";
-  }
-}
 
 const CURSOR_MODE_OPTIONS: ReadonlyArray<{ id: CursorMode; label: string; title: string }> = [
   {
@@ -173,14 +208,13 @@ function AxisSelector({
       >
         {options.map((unit) => (
           <option key={unit} value={unit}>
-            {unit}
+            {unit || "Sans unité"}
           </option>
         ))}
       </select>
     </label>
   );
 }
-
 /** Shared zoom / cursor toolbar used above single and Bode charts. */
 export function PlotToolbar({
   mode,
@@ -192,6 +226,9 @@ export function PlotToolbar({
   onToggleCursors,
   onExportCsv,
   exportCsvDisabled = false,
+  onExportRawCsv,
+  exportRawCsvDisabled = false,
+  rawExportHint = "Toutes les traces de la simulation",
   resetTitle = "Revenir à la vue complète",
   extraControls,
   cursorJump,
@@ -207,6 +244,9 @@ export function PlotToolbar({
   onToggleCursors: () => void;
   onExportCsv?: () => void;
   exportCsvDisabled?: boolean;
+  onExportRawCsv?: () => void;
+  exportRawCsvDisabled?: boolean;
+  rawExportHint?: string;
   resetTitle?: string;
   extraControls?: ReactNode;
   cursorJump?: CursorJumpControls;
@@ -226,6 +266,40 @@ export function PlotToolbar({
       {showCursors ? "Masquer les curseurs" : "Afficher les curseurs"}
     </button>
   );
+
+  const [csvMenuOpen, setCsvMenuOpen] = useState(false);
+  const csvMenuRef = useRef<HTMLSpanElement>(null);
+  const csvMenuItemsRef = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    if (!csvMenuOpen) return;
+    csvMenuItemsRef.current.find((item) => item && !item.disabled)?.focus();
+    const onPointerDown = (e: Event) => {
+      if (!csvMenuRef.current?.contains(e.target as Node)) {
+        setCsvMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => window.removeEventListener("pointerdown", onPointerDown, true);
+  }, [csvMenuOpen]);
+
+  const onCsvMenuKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      setCsvMenuOpen(false);
+      csvMenuRef.current?.querySelector<HTMLButtonElement>("button[aria-haspopup]")?.focus();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const enabled = csvMenuItemsRef.current.filter(
+      (item): item is HTMLButtonElement => item !== null && !item.disabled,
+    );
+    if (enabled.length === 0) return;
+    e.preventDefault();
+    const idx = enabled.findIndex((item) => item === document.activeElement);
+    const next = (idx + (e.key === "ArrowDown" ? 1 : -1) + enabled.length) % enabled.length;
+    enabled[next]?.focus();
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -349,25 +423,125 @@ export function PlotToolbar({
         <button type="button" style={PLOT_BTN} onClick={onResetZoom} title={resetTitle}>
           Réinitialiser le zoom
         </button>
-        {onExportCsv && (
-          <button
-            type="button"
-            style={{
-              ...PLOT_BTN,
-              opacity: exportCsvDisabled ? 0.5 : 1,
-              cursor: exportCsvDisabled ? "not-allowed" : "pointer",
-            }}
-            disabled={exportCsvDisabled}
-            onClick={onExportCsv}
-            title={
-              exportCsvDisabled
-                ? "Affiche au moins une courbe pour exporter en CSV"
-                : "Exporter les courbes affichées au format CSV"
-            }
-          >
-            Exporter CSV
-          </button>
-        )}
+        {onExportCsv &&
+          (onExportRawCsv ? (
+            <span ref={csvMenuRef} style={{ position: "relative", display: "inline-flex" }}>
+              <button
+                type="button"
+                style={{
+                  ...PLOT_BTN,
+                  borderTopRightRadius: 0,
+                  borderBottomRightRadius: 0,
+                  opacity: exportCsvDisabled ? 0.5 : 1,
+                  cursor: exportCsvDisabled ? "not-allowed" : "pointer",
+                }}
+                disabled={exportCsvDisabled}
+                onClick={() => {
+                  setCsvMenuOpen(false);
+                  onExportCsv();
+                }}
+                title={
+                  exportCsvDisabled
+                    ? "Affiche au moins une courbe pour exporter en CSV"
+                    : "Exporter les courbes affichées au format CSV"
+                }
+              >
+                Exporter CSV
+              </button>
+              <button
+                type="button"
+                aria-label="Options d'export CSV"
+                aria-haspopup="menu"
+                aria-expanded={csvMenuOpen}
+                style={{
+                  ...PLOT_BTN,
+                  borderLeft: 0,
+                  borderTopLeftRadius: 0,
+                  borderBottomLeftRadius: 0,
+                  padding: "0 6px",
+                }}
+                onClick={() => setCsvMenuOpen((o) => !o)}
+                onKeyDown={(e) => {
+                  if (csvMenuOpen && e.key === "Escape") {
+                    e.stopPropagation();
+                    setCsvMenuOpen(false);
+                  }
+                }}
+                title="Choisir entre courbes affichées et toutes les valeurs brutes"
+              >
+                ▾
+              </button>
+              {csvMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Options d'export CSV"
+                  onKeyDown={onCsvMenuKeyDown}
+                  onBlur={(e) => {
+                    if (!csvMenuRef.current?.contains(e.relatedTarget)) {
+                      setCsvMenuOpen(false);
+                    }
+                  }}
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 4px)",
+                    left: 0,
+                    zIndex: 20,
+                    display: "flex",
+                    flexDirection: "column",
+                    width: 240,
+                    padding: 4,
+                    background: UI.surface,
+                    border: `1px solid ${UI.border}`,
+                    borderRadius: 6,
+                    boxShadow: `0 4px 12px ${UI.shadow}`,
+                  }}
+                >
+                  <CsvExportMenuItem
+                    buttonRef={(el) => {
+                      csvMenuItemsRef.current[0] = el;
+                    }}
+                    label="Courbes affichées"
+                    description="Traces cochées dans la légende"
+                    disabled={exportCsvDisabled}
+                    onClick={() => {
+                      setCsvMenuOpen(false);
+                      onExportCsv();
+                    }}
+                  />
+                  <CsvExportMenuItem
+                    buttonRef={(el) => {
+                      csvMenuItemsRef.current[1] = el;
+                    }}
+                    label="Toutes les valeurs brutes"
+                    description={rawExportHint}
+                    disabled={exportRawCsvDisabled}
+                    onClick={() => {
+                      setCsvMenuOpen(false);
+                      onExportRawCsv();
+                    }}
+                  />
+                </div>
+              )}
+            </span>
+          ) : (
+            <button
+              type="button"
+              style={{
+                ...PLOT_BTN,
+                opacity: exportCsvDisabled ? 0.5 : 1,
+                cursor: exportCsvDisabled ? "not-allowed" : "pointer",
+              }}
+              disabled={exportCsvDisabled}
+              onClick={onExportCsv}
+              title={
+                exportCsvDisabled
+                  ? "Affiche au moins une courbe pour exporter en CSV"
+                  : "Exporter les courbes affichées au format CSV"
+              }
+            >
+              Exporter CSV
+            </button>
+          ))}
         {extraControls}
         <div
           style={{
@@ -799,26 +973,43 @@ function drawBadge(
   ctx.fillText(text, tagX + padX, tagY + tagH / 2);
 }
 
+interface DrawCursorsOptions {
+  u: uPlot;
+  pxRatio: number;
+  surfaceColor: string;
+  plotData: TranPlotData;
+  visibleNames: ReadonlySet<string>;
+  hasVisibleLeft: boolean;
+  hasVisibleRight: boolean;
+  cursorMode: CursorMode;
+  c1X: number;
+  c2X: number;
+  c1Y: number;
+  c2Y: number;
+  c1YAxis: PlotUnit;
+  c2YAxis: PlotUnit;
+}
+
 /**
  * Draw active cursor lines (`vertical`, `horizontal`, or `cross`), intersection markers,
  * sample dots (in `vertical` mode), and readable badges onto uPlot's canvas.
  */
-function drawCursors(
-  u: uPlot,
-  pxRatio: number,
-  surfaceColor: string,
-  plotData: TranPlotData,
-  visibleNames: ReadonlySet<string>,
-  hasVisibleLeft: boolean,
-  hasVisibleRight: boolean,
-  cursorMode: CursorMode,
-  c1X: number,
-  c2X: number,
-  c1Y: number,
-  c2Y: number,
-  c1YAxis: PlotUnit,
-  c2YAxis: PlotUnit,
-) {
+function drawCursors({
+  u,
+  pxRatio,
+  surfaceColor,
+  plotData,
+  visibleNames,
+  hasVisibleLeft,
+  hasVisibleRight,
+  cursorMode,
+  c1X,
+  c2X,
+  c1Y,
+  c2Y,
+  c1YAxis,
+  c2YAxis,
+}: DrawCursorsOptions) {
   const { ctx, bbox } = u;
   const lineWidth = Math.max(1, Math.round(1.5 * pxRatio));
   const dashPattern = [4 * pxRatio, 3 * pxRatio];
@@ -957,6 +1148,60 @@ function drawCursors(
   }
 }
 
+interface ChartViewState {
+  min: number;
+  max: number;
+  width: number;
+  isDecimated: boolean;
+  startIdx: number;
+  endIdx: number;
+  totalPoints: number;
+}
+
+const RESIZE_DECIMATE_THRESHOLD_PX = 32;
+
+function decimateForChart(
+  pd: TranPlotData,
+  min: number,
+  max: number,
+  widthPx: number,
+): DecimatedPlotView {
+  const yArrays: ArrayLike<number | null | undefined>[] = [];
+  for (let i = 1; i < pd.data.length; i++) {
+    yArrays.push(pd.data[i]!);
+  }
+  return decimatePlotDataForView({
+    xValues: pd.xValues,
+    yArrays,
+    xMin: min,
+    xMax: max,
+    widthPx,
+    xLog: pd.xLog,
+  });
+}
+
+function viewCoversRange(
+  prev: ChartViewState | null,
+  pd: TranPlotData,
+  min: number,
+  max: number,
+  width: number,
+): boolean {
+  const n = pd.xValues.length;
+  if (!prev || prev.totalPoints !== n) return false;
+  if (!prev.isDecimated) {
+    if (prev.startIdx === 0 && prev.endIdx === n - 1) return true;
+    const loCovered = prev.startIdx === 0 || (pd.xValues[prev.startIdx] ?? -Infinity) <= min;
+    const hiCovered = prev.endIdx === n - 1 || (pd.xValues[prev.endIdx] ?? Infinity) >= max;
+    return loCovered && hiCovered;
+  }
+  return (
+    prev.min === min &&
+    prev.max === max &&
+    Math.abs(prev.width - width) < RESIZE_DECIMATE_THRESHOLD_PX
+  );
+}
+
 interface TranChartProps {
   plotData: TranPlotData;
   visibleNames: ReadonlySet<string>;
@@ -965,6 +1210,8 @@ interface TranChartProps {
   showReadout?: boolean;
   xRange?: XRange | null;
   onXRangeChange?: (range: XRange) => void;
+  onExportRawCsv?: () => void;
+  rawExportHint?: string;
   controlledCursors?: ControlledCursors;
 }
 
@@ -981,6 +1228,8 @@ export function TranChart({
   showReadout = true,
   xRange = null,
   onXRangeChange,
+  onExportRawCsv,
+  rawExportHint,
   controlledCursors,
 }: TranChartProps) {
   const defaultHeight = clampChartHeight(height);
@@ -996,6 +1245,7 @@ export function TranChart({
   const chartHostRef = useRef<HTMLDivElement>(null);
   const uplotRef = useRef<uPlot | null>(null);
   const lastSizeRef = useRef<{ width: number; height: number } | null>(null);
+  const lastViewRef = useRef<ChartViewState | null>(null);
   const syncingScaleRef = useRef(false);
   const theme = useThemeStore((s) => s.theme);
 
@@ -1004,7 +1254,11 @@ export function TranChart({
   const dragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
-  const localCursors = usePlotCursors({ plotData, visibleNames });
+  const localCursors = usePlotCursors({
+    plotData,
+    visibleNames,
+    enabled: !controlledCursors,
+  });
   const activeCursors = controlledCursors ?? localCursors.controlledCursors;
   const showCursors = activeCursors.showCursors;
   const cursorMode: CursorMode = activeCursors.cursorMode ?? "vertical";
@@ -1032,6 +1286,10 @@ export function TranChart({
       rightScale !== undefined &&
       plotData.series.some((s) => s.unit === rightScale && visibleNames.has(s.name)),
     [plotData.series, visibleNames, rightScale],
+  );
+  const ungraduated = useMemo(
+    () => ungraduatedSeries(plotData, visibleNames),
+    [plotData, visibleNames],
   );
 
   // Keep latest interaction state in refs so uPlot hooks/listeners never go stale.
@@ -1084,11 +1342,62 @@ export function TranChart({
     xRangeRef.current = xRange;
   });
 
+  const applyViewToInstance = useCallback(
+    (
+      instance: uPlot,
+      pd: TranPlotData,
+      min: number,
+      max: number,
+      width: number,
+      options: { updateScale: boolean; notifyParent: boolean },
+    ) => {
+      if (!viewCoversRange(lastViewRef.current, pd, min, max, width)) {
+        const view = decimateForChart(pd, min, max, width);
+        lastViewRef.current = {
+          min,
+          max,
+          width,
+          isDecimated: view.isDecimated,
+          startIdx: view.startIdx,
+          endIdx: view.endIdx,
+          totalPoints: pd.xValues.length,
+        };
+        if (typeof instance.setData === "function") {
+          if (typeof instance.batch === "function") {
+            const prevSync = syncingScaleRef.current;
+            syncingScaleRef.current = !options.notifyParent;
+            try {
+              instance.batch(() => {
+                instance.setData(view.data, false);
+                instance.setScale("x", { min, max });
+              });
+            } finally {
+              syncingScaleRef.current = prevSync;
+            }
+            return;
+          }
+          instance.setData(view.data, false);
+        }
+      }
+      if (options.updateScale) {
+        const prevSync = syncingScaleRef.current;
+        syncingScaleRef.current = !options.notifyParent;
+        try {
+          instance.setScale("x", { min, max });
+        } finally {
+          syncingScaleRef.current = prevSync;
+        }
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     const host = chartHostRef.current;
     if (!host) return;
 
     let cancelled = false;
+    let pendingDecimate = false;
     let teardown: (() => void) | undefined;
 
     import("uplot").then(({ default: UPlot }) => {
@@ -1103,6 +1412,9 @@ export function TranChart({
       };
       if (plotData.leftAxis) scales[plotData.leftAxis.scale] = { auto: true };
       if (plotData.rightAxis) scales[plotData.rightAxis.scale] = { auto: true };
+      for (const s of plotData.series) {
+        if (!scales[s.unit]) scales[s.unit] = { auto: true };
+      }
 
       const makeYAxis = (
         meta: NonNullable<TranPlotData["leftAxis"]>,
@@ -1183,8 +1495,27 @@ export function TranChart({
               if (scaleKey !== "x" || syncingScaleRef.current) return;
               const min = u.scales.x?.min;
               const max = u.scales.x?.max;
-              if (min !== undefined && max !== undefined) {
-                callbacksRef.current.onXRangeChange?.({ min, max });
+              if (min === undefined || max === undefined) return;
+              callbacksRef.current.onXRangeChange?.({ min, max });
+              const st = stateRef.current;
+              const curWidth = lastSizeRef.current?.width ?? width;
+              if (
+                !pendingDecimate &&
+                !viewCoversRange(lastViewRef.current, st.plotData, min, max, curWidth)
+              ) {
+                pendingDecimate = true;
+                queueMicrotask(() => {
+                  pendingDecimate = false;
+                  if (cancelled || uplotRef.current !== u) return;
+                  const sMin = u.scales.x?.min;
+                  const sMax = u.scales.x?.max;
+                  if (sMin === undefined || sMax === undefined) return;
+                  const w = lastSizeRef.current?.width ?? curWidth;
+                  applyViewToInstance(u, stateRef.current.plotData, sMin, sMax, w, {
+                    updateScale: true,
+                    notifyParent: false,
+                  });
+                });
               }
             },
           ],
@@ -1192,32 +1523,45 @@ export function TranChart({
             (u) => {
               const st = stateRef.current;
               if (!st.showCursors) return;
-              drawCursors(
+              drawCursors({
                 u,
-                UPlot.pxRatio,
-                palette.surface,
-                st.plotData,
-                st.visibleNames,
-                st.hasVisibleLeft,
-                st.hasVisibleRight,
-                st.cursorMode,
-                st.c1X,
-                st.c2X,
-                st.c1Y,
-                st.c2Y,
-                st.c1YAxis,
-                st.c2YAxis,
-              );
+                pxRatio: UPlot.pxRatio,
+                surfaceColor: palette.surface,
+                plotData: st.plotData,
+                visibleNames: st.visibleNames,
+                hasVisibleLeft: st.hasVisibleLeft,
+                hasVisibleRight: st.hasVisibleRight,
+                cursorMode: st.cursorMode,
+                c1X: st.c1X,
+                c2X: st.c2X,
+                c1Y: st.c1Y,
+                c2Y: st.c2Y,
+                c1YAxis: st.c1YAxis,
+                c2YAxis: st.c2YAxis,
+              });
             },
           ],
         },
       };
 
-      const instance = new UPlot(opts, plotData.data, host);
+      const initialRange = xRangeRef.current;
+      const initMin = initialRange?.min ?? plotData.xMin;
+      const initMax = initialRange?.max ?? plotData.xMax;
+      const initialView = decimateForChart(plotData, initMin, initMax, width);
+      lastViewRef.current = {
+        min: initMin,
+        max: initMax,
+        width,
+        isDecimated: initialView.isDecimated,
+        startIdx: initialView.startIdx,
+        endIdx: initialView.endIdx,
+        totalPoints: plotData.xValues.length,
+      };
+
+      const instance = new UPlot(opts, initialView.data, host);
       uplotRef.current = instance;
       lastSizeRef.current = { width, height: initialHeight };
 
-      const initialRange = xRangeRef.current;
       if (initialRange) {
         syncingScaleRef.current = true;
         try {
@@ -1450,22 +1794,30 @@ export function TranChart({
         const leftCss = Math.min(Math.max(0, e.clientX - rect.left), rect.width);
         const anchorX = instance.posToVal(leftCss, "x");
         const factor = e.deltaY < 0 ? 0.8 : 1.25;
+        const st = stateRef.current;
         const next = computeZoomBounds(
           curMin,
           curMax,
-          stateRef.current.plotData.xMin,
-          stateRef.current.plotData.xMax,
+          st.plotData.xMin,
+          st.plotData.xMax,
           anchorX,
           factor,
-          stateRef.current.plotData.xLog,
+          st.plotData.xLog,
         );
-        instance.setScale("x", next);
+        if (next.min === curMin && next.max === curMax) return;
+        const curWidth = lastSizeRef.current?.width ?? width;
+        applyViewToInstance(instance, st.plotData, next.min, next.max, curWidth, {
+          updateScale: true,
+          notifyParent: true,
+        });
       };
 
       const onDblClick = () => {
-        instance.setScale("x", {
-          min: stateRef.current.plotData.xMin,
-          max: stateRef.current.plotData.xMax,
+        const st = stateRef.current;
+        const curWidth = lastSizeRef.current?.width ?? width;
+        applyViewToInstance(instance, st.plotData, st.plotData.xMin, st.plotData.xMax, curWidth, {
+          updateScale: true,
+          notifyParent: true,
         });
       };
 
@@ -1488,6 +1840,7 @@ export function TranChart({
         instance.destroy();
         uplotRef.current = null;
         lastSizeRef.current = null;
+        lastViewRef.current = null;
       };
     });
 
@@ -1506,13 +1859,14 @@ export function TranChart({
     const curMin = instance.scales.x?.min;
     const curMax = instance.scales.x?.max;
     if (curMin === xRange.min && curMax === xRange.max) return;
-    syncingScaleRef.current = true;
-    try {
-      instance.setScale("x", xRange);
-    } finally {
-      syncingScaleRef.current = false;
-    }
-  }, [xRange]);
+    const width =
+      lastSizeRef.current?.width ??
+      Math.max(260, Math.floor(chartHostRef.current?.clientWidth || 480));
+    applyViewToInstance(instance, stateRef.current.plotData, xRange.min, xRange.max, width, {
+      updateScale: true,
+      notifyParent: false,
+    });
+  }, [xRange, applyViewToInstance]);
 
   // Resize existing uPlot instance smoothly without losing zoom state or cursors.
   useEffect(() => {
@@ -1531,7 +1885,16 @@ export function TranChart({
     }
     lastSizeRef.current = { width, height: chartHeight };
     instance.setSize({ width, height: chartHeight });
-  }, [boxSize.width, chartHeight]);
+    const pd = stateRef.current.plotData;
+    const curMin = instance.scales.x?.min ?? pd.xMin;
+    const curMax = instance.scales.x?.max ?? pd.xMax;
+    if (!viewCoversRange(lastViewRef.current, pd, curMin, curMax, width)) {
+      applyViewToInstance(instance, pd, curMin, curMax, width, {
+        updateScale: true,
+        notifyParent: false,
+      });
+    }
+  }, [boxSize.width, chartHeight, applyViewToInstance]);
 
   // Toggle individual series and Y-axis visibility, and redraw cursors without losing zoom.
   useEffect(() => {
@@ -1577,7 +1940,15 @@ export function TranChart({
   );
 
   const resetZoom = () => {
-    uplotRef.current?.setScale("x", { min: plotData.xMin, max: plotData.xMax });
+    const instance = uplotRef.current;
+    if (!instance) return;
+    const curWidth =
+      lastSizeRef.current?.width ??
+      Math.max(260, Math.floor(chartHostRef.current?.clientWidth || 480));
+    applyViewToInstance(instance, plotData, plotData.xMin, plotData.xMax, curWidth, {
+      updateScale: true,
+      notifyParent: true,
+    });
   };
 
   const getExportCharts = (): readonly ExportChartSpec[] => {
@@ -1656,6 +2027,9 @@ export function TranChart({
           onExportCsv={() =>
             void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
           }
+          onExportRawCsv={onExportRawCsv}
+          exportRawCsvDisabled={plotData.series.length === 0 || plotData.xValues.length === 0}
+          rawExportHint={rawExportHint}
           onToggleCursors={localCursors.onToggleCursors}
           cursorJump={localCursors.cursorJump}
           yAxisControls={localCursors.yAxisControls}
@@ -1723,6 +2097,26 @@ export function TranChart({
           />
         </div>
       </div>
+
+      {ungraduated.length > 0 && (
+        <div
+          role="status"
+          style={{
+            padding: "4px 8px",
+            borderRadius: 4,
+            borderWidth: 1,
+            borderStyle: "solid",
+            borderColor: UI.warning,
+            background: UI.warningBackground,
+            color: UI.warning,
+            fontSize: 12,
+          }}
+        >
+          <strong>Sans axe gradué :</strong>{" "}
+          {ungraduated.map((s) => (s.unit ? `${s.name} (${s.unit})` : s.name)).join(", ")} —
+          déplacez sur un autre graphique pour afficher son axe vertical.
+        </div>
+      )}
 
       {showReadout && showCursors && cursorMode === "vertical" && (
         <CursorReadoutTable

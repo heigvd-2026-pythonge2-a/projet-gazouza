@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { COLLAPSED_GROUPS_KEY, usePreferencesStore } from "../store";
 import { editorState, resetEditorStore } from "../test/editorStore";
-import { COLLAPSED_GROUPS_KEY, DRAG_TYPE, Palette, TILE_MIN_WIDTH } from "./Palette";
+import { DRAG_TYPE, Palette, TILE_MIN_WIDTH } from "./Palette";
 import { entryForKey } from "./paletteLayout";
 
 beforeEach(resetEditorStore);
@@ -77,7 +78,10 @@ describe("Palette", () => {
 });
 
 describe("folding the groups of the palette (#331)", () => {
-  beforeEach(() => window.localStorage.removeItem(COLLAPSED_GROUPS_KEY));
+  beforeEach(() => {
+    window.localStorage.removeItem(COLLAPSED_GROUPS_KEY);
+    usePreferencesStore.getState().reload();
+  });
 
   const header = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}$`) });
 
@@ -110,6 +114,7 @@ describe("folding the groups of the palette (#331)", () => {
     const first = render(<Palette />);
     await user.click(header("Passifs"));
     first.unmount();
+    usePreferencesStore.getState().reload();
     render(<Palette />);
     expect(header("Passifs")).toHaveAttribute("aria-expanded", "false");
     expect(header("Sources")).toHaveAttribute("aria-expanded", "true");
@@ -117,8 +122,19 @@ describe("folding the groups of the palette (#331)", () => {
 
   it("ignores a stored value it cannot read", () => {
     window.localStorage.setItem(COLLAPSED_GROUPS_KEY, "{pas du json");
+    usePreferencesStore.getState().reload();
     render(<Palette />);
     expect(header("Passifs")).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("unfolds every group right away when resetPaletteGroups runs (#520)", async () => {
+    const user = userEvent.setup();
+    render(<Palette />);
+    await user.click(header("Passifs"));
+    expect(header("Passifs")).toHaveAttribute("aria-expanded", "false");
+    act(() => usePreferencesStore.getState().resetPaletteGroups());
+    expect(header("Passifs")).toHaveAttribute("aria-expanded", "true");
+    expect(tile("Résistance")).toBeInTheDocument();
   });
 
   it("shows the results of a search even in a folded group", async () => {

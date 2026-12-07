@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { analysisSources, DEFAULT_ANALYSIS, toAnalysis, toSchematic } from "../store";
 import { fixtureDoc, fixtureNames } from "../store/testFixtures";
-import { EXAMPLES, exampleContent } from "./examples";
+import { exampleContent, examples } from "./examples";
 
 const analyses = import.meta.glob<unknown>("../../../shared/fixtures/*/analysis.json", {
   eager: true,
@@ -12,12 +12,12 @@ const analyses = import.meta.glob<unknown>("../../../shared/fixtures/*/analysis.
 describe("examples (#226)", () => {
   it("offers reference circuits only, each once", () => {
     // Not every fixture has to be an example (a circuit made to fail, for instance).
-    const names = EXAMPLES.map((e) => e.name);
+    const names = examples().map((e) => e.name);
     expect(new Set(names).size).toBe(names.length);
     for (const name of names) expect(fixtureNames()).toContain(name);
   });
 
-  it.each(EXAMPLES.map((e) => e.name))(
+  it.each(examples().map((e) => e.name))(
     "opens %s as drawn, with the toolbar set to give back its analysis",
     (name) => {
       const content = exampleContent(name);

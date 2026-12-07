@@ -1,6 +1,8 @@
 """Subprocess runner for executing SPICE netlists with bundled ngspice."""
 
+import codecs
 import contextlib
+import functools
 import math
 import os
 import re
@@ -10,7 +12,7 @@ import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,20 +31,29 @@ from app.models.simulation import (
     Analysis,
     DcAnalysis,
     OpAnalysis,
+    SimulationProgress,
     SimulationResult,
     TranAnalysis,
 )
 
+ProgressCallback = Callable[[SimulationProgress], None]
+
 # Last resort only (1 h): the Stop button kills ngspice (`cancel_event`), so a long simulation
 # is the user's choice (#241, #409).
 DEFAULT_TIMEOUT_SECONDS: float = 3600.0
+_CANCEL_POLL_INITIAL_SECONDS: float = 0.002
 _CANCEL_POLL_INTERVAL_SECONDS: float = 0.05
+_STREAM_READ_CHUNK_BYTES: int = 4096
 MAX_NETLIST_BYTES: int = 1_048_576
 MAX_RAWFILE_BYTES: int = 200 * 1024 * 1024
 
 _CIRCUIT_FILENAME = "circuit.cir"
 _RAWFILE_FILENAME = "output.raw"
 _SAVE_ITEMS_PER_LINE = 10
+_REFERENCE_VALUE_RE = re.compile(
+    r"Reference\s+value\s*:\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)"
+)
+_LINE_BREAK_RE = re.compile(r"[\r\n]")
 _AC_SENSED_PREFIXES: tuple[str, ...] = ("r", "c", "d", "i", "s")
 _ALWAYS_SENSED_PREFIXES: tuple[str, ...] = ("s",)
 _ALLOWED_DOT_DIRECTIVES: frozenset[str] = frozenset(
@@ -112,6 +123,7 @@ _CHECK_NODE_RE = re.compile(r"check\s+nodes?\s+([^\s,;]+)", re.IGNORECASE)
 _TROUBLE_INSTANCE_RE = re.compile(
     r"trouble\s+with\s+(?:[A-Za-z0-9_]+-)?instance\s+([A-Za-z0-9_]+)", re.IGNORECASE
 )
+_UNSAFE_SAVE_ID_RE = re.compile(r"[\s\x00-\x1f\x7f;()]")
 
 
 def _error_result(
@@ -121,6 +133,7 @@ def _error_result(
     warnings: list[Diagnostic],
     *,
     targets: list[Target] | None = None,
+    params: dict[str, str | float | int] | None = None,
 ) -> SimulationResult:
     """Build a failed SimulationResult preserving any netlist warnings."""
     return SimulationResult(
@@ -130,6 +143,7 @@ def _error_result(
                 code=code,
                 message=message,
                 targets=list(targets) if targets else [],
+                params=params or {},
             )
         ],
         warnings=list(warnings),
@@ -138,9 +152,7 @@ def _error_result(
 
 def _validate_save_identifier(identifier: str, *, en_kind: str, fr_kind: str) -> None:
     """Reject empty SPICE identifiers or those containing whitespace, control chars, or ';()'."""
-    if not identifier or any(
-        ch.isspace() or ord(ch) < 32 or ord(ch) == 127 or ch in ";()" for ch in identifier
-    ):
+    if not identifier or _UNSAFE_SAVE_ID_RE.search(identifier):
         raise UnsafeNetlistError(
             f"Unsafe SPICE {en_kind} name for .save: {identifier!r}.",
             user_message=(
@@ -898,10 +910,12 @@ def _prepare_netlist_for_execution(
     ac_source_lower: str | None = None
     used_nodes_lower: set[str] = set()
     used_components_lower: set[str] = set()
+    component_index: dict[str, tuple[str, str]] | None = None
     if needs_sense_lookup:
         used_nodes_lower, used_components_lower = _collect_existing_identifiers(
             blocks, netlist_result
         )
+        component_index = _build_component_index(netlist_result.components)
     if is_ac:
         ac_source_name = resolve_source_name(analysis.input_source_id, netlist_result)
         if ac_source_name is not None:
@@ -961,8 +975,12 @@ def _prepare_netlist_for_execution(
         if ac_source_lower is not None and base_token == ac_source_lower:
             block_lines, tokens = _append_ac_excitation_to_block(block_lines, tokens)
 
-        if len(tokens) >= 3:
-            resolved = _find_matching_component(tokens[0], netlist_result.components)
+        if needs_sense_lookup and len(tokens) >= 3:
+            resolved = _find_matching_component(
+                tokens[0],
+                netlist_result.components,
+                component_index=component_index,
+            )
             if resolved is not None:
                 spice_name, _ = resolved
                 comp_lower = spice_name.strip().lower()
@@ -980,8 +998,10 @@ def _prepare_netlist_for_execution(
                     current_aliases[sense_source.lower()] = spice_name
                     if tokens[1] != "0":
                         node_aliases[sense_node.lower()] = tokens[1]
-                    body_lines.append(f"{sense_source} {tokens[1]} {sense_node} DC 0")
-                    body_lines.extend(_rewrite_ac_sense_block(block_lines, tokens, sense_node))
+                    sense_line = f"{sense_source} {tokens[1]} {sense_node} DC 0"
+                    rewritten_lines = _rewrite_ac_sense_block(block_lines, tokens, sense_node)
+                    body_lines.append(sense_line)
+                    body_lines.extend(rewritten_lines)
                     continue
 
         body_lines.extend(block_lines)
@@ -1005,7 +1025,8 @@ def _prepare_netlist_for_execution(
         is_ac=is_ac,
         current_aliases=current_aliases,
     )
-    body_lines.extend(_format_save_lines(save_tokens))
+    save_lines = _format_save_lines(save_tokens)
+    body_lines.extend(save_lines)
     body_lines.append(".end")
 
     prepared = "\n".join(body_lines) + "\n"
@@ -1028,12 +1049,26 @@ def prepare_netlist(
     return prepared
 
 
+def _build_component_index(components: Mapping[str, str]) -> dict[str, tuple[str, str]]:
+    """Build a case-insensitive lookup index preserving first-match semantics."""
+    index: dict[str, tuple[str, str]] = {}
+    for spice_name, component_id in components.items():
+        key = spice_name.lower()
+        if key and key not in index:
+            index[key] = (spice_name, component_id)
+    return index
+
+
 def _find_matching_component(
     candidate: str,
-    components: dict[str, str],
+    components: Mapping[str, str],
+    *,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> tuple[str, str] | None:
     """Resolve a case-insensitive SPICE element name to (spice_name, component_id)."""
     target = candidate.strip().lower()
+    if component_index is not None:
+        return component_index.get(target) if target else None
     for spice_name, component_id in components.items():
         if target and spice_name.lower() == target:
             return spice_name, component_id
@@ -1054,10 +1089,15 @@ def _find_matching_net(
 
 def _find_vl_loop_components(
     netlist: str,
-    components: dict[str, str],
+    components: Mapping[str, str],
     seed_comp_ids: set[str],
+    *,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> list[tuple[str, str]]:
     """Find voltage sources and inductors participating in a SPICE loop via 2-core pruning."""
+    resolved_index = (
+        _build_component_index(components) if component_index is None else component_index
+    )
     lines = netlist.replace("\r\n", "\n").replace("\r", "\n").splitlines()
     blocks = _parse_body_blocks(lines)
     edges: list[tuple[str, str, str, str]] = []
@@ -1068,7 +1108,11 @@ def _find_vl_loop_components(
             or not tokens[0].lower().startswith(("v", "l"))
         ):
             continue
-        resolved = _find_matching_component(tokens[0], components)
+        resolved = _find_matching_component(
+            tokens[0],
+            components,
+            component_index=resolved_index,
+        )
         if resolved is not None:
             spice_name, comp_id = resolved
             edges.append((tokens[1].lower(), tokens[2].lower(), spice_name, comp_id))
@@ -1216,6 +1260,8 @@ def _match_voltage_loop(
     combined: str,
     lowered: str,
     netlist_result: NetlistResult,
+    *,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic | None:
     """Detect voltage-source or inductor loop diagnostics from ngspice output."""
     has_loop_text = any(
@@ -1231,10 +1277,19 @@ def _match_voltage_loop(
     if not has_loop_text and not ("singular matrix" in lowered and check_branch_matches):
         return None
 
+    resolved_index = (
+        _build_component_index(netlist_result.components)
+        if component_index is None
+        else component_index
+    )
     resolved_matches: list[tuple[str, str]] = []
     seen_ids: set[str] = set()
     for candidate in check_branch_matches:
-        resolved = _find_matching_component(candidate, netlist_result.components)
+        resolved = _find_matching_component(
+            candidate,
+            netlist_result.components,
+            component_index=resolved_index,
+        )
         if resolved is not None and resolved[1] not in seen_ids:
             seen_ids.add(resolved[1])
             resolved_matches.append(resolved)
@@ -1243,11 +1298,16 @@ def _match_voltage_loop(
         netlist_result.netlist,
         netlist_result.components,
         seen_ids,
+        component_index=resolved_index,
     )
     if not loop_components:
         if not resolved_matches:
             for match in _ANY_BRANCH_RE.finditer(combined):
-                resolved = _find_matching_component(match.group(1), netlist_result.components)
+                resolved = _find_matching_component(
+                    match.group(1),
+                    netlist_result.components,
+                    component_index=resolved_index,
+                )
                 if resolved is not None and resolved[1] not in seen_ids:
                     seen_ids.add(resolved[1])
                     resolved_matches.append(resolved)
@@ -1258,13 +1318,16 @@ def _match_voltage_loop(
 
     if len(names) == 1:
         message = f"Boucle de sources de tension ou d'inductance détectée autour de {names[0]}."
+        params: dict[str, str | float | int] = {"variant": "one", "name": names[0]}
     elif len(names) > 1:
         joined = ", ".join(names)
         message = f"Boucle de sources de tension ou d'inductance détectée ({joined})."
+        params = {"variant": "many", "names": joined}
     else:
         message = "Boucle de sources de tension (ou source court-circuitée) détectée."
+        params = {}
 
-    return Diagnostic(code="VOLTAGE_SOURCE_LOOP", message=message, targets=targets)
+    return Diagnostic(code="VOLTAGE_SOURCE_LOOP", message=message, targets=targets, params=params)
 
 
 def _match_singular_matrix(
@@ -1294,6 +1357,7 @@ def _match_singular_matrix(
                 "ou sans chemin DC vers la masse."
             ),
             targets=[NetTarget(net=resolved_net)],
+            params={"node": resolved_net},
         )
     if display_node:
         return Diagnostic(
@@ -1303,6 +1367,7 @@ def _match_singular_matrix(
                 "ou sans chemin DC vers la masse."
             ),
             targets=[],
+            params={"node": display_node},
         )
     return Diagnostic(
         code="SINGULAR_MATRIX",
@@ -1317,6 +1382,8 @@ def _match_non_convergence(
     combined: str,
     lowered: str,
     netlist_result: NetlistResult,
+    *,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic | None:
     """Detect timestep/iteration convergence failures from ngspice output."""
     if not any(
@@ -1338,7 +1405,16 @@ def _match_non_convergence(
     targets: list[Target] = []
     trouble_match = _TROUBLE_INSTANCE_RE.search(combined) or _ANY_BRANCH_RE.search(combined)
     if trouble_match is not None:
-        resolved_comp = _find_matching_component(trouble_match.group(1), netlist_result.components)
+        resolved_index = (
+            _build_component_index(netlist_result.components)
+            if component_index is None
+            else component_index
+        )
+        resolved_comp = _find_matching_component(
+            trouble_match.group(1),
+            netlist_result.components,
+            component_index=resolved_index,
+        )
         if resolved_comp is not None:
             targets = [ComponentTarget(comp=resolved_comp[1])]
 
@@ -1380,7 +1456,10 @@ def _match_syntax_or_model_error(
         if summary
         else "Erreur de syntaxe ou de modèle dans la netlist SPICE."
     )
-    return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[])
+    params: dict[str, str | float | int] = (
+        {"variant": "syntax", "summary": summary} if summary else {"variant": "syntax"}
+    )
+    return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[], params=params)
 
 
 def _match_structural_ngspice_diagnostic(
@@ -1389,11 +1468,17 @@ def _match_structural_ngspice_diagnostic(
     netlist_result: NetlistResult,
     *,
     node_aliases: dict[str, str] | None = None,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic | None:
     """Detect structural or default-parameter ngspice failures even on exit code 0."""
     combined = "\n".join(part for part in (stderr, stdout) if part)
     lowered = combined.lower()
-    loop_diag = _match_voltage_loop(combined, lowered, netlist_result)
+    loop_diag = _match_voltage_loop(
+        combined,
+        lowered,
+        netlist_result,
+        component_index=component_index,
+    )
     if loop_diag is not None:
         return loop_diag
     singular_diag = _match_singular_matrix(
@@ -1412,20 +1497,32 @@ def _match_ngspice_diagnostic(
     netlist_result: NetlistResult,
     *,
     node_aliases: dict[str, str] | None = None,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic | None:
     """Translate known ngspice stderr/stdout errors into a French Diagnostic."""
+    resolved_index = (
+        _build_component_index(netlist_result.components)
+        if component_index is None
+        else component_index
+    )
     structural = _match_structural_ngspice_diagnostic(
         stdout,
         stderr,
         netlist_result,
         node_aliases=node_aliases,
+        component_index=resolved_index,
     )
     if structural is not None:
         return structural
 
     combined = "\n".join(part for part in (stderr, stdout) if part)
     lowered = combined.lower()
-    convergence = _match_non_convergence(combined, lowered, netlist_result)
+    convergence = _match_non_convergence(
+        combined,
+        lowered,
+        netlist_result,
+        component_index=resolved_index,
+    )
     if convergence is not None:
         return convergence
 
@@ -1439,13 +1536,20 @@ def _build_failure_diagnostic(
     netlist_result: NetlistResult,
     *,
     node_aliases: dict[str, str] | None = None,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
 ) -> Diagnostic:
     """Return a known ngspice Diagnostic or a generic French failure message."""
+    resolved_index = (
+        _build_component_index(netlist_result.components)
+        if component_index is None
+        else component_index
+    )
     matched = _match_ngspice_diagnostic(
         stdout,
         stderr,
         netlist_result,
         node_aliases=node_aliases,
+        component_index=resolved_index,
     )
     if matched is not None:
         return matched
@@ -1455,9 +1559,15 @@ def _build_failure_diagnostic(
         if summary
         else f"Échec de la simulation ngspice (code {returncode})."
     )
-    return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[])
+    params: dict[str, str | float | int] = (
+        {"variant": "exit_code", "returncode": returncode, "summary": summary}
+        if summary
+        else {"variant": "exit_code", "returncode": returncode}
+    )
+    return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[], params=params)
 
 
+@functools.lru_cache(maxsize=16)
 def _find_spice_scripts_dir(executable: Path) -> Path | None:
     """Return the ngspice scripts directory when ``spinit`` exists under the vendor root."""
     resolved = executable.resolve()
@@ -1479,6 +1589,66 @@ def _build_ngspice_env(executable: Path) -> dict[str, str]:
     return env
 
 
+def _build_progress(
+    analysis: Analysis,
+    value: float,
+    *,
+    dc_unit: str = "V",
+) -> SimulationProgress | None:
+    """Convert a raw ngspice ``Reference value`` into a ``SimulationProgress`` (#242)."""
+    if not math.isfinite(value):
+        return None
+    if isinstance(analysis, OpAnalysis):
+        return None
+    if isinstance(analysis, TranAnalysis):
+        target = analysis.stop_time
+        fraction = max(0.0, min(1.0, value / target)) if target > 0 else None
+        return SimulationProgress(fraction=fraction, value=value, target=target, unit="s")
+    if isinstance(analysis, AcAnalysis):
+        if value <= 0:
+            return None
+        start, stop = analysis.start_frequency, analysis.stop_frequency
+        if start > 0 and stop > start:
+            fraction: float | None = max(
+                0.0, min(1.0, math.log(value / start) / math.log(stop / start))
+            )
+        elif stop == start:
+            fraction = 1.0 if value >= stop else 0.0
+        else:
+            fraction = None
+        return SimulationProgress(fraction=fraction, value=value, target=stop, unit="Hz")
+    if isinstance(analysis, DcAnalysis):
+        span = analysis.stop - analysis.start
+        fraction = max(0.0, min(1.0, (value - analysis.start) / span)) if span != 0 else 1.0
+        return SimulationProgress(
+            fraction=fraction, value=value, target=analysis.stop, unit=dc_unit
+        )
+    return None
+
+
+def _extract_progress_values(
+    chunk_text: str,
+    carry: str,
+    *,
+    final: bool = False,
+) -> tuple[list[float], str]:
+    """Extract ``Reference value`` floats from ``\\r``/``\\n``-delimited ngspice output."""
+    combined = carry + chunk_text
+    parts = _LINE_BREAK_RE.split(combined)
+    if final:
+        segments = parts
+        next_carry = ""
+    else:
+        segments = parts[:-1]
+        next_carry = parts[-1]
+    values: list[float] = []
+    for segment in segments:
+        match = _REFERENCE_VALUE_RE.search(segment)
+        if match is not None:
+            values.append(float(match.group(1)))
+    return values, next_carry
+
+
 def _terminate_process(proc: subprocess.Popen[str]) -> None:
     """Kill a running ngspice subprocess and drain/wait so Windows releases file locks."""
     with contextlib.suppress(OSError):
@@ -1490,6 +1660,141 @@ def _terminate_process(proc: subprocess.Popen[str]) -> None:
             proc.wait(timeout=1.0)
 
 
+def _terminate_streaming_process(
+    proc: subprocess.Popen[bytes],
+    stdout_thread: threading.Thread,
+    stderr_thread: threading.Thread,
+) -> None:
+    """Kill a streaming ngspice subprocess and join reader threads to release Windows locks."""
+    with contextlib.suppress(OSError):
+        proc.kill()
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        proc.wait(timeout=2.0)
+    stdout_thread.join(timeout=2.0)
+    stderr_thread.join(timeout=2.0)
+    for pipe in (proc.stdout, proc.stderr):
+        if pipe is not None:
+            with contextlib.suppress(OSError):
+                pipe.close()
+
+
+def _run_ngspice_subprocess_streaming(
+    cmd: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    creationflags: int,
+    timeout: float,
+    cancel_event: threading.Event | None,
+    on_stdout_progress: Callable[[float], None],
+) -> tuple[int, str, str, str | None]:
+    """Execute ngspice unbuffered in binary mode so ``\\r`` progress lines stream live."""
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        env=env,
+        creationflags=creationflags,
+        shell=False,
+    )
+    stdout_chunks: list[bytes] = []
+    stderr_chunks: list[bytes] = []
+    aborted = threading.Event()
+
+    def _emit_progress(values: list[float]) -> None:
+        if aborted.is_set() or (cancel_event is not None and cancel_event.is_set()):
+            return
+        for val in values:
+            # Never let a failing callback stop stdout draining and deadlock ngspice.
+            with contextlib.suppress(Exception):
+                on_stdout_progress(val)
+
+    def _read_stdout() -> None:
+        pipe = proc.stdout
+        if pipe is None:
+            return
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        carry = ""
+        try:
+            while True:
+                chunk = pipe.read(_STREAM_READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                stdout_chunks.append(chunk)
+                text = decoder.decode(chunk, final=False)
+                values, carry = _extract_progress_values(text, carry, final=False)
+                _emit_progress(values)
+            tail = decoder.decode(b"", final=True)
+            values, _ = _extract_progress_values(tail, carry, final=True)
+            _emit_progress(values)
+        except OSError:
+            pass
+
+    def _read_stderr() -> None:
+        pipe = proc.stderr
+        if pipe is None:
+            return
+        with contextlib.suppress(OSError):
+            while True:
+                chunk = pipe.read(_STREAM_READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                stderr_chunks.append(chunk)
+
+    stdout_thread = threading.Thread(target=_read_stdout, daemon=True)
+    stderr_thread = threading.Thread(target=_read_stderr, daemon=True)
+    stdout_thread.start()
+    stderr_thread.start()
+
+    deadline = time.monotonic() + timeout
+    poll_interval = _CANCEL_POLL_INITIAL_SECONDS
+    while True:
+        if cancel_event is not None and cancel_event.is_set():
+            aborted.set()
+            _terminate_streaming_process(proc, stdout_thread, stderr_thread)
+            return -1, "", "", "cancelled"
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            aborted.set()
+            _terminate_streaming_process(proc, stdout_thread, stderr_thread)
+            return -1, "", "", "timeout"
+        step_timeout = min(poll_interval, remaining) if cancel_event is not None else remaining
+        try:
+            proc.wait(timeout=step_timeout)
+            break
+        except subprocess.TimeoutExpired:
+            if cancel_event is None:
+                aborted.set()
+                _terminate_streaming_process(proc, stdout_thread, stderr_thread)
+                return -1, "", "", "timeout"
+            poll_interval = min(poll_interval * 2.0, _CANCEL_POLL_INTERVAL_SECONDS)
+
+    stdout_thread.join(timeout=5.0)
+    stderr_thread.join(timeout=5.0)
+    for pipe in (proc.stdout, proc.stderr):
+        if pipe is not None:
+            with contextlib.suppress(OSError):
+                pipe.close()
+
+    stdout_text = (
+        b"".join(stdout_chunks)
+        .decode("utf-8", errors="replace")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+    )
+    stderr_text = (
+        b"".join(stderr_chunks)
+        .decode("utf-8", errors="replace")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+    )
+    returncode = 0 if proc.returncode is None else proc.returncode
+    return returncode, stdout_text, stderr_text, None
+
+
 def _run_ngspice_subprocess(
     cmd: list[str],
     *,
@@ -1498,12 +1803,23 @@ def _run_ngspice_subprocess(
     creationflags: int,
     timeout: float,
     cancel_event: threading.Event | None,
+    on_stdout_progress: Callable[[float], None] | None = None,
 ) -> tuple[int, str, str, str | None]:
-    """Execute ngspice via Popen, supporting cancellation and timeout.
+    """Execute ngspice via Popen, supporting cancellation, timeout, and live progress.
 
     Returns ``(returncode, stdout, stderr, failure_kind)`` where ``failure_kind`` is
     ``None``, ``"cancelled"``, or ``"timeout"``.
     """
+    if on_stdout_progress is not None:
+        return _run_ngspice_subprocess_streaming(
+            cmd,
+            cwd=cwd,
+            env=env,
+            creationflags=creationflags,
+            timeout=timeout,
+            cancel_event=cancel_event,
+            on_stdout_progress=on_stdout_progress,
+        )
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -1518,6 +1834,7 @@ def _run_ngspice_subprocess(
         shell=False,
     )
     deadline = time.monotonic() + timeout
+    poll_interval = _CANCEL_POLL_INITIAL_SECONDS
     while True:
         if cancel_event is not None and cancel_event.is_set():
             _terminate_process(proc)
@@ -1526,9 +1843,7 @@ def _run_ngspice_subprocess(
         if remaining <= 0:
             _terminate_process(proc)
             return -1, "", "", "timeout"
-        step_timeout = (
-            min(_CANCEL_POLL_INTERVAL_SECONDS, remaining) if cancel_event is not None else remaining
-        )
+        step_timeout = min(poll_interval, remaining) if cancel_event is not None else remaining
         try:
             stdout_text, stderr_text = proc.communicate(timeout=step_timeout)
             returncode = 0 if proc.returncode is None else proc.returncode
@@ -1537,6 +1852,7 @@ def _run_ngspice_subprocess(
             if cancel_event is None:
                 _terminate_process(proc)
                 return -1, "", "", "timeout"
+            poll_interval = min(poll_interval * 2.0, _CANCEL_POLL_INTERVAL_SECONDS)
 
 
 def run_simulation(
@@ -1548,6 +1864,7 @@ def run_simulation(
     max_points: int | None = None,
     max_raw_bytes: int = MAX_RAWFILE_BYTES,
     cancel_event: threading.Event | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> SimulationResult:
     """Execute a SPICE netlist with ngspice in an isolated temporary directory.
 
@@ -1571,6 +1888,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "La netlist SPICE est vide.",
             warnings,
+            params={"variant": "empty_netlist"},
         )
 
     if not isinstance(analysis, OpAnalysis | TranAnalysis | DcAnalysis | AcAnalysis):
@@ -1579,6 +1897,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             f"Le type d'analyse « {analysis.kind} » n'est pas encore pris en charge.",
             warnings,
+            params={"variant": "unsupported_analysis", "kind": analysis.kind},
         )
 
     if not _is_positive_finite(timeout):
@@ -1587,6 +1906,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "Le délai maximal de simulation doit être strictement positif.",
             warnings,
+            params={"variant": "bad_timeout"},
         )
 
     if max_points is not None and not _is_positive_int(max_points):
@@ -1595,6 +1915,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "Le nombre maximal de points de mesure doit être strictement positif.",
             warnings,
+            params={"variant": "bad_max_points"},
         )
 
     if not _is_positive_int(max_raw_bytes):
@@ -1603,6 +1924,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
+            params={"variant": "bad_max_raw_bytes"},
         )
 
     analysis_error = _validate_analysis_parameters(analysis)
@@ -1620,6 +1942,7 @@ def run_simulation(
             "SIMULATION_FAILED",
             "La simulation a été annulée.",
             warnings,
+            params={"variant": "cancelled"},
         )
 
     netlist_bytes = len(netlist_result.netlist.encode("utf-8"))
@@ -1630,6 +1953,11 @@ def run_simulation(
             f"La netlist SPICE dépasse la taille maximale autorisée "
             f"({netlist_bytes} > {MAX_NETLIST_BYTES} octets).",
             warnings,
+            params={
+                "variant": "netlist_too_large",
+                "bytes": netlist_bytes,
+                "max_bytes": MAX_NETLIST_BYTES,
+            },
         )
 
     try:
@@ -1651,18 +1979,22 @@ def run_simulation(
             "AC_SOURCE_NOT_FOUND",
             "La source d'entrée de l'analyse AC est introuvable dans la netlist.",
             warnings,
+            params={"variant": "not_in_netlist"},
         )
 
-    if (
-        isinstance(analysis, DcAnalysis)
-        and resolve_source_name(analysis.source_id, netlist_result) is None
-    ):
-        return _error_result(
-            analysis,
-            "DC_SOURCE_NOT_FOUND",
-            "La source balayée de l'analyse DC est introuvable dans la netlist.",
-            warnings,
-        )
+    dc_unit = "V"
+    if isinstance(analysis, DcAnalysis):
+        dc_source_name = resolve_source_name(analysis.source_id, netlist_result)
+        if dc_source_name is None:
+            return _error_result(
+                analysis,
+                "DC_SOURCE_NOT_FOUND",
+                "La source balayée de l'analyse DC est introuvable dans la netlist.",
+                warnings,
+                params={"variant": "not_in_netlist"},
+            )
+        if dc_source_name.strip().upper().startswith("I"):
+            dc_unit = "A"
 
     normalized = netlist_result.netlist.replace("\r\n", "\n").replace("\r", "\n")
     raw_lines = normalized.splitlines()
@@ -1702,6 +2034,7 @@ def run_simulation(
                 "Le simulateur ngspice est introuvable. "
                 "Vérifiez son installation dans backend/vendor/ngspice/.",
                 warnings,
+                params={"variant": "ngspice_not_found"},
             )
     else:
         executable = ngspice_path
@@ -1709,6 +2042,16 @@ def run_simulation(
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     env = _build_ngspice_env(executable)
     num_threads = _select_ngspice_threads(blocks, analysis)
+
+    on_stdout_progress: Callable[[float], None] | None = None
+    if on_progress is not None and not isinstance(analysis, OpAnalysis):
+
+        def _on_reference_value(value: float) -> None:
+            progress = _build_progress(analysis, value, dc_unit=dc_unit)
+            if progress is not None:
+                on_progress(progress)
+
+        on_stdout_progress = _on_reference_value
 
     with tempfile.TemporaryDirectory(prefix="psice_ngspice_") as tmp_dir:
         tmp_path = Path(tmp_dir)
@@ -1733,6 +2076,7 @@ def run_simulation(
                 creationflags=creationflags,
                 timeout=timeout,
                 cancel_event=cancel_event,
+                on_stdout_progress=on_stdout_progress,
             )
         except OSError as exc:
             return _error_result(
@@ -1740,6 +2084,7 @@ def run_simulation(
                 "SIMULATION_FAILED",
                 f"Impossible d'exécuter le simulateur ngspice : {exc}.",
                 warnings,
+                params={"variant": "os_error", "detail": str(exc)},
             )
 
         if failure_kind == "cancelled":
@@ -1748,6 +2093,7 @@ def run_simulation(
                 "SIMULATION_FAILED",
                 "La simulation a été annulée.",
                 warnings,
+                params={"variant": "cancelled"},
             )
 
         if failure_kind == "timeout":
@@ -1757,6 +2103,7 @@ def run_simulation(
                 f"La simulation ngspice a dépassé le délai maximal de {timeout:g} s "
                 "et a été interrompue.",
                 warnings,
+                params={"timeout": timeout},
             )
 
         if returncode != 0:
@@ -1795,6 +2142,7 @@ def run_simulation(
                 "SIMULATION_FAILED",
                 f"Impossible d'inspecter le fichier de résultats produit par ngspice : {exc}.",
                 warnings,
+                params={"variant": "raw_inspect_error", "detail": str(exc)},
             )
 
         if not is_raw_file:
@@ -1817,11 +2165,17 @@ def run_simulation(
                 if summary
                 else "La simulation ngspice s'est terminée sans produire de fichier de résultats."
             )
+            no_raw_params: dict[str, str | float | int] = (
+                {"variant": "no_raw_file", "summary": summary}
+                if summary
+                else {"variant": "no_raw_file"}
+            )
             return _error_result(
                 analysis,
                 "SIMULATION_FAILED",
                 message,
                 warnings,
+                params=no_raw_params,
             )
 
         if raw_size > max_raw_bytes:
@@ -1831,6 +2185,11 @@ def run_simulation(
                 f"Le fichier de résultats ngspice dépasse la taille maximale autorisée "
                 f"({raw_size} > {max_raw_bytes} octets).",
                 warnings,
+                params={
+                    "variant": "raw_too_large",
+                    "bytes": raw_size,
+                    "max_bytes": max_raw_bytes,
+                },
             )
 
         try:
@@ -1841,6 +2200,7 @@ def run_simulation(
                 "SIMULATION_FAILED",
                 f"Impossible de lire les résultats produits par ngspice : {exc}.",
                 warnings,
+                params={"variant": "raw_read_error", "detail": str(exc)},
             )
 
     parsed = parse_ngspice_output(

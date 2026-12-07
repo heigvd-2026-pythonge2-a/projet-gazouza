@@ -1,9 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 
 import {
+  computeAxisDataBounds,
   computeCrossCursorReadout,
   computeCursorReadout,
-  computeDefaultHorizontalPositions,
   computeDefaultVerticalPositions,
   computeHorizontalCursorReadout,
   resolveCursorYAxis,
@@ -17,6 +17,47 @@ import {
   type TranPlotData,
 } from "./plotData";
 import { useCursorNavigation, type CursorJumpControls } from "./useCursorNavigation";
+
+const EMPTY_Y_AXES: readonly PlotUnit[] = [];
+const EMPTY_TARGET_SERIES: readonly CursorTargetSeries[] = [];
+const EMPTY_VERTICAL_READOUT: CursorReadout = {
+  x1: 0,
+  x2: 0,
+  dx: 0,
+  freqHz: null,
+  traces: [],
+};
+const EMPTY_HORIZONTAL_READOUT: HorizontalCursorReadout = {
+  y1: 0,
+  y1Unit: "V",
+  y2: 0,
+  y2Unit: "V",
+  dy: 0,
+  deltaUnit: "V",
+};
+const EMPTY_CROSS_READOUT: CrossCursorReadout = {
+  x1: 0,
+  x2: 0,
+  dx: 0,
+  freqHz: null,
+  y1: 0,
+  y1Unit: "V",
+  y2: 0,
+  y2Unit: "V",
+  dy: 0,
+  deltaYUnit: "V",
+  slope: null,
+  slopeUnit: null,
+};
+
+function isWithinAxisRange(
+  value: number | undefined,
+  bounds: { min: number; max: number } | null,
+): value is number {
+  if (value === undefined || !Number.isFinite(value) || !bounds) return false;
+  const pad = (bounds.max - bounds.min) * 0.25;
+  return value >= bounds.min - pad && value <= bounds.max + pad;
+}
 
 export type InteractionMode = "zoom" | "c1" | "c2";
 
@@ -66,85 +107,109 @@ export interface PlotCursorState {
 
 /**
  * Shared cursor state and readout hook for `TranChart` (standalone) and `MultiTranChart`.
- * Stores cursor coordinates in physical data units so zoom and theme changes preserve positions.
+ * Stores cursor coordinates in physical data units so zoom, theme, and `plotData` refreshes
+ * preserve positions as long as they remain within the active axis bounds.
+ * Pass `enabled: false` when cursors are controlled by a parent chart to skip redundant work.
  */
 export function usePlotCursors(params: {
   plotData: TranPlotData;
   visibleNames: ReadonlySet<string>;
+  enabled?: boolean;
 }): PlotCursorState {
-  const { plotData, visibleNames } = params;
+  const { plotData, visibleNames, enabled = true } = params;
 
-  const defaultX = useMemo(() => computeDefaultVerticalPositions(plotData), [plotData]);
+  const defaultX = useMemo(
+    () => (enabled ? computeDefaultVerticalPositions(plotData) : { x1: 0, x2: 0 }),
+    [enabled, plotData],
+  );
   const [showCursors, setShowCursors] = useState(true);
   const [cursorMode, setCursorMode] = useState<CursorMode>("vertical");
   const [mode, setMode] = useState<InteractionMode>("zoom");
   const [rawC1X, setRawC1X] = useState(defaultX.x1);
   const [rawC2X, setRawC2X] = useState(defaultX.x2);
 
-  const c1X = rawC1X >= plotData.xMin && rawC1X <= plotData.xMax ? rawC1X : defaultX.x1;
-  const c2X = rawC2X >= plotData.xMin && rawC2X <= plotData.xMax ? rawC2X : defaultX.x2;
+  const c1X = enabled
+    ? rawC1X >= plotData.xMin && rawC1X <= plotData.xMax
+      ? rawC1X
+      : defaultX.x1
+    : 0;
+  const c2X = enabled
+    ? rawC2X >= plotData.xMin && rawC2X <= plotData.xMax
+      ? rawC2X
+      : defaultX.x2
+    : 0;
 
   const yAxisOptions = useMemo(
-    () => visibleYAxes(plotData, visibleNames),
-    [plotData, visibleNames],
+    () => (enabled ? visibleYAxes(plotData, visibleNames) : EMPTY_Y_AXES),
+    [enabled, plotData, visibleNames],
   );
   const [rawC1YAxis, setRawC1YAxis] = useState<PlotUnit | undefined>(undefined);
   const [rawC2YAxis, setRawC2YAxis] = useState<PlotUnit | undefined>(undefined);
-  const c1YAxis = resolveCursorYAxis(rawC1YAxis, yAxisOptions);
-  const c2YAxis = resolveCursorYAxis(rawC2YAxis, yAxisOptions);
+  const c1YAxis = enabled ? resolveCursorYAxis(rawC1YAxis, yAxisOptions) : "V";
+  const c2YAxis = enabled ? resolveCursorYAxis(rawC2YAxis, yAxisOptions) : "V";
 
   const [yState, setYState] = useState<{
-    forPlotData: TranPlotData;
     c1: Partial<Record<PlotUnit, number>>;
     c2: Partial<Record<PlotUnit, number>>;
-  }>(() => ({ forPlotData: plotData, c1: {}, c2: {} }));
+  }>({ c1: {}, c2: {} });
 
-  const defaultC1Y = useMemo(
-    () => computeDefaultHorizontalPositions(plotData, c1YAxis, visibleNames).y1,
-    [plotData, c1YAxis, visibleNames],
+  const c1YBounds = useMemo(
+    () => (enabled ? computeAxisDataBounds(plotData, c1YAxis, visibleNames) : null),
+    [enabled, plotData, c1YAxis, visibleNames],
   );
-  const defaultC2Y = useMemo(
-    () => computeDefaultHorizontalPositions(plotData, c2YAxis, visibleNames).y2,
-    [plotData, c2YAxis, visibleNames],
+  const c2YBounds = useMemo(
+    () =>
+      enabled
+        ? c2YAxis === c1YAxis
+          ? c1YBounds
+          : computeAxisDataBounds(plotData, c2YAxis, visibleNames)
+        : null,
+    [enabled, plotData, c2YAxis, c1YAxis, c1YBounds, visibleNames],
   );
 
-  const storedC1Y = yState.forPlotData === plotData ? yState.c1[c1YAxis] : undefined;
-  const storedC2Y = yState.forPlotData === plotData ? yState.c2[c2YAxis] : undefined;
-  const c1Y = storedC1Y !== undefined && Number.isFinite(storedC1Y) ? storedC1Y : defaultC1Y;
-  const c2Y = storedC2Y !== undefined && Number.isFinite(storedC2Y) ? storedC2Y : defaultC2Y;
+  const defaultC1Y = c1YBounds ? c1YBounds.min + 0.25 * (c1YBounds.max - c1YBounds.min) : 0;
+  const defaultC2Y = c2YBounds ? c2YBounds.min + 0.75 * (c2YBounds.max - c2YBounds.min) : 1;
+
+  const storedC1Y = enabled ? yState.c1[c1YAxis] : undefined;
+  const storedC2Y = enabled ? yState.c2[c2YAxis] : undefined;
+  const c1Y = enabled ? (isWithinAxisRange(storedC1Y, c1YBounds) ? storedC1Y : defaultC1Y) : 0;
+  const c2Y = enabled ? (isWithinAxisRange(storedC2Y, c2YBounds) ? storedC2Y : defaultC2Y) : 0;
 
   const handleMoveCursorX = useCallback((which: "c1" | "c2", x: number) => {
     if (which === "c1") setRawC1X(x);
     else setRawC2X(x);
   }, []);
 
-  const targetSeries = useMemo<CursorTargetSeries[]>(
+  const targetSeries = useMemo<readonly CursorTargetSeries[]>(
     () =>
-      plotData.series
-        .filter((s) => visibleNames.has(s.name))
-        .flatMap((s) => {
-          const yValues = plotData.data[s.seriesIndex];
-          return yValues
-            ? [
-                {
-                  name: s.name,
-                  unit: s.unit,
-                  xValues: plotData.xValues,
-                  yValues,
-                  xLog: plotData.xLog,
-                },
-              ]
-            : [];
-        }),
-    [plotData, visibleNames],
+      enabled
+        ? plotData.series
+            .filter((s) => visibleNames.has(s.name))
+            .flatMap((s) => {
+              const yValues = plotData.data[s.seriesIndex];
+              return yValues
+                ? [
+                    {
+                      name: s.name,
+                      unit: s.unit,
+                      xValues: plotData.xValues,
+                      yValues,
+                      xLog: plotData.xLog,
+                    },
+                  ]
+                : [];
+            })
+        : EMPTY_TARGET_SERIES,
+    [enabled, plotData, visibleNames],
   );
 
-  const availableJumpUnits = useMemo<PlotUnit[]>(() => {
+  const availableJumpUnits = useMemo<readonly PlotUnit[]>(() => {
+    if (!enabled) return EMPTY_Y_AXES;
     const units: PlotUnit[] = [];
     if (plotData.leftAxis) units.push(plotData.leftAxis.scale);
     if (plotData.rightAxis) units.push(plotData.rightAxis.scale);
     return units;
-  }, [plotData.leftAxis, plotData.rightAxis]);
+  }, [enabled, plotData.leftAxis, plotData.rightAxis]);
 
   const placeholder =
     plotData.xUnit === "s" ? "5ms ou 5V" : plotData.xUnit === "A" ? "5mA ou 2,5V" : "2,5V ou 5mA";
@@ -175,16 +240,12 @@ export function usePlotCursors(params: {
       clearNavError();
       if (which === "c1") setRawC1YAxis(axis);
       else setRawC2YAxis(axis);
-      setYState((prev) => {
-        const base =
-          prev.forPlotData === plotData ? prev : { forPlotData: plotData, c1: {}, c2: {} };
-        return {
-          ...base,
-          [which]: { ...base[which], [axis]: y },
-        };
-      });
+      setYState((prev) => ({
+        ...prev,
+        [which]: { ...prev[which], [axis]: y },
+      }));
     },
-    [clearNavError, plotData],
+    [clearNavError],
   );
 
   const handleCursorDragXY = useCallback(
@@ -193,16 +254,12 @@ export function usePlotCursors(params: {
       handleMoveCursorX(which, x);
       if (which === "c1") setRawC1YAxis(axis);
       else setRawC2YAxis(axis);
-      setYState((prev) => {
-        const base =
-          prev.forPlotData === plotData ? prev : { forPlotData: plotData, c1: {}, c2: {} };
-        return {
-          ...base,
-          [which]: { ...base[which], [axis]: y },
-        };
-      });
+      setYState((prev) => ({
+        ...prev,
+        [which]: { ...prev[which], [axis]: y },
+      }));
     },
-    [clearNavError, handleMoveCursorX, plotData],
+    [clearNavError, handleMoveCursorX],
   );
 
   const onYAxisChange = useCallback((which: "c1" | "c2", axis: PlotUnit) => {
@@ -272,16 +329,23 @@ export function usePlotCursors(params: {
   );
 
   const verticalReadout = useMemo(
-    () => computeCursorReadout(plotData, c1X, c2X, visibleNames),
-    [plotData, c1X, c2X, visibleNames],
+    () =>
+      enabled ? computeCursorReadout(plotData, c1X, c2X, visibleNames) : EMPTY_VERTICAL_READOUT,
+    [enabled, plotData, c1X, c2X, visibleNames],
   );
   const horizontalReadout = useMemo(
-    () => computeHorizontalCursorReadout(c1Y, c1YAxis, c2Y, c2YAxis),
-    [c1Y, c1YAxis, c2Y, c2YAxis],
+    () =>
+      enabled
+        ? computeHorizontalCursorReadout(c1Y, c1YAxis, c2Y, c2YAxis)
+        : EMPTY_HORIZONTAL_READOUT,
+    [enabled, c1Y, c1YAxis, c2Y, c2YAxis],
   );
   const crossReadout = useMemo(
-    () => computeCrossCursorReadout(plotData, c1X, c1Y, c1YAxis, c2X, c2Y, c2YAxis),
-    [plotData, c1X, c1Y, c1YAxis, c2X, c2Y, c2YAxis],
+    () =>
+      enabled
+        ? computeCrossCursorReadout(plotData, c1X, c1Y, c1YAxis, c2X, c2Y, c2YAxis)
+        : EMPTY_CROSS_READOUT,
+    [enabled, plotData, c1X, c1Y, c1YAxis, c2X, c2Y, c2YAxis],
   );
 
   return {

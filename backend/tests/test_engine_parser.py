@@ -1024,6 +1024,7 @@ def test_dc_missing_source_id_returns_dc_source_not_found() -> None:
             code="DC_SOURCE_NOT_FOUND",
             message="La source balayée de l'analyse DC est introuvable dans la netlist.",
             targets=[],
+            params={"variant": "not_in_netlist"},
         )
     ]
     assert res_parse.warnings == [warning]
@@ -1703,3 +1704,143 @@ def test_parse_ngspice_output_auto_dispatches_bytes_and_str() -> None:
     )
     res_bin_bytes = parse_ngspice_output(bin_bytes, _divider_netlist(), OpAnalysis())
     assert res_bin_bytes == res_str
+
+
+def test_parse_raw_binary_handles_unaligned_data_offset() -> None:
+    real_bytes = _build_binary_raw(
+        title="* odd",
+        plotname="Transient Analysis",
+        flags="real",
+        variables=[("time", "time"), ("v(out)", "voltage")],
+        points=[[0.0, 1.25], [1e-3, 2.5]],
+    )
+    data_offset = real_bytes.index(b"Binary:\n") + len(b"Binary:\n")
+    if data_offset % 8 == 0:
+        real_bytes = _build_binary_raw(
+            title="* odd!",
+            plotname="Transient Analysis",
+            flags="real",
+            variables=[("time", "time"), ("v(out)", "voltage")],
+            points=[[0.0, 1.25], [1e-3, 2.5]],
+        )
+        data_offset = real_bytes.index(b"Binary:\n") + len(b"Binary:\n")
+    assert data_offset % 8 != 0
+    plot = parse_raw_binary(real_bytes)
+    assert plot.columns["time"] == [0.0, 1e-3]
+    assert plot.columns["v(out)"] == [1.25, 2.5]
+
+    complex_bytes = _build_binary_raw(
+        title="* odd_cplx",
+        plotname="AC Analysis",
+        flags="complex",
+        variables=[("frequency", "frequency"), ("v(out)", "voltage")],
+        points=[[10.0, 0.0, 0.5, -0.25], [100.0, 0.0, 0.1, -0.4]],
+    )
+    cplx_offset = complex_bytes.index(b"Binary:\n") + len(b"Binary:\n")
+    if cplx_offset % 8 == 0:
+        complex_bytes = _build_binary_raw(
+            title="* odd_cplx!",
+            plotname="AC Analysis",
+            flags="complex",
+            variables=[("frequency", "frequency"), ("v(out)", "voltage")],
+            points=[[10.0, 0.0, 0.5, -0.25], [100.0, 0.0, 0.1, -0.4]],
+        )
+        cplx_offset = complex_bytes.index(b"Binary:\n") + len(b"Binary:\n")
+    assert cplx_offset % 8 != 0
+    cplx_plot = parse_raw_binary(complex_bytes)
+    assert cplx_plot.columns["frequency"] == [10.0, 100.0]
+    assert cplx_plot.columns["v(out)"] == [0.5, 0.1]
+    assert cplx_plot.imag_columns["v(out)"] == [-0.25, -0.4]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [float("nan"), 1.0],
+        [float("inf"), 1.0],
+        [float("-inf"), 1.0],
+        [float("inf"), float("-inf")],
+    ],
+)
+def test_parse_raw_binary_rejects_non_finite_real_values(values: list[float]) -> None:
+    raw_bytes = _build_binary_raw(
+        title="* non_finite_real",
+        plotname="Transient Analysis",
+        flags="real",
+        variables=[("v(in)", "voltage")],
+        points=[[v] for v in values],
+    )
+    with pytest.raises(RawParseError, match="Non-finite"):
+        parse_raw_binary(raw_bytes)
+
+
+@pytest.mark.parametrize(
+    "points",
+    [
+        [[float("nan"), 0.0], [1.0, 0.0]],
+        [[float("inf"), 0.0], [1.0, 0.0]],
+        [[float("-inf"), 0.0], [1.0, 0.0]],
+        [[float("inf"), 0.0], [float("-inf"), 0.0]],
+        [[1.0, float("nan")], [1.0, 0.0]],
+        [[1.0, float("inf")], [1.0, 0.0]],
+        [[1.0, float("-inf")], [1.0, 0.0]],
+        [[1.0, float("inf")], [1.0, float("-inf")]],
+    ],
+)
+def test_parse_raw_binary_rejects_non_finite_complex_values(points: list[list[float]]) -> None:
+    raw_bytes = _build_binary_raw(
+        title="* non_finite_complex",
+        plotname="AC Analysis",
+        flags="complex",
+        variables=[("v(in)", "voltage")],
+        points=points,
+    )
+    with pytest.raises(RawParseError, match="Non-finite"):
+        parse_raw_binary(raw_bytes)
+
+
+def test_parse_raw_binary_accepts_large_finite_values_whose_sum_overflows() -> None:
+    real_bytes = _build_binary_raw(
+        title="* huge_real",
+        plotname="Transient Analysis",
+        flags="real",
+        variables=[("v(in)", "voltage")],
+        points=[[1e308], [1e308]],
+    )
+    real_plot = parse_raw_binary(real_bytes)
+    assert real_plot.columns["v(in)"] == [1e308, 1e308]
+
+    complex_bytes = _build_binary_raw(
+        title="* huge_complex",
+        plotname="AC Analysis",
+        flags="complex",
+        variables=[("v(in)", "voltage")],
+        points=[[1e308, 1e308], [1e308, 1e308]],
+    )
+    complex_plot = parse_raw_binary(complex_bytes)
+    assert complex_plot.columns["v(in)"] == [1e308, 1e308]
+    assert complex_plot.imag_columns["v(in)"] == [1e308, 1e308]
+
+
+@pytest.mark.parametrize(
+    ("flags", "points"),
+    [
+        ("real", [[1.0, float("nan")], [2.0, 3.0]]),
+        ("real", [[1.0, float("inf")], [2.0, float("-inf")]]),
+        ("complex", [[1.0, 0.0, float("inf"), 0.0]]),
+        ("complex", [[1.0, 0.0, 2.0, float("nan")]]),
+        ("complex", [[1.0, 0.0, 2.0, float("inf")], [1.0, 0.0, 2.0, float("-inf")]]),
+    ],
+)
+def test_parse_raw_binary_rejects_non_finite_in_duplicate_variable_column(
+    flags: str, points: list[list[float]]
+) -> None:
+    raw_bytes = _build_binary_raw(
+        title="* dup_non_finite",
+        plotname="AC Analysis" if flags == "complex" else "Transient Analysis",
+        flags=flags,
+        variables=[("v(in)", "voltage"), ("v(in)", "voltage")],
+        points=points,
+    )
+    with pytest.raises(RawParseError, match="Non-finite"):
+        parse_raw_binary(raw_bytes)

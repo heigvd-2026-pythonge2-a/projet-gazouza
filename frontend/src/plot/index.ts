@@ -3,6 +3,7 @@
 export { BodeChart } from "./BodeChart";
 export { MultiTranChart } from "./MultiTranChart";
 export { PlotPanel } from "./PlotPanel";
+export { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
 export {
   CrossCursorReadoutTable,
   CursorReadoutTable,
@@ -16,6 +17,7 @@ export {
 } from "./TranChart";
 export {
   MAX_DEFAULT_TRACES,
+  MIN_DECIMATE_BUCKETS,
   activeProbeNames,
   addChartGroup,
   buildBodeCsv,
@@ -23,6 +25,7 @@ export {
   buildOpCsv,
   buildPlotCsv,
   buildPlotData,
+  buildRawCsv,
   colorForTrace,
   computeAxisDataBounds,
   computeCrossCursorReadout,
@@ -35,6 +38,7 @@ export {
   computeZoomBounds,
   createInitialChartGroups,
   dbToLinear,
+  decimatePlotDataForView,
   defaultVisibleTraceNames,
   findCrossing,
   formatSlope,
@@ -51,13 +55,16 @@ export {
   removeChartGroup,
   resolveCursorJump,
   resolveCursorYAxis,
+  seriesHasGraduatedAxis,
   slicePlotDataForGroup,
   splitChartGroups,
+  ungraduatedSeries,
   valueToPixel,
   visibleYAxes,
   withDifferentialProbes,
   type BodeGainUnit,
   type BodePlotData,
+  type ComputedTraceInput,
   type CrossingDirection,
   type CrossingEdge,
   type CrossingResult,
@@ -72,6 +79,8 @@ export {
   type CursorScreenPosition,
   type CursorTargetSeries,
   type CursorTraceDelta,
+  type DecimateViewOptions,
+  type DecimatedPlotView,
   type HorizontalCursorReadout,
   type MeasurementRange,
   type PlotAxisMeta,
@@ -83,20 +92,26 @@ export {
 } from "./plotData";
 export { saveCsvFile } from "./csvExport";
 export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
+export {
+  applyTraceCompletion,
+  evaluateTraceExpression,
+  suggestTraceCompletions,
+  type EvaluatedExpression,
+  type ExprNode,
+  type ExprUnit,
+  type ExpressionContext,
+  type ExpressionParseResult,
+  type TraceCompletionItem,
+  type TraceSignal,
+} from "./traceExpressions";
 export { type CursorJumpControls } from "./useCursorNavigation";
 export { PlotExportButton } from "./PlotExportButton";
 export {
-  PLOT_EXPORT_BACKGROUND_KEY,
-  PLOT_EXPORT_FORMAT_KEY,
   buildPlotExportLayout,
   buildPlotSvg,
   exportPlotImage,
-  loadPlotExportBackground,
-  loadPlotExportFormat,
   renderPlotPng,
   savePlotBlob,
-  savePlotExportBackground,
-  savePlotExportFormat,
   type ExportChartSpec,
   type PlotExportLayout,
   type PlotExportOptions,

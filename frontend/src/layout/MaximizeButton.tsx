@@ -1,3 +1,4 @@
+import { useT } from "../i18n";
 import { COLORS, UI } from "../store";
 
 type Props = {
@@ -10,7 +11,8 @@ type Props = {
 
 /** Small ⛶ button in a panel's corner: shows the panel in full screen, or back to normal. */
 export function MaximizeButton({ maximized, panel, onClick }: Props) {
-  const label = maximized ? "Quitter le plein écran (Échap)" : `Afficher ${panel} en plein écran`;
+  const t = useT();
+  const label = maximized ? t("layout.maximize.exit") : t("layout.maximize.enter", { panel });
   return (
     <button
       type="button"

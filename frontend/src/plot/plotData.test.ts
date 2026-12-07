@@ -15,6 +15,7 @@ import {
   buildOpCsv,
   buildPlotCsv,
   buildPlotData,
+  buildRawCsv,
   colorForTrace,
   computeAxisDataBounds,
   computeCrossCursorReadout,
@@ -43,8 +44,10 @@ import {
   removeChartGroup,
   resolveCursorJump,
   resolveCursorYAxis,
+  seriesHasGraduatedAxis,
   slicePlotDataForGroup,
   splitChartGroups,
+  ungraduatedSeries,
   valueToPixel,
   visibleYAxes,
   withDifferentialProbes,
@@ -93,6 +96,13 @@ describe("buildPlotData", () => {
     expect(plot.data[1]).toEqual([0, 2.5, 5]);
     expect(plot.xMin).toBe(0);
     expect(plot.xMax).toBe(10);
+  });
+
+  it("reuses ascending equal-length axis and trace arrays without copying", () => {
+    const plot = buildPlotData(rcResult)!;
+    expect(plot.xValues).toBe(rcResult.axis!.values);
+    expect(plot.data[0]).toBe(rcResult.axis!.values);
+    expect(plot.data[1]).toBe(rcResult.traces![0]!.values);
   });
 
   it("returns null when axis or traces are missing", () => {
@@ -681,6 +691,34 @@ describe("findCrossing & resolveCursorJump (#243)", () => {
     expect(meas[0]!.max).toBeCloseTo(3, 8);
     expect(meas[0]!.mean).toBeCloseTo(2, 8);
   });
+
+  it("computes measurements accurately on large traces without per-point object allocations", () => {
+    const n = 200_000;
+    const x = new Array<number>(n);
+    const y = new Array<number>(n);
+    for (let i = 0; i < n; i++) {
+      x[i] = (i / (n - 1)) * 0.01;
+      y[i] = i < 50_000 ? 0 : i < 100_000 ? ((i - 50_000) / 50_000) * 5 : 5;
+    }
+    const plot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: x },
+      traces: [{ name: "v(step)", kind: "voltage", unit: "V", net: "step", values: y }],
+    })!;
+
+    const full = computeTraceMeasurements(plot, new Set(["v(step)"]));
+    expect(full[0]!.min).toBe(0);
+    expect(full[0]!.max).toBe(5);
+    expect(full[0]!.riseTime).toBeCloseTo(0.0025 * 0.8, 4);
+
+    const sub = computeTraceMeasurements(plot, new Set(["v(step)"]), {
+      startX: 0.0025,
+      endX: 0.005,
+    });
+    expect(sub[0]!.min).toBeCloseTo(0, 3);
+    expect(sub[0]!.max).toBeCloseTo(5, 3);
+    expect(sub[0]!.mean).toBeCloseTo(2.5, 2);
+  });
 });
 
 describe("CSV export builders (#113)", () => {
@@ -753,6 +791,204 @@ describe("CSV export builders (#113)", () => {
       ],
     })!;
     expect(quoted).toContain('"v(""a,b"")",3,V');
+  });
+});
+
+describe("computed traces in plotData (#170)", () => {
+  it("appends computed traces with custom units, reverses descending .dc sweeps, and exports clean CSV headers", () => {
+    const descending: SimulationResult = {
+      analysis: "dc",
+      axis: { name: "V1", unit: "V", values: [10, 0] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          component_id: null,
+          values: [5, 0],
+          imag: null,
+        },
+      ],
+    };
+
+    const plot = buildPlotData(descending, [
+      { name: "v(out) * 2", unit: "V", values: [10, 0] },
+      { name: "v(out) / 10", unit: "", values: [0.5, 0] },
+    ]);
+    expect(plot).not.toBeNull();
+    expect(plot!.xValues).toEqual([0, 10]);
+    expect(plot!.leftAxis).toEqual({ scale: "V", label: "Tension (V)" });
+    expect(plot!.rightAxis).toEqual({ scale: "", label: "Sans unité" });
+    expect(plot!.series.map((s) => ({ name: s.name, unit: s.unit, eq: s.isEquation }))).toEqual([
+      { name: "v(out)", unit: "V", eq: undefined },
+      { name: "v(out) * 2", unit: "V", eq: true },
+      { name: "v(out) / 10", unit: "", eq: true },
+    ]);
+    expect(plot!.data[2]).toEqual([0, 10]);
+    expect(plot!.data[3]).toEqual([0, 0.5]);
+
+    const csv = buildPlotCsv(plot!, new Set(["v(out) / 10"]))!;
+    expect(csv.split("\n")[0]).toBe("V1 (V),v(out) / 10");
+  });
+
+  it("keeps equation traces visible when schematic probes are active unless manually hidden", () => {
+    const plot = buildPlotData(rcResult, [
+      { name: "v(in) - v(out)", unit: "V", values: rcResult.axis!.values.map(() => 1) },
+    ])!;
+    const visible = computeVisibleTraceNames(plot.series, new Set(["v(out)"]), {
+      userChoices: new Map([["v(in) - v(out)", true]]),
+    });
+    expect(visible.has("v(out)")).toBe(true);
+    expect(visible.has("v(in)")).toBe(false);
+    expect(visible.has("v(in) - v(out)")).toBe(true);
+
+    const hidden = computeVisibleTraceNames(plot.series, new Set(["v(out)"]), {
+      userChoices: new Map([["v(in) - v(out)", false]]),
+    });
+    expect(hidden.has("v(in) - v(out)")).toBe(false);
+  });
+
+  it("detects ungraduated 3rd-unit series and restores their axis when sliced or split", () => {
+    const plot = buildPlotData(rcResult, [
+      { name: "v(out) * i(R1)", unit: "W", values: rcResult.axis!.values.map(() => 0.01) },
+      { name: "v(out) / i(R1)", unit: "Ω", values: rcResult.axis!.values.map(() => 1000) },
+    ])!;
+    expect(plot.leftAxis).toEqual({ scale: "V", label: "Tension (V)" });
+    expect(plot.rightAxis).toEqual({ scale: "A", label: "Courant (A)" });
+
+    const allVisible = new Set(plot.series.map((s) => s.name));
+    expect(ungraduatedSeries(plot, allVisible).map((s) => s.name)).toEqual([
+      "v(out) * i(R1)",
+      "v(out) / i(R1)",
+    ]);
+    expect(
+      seriesHasGraduatedAxis(
+        plot,
+        plot.series.find((s) => s.name === "v(out)")!,
+      ),
+    ).toBe(true);
+    expect(
+      seriesHasGraduatedAxis(
+        plot,
+        plot.series.find((s) => s.name === "v(out) * i(R1)")!,
+      ),
+    ).toBe(false);
+
+    // Moving the W equation onto its own chart gives it a graduated leftAxis in W.
+    const powerOnly = slicePlotDataForGroup(plot, ["v(out) * i(R1)"])!;
+    expect(powerOnly.leftAxis).toEqual({ scale: "W", label: "Puissance (W)" });
+    expect(powerOnly.rightAxis).toBeNull();
+    expect(ungraduatedSeries(powerOnly, allVisible)).toEqual([]);
+
+    // Moving W + Ω onto a 2nd chart gives W on left and Ω on right.
+    const powerAndRes = slicePlotDataForGroup(plot, ["v(out) * i(R1)", "v(out) / i(R1)"])!;
+    expect(powerAndRes.leftAxis).toEqual({ scale: "W", label: "Puissance (W)" });
+    expect(powerAndRes.rightAxis).toEqual({ scale: "Ω", label: "Résistance (Ω)" });
+    expect(ungraduatedSeries(powerAndRes, allVisible)).toEqual([]);
+
+    // Moving A + W gives W on left and A on right.
+    const currentAndPower = slicePlotDataForGroup(plot, ["i(R1)", "v(out) * i(R1)"])!;
+    expect(currentAndPower.leftAxis).toEqual({ scale: "W", label: "Puissance (W)" });
+    expect(currentAndPower.rightAxis).toEqual({ scale: "A", label: "Courant (A)" });
+    expect(ungraduatedSeries(currentAndPower, allVisible)).toEqual([]);
+
+    // Splitting by unit creates one chart per unit (V, A, W, Ω).
+    const split = splitChartGroups(plot.series);
+    expect(split).toEqual([
+      { id: 1, traceNames: ["v(in)", "v(out)"] },
+      { id: 2, traceNames: ["i(V1)", "i(R1)", "i(C1)"] },
+      { id: 3, traceNames: ["v(out) * i(R1)"] },
+      { id: 4, traceNames: ["v(out) / i(R1)"] },
+    ]);
+  });
+});
+
+describe("buildRawCsv (#487)", () => {
+  it("exports all .tran and .dc traces in ascending X order regardless of legend visibility", () => {
+    const tranCsv = buildRawCsv(rcResult)!;
+    const tranLines = tranCsv.split("\n");
+    expect(tranLines[0]).toBe("Temps (s),v(in) (V),v(out) (V),i(V1) (A),i(R1) (A),i(C1) (A)");
+    expect(tranLines).toHaveLength(rcResult.axis!.values.length + 1);
+
+    const dcCsv = buildRawCsv(dcResult)!;
+    const dcLines = dcCsv.split("\n");
+    expect(dcLines[0]).toBe("V1 (V),v(n1) (V),v(n2) (V),i(V1) (A),i(R1) (A),i(R2) (A),i(R3) (A)");
+    expect(dcLines).toHaveLength(dcResult.axis!.values.length + 1);
+
+    const descendingDc: SimulationResult = {
+      analysis: "dc",
+      axis: { name: "V1", unit: "V", values: [10, 0] },
+      traces: [{ name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [5, 0] }],
+    };
+    expect(buildRawCsv(descendingDc)).toBe("V1 (V),v(out) (V)\n0,0\n10,5");
+  });
+
+  it("exports all .ac traces with Re and Im columns and handles missing imag or descending axis", () => {
+    const acCsv = buildRawCsv(acResult)!;
+    const lines = acCsv.split("\n");
+    expect(lines[0]).toBe(
+      "Fréquence (Hz),v(in) Re (V),v(in) Im (V),v(out) Re (V),v(out) Im (V),i(V1) Re (A),i(V1) Im (A),i(R1) Re (A),i(R1) Im (A),i(C1) Re (A),i(C1) Im (A)",
+    );
+    expect(lines).toHaveLength(acResult.axis!.values.length + 1);
+
+    const fcIdx = nearestIndex(acResult.axis!.values, 1000, true);
+    const cols = lines[fcIdx + 1]!.split(",").map(Number);
+    expect(cols[0]).toBeCloseTo(1000, 1);
+    // Low-pass RC at cutoff: v(out) ≈ 0.5 - 0.5j (|H| ≈ 1/sqrt(2))
+    expect(cols[3]).toBeCloseTo(0.5, 2);
+    expect(cols[4]).toBeCloseTo(-0.5, 2);
+    expect(Math.hypot(cols[3]!, cols[4]!)).toBeCloseTo(Math.SQRT1_2, 2);
+
+    const noImagDescending: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [1000, 100] },
+      traces: [
+        {
+          name: 'v("a,b")',
+          kind: "voltage",
+          unit: "V",
+          net: "a",
+          values: [0.25, 1],
+          imag: null,
+        },
+      ],
+    };
+    expect(buildRawCsv(noImagDescending)).toBe(
+      'Fréquence (Hz),"v(""a,b"") Re (V)","v(""a,b"") Im (V)"\n100,1,0\n1000,0.25,0',
+    );
+  });
+
+  it("delegates .op to buildOpCsv and returns null when data is empty", () => {
+    expect(buildRawCsv(opResult)).toBe(buildOpCsv(opResult));
+    expect(buildRawCsv({ analysis: "op", axis: null, traces: [] })).toBeNull();
+    expect(
+      buildRawCsv({
+        analysis: "tran",
+        axis: { name: "time", unit: "s", values: [] },
+        traces: [],
+      }),
+    ).toBeNull();
+  });
+
+  it("handles truncated imag arrays in .ac and preserves non-finite cells as empty", () => {
+    const partialAc: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [10, 100] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [1, Number.NaN],
+          imag: [-0.5],
+        },
+      ],
+    };
+    expect(buildRawCsv(partialAc)).toBe(
+      "Fréquence (Hz),v(out) Re (V),v(out) Im (V)\n10,1,-0.5\n100,,0",
+    );
   });
 });
 

@@ -33,6 +33,8 @@ interface MultiTranChartProps {
   onRemoveChart: (groupId: number) => void;
   onMoveTrace: (traceName: string, targetGroupId: number) => void;
   onSplitCharts: () => void;
+  onExportRawCsv?: () => void;
+  rawExportHint?: string;
 }
 
 function ChartPaneHeader({
@@ -148,6 +150,8 @@ export function MultiTranChart({
   onRemoveChart,
   onMoveTrace,
   onSplitCharts,
+  onExportRawCsv,
+  rawExportHint,
 }: MultiTranChartProps) {
   const cursors = usePlotCursors({ plotData, visibleNames });
   const [xRange, setXRange] = useState<XRange>({
@@ -208,11 +212,17 @@ export function MultiTranChart({
     setXRange({ min: plotData.xMin, max: plotData.xMax });
   };
 
+  const distinctUnitCount = useMemo(
+    () => new Set(plotData.series.map((s) => s.unit)).size,
+    [plotData.series],
+  );
   const canSplit = plotData.series.length >= 2;
   const splitTitle =
-    plotData.hasVoltage && plotData.hasCurrent
+    distinctUnitCount === 2 && plotData.hasVoltage && plotData.hasCurrent
       ? "Séparer les tensions (V) et les courants (A) sur deux graphiques"
-      : "Afficher chaque courbe sur un graphique séparé";
+      : distinctUnitCount >= 2
+        ? "Séparer chaque grandeur sur son propre graphique"
+        : "Afficher chaque courbe sur un graphique séparé";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -227,6 +237,9 @@ export function MultiTranChart({
         onExportCsv={() =>
           void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
         }
+        onExportRawCsv={onExportRawCsv}
+        exportRawCsvDisabled={plotData.series.length === 0 || plotData.xValues.length === 0}
+        rawExportHint={rawExportHint}
         onToggleCursors={cursors.onToggleCursors}
         cursorJump={cursors.cursorJump}
         yAxisControls={cursors.yAxisControls}

@@ -14,6 +14,7 @@ afficher cette liste à tout moment.
 | <kbd>Ctrl+O</kbd>     | Ouvrir un schéma                        |
 | <kbd>Ctrl+S</kbd>     | Enregistrer le schéma                   |
 | <kbd>Ctrl+Maj+S</kbd> | Enregistrer le schéma sous un autre nom |
+| <kbd>Ctrl+,</kbd>     | Ouvrir les paramètres                   |
 
 ## Sélection
 

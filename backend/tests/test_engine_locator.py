@@ -2,22 +2,28 @@
 
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
+from app.engines import clear_ngspice_cache as exported_clear_ngspice_cache
 from app.engines import locator
 from app.engines.locator import (
     NGSPICE_PATH_ENV_VAR,
     NgspiceNotFoundError,
+    clear_ngspice_cache,
     locate_ngspice,
 )
 
 
 @pytest.fixture(autouse=True)
-def _clear_ngspice_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Isolate tests from any host PSICE_NGSPICE_PATH setting."""
+def _clear_ngspice_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Isolate tests from any host PSICE_NGSPICE_PATH setting and cached lookups."""
+    clear_ngspice_cache()
     monkeypatch.delenv(NGSPICE_PATH_ENV_VAR, raising=False)
+    yield
+    clear_ngspice_cache()
 
 
 def _touch(path: Path) -> Path:
@@ -193,3 +199,44 @@ def test_vendored_ngspice_binary_runs() -> None:
     )
     assert proc.returncode == 0
     assert "ngspice-47" in proc.stdout
+
+
+def test_locate_ngspice_caches_result_and_clear_ngspice_cache_resets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert exported_clear_ngspice_cache is clear_ngspice_cache
+
+    exe = _touch(tmp_path / "vendor" / "bin" / "ngspice_con.exe")
+    monkeypatch.setenv(NGSPICE_PATH_ENV_VAR, str(tmp_path / "vendor"))
+
+    calls = 0
+    real_find_in_root = locator._find_in_root
+
+    def _spy_find_in_root(root: Path) -> Path | None:
+        nonlocal calls
+        calls += 1
+        return real_find_in_root(root)
+
+    monkeypatch.setattr(locator, "_find_in_root", _spy_find_in_root)
+
+    assert locate_ngspice() == exe.resolve()
+    assert locate_ngspice() == exe.resolve()
+    assert calls == 1
+
+    clear_ngspice_cache()
+    assert locate_ngspice() == exe.resolve()
+    assert calls == 2
+
+
+def test_locate_ngspice_does_not_cache_not_found_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vendor_dir = tmp_path / "vendor"
+    vendor_dir.mkdir()
+    monkeypatch.setenv(NGSPICE_PATH_ENV_VAR, str(vendor_dir))
+
+    with pytest.raises(NgspiceNotFoundError):
+        locate_ngspice()
+
+    exe = _touch(vendor_dir / "bin" / "ngspice_con.exe")
+    assert locate_ngspice() == exe.resolve()

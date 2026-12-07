@@ -5,6 +5,7 @@
 // V_CE / V_DS of the transistors are computed here from the node voltages (ground = 0 V).
 
 import type { SimulationResult } from "../api/client";
+import { t } from "../i18n";
 import { captionRect, layoutCaptions, Obstacles, symbolRect } from "./captions";
 import {
   pinPosition,
@@ -454,7 +455,10 @@ export function terminalVoltageRows(
       const u = vPlus - vMinus;
       rows.push({
         key: `u:${c.id}:${pair.plus}-${pair.minus}`,
-        label: `${voltageName(pair.plus, pair.minus, u)} de ${c.name ?? c.id}`,
+        label: t("store.sim.op.voltageOf", {
+          voltage: voltageName(pair.plus, pair.minus, u),
+          name: c.name ?? c.id,
+        }),
         value: formatSI(Math.abs(u), "V"),
         highlight: { component: c.id },
       });

@@ -1,6 +1,7 @@
 // Schematic files saved and opened by the editor (File > Save / Open). This is the editor's own
 // format, not the API contract: it stores the editor document as it is.
 
+import { t } from "../i18n";
 import {
   TEXT_MAX_LENGTH,
   TEXT_STYLE_DEFAULTS,
@@ -38,7 +39,7 @@ export function serializeDoc(doc: EditorDoc): string {
 export class FileFormatError extends Error {}
 
 const fail = (detail: string): never => {
-  throw new FileFormatError(`Ce fichier n'est pas un schéma Psice valide (${detail}).`);
+  throw new FileFormatError(t("store.file.invalid", { detail }));
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -55,7 +56,7 @@ const inRange = (n: unknown): n is number =>
 
 function point(v: unknown, what: string): GridPoint {
   if (!isObject(v) || !inRange(v.x) || !inRange(v.y)) {
-    return fail(`${what} : position invalide`);
+    return fail(t("store.file.position", { what }));
   }
   return { x: v.x, y: v.y };
 }
@@ -93,22 +94,26 @@ function offset(v: unknown): GridPoint | undefined {
 
 function component(v: unknown): PlacedComponent {
   if (!isObject(v) || typeof v.id !== "string" || typeof v.type !== "string") {
-    return fail("composant sans identifiant ou sans type");
+    return fail(t("store.file.missingComponentIdOrType"));
   }
   const def = (() => {
     try {
       return getDef(v.type as string);
     } catch {
-      return fail(`type de composant inconnu « ${String(v.type)} »`);
+      return fail(t("store.file.unknownComponentType", { type: String(v.type) }));
     }
   })();
   const rotation = v.rotation;
-  if (!ROTATIONS.includes(rotation as Rotation)) return fail(`${v.id} : rotation invalide`);
+  if (!ROTATIONS.includes(rotation as Rotation)) {
+    return fail(t("store.file.rotation", { id: v.id }));
+  }
   const params: Record<string, string> = {};
   if (v.params !== undefined) {
-    if (!isObject(v.params)) return fail(`${v.id} : paramètres invalides`);
+    if (!isObject(v.params)) return fail(t("store.file.params", { id: v.id }));
     for (const [k, value] of Object.entries(v.params)) {
-      if (typeof value !== "string") return fail(`${v.id} : paramètre ${k} invalide`);
+      if (typeof value !== "string") {
+        return fail(t("store.file.param", { id: v.id, name: k }));
+      }
       params[k] = value;
     }
   }
@@ -145,17 +150,17 @@ function offsets(
 function wireEnd(v: unknown, doc: { comps: Map<string, string>; junctions: Set<string> }): WireEnd {
   if (isObject(v) && typeof v.comp === "string" && typeof v.pin === "string") {
     const type = doc.comps.get(v.comp);
-    if (type === undefined) return fail(`fil relié à un composant absent (${v.comp})`);
+    if (type === undefined) return fail(t("store.file.wireMissingComp", { comp: v.comp }));
     if (!getDef(type).pins.some((p) => p.name === v.pin)) {
-      return fail(`fil relié à une broche inconnue (${v.comp}.${v.pin})`);
+      return fail(t("store.file.wireUnknownPin", { comp: v.comp, pin: v.pin }));
     }
     return { comp: v.comp, pin: v.pin };
   }
   if (isObject(v) && typeof v.junction === "string") {
-    if (!doc.junctions.has(v.junction)) return fail(`fil relié à une jonction absente`);
+    if (!doc.junctions.has(v.junction)) return fail(t("store.file.wireMissingJunction"));
     return { junction: v.junction };
   }
-  return point(v, "extrémité de fil");
+  return point(v, t("store.file.wireEnd"));
 }
 
 /** Reads a schematic file. Throws `FileFormatError` if it is not a valid one. */
@@ -164,10 +169,12 @@ export function parseDoc(text: string): EditorDoc {
   try {
     data = JSON.parse(text);
   } catch {
-    return fail("ce n'est pas du JSON");
+    return fail(t("store.file.notJson"));
   }
-  if (!isObject(data) || data.format !== FORMAT) return fail("format inconnu");
-  if (data.version !== VERSION) return fail(`version ${String(data.version)} non prise en charge`);
+  if (!isObject(data) || data.format !== FORMAT) return fail(t("store.file.unknownFormat"));
+  if (data.version !== VERSION) {
+    return fail(t("store.file.unsupportedVersion", { version: String(data.version) }));
+  }
   return readDoc(data.doc);
 }
 
@@ -182,12 +189,12 @@ export function readDoc(raw: unknown): EditorDoc {
     !Array.isArray(raw.wires) ||
     !Array.isArray(raw.junctions)
   ) {
-    return fail("contenu incomplet");
+    return fail(t("store.file.incompleteContent"));
   }
 
   const components = raw.components.map(component);
   const junctions: EditorJunction[] = raw.junctions.map((j: unknown) => {
-    if (!isObject(j) || typeof j.id !== "string") return fail("jonction sans identifiant");
+    if (!isObject(j) || typeof j.id !== "string") return fail(t("store.file.missingJunctionId"));
     return { id: j.id, position: point(j.position, j.id) };
   });
   const ids = {
@@ -196,7 +203,7 @@ export function readDoc(raw: unknown): EditorDoc {
   };
   const wires: EditorWire[] = raw.wires.map((w: unknown) => {
     if (!isObject(w) || typeof w.id !== "string" || !Array.isArray(w.points)) {
-      return fail("fil invalide");
+      return fail(t("store.file.invalidWire"));
     }
     return {
       id: w.id,
@@ -206,24 +213,28 @@ export function readDoc(raw: unknown): EditorDoc {
     };
   });
   // Files saved before the free texts (#123) have none.
-  if (raw.texts !== undefined && !Array.isArray(raw.texts)) return fail("textes invalides");
-  const texts: EditorText[] = (raw.texts ?? []).map((t: unknown) => {
-    if (!isObject(t) || typeof t.id !== "string" || typeof t.content !== "string") {
-      return fail("texte invalide");
+  if (raw.texts !== undefined && !Array.isArray(raw.texts)) {
+    return fail(t("store.file.invalidTexts"));
+  }
+  const texts: EditorText[] = (raw.texts ?? []).map((item: unknown) => {
+    if (!isObject(item) || typeof item.id !== "string" || typeof item.content !== "string") {
+      return fail(t("store.file.invalidText"));
     }
-    if (t.content.length > TEXT_MAX_LENGTH) return fail(`${t.id} : texte trop long`);
+    if (item.content.length > TEXT_MAX_LENGTH) {
+      return fail(t("store.file.textTooLong", { id: item.id }));
+    }
     return {
-      id: t.id,
-      position: point(t.position, t.id),
-      content: t.content,
-      ...textStyleFields(t),
+      id: item.id,
+      position: point(item.position, item.id),
+      content: item.content,
+      ...textStyleFields(item),
     };
   });
   // From the lists, not from `ids`: a Map or a Set would hide two components (or junctions) with
   // the same id (#502).
   const seen = new Set<string>();
   for (const item of [...components, ...junctions, ...wires, ...texts]) {
-    if (seen.has(item.id)) return fail(`identifiant en double : ${item.id}`);
+    if (seen.has(item.id)) return fail(t("store.file.duplicateId", { id: item.id }));
     seen.add(item.id);
   }
   return { components, wires, junctions, texts };

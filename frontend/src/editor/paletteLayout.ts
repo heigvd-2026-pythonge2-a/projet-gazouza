@@ -1,6 +1,7 @@
 // What the palette shows, in order, and the digit key of each tool. Shared by the palette (which
 // draws the digits) and the keyboard shortcuts of the canvas, so both always agree.
 
+import { t } from "../i18n";
 import { paletteGroups, type Category, type ComponentDef } from "../store";
 
 /** A palette tile: place a library component, or draw wires. */
@@ -49,13 +50,15 @@ export const foldText = (text: string): string =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Label of the wire tool in the palette. */
-export const WIRE_LABEL = "Fil";
+export function wireLabel(): string {
+  return t("editor.palette.wire");
+}
 
 /** Texts a search can match for an entry: its label, type, designator and category. */
 function searchTexts(entry: PaletteEntry, groupLabel: string): string[] {
   const own =
     entry.kind === "wire"
-      ? [WIRE_LABEL, "wire"]
+      ? [wireLabel(), "wire", "fil"]
       : [entry.def.label, entry.def.type, entry.def.prefix ?? ""];
   return [...own, groupLabel].map(foldText);
 }
