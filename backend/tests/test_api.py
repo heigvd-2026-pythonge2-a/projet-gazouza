@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,13 @@ from pydantic import TypeAdapter
 import app.main as main_module
 from app.engines import NgspiceNotFoundError, locate_ngspice
 from app.main import app
-from app.models import Analysis, LibraryComponent, NetlistResult, SimulationResult
+from app.models import (
+    Analysis,
+    LibraryComponent,
+    NetlistResult,
+    SimulationProgress,
+    SimulationResult,
+)
 
 client = TestClient(app)
 
@@ -237,3 +245,133 @@ def test_stop_kills_a_long_simulation(monkeypatch: pytest.MonkeyPatch) -> None:
     request = main_module.SimulationRequest.model_validate(fixture_request("rc_tran"))
     asyncio.run(main_module.simulate(request, LeavesAfterStart()))  # type: ignore[arg-type]
     assert stopped.is_set()
+
+
+def stream_events(request: dict) -> list[dict]:
+    response = client.post("/api/simulate/stream", json=request)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/x-ndjson"
+    assert response.text.endswith("\n")
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_stream_ends_with_the_same_result_as_simulate(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main_module, "run_simulation", lambda *_, **__: read_result("divider_op"))
+    events = stream_events(fixture_request("divider_op"))
+    # The engine reports no progress yet (#242): only the result line.
+    assert events == [
+        {
+            "type": "result",
+            "result": client.post("/api/simulate", json=fixture_request("divider_op")).json(),
+        }
+    ]
+
+
+def test_stream_returns_netlist_errors_in_the_result_line() -> None:
+    [event] = stream_events(EMPTY_REQUEST)
+    assert event["type"] == "result"
+    assert [e["code"] for e in event["result"]["errors"]] == ["NO_GROUND"]
+
+
+def test_stream_rejects_malformed_json_before_streaming() -> None:
+    response = client.post("/api/simulate/stream", json={"schematic": {"version": 1}})
+    assert response.status_code == 422
+
+
+def test_stream_sends_progress_lines_then_the_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main_module, "PROGRESS_INTERVAL_SECONDS", 0.01)
+
+    def engine_with_progress(
+        netlist: NetlistResult,
+        analysis: Analysis,
+        cancel: threading.Event,
+        on_progress: main_module.ProgressCallback | None,
+    ) -> SimulationResult:
+        assert on_progress is not None
+        for step in (1, 2):
+            on_progress(
+                SimulationProgress(fraction=step / 4, value=step * 1e-3, target=4e-3, unit="s")
+            )
+            time.sleep(0.1)  # several intervals: the same progress is sent once
+        return SimulationResult(analysis="tran")
+
+    monkeypatch.setattr(main_module, "_run_engine", engine_with_progress)
+    events = stream_events(fixture_request("rc_tran"))
+
+    assert [e["type"] for e in events] == ["progress", "progress", "result"]
+    assert events[0]["progress"] == {"fraction": 0.25, "value": 1e-3, "target": 4e-3, "unit": "s"}
+    assert events[1]["progress"]["fraction"] == 0.5
+    assert events[2]["result"]["analysis"] == "tran"
+
+
+def test_stream_stops_the_engine_when_the_client_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Closing the stream (Stop button) tells ngspice to stop, as for /api/simulate (#241)."""
+    started = threading.Event()
+    stopped = threading.Event()
+
+    def slow_run(netlist: NetlistResult, analysis: Analysis, **kwargs: object) -> SimulationResult:
+        cancel = kwargs["cancel_event"]
+        assert isinstance(cancel, threading.Event)
+        started.set()
+        if cancel.wait(timeout=5):
+            stopped.set()
+        return SimulationResult(analysis="op")
+
+    class LeavesAfterStart:
+        async def is_disconnected(self) -> bool:
+            return started.is_set()
+
+    async def read_all() -> list[str]:
+        request = main_module.SimulationRequest.model_validate(fixture_request("rc_tran"))
+        events = main_module._simulation_events(request, LeavesAfterStart())  # type: ignore[arg-type]
+        return [line async for line in events]
+
+    monkeypatch.setattr(main_module, "run_simulation", slow_run)
+    lines = asyncio.run(read_all())
+    assert stopped.is_set()
+    assert json.loads(lines[-1])["type"] == "result"
+
+
+def test_stream_closed_early_cancels_the_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = threading.Event()
+    stopped = threading.Event()
+
+    def slow_run(netlist: NetlistResult, analysis: Analysis, **kwargs: object) -> SimulationResult:
+        cancel = kwargs["cancel_event"]
+        assert isinstance(cancel, threading.Event)
+        started.set()
+        if cancel.wait(timeout=5):
+            stopped.set()
+        return SimulationResult(analysis="op")
+
+    class StaysConnected:
+        async def is_disconnected(self) -> bool:
+            return False
+
+    async def close_after_start() -> None:
+        request = main_module.SimulationRequest.model_validate(fixture_request("rc_tran"))
+        events = main_module._simulation_events(request, StaysConnected())  # type: ignore[arg-type]
+        reader = asyncio.ensure_future(anext(events))
+        await asyncio.to_thread(started.wait, 5)
+        reader.cancel()  # what Starlette does when the client closes the stream
+        with contextlib.suppress(asyncio.CancelledError):
+            await reader
+        await events.aclose()
+        await asyncio.to_thread(stopped.wait, 5)
+
+    monkeypatch.setattr(main_module, "run_simulation", slow_run)
+    asyncio.run(close_after_start())
+    assert stopped.is_set()
+
+
+def test_stream_events_are_in_the_contract() -> None:
+    spec = client.get("/openapi.json").json()
+    assert {"SimulationProgress", "SimulationProgressEvent", "SimulationResultEvent"} <= set(
+        spec["components"]["schemas"]
+    )
+    content = spec["paths"]["/api/simulate/stream"]["post"]["responses"]["200"]["content"]
+    refs = [s["$ref"] for s in content["application/x-ndjson"]["schema"]["oneOf"]]
+    assert refs == [
+        "#/components/schemas/SimulationProgressEvent",
+        "#/components/schemas/SimulationResultEvent",
+    ]
