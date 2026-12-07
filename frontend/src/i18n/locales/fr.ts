@@ -266,6 +266,67 @@ export const fr = {
     "Impossible de lire les résultats produits par ngspice : {detail}.",
   "diag.MODEL_FILE_INVALID":
     "Ce fichier de modèles est refusé, rien n'a été ajouté. Raison (pour la personne qui a écrit le fichier) : {reason}",
+  "diag.IMPORT.paramUnresolved":
+    "Le paramètre « {param} » n'a pas pu être calculé : les valeurs qui l'utilisent restent à corriger.",
+  "diag.IMPORT.paramsReplaced":
+    "Psice n'a pas de .param : les paramètres ({values}) sont remplacés par leur valeur dans les composants et les analyses.",
+  "diag.IMPORT.renamedTaken":
+    "{name} est renommé {newName} : un autre composant porte déjà ce nom dans la netlist.",
+  "diag.IMPORT.renamedPrefix":
+    "{name} est renommé {newName} : en SPICE, le nom de ce composant doit commencer par {prefix}.",
+  "diag.IMPORT.nodeRenamed":
+    "Le nœud « {node} » est renommé « {newName} » (lettres, chiffres et _ seulement).",
+  "diag.IMPORT.labelOnGround.one":
+    "Étiquette {names} reliée à la masse : LTspice appelle ce nœud 0, elle devient une masse.",
+  "diag.IMPORT.labelOnGround.many":
+    "Étiquettes {names} reliées à la masse : LTspice appelle ce nœud 0, elles deviennent des masses.",
+  "diag.IMPORT.labelsMerged":
+    "Les étiquettes {names} sont sur le même nœud : LTspice n'en fait qu'un, Psice garde le nom « {kept} ».",
+  "diag.IMPORT.inductorRser":
+    "{name} : la résistance série « {token} » est remplacée par 1 mΩ, celle que Psice met dans toutes les bobines (comme LTspice par défaut).",
+  "diag.IMPORT.spiceLineIgnored": "{name} : les paramètres LTspice « {spiceLine} » sont ignorés.",
+  "diag.IMPORT.opampGeneric":
+    "{name} : l'ampli-op LTspice « {symbol} » est remplacé par le modèle générique Psice {model}.",
+  "diag.IMPORT.noValue": "{name} n'a pas de valeur : valeur par défaut utilisée.",
+  "diag.IMPORT.cyclesIgnored": "{name} : le nombre de cycles de {waveform} est ignoré.",
+  "diag.IMPORT.modelGeneric":
+    "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle générique Psice {model}.",
+  "diag.IMPORT.modelReplaced":
+    "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice {model}.",
+  "diag.IMPORT.noModel": "(aucun)",
+  "diag.IMPORT.opampPinout.one":
+    "{name} : la broche {pins} n'est reliée à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
+  "diag.IMPORT.opampPinout.many":
+    "{name} : les broches {pins} ne sont reliées à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
+  "diag.IMPORT.directiveIgnored": "La directive « {directive} » est ignorée.",
+  "diag.IMPORT.directiveUnreadable": "La directive « {directive} » n'a pas pu être lue.",
+  "diag.IMPORT.severalAnalyses": "Plusieurs analyses : seule la première est gardée.",
+  "diag.IMPORT.dcLinearOnly":
+    "Analyse .dc : seul le balayage linéaire est pris en charge (pas « dec » ni « oct »).",
+  "diag.IMPORT.dcTemperature":
+    "Analyse .dc : le balayage en température n'est pas pris en charge, Psice balaie une source.",
+  "diag.IMPORT.dcFirstSweep":
+    "Analyse .dc : seul le premier balayage ({source}) est gardé, Psice ne balaie qu'une source à la fois.",
+  "diag.IMPORT.acSweepUnsupported":
+    "Seules les analyses .ac « dec », « oct » et « lin » sont prises en charge.",
+  "diag.IMPORT.acBadRange":
+    "Analyse .ac : il faut au moins 1 point et 0 < fréquence de départ < fréquence de fin.",
+  "diag.IMPORT.acPerDecade":
+    "Analyse .ac « {sweep} {points} » : Psice compte les points par décade, elle devient {perDecade} points par décade.",
+  "diag.IMPORT.acNoSource": "Analyse .ac : aucune source n'a d'amplitude « AC ».",
+  "diag.IMPORT.acManySources":
+    "Analyse .ac : plusieurs sources ont une amplitude « AC » ({sources}) ; Psice n'en utilise qu'une : {input} sert d'entrée.",
+  "diag.IMPORT.unknownSymbol":
+    "Le symbole « {symbol} » ({name}) n'est pas pris en charge par Psice.",
+  "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
+  "diag.IMPORT.unsupportedWaveform":
+    "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE et SIN).",
+  "diag.IMPORT.tooLarge": "Le fichier est trop volumineux pour un schéma LTspice.",
+  "diag.IMPORT.badCoordinates": "Ligne {line} : coordonnées invalides.",
+  "diag.IMPORT.notAsc": "Ce fichier n'est pas un schéma LTspice (.asc) : « Version » attendu.",
+  "diag.IMPORT.incompleteWire": "Ligne {line} : fil incomplet.",
+  "diag.IMPORT.incompleteFlag": "Ligne {line} : étiquette incomplète.",
+  "diag.IMPORT.incompleteSymbol": "Ligne {line} : symbole incomplet.",
 
   "store.name.required": "Le nom est obligatoire.",
   "store.name.prefix": "Le nom doit commencer par « {prefix} ».",
