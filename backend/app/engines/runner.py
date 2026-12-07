@@ -1689,6 +1689,14 @@ def _run_ngspice_subprocess_streaming(
     stderr_chunks: list[bytes] = []
     aborted = threading.Event()
 
+    def _emit_progress(values: list[float]) -> None:
+        if aborted.is_set() or (cancel_event is not None and cancel_event.is_set()):
+            return
+        for val in values:
+            # Never let a failing callback stop stdout draining and deadlock ngspice.
+            with contextlib.suppress(Exception):
+                on_stdout_progress(val)
+
     def _read_stdout() -> None:
         pipe = proc.stdout
         if pipe is None:
@@ -1703,14 +1711,10 @@ def _run_ngspice_subprocess_streaming(
                 stdout_chunks.append(chunk)
                 text = decoder.decode(chunk, final=False)
                 values, carry = _extract_progress_values(text, carry, final=False)
-                if not aborted.is_set() and (cancel_event is None or not cancel_event.is_set()):
-                    for val in values:
-                        on_stdout_progress(val)
+                _emit_progress(values)
             tail = decoder.decode(b"", final=True)
             values, _ = _extract_progress_values(tail, carry, final=True)
-            if not aborted.is_set() and (cancel_event is None or not cancel_event.is_set()):
-                for val in values:
-                    on_stdout_progress(val)
+            _emit_progress(values)
         except OSError:
             pass
 

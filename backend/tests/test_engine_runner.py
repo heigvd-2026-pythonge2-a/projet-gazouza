@@ -4436,6 +4436,68 @@ def test_run_simulation_op_analysis_skips_streaming_progress(
     assert reported == []
 
 
+def test_run_simulation_streaming_isolates_progress_callback_exceptions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_exe = tmp_path / "ngspice_con.exe"
+    fake_exe.write_bytes(b"")
+
+    script = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "sys.stdout.buffer.write(b'Reference value :  2.50000e-04\\r')\n"
+        "sys.stdout.buffer.flush()\n"
+        "sys.stdout.buffer.write(b'Reference value :  7.50000e-04\\r')\n"
+        "sys.stdout.buffer.flush()\n"
+        "sys.stdout.buffer.write(b'Done\\n' * 2048)\n"
+        "sys.stdout.buffer.flush()\n"
+        "Path('output.raw').write_text(sys.argv[1], encoding='utf-8')\n"
+    )
+    tran_raw = (
+        "Title: * rc_tran\n"
+        "Date: Fri Nov 20 13:03:38  2026\n"
+        "Plotname: Transient Analysis\n"
+        "Flags: real\n"
+        "No. Variables: 2\n"
+        "No. Points: 2\n"
+        "Variables:\n"
+        "\t0\ttime\ttime\n"
+        "\t1\tv(out)\tvoltage\n"
+        "Values:\n"
+        "0\t\t0.0\n"
+        "\t0.0\n"
+        "1\t\t1e-3\n"
+        "\t5.0\n"
+    )
+    real_popen = subprocess.Popen
+
+    def _streaming_fake_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        return real_popen([sys.executable, "-c", script, tran_raw], **kwargs)
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", _streaming_fake_popen)
+
+    netlist = NetlistResult(
+        netlist="* rc\nV1 in 0 DC 5\nR1 in out 1k\nC1 out 0 1u\n.tran 1u 1m\n.end\n",
+        nets={"in": ["w1"], "out": ["w2"], "0": ["w3"]},
+        components={"V1": "c1", "R1": "c2", "C1": "c3"},
+    )
+    calls: list[float] = []
+
+    def _flaky_callback(progress: SimulationProgress) -> None:
+        calls.append(progress.value)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+
+    result = run_simulation(
+        netlist,
+        TranAnalysis(stop_time=1e-3),
+        ngspice_path=fake_exe,
+        on_progress=_flaky_callback,
+    )
+    assert result.errors == []
+    assert calls == pytest.approx([2.5e-4, 7.5e-4])
+
+
 @pytest.mark.ngspice
 @pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
 def test_ngspice_reports_live_progress_for_tran_dc_and_ac() -> None:
