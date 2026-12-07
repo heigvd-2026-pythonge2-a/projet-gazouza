@@ -1,7 +1,8 @@
 // Safe recursive-descent parser, evaluator, unit inference, and autocomplete for trace equations.
-// Designed without eval() or new Function(); AST nodes stay extensible for future operators like idt()/ddt().
+// Designed without eval() or new Function(); supports arithmetic, math functions, and idt()/ddt().
 
-export type ExprUnit = "V" | "A" | "W" | "Ω" | "s" | "Hz" | "";
+export type ExprUnit =
+  "V" | "A" | "W" | "Ω" | "s" | "Hz" | "V/s" | "A/s" | "W/s" | "V·s" | "A·s" | "J" | "";
 
 export interface TraceSignal {
   name: string;
@@ -76,6 +77,12 @@ function unitForDimension(dim: Dimension | null): ExprUnit {
   if (dim.v === 1 && dim.a === -1 && dim.s === 0) return "Ω";
   if (dim.v === 0 && dim.a === 0 && dim.s === 1) return "s";
   if (dim.v === 0 && dim.a === 0 && dim.s === -1) return "Hz";
+  if (dim.v === 1 && dim.a === 0 && dim.s === -1) return "V/s";
+  if (dim.v === 0 && dim.a === 1 && dim.s === -1) return "A/s";
+  if (dim.v === 1 && dim.a === 1 && dim.s === -1) return "W/s";
+  if (dim.v === 1 && dim.a === 0 && dim.s === 1) return "V·s";
+  if (dim.v === 0 && dim.a === 1 && dim.s === 1) return "A·s";
+  if (dim.v === 1 && dim.a === 1 && dim.s === 1) return "J";
   return "";
 }
 
@@ -317,6 +324,8 @@ const MATH_FUNCTIONS = new Set([
   "exp",
   "min",
   "max",
+  "idt",
+  "ddt",
 ]);
 
 class ExpressionParser {
@@ -504,6 +513,9 @@ class ExpressionParser {
         if (!MATH_FUNCTIONS.has(lower)) {
           throw new ParseError(`Fonction inconnue : ${tok.raw}`);
         }
+        if (lower === "idt" || lower === "ddt") {
+          assertTimeAnalysisForCalculus(lower, this.ctx);
+        }
         const args: ExprNode[] = [];
         if (this.peek().type !== "rparen") {
           args.push(this.parseAddSub());
@@ -557,9 +569,165 @@ function validateFunctionArity(fn: string, count: number): void {
     }
     return;
   }
+  if (fn === "idt") {
+    if (count < 1 || count > 2) {
+      throw new ParseError("La fonction idt() attend 1 ou 2 arguments.");
+    }
+    return;
+  }
   if (count !== 1) {
     throw new ParseError(`La fonction ${fn}() attend 1 argument.`);
   }
+}
+
+function isTimeAxisContext(ctx: ExpressionContext): boolean {
+  return ctx.axisName.toLowerCase() === "time" && ctx.axisUnit.toLowerCase() === "s";
+}
+
+function assertTimeAnalysisForCalculus(fn: "idt" | "ddt", ctx: ExpressionContext): void {
+  if (!isTimeAxisContext(ctx)) {
+    throw new ParseError(`La fonction ${fn}() n'est disponible qu'en analyse transitoire (.tran).`);
+  }
+  if (ctx.axisValues.length < 2) {
+    throw new ParseError(`La fonction ${fn}() nécessite au moins 2 points de simulation.`);
+  }
+}
+
+function isConstantExpr(node: ExprNode): boolean {
+  switch (node.kind) {
+    case "number":
+    case "constant":
+      return true;
+    case "axis":
+    case "signal":
+      return false;
+    case "unary":
+      return isConstantExpr(node.operand);
+    case "binary":
+      return isConstantExpr(node.left) && isConstantExpr(node.right);
+    case "call":
+      return node.callee !== "idt" && node.callee !== "ddt" && node.args.every(isConstantExpr);
+  }
+}
+
+function dxTolerance(a: number, b: number): number {
+  return Math.max(Math.abs(a), Math.abs(b)) * 1e-12 + 1e-30;
+}
+
+/**
+ * Cumulative trapezoidal integral over a potentially non-uniform time axis, starting from `ic`.
+ * Preserves `null` gaps without turning subsequent valid points into `NaN`.
+ */
+function computeTrapezoidalIntegral(
+  axisValues: readonly number[],
+  yValues: readonly (number | null)[],
+  ic: number,
+): (number | null)[] {
+  const n = axisValues.length;
+  const values: (number | null)[] = new Array(n);
+  let acc = ic;
+  let prevValidIdx = -1;
+
+  for (let i = 0; i < n; i++) {
+    const ti = axisValues[i];
+    const yi = yValues[i] ?? null;
+    if (ti === undefined || !Number.isFinite(ti) || yi === null || !Number.isFinite(yi)) {
+      values[i] = null;
+      continue;
+    }
+    if (prevValidIdx === -1) {
+      values[i] = acc;
+      prevValidIdx = i;
+      continue;
+    }
+    const dt = ti - axisValues[prevValidIdx]!;
+    const yPrev = yValues[prevValidIdx]!;
+    const area = 0.5 * (yPrev + yi) * dt;
+    const nextAcc = acc + area;
+    if (Number.isFinite(area) && Number.isFinite(nextAcc)) {
+      acc = nextAcc;
+      values[i] = acc;
+    } else {
+      values[i] = null;
+    }
+    prevValidIdx = i;
+  }
+
+  return values;
+}
+
+/**
+ * Numerical time derivative adapted to non-uniform steps: 3-point Lagrange weighted difference
+ * in the interior (exact for quadratic polynomials) and one-sided differences at endpoints.
+ * Skips zero or sub-epsilon intervals so it never emits `NaN` or `Infinity`.
+ */
+function computeNonUniformDerivative(
+  axisValues: readonly number[],
+  yValues: readonly (number | null)[],
+): (number | null)[] {
+  const n = axisValues.length;
+  const values: (number | null)[] = new Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const ti = axisValues[i];
+    const yi = yValues[i] ?? null;
+    if (ti === undefined || !Number.isFinite(ti) || yi === null || !Number.isFinite(yi)) {
+      values[i] = null;
+      continue;
+    }
+
+    let prev = i - 1;
+    while (prev >= 0) {
+      const tp = axisValues[prev];
+      const yp = yValues[prev] ?? null;
+      if (
+        tp !== undefined &&
+        Number.isFinite(tp) &&
+        yp !== null &&
+        Number.isFinite(yp) &&
+        Math.abs(ti - tp) > dxTolerance(ti, tp)
+      ) {
+        break;
+      }
+      prev--;
+    }
+
+    let next = i + 1;
+    while (next < n) {
+      const tn = axisValues[next];
+      const yn = yValues[next] ?? null;
+      if (
+        tn !== undefined &&
+        Number.isFinite(tn) &&
+        yn !== null &&
+        Number.isFinite(yn) &&
+        Math.abs(tn - ti) > dxTolerance(tn, ti)
+      ) {
+        break;
+      }
+      next++;
+    }
+
+    let deriv: number;
+    if (prev >= 0 && next < n) {
+      const h1 = ti - axisValues[prev]!;
+      const h2 = axisValues[next]! - ti;
+      const s1 = (yi - yValues[prev]!) / h1;
+      const s2 = (yValues[next]! - yi) / h2;
+      const sumH = h1 + h2;
+      deriv = Math.abs(sumH) > dxTolerance(h1, h2) ? (h2 * s1 + h1 * s2) / sumH : 0.5 * (s1 + s2);
+    } else if (next < n) {
+      deriv = (yValues[next]! - yi) / (axisValues[next]! - ti);
+    } else if (prev >= 0) {
+      deriv = (yi - yValues[prev]!) / (ti - axisValues[prev]!);
+    } else {
+      deriv = NaN;
+    }
+
+    values[i] = Number.isFinite(deriv) ? deriv : null;
+  }
+
+  return values;
 }
 
 interface VectorResult {
@@ -690,6 +858,43 @@ function evaluateNode(
       return { values, dim };
     }
     case "call": {
+      if (node.callee === "idt") {
+        assertTimeAnalysisForCalculus("idt", ctx);
+        const arg = evaluateNode(node.args[0]!, ctx, traceMap, warnings);
+        let ic = 0;
+        let icDim: Dimension | null = DIM_NONE;
+        if (node.args.length === 2) {
+          const icNode = node.args[1]!;
+          if (!isConstantExpr(icNode)) {
+            throw new ParseError(
+              "La condition initiale de idt() doit être une constante numérique.",
+            );
+          }
+          const icRes = evaluateNode(icNode, ctx, traceMap, warnings);
+          const icVal = icRes.values[0];
+          if (icVal === null || icVal === undefined || !Number.isFinite(icVal)) {
+            throw new ParseError("La condition initiale de idt() doit être un nombre fini.");
+          }
+          ic = icVal;
+          icDim = icRes.dim;
+        }
+        const values = computeTrapezoidalIntegral(ctx.axisValues, arg.values, ic);
+        const integralDim = arg.dim ? { v: arg.dim.v, a: arg.dim.a, s: arg.dim.s + 1 } : null;
+        const dim =
+          node.args.length === 2
+            ? combineAdditiveDimension(integralDim, icDim, warnings)
+            : integralDim;
+        return { values, dim };
+      }
+
+      if (node.callee === "ddt") {
+        assertTimeAnalysisForCalculus("ddt", ctx);
+        const arg = evaluateNode(node.args[0]!, ctx, traceMap, warnings);
+        const values = computeNonUniformDerivative(ctx.axisValues, arg.values);
+        const dim = arg.dim ? { v: arg.dim.v, a: arg.dim.a, s: arg.dim.s - 1 } : null;
+        return { values, dim };
+      }
+
       const argResults = node.args.map((arg) => evaluateNode(arg, ctx, traceMap, warnings));
       const values: (number | null)[] = new Array(n);
 
@@ -821,7 +1026,20 @@ const FUNCTION_COMPLETIONS: ReadonlyArray<{
   label: string;
   insertText: string;
   description: string;
+  tranOnly?: boolean;
 }> = [
+  {
+    label: "idt(x[, ic])",
+    insertText: "idt(",
+    description: "Intégrale temporelle (ic optionnelle)",
+    tranOnly: true,
+  },
+  {
+    label: "ddt(x)",
+    insertText: "ddt(",
+    description: "Dérivée temporelle",
+    tranOnly: true,
+  },
   { label: "abs(x)", insertText: "abs(", description: "Valeur absolue" },
   { label: "sqrt(x)", insertText: "sqrt(", description: "Racine carrée" },
   { label: "sin(x)", insertText: "sin(", description: "Sinus (radians)" },
@@ -953,7 +1171,9 @@ export function suggestTraceCompletions(
     });
   }
 
+  const isTimeAxis = axisName.toLowerCase() === "time";
   for (const fn of FUNCTION_COMPLETIONS) {
+    if (fn.tranOnly && !isTimeAxis) continue;
     candidates.push({
       insertText: fn.insertText,
       label: fn.label,

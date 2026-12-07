@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import {
   applyTraceCompletion,
   evaluateTraceExpression,
@@ -267,6 +268,245 @@ describe("evaluateTraceExpression", () => {
       expect(offsetVoltage.value.warnings).toBeUndefined();
     }
   });
+
+  it("integrates and differentiates signals accurately on non-uniform time steps (idt, ddt)", () => {
+    const t = [0, 0.1, 0.4, 1.0, 2.5];
+    const nonUniformCtx: ExpressionContext = {
+      axisName: "time",
+      axisUnit: "s",
+      axisValues: t,
+      traces: [
+        { name: "v(lin)", kind: "voltage", unit: "V", values: t.map((x) => 2 * x) },
+        {
+          name: "v(quad)",
+          kind: "voltage",
+          unit: "V",
+          values: t.map((x) => 3 * x * x + 2 * x + 1),
+        },
+      ],
+    };
+
+    // Trapezoidal integral of 2t from 0 to t is t^2 (exact for linear functions).
+    const integ = evaluateTraceExpression("idt(v(lin))", nonUniformCtx);
+    expect(integ.ok).toBe(true);
+    if (!integ.ok) return;
+    expect(integ.value.unit).toBe("V·s");
+    t.forEach((x, idx) => {
+      expect(integ.value.values[idx]).toBeCloseTo(x * x, 10);
+    });
+
+    // Optional initial condition (scalar and constant expression).
+    const integIc = evaluateTraceExpression("idt(v(lin), -1.5 + 4)", nonUniformCtx);
+    expect(integIc.ok).toBe(true);
+    if (!integIc.ok) return;
+    expect(integIc.value.unit).toBe("V·s");
+    expect(integIc.value.warnings).toBeUndefined();
+    t.forEach((x, idx) => {
+      expect(integIc.value.values[idx]).toBeCloseTo(2.5 + x * x, 10);
+    });
+
+    // 3-point Lagrange derivative of 3t^2 + 2t + 1 is exact (6t + 2) at all interior points.
+    const deriv = evaluateTraceExpression("ddt(v(quad))", nonUniformCtx);
+    expect(deriv.ok).toBe(true);
+    if (!deriv.ok) return;
+    expect(deriv.value.unit).toBe("V/s");
+    expect(deriv.value.values[1]).toBeCloseTo(6 * 0.1 + 2, 10);
+    expect(deriv.value.values[2]).toBeCloseTo(6 * 0.4 + 2, 10);
+    expect(deriv.value.values[3]).toBeCloseTo(6 * 1.0 + 2, 10);
+    // Endpoints use one-sided finite differences.
+    expect(deriv.value.values[0]).toBeCloseTo(
+      (nonUniformCtx.traces[1]!.values[1]! - nonUniformCtx.traces[1]!.values[0]!) / 0.1,
+      10,
+    );
+    expect(deriv.value.values[4]).toBeCloseTo(
+      (nonUniformCtx.traces[1]!.values[4]! - nonUniformCtx.traces[1]!.values[3]!) / 1.5,
+      10,
+    );
+  });
+
+  it("matches physical capacitor laws on shared/fixtures/rc_tran/result.json (C = 1 uF)", () => {
+    const rcCtx: ExpressionContext = {
+      axisName: rcTranResult.axis.name,
+      axisUnit: rcTranResult.axis.unit,
+      axisValues: rcTranResult.axis.values,
+      traces: rcTranResult.traces.map((tr) => ({
+        name: tr.name,
+        kind: tr.kind as "voltage" | "current",
+        unit: tr.unit as "V" | "A",
+        values: tr.values,
+      })),
+    };
+    const vOut = rcTranResult.traces.find((tr) => tr.name === "v(out)")!.values;
+    const iC1 = rcTranResult.traces.find((tr) => tr.name === "i(C1)")!.values;
+
+    // (1 / C) * idt(i(C1)) ≈ v(out)
+    const reconstructedV = evaluateTraceExpression("(1 / 1u) * idt(i(C1))", rcCtx);
+    expect(reconstructedV.ok).toBe(true);
+    if (!reconstructedV.ok) return;
+    expect(reconstructedV.value.unit).toBe("A·s");
+    let maxVErr = 0;
+    for (let k = 0; k < vOut.length; k++) {
+      const val = reconstructedV.value.values[k];
+      expect(val).not.toBeNull();
+      expect(Number.isFinite(val)).toBe(true);
+      maxVErr = Math.max(maxVErr, Math.abs(val! - vOut[k]!));
+    }
+    expect(maxVErr).toBeLessThan(0.01);
+
+    // C * ddt(v(out)) ≈ i(C1)
+    const reconstructedI = evaluateTraceExpression("1u * ddt(v(out))", rcCtx);
+    expect(reconstructedI.ok).toBe(true);
+    if (!reconstructedI.ok) return;
+    expect(reconstructedI.value.unit).toBe("V/s");
+    for (let k = 0; k < iC1.length; k++) {
+      const val = reconstructedI.value.values[k];
+      expect(val).not.toBeNull();
+      expect(Number.isFinite(val)).toBe(true);
+    }
+    // Check accuracy across the RC charge curve (t >= 20 us, well past the 1 ns pulse edge).
+    let maxIErr = 0;
+    for (let k = 0; k < iC1.length; k++) {
+      if (rcTranResult.axis.values[k]! >= 2e-5) {
+        maxIErr = Math.max(maxIErr, Math.abs(reconstructedI.value.values[k]! - iC1[k]!));
+      }
+    }
+    expect(maxIErr).toBeLessThan(2e-5);
+  });
+
+  it("handles dx === 0, tiny intervals, and null gaps without NaN or Infinity", () => {
+    const dupCtx: ExpressionContext = {
+      axisName: "time",
+      axisUnit: "s",
+      axisValues: [0, 1, 1, 1 + 1e-16, 2],
+      traces: [{ name: "v(a)", kind: "voltage", unit: "V", values: [0, 2, 2, 2, 4] }],
+    };
+
+    const deriv = evaluateTraceExpression("ddt(v(a))", dupCtx);
+    expect(deriv.ok).toBe(true);
+    if (!deriv.ok) return;
+    for (const v of deriv.value.values) {
+      expect(v).not.toBeNull();
+      expect(Number.isFinite(v)).toBe(true);
+      expect(v).toBeCloseTo(2, 10);
+    }
+
+    const integ = evaluateTraceExpression("idt(v(a))", dupCtx);
+    expect(integ.ok).toBe(true);
+    if (!integ.ok) return;
+    expect(integ.value.values).toEqual([0, 1, 1, 1, 4]);
+
+    // Degenerate all-equal timestamps: ddt returns null (never NaN/Infinity), idt stays constant.
+    const flatTimeCtx: ExpressionContext = {
+      axisName: "time",
+      axisUnit: "s",
+      axisValues: [1, 1, 1],
+      traces: [{ name: "v(a)", kind: "voltage", unit: "V", values: [0, 5, 10] }],
+    };
+    const flatDeriv = evaluateTraceExpression("ddt(v(a))", flatTimeCtx);
+    expect(flatDeriv.ok).toBe(true);
+    if (flatDeriv.ok) {
+      expect(flatDeriv.value.values).toEqual([null, null, null]);
+    }
+
+    // Null sample at t = 0 (0 / 0) does not poison subsequent idt/ddt points.
+    const withNull = evaluateTraceExpression("idt(v(out) / v(in))", TRAN_CTX);
+    expect(withNull.ok).toBe(true);
+    if (withNull.ok) {
+      expect(withNull.value.values[0]).toBeNull();
+      expect(withNull.value.values[1]).toBeCloseTo(0, 10);
+      expect(withNull.value.values[2]).toBeCloseTo(0.4 * 0.001, 10);
+    }
+  });
+
+  it("infers dimensional units for idt() and ddt() including compositions", () => {
+    const cases: Array<[string, string]> = [
+      ["ddt(v(out))", "V/s"],
+      ["ddt(i(R1))", "A/s"],
+      ["ddt(v(out) * i(R1))", "W/s"],
+      ["ddt(time)", ""],
+      ["idt(v(out))", "V·s"],
+      ["idt(i(R1))", "A·s"],
+      ["idt(v(out) * i(R1))", "J"],
+      ["idt(1)", "s"],
+      ["ddt(idt(v(out)))", "V"],
+      ["idt(ddt(i(R1)))", "A"],
+    ];
+    for (const [expr, expectedUnit] of cases) {
+      const res = evaluateTraceExpression(expr, TRAN_CTX);
+      expect(res.ok, expr).toBe(true);
+      if (res.ok) {
+        expect(res.value.unit, expr).toBe(expectedUnit);
+      }
+    }
+  });
+
+  it("rejects idt()/ddt() on non-time analyses, < 2 points, bad arity, or non-constant ic", () => {
+    const dcCtx: ExpressionContext = {
+      axisName: "V1",
+      axisUnit: "V",
+      axisValues: [0, 5, 10],
+      traces: SAMPLE_TRACES,
+    };
+    const acCtx: ExpressionContext = {
+      axisName: "frequency",
+      axisUnit: "Hz",
+      axisValues: [10, 100, 1000],
+      traces: SAMPLE_TRACES,
+    };
+    const opCtx: ExpressionContext = {
+      axisName: "",
+      axisUnit: "",
+      axisValues: [0],
+      traces: [{ name: "v(out)", kind: "voltage", unit: "V", values: [5] }],
+    };
+
+    for (const ctx of [dcCtx, acCtx, opCtx]) {
+      expect(evaluateTraceExpression("idt(v(out))", ctx)).toEqual({
+        ok: false,
+        error: "La fonction idt() n'est disponible qu'en analyse transitoire (.tran).",
+      });
+      expect(evaluateTraceExpression("ddt(v(out))", ctx)).toEqual({
+        ok: false,
+        error: "La fonction ddt() n'est disponible qu'en analyse transitoire (.tran).",
+      });
+    }
+
+    const singlePointTran: ExpressionContext = {
+      axisName: "time",
+      axisUnit: "s",
+      axisValues: [0],
+      traces: [{ name: "v(out)", kind: "voltage", unit: "V", values: [5] }],
+    };
+    expect(evaluateTraceExpression("idt(v(out))", singlePointTran)).toEqual({
+      ok: false,
+      error: "La fonction idt() nécessite au moins 2 points de simulation.",
+    });
+    expect(evaluateTraceExpression("ddt(v(out))", singlePointTran)).toEqual({
+      ok: false,
+      error: "La fonction ddt() nécessite au moins 2 points de simulation.",
+    });
+
+    expect(evaluateTraceExpression("idt()", TRAN_CTX)).toEqual({
+      ok: false,
+      error: "La fonction idt() attend 1 ou 2 arguments.",
+    });
+    expect(evaluateTraceExpression("idt(v(out), 0, 1)", TRAN_CTX)).toEqual({
+      ok: false,
+      error: "La fonction idt() attend 1 ou 2 arguments.",
+    });
+    expect(evaluateTraceExpression("ddt(v(out), 1)", TRAN_CTX)).toEqual({
+      ok: false,
+      error: "La fonction ddt() attend 1 argument.",
+    });
+    expect(evaluateTraceExpression("idt(v(out), v(in))", TRAN_CTX)).toEqual({
+      ok: false,
+      error: "La condition initiale de idt() doit être une constante numérique.",
+    });
+    expect(evaluateTraceExpression("idt(v(out), 1 / 0)", TRAN_CTX)).toEqual({
+      ok: false,
+      error: "La condition initiale de idt() doit être un nombre fini.",
+    });
+  });
 });
 
 describe("suggestTraceCompletions", () => {
@@ -326,6 +566,20 @@ describe("suggestTraceCompletions", () => {
     const axisItems = suggestTraceCompletions("ti", 2, SAMPLE_TRACES, "time");
     expect(axisItems[0]?.label).toBe("time");
     expect(axisItems[0]?.badge).toBe("s");
+
+    const idtItems = suggestTraceCompletions("id", 2, SAMPLE_TRACES, "time");
+    expect(idtItems[0]?.label).toBe("idt(x[, ic])");
+    expect(idtItems[0]?.insertText).toBe("idt(");
+    expect(idtItems[0]?.description).toContain("Intégrale");
+
+    const ddtItems = suggestTraceCompletions("dd", 2, SAMPLE_TRACES, "time");
+    expect(ddtItems[0]?.label).toBe("ddt(x)");
+    expect(ddtItems[0]?.insertText).toBe("ddt(");
+    expect(ddtItems[0]?.description).toContain("Dérivée");
+
+    // In .dc, idt/ddt are hidden from autocomplete suggestions.
+    expect(suggestTraceCompletions("id", 2, SAMPLE_TRACES, "V1")).toEqual([]);
+    expect(suggestTraceCompletions("dd", 2, SAMPLE_TRACES, "V1")).toEqual([]);
   });
 
   it("does not pop up after a completed closing paren or numeric SI suffix", () => {
