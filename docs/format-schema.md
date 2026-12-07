@@ -311,7 +311,7 @@ La réponse de `GET /api/library` ne contient que `type`, `label`, `prefix`, `pi
 ### Fichiers de modèles (#416)
 
 Un **fichier de modèles** ajoute des choix à la liste `model` d'un type qui en a déjà une
-(`diode`, `zener`, `led`, `opamp`, `opamp_real`, `npn`, `pnp`, `nmos`), sans nouveau type ni
+(`diode`, `zener`, `led`, `opamp`, `opamp_real`, `npn`, `pnp`, `nmos`, `pmos`), sans nouveau type ni
 nouveau symbole. Il est en général écrit par Claude à partir d'une fiche technique (skill
 `.claude/skills/ajouter-modele/`).
 

@@ -22,8 +22,9 @@ ne crée ni nouveau composant ni nouveau symbole. Format complet : section 5 de
    | Ampli-op réel (le cas normal) | `opamp_real` | `.subckt <NOM> inp inn out vp vn` (5 broches) |
    | Transistor NPN / PNP | `npn` / `pnp` | `.model <NOM> NPN(...)` / `PNP(...)` |
    | MOSFET canal N | `nmos` | `.model <NOM> NMOS(...)` |
+   | MOSFET canal P | `pmos` | `.model <NOM> PMOS(...)` |
 
-   Pas de PMOS, JFET, résistance ou condensateur : ces types n'ont pas de liste « Modèle ».
+   Pas de JFET, résistance ou condensateur : ces types n'ont pas de liste « Modèle ».
    Le dire à l'utilisateur.
 
 2. **Trouver le modèle SPICE du fabricant** (site du fabricant, page du produit, fichier
@@ -37,7 +38,7 @@ ne crée ni nouveau composant ni nouveau symbole. Format complet : section 5 de
    - **Nom** (`value`, et le même nom après `.model`/`.subckt` et `.ends`) : commence par une
      lettre, lettres/chiffres/`_` seulement (`D1N5819`, `Q_BC547B`, `NJM4565`). Il ne doit pas
      déjà exister : `D_SIGNAL`, `D_RECT`, `D_Z3V3`, `D_Z5V1`, `D_Z12`, `D_LED_*`, `OA_IDEAL`,
-     `OA_GENERIC`, `Q_NPN_GP`, `Q_PNP_GP`, `M_NMOS_GP`, `SW_OPEN`, `SW_CLOSED`.
+     `OA_GENERIC`, `Q_NPN_GP`, `Q_PNP_GP`, `M_NMOS_GP`, `M_PMOS_GP`, `SW_OPEN`, `SW_CLOSED`.
    - **ASCII seulement** : remplacer `µ` par `u`, `Ω` par rien, supprimer les commentaires
      avec accents ou `©`, les tabulations (espaces à la place).
    - **Un seul bloc** : une ligne `.model` (suites en `+`), ou un seul `.subckt` … `.ends`. Les
