@@ -407,6 +407,7 @@ export const en: Record<MessageKey, string> = {
   "store.sim.fewerPoints.tran": "reduce the number of points or the duration",
   "store.sim.fewerPoints.ac": "reduce points per decade or the frequency range",
   "store.sim.fewerPoints.dc": "increase the sweep step",
+  "store.sim.progressPercent": "{percent}%",
   "store.sim.slowWarning":
     "At least {points} points: the simulation may take a while (Stop interrupts it). To go faster, {advice}.",
   "store.sim.acNeedSource": "Frequency analysis requires a voltage or current source.",
@@ -717,6 +718,8 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.stop": "■ Stop",
   "editor.sim.stopTitle": "Stop running simulation",
   "editor.sim.settings.aria": "Analysis settings",
+  "editor.sim.progress.aria": "Simulation progress",
+  "editor.sim.progress.title": "Simulation progress: {progress}",
   "editor.sim.op.hint": "Operating point: DC voltages and currents, no settings needed.",
   "editor.sim.tran.stopCaption": "Stop time",
   "editor.sim.tran.stopLabel": "Simulation duration (s)",

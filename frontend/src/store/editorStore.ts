@@ -62,6 +62,7 @@ import {
   withoutShownPointsWarning,
   type AnalysisSettings,
   type OperatingPointRow,
+  type SimulationProgress,
 } from "./simulation";
 
 /** Grid units a component placed on top of another one is shifted by, until it is free. */
@@ -167,6 +168,8 @@ interface EditorState {
   analysis: AnalysisSettings;
   /** A simulation is running (the Simulate button then stops it). */
   simulating: boolean;
+  /** Live progress reported by the backend while a simulation runs (#242), or null. */
+  simulationProgress: SimulationProgress | null;
   /** Why the last simulation could not run (backend unreachable, invalid settings...), in French. */
   simulationError: string | null;
   /** Show the operating point values (.op) on the schematic. */
@@ -313,6 +316,8 @@ interface EditorState {
   setAnalysis: (patch: Partial<AnalysisSettings>) => void;
   /** Records that a simulation started (`true`), or ended with this error (or none). */
   setSimulating: (running: boolean, error?: string | null) => void;
+  /** Updates live simulation progress while `simulating` is true (#242). */
+  setSimulationProgress: (progress: SimulationProgress | null) => void;
   setShowValues: (show: boolean) => void;
   setReportHighlight: (highlight: OperatingPointRow["highlight"]) => void;
   setAnimation: (patch: Partial<CurrentAnimation>) => void;
@@ -448,6 +453,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   animation: { on: false, electrons: false, playing: true, speed: 1 },
   analysis: DEFAULT_ANALYSIS,
   simulating: false,
+  simulationProgress: null,
   simulationError: null,
   notice: null,
   showValues: true,
@@ -719,7 +725,14 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setAnalysis: (patch) => set((s) => ({ analysis: { ...s.analysis, ...patch } })),
 
   setSimulating: (running, error = null) =>
-    set({ simulating: running, simulationError: running ? null : error }),
+    set({
+      simulating: running,
+      simulationError: running ? null : error,
+      simulationProgress: null,
+    }),
+
+  setSimulationProgress: (progress) =>
+    set((s) => (s.simulating ? { simulationProgress: progress } : {})),
 
   setShowValues: (show) => set({ showValues: show }),
 

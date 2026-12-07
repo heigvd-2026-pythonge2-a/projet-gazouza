@@ -422,6 +422,7 @@ export const fr = {
   "store.sim.fewerPoints.tran": "réduis le nombre de points ou la durée",
   "store.sim.fewerPoints.ac": "réduis les points par décade ou la plage de fréquences",
   "store.sim.fewerPoints.dc": "augmente le pas du balayage",
+  "store.sim.progressPercent": "{percent} %",
   "store.sim.slowWarning":
     "Au moins {points} points : la simulation peut être longue (Stop l'arrête). Pour aller plus vite, {advice}.",
   "store.sim.acNeedSource":
@@ -743,6 +744,8 @@ export const fr = {
   "editor.sim.stop": "■ Arrêter",
   "editor.sim.stopTitle": "Arrêter la simulation en cours",
   "editor.sim.settings.aria": "Réglages de l'analyse",
+  "editor.sim.progress.aria": "Progression de la simulation",
+  "editor.sim.progress.title": "Progression de la simulation : {progress}",
   "editor.sim.op.hint": "Point de fonctionnement : tensions et courants continus, sans réglage.",
   "editor.sim.tran.stopCaption": "Durée",
   "editor.sim.tran.stopLabel": "Durée de la simulation (s)",
