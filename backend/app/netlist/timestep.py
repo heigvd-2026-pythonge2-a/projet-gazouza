@@ -121,9 +121,11 @@ def tran_step_warnings(schematic: Schematic, analysis: TranAnalysis) -> list[Dia
         if needed <= MAX_ADVISED_POINTS:
             min_points = math.ceil(needed)
             advice = f"Demande au moins {thousands(min_points)} points."
+            params["variant"] = "min_points"
             params["min_points"] = min_points
         else:
             advice = "Il faudrait un nombre de points démesuré : réduis la durée de la simulation."
+            params["variant"] = "too_many"
         warnings.append(
             Diagnostic(
                 code="TRAN_STEP_TOO_LARGE",

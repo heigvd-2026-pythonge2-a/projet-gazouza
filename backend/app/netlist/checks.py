@@ -417,36 +417,37 @@ def _thousands(value: float) -> str:
     return f"{value:,.0f}".replace(",", " ")
 
 
-def _tran_advice(analysis: TranAnalysis) -> str:
+def _tran_advice(analysis: TranAnalysis) -> tuple[str, str]:
     """Name the setting that sets the step: the number of points (#334) or the maximum step."""
     by_points = analysis.points is not None and (
         analysis.max_step is None or analysis.stop_time / analysis.points <= analysis.max_step
     )
     if by_points:
-        return "réduis le nombre de points ou la durée"
-    return "augmente le pas maximal ou réduis la durée"
+        return "réduis le nombre de points ou la durée", "tran_points"
+    return "augmente le pas maximal ou réduis la durée", "tran_max_step"
 
 
 def _check_points(report: Report, analysis: Analysis) -> None:
     points = minimum_points(analysis)
     if points > WARN_POINTS:
         if isinstance(analysis, TranAnalysis):
-            by_points = analysis.points is not None and (
-                analysis.max_step is None
-                or analysis.stop_time / analysis.points <= analysis.max_step
-            )
-            advice = _tran_advice(analysis)
-            advice_key = "tran_points" if by_points else "tran_max_step"
+            advice, advice_key = _tran_advice(analysis)
         elif isinstance(analysis, DcAnalysis):
-            advice = "augmente le pas du balayage"
-            advice_key = "dc_step"
+            advice, advice_key = "augmente le pas du balayage", "dc_step"
         else:
-            advice = "réduis le nombre de points par décade ou la plage de fréquences"
-            advice_key = "ac_points"
+            advice, advice_key = (
+                "réduis le nombre de points par décade ou la plage de fréquences",
+                "ac_points",
+            )
         # A warning, not an error: the simulation runs anyway (#409).
-        params: dict[str, str | float | int] = {"variant": "many_points", "advice": advice_key}
         if math.isfinite(points):
-            params["points"] = round(points)
+            params: dict[str, str | float | int] = {
+                "variant": "many_points",
+                "points": round(points),
+                "advice": advice_key,
+            }
+        else:
+            params = {"variant": "too_many_points", "advice": advice_key}
         report.warning(
             "SIMULATION_FAILED",
             f"La simulation produira au moins {_thousands(points)} points : elle peut être "

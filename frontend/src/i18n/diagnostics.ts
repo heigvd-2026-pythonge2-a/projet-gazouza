@@ -96,6 +96,12 @@ function translateSimulationFailed(
         advice,
       });
     }
+    case "too_many_points": {
+      const adviceKey = strParam(params, "advice");
+      const advice = adviceKey ? translateManyPointsAdvice(adviceKey, locale) : undefined;
+      if (!advice) return fallback;
+      return translate(locale, "diag.SIMULATION_FAILED.tooManyPoints", { advice });
+    }
     case "empty_netlist":
       return translate(locale, "diag.SIMULATION_FAILED.emptyNetlist");
     case "unsupported_analysis": {
@@ -168,13 +174,19 @@ function translateTranStep(
   }
   if (!source) return fallback;
 
-  const minPoints = numParam(params, "min_points");
-  const advice =
-    minPoints !== undefined
-      ? translate(locale, "diag.TRAN_STEP_TOO_LARGE.advicePoints", {
-          minPoints: minPoints.toLocaleString(numberLocale(locale)),
-        })
-      : translate(locale, "diag.TRAN_STEP_TOO_LARGE.adviceStopTime");
+  const variant = strParam(params, "variant");
+  let advice: string | undefined;
+  if (variant === "min_points") {
+    const minPoints = numParam(params, "min_points");
+    if (minPoints !== undefined) {
+      advice = translate(locale, "diag.TRAN_STEP_TOO_LARGE.advicePoints", {
+        minPoints: minPoints.toLocaleString(numberLocale(locale)),
+      });
+    }
+  } else if (variant === "too_many") {
+    advice = translate(locale, "diag.TRAN_STEP_TOO_LARGE.adviceStopTime");
+  }
+  if (!advice) return fallback;
 
   return translate(locale, "diag.TRAN_STEP_TOO_LARGE", {
     comp,

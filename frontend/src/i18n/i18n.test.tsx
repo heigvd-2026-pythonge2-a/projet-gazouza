@@ -345,6 +345,7 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
           code: "TRAN_STEP_TOO_LARGE",
           message: "fr",
           params: {
+            variant: "min_points",
             comp: "V1",
             source_kind: "sin",
             frequency: 10_000,
@@ -361,6 +362,41 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
     expect(
       translateDiagnostic(
         {
+          code: "TRAN_STEP_TOO_LARGE",
+          message: "fr",
+          params: {
+            variant: "too_many",
+            comp: "V1",
+            source_kind: "sin",
+            frequency: 1e10,
+            step: 1e-2,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "V1 (10 GHz sine wave): one point every 10 ms, the waveform will be poorly drawn. An excessive number of points would be required: reduce the simulation duration.",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "TRAN_STEP_TOO_LARGE",
+          message: "fr fallback",
+          params: {
+            comp: "V1",
+            source_kind: "sin",
+            frequency: 10_000,
+            step: 1e-3,
+          },
+        },
+        "en",
+      ),
+    ).toBe("fr fallback");
+
+    expect(
+      translateDiagnostic(
+        {
           code: "SIMULATION_FAILED",
           message: "fr",
           params: { variant: "many_points", points: 250_000, advice: "tran_points" },
@@ -368,6 +404,17 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
         "en",
       ),
     ).toContain("at least 250,000 points");
+
+    const tooManyPoints = translateDiagnostic(
+      {
+        code: "SIMULATION_FAILED",
+        message: "fr",
+        params: { variant: "too_many_points", advice: "tran_max_step" },
+      },
+      "en",
+    );
+    expect(tooManyPoints).toContain("excessive number of points");
+    expect(tooManyPoints).toContain("increase the maximum step or reduce the duration");
 
     expect(
       translateDiagnostic(

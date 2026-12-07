@@ -160,6 +160,25 @@ def test_checks_populate_structured_params() -> None:
         for p in node_codes["SHORTED_COMPONENT"]
     )
 
+    res_tran_points = generate_netlist(s_nodes, TranAnalysis(stop_time=1e-3, points=300_000))
+    assert any(
+        w.code == "SIMULATION_FAILED"
+        and w.params == {"variant": "many_points", "points": 300_000, "advice": "tran_points"}
+        for w in res_tran_points.warnings
+    )
+    res_tran_step = generate_netlist(s_nodes, TranAnalysis(stop_time=10, max_step=1e-6))
+    assert any(
+        w.code == "SIMULATION_FAILED"
+        and w.params == {"variant": "many_points", "points": 10_000_000, "advice": "tran_max_step"}
+        for w in res_tran_step.warnings
+    )
+    res_tran_overflow = generate_netlist(s_nodes, TranAnalysis(stop_time=1e300, max_step=1e-100))
+    assert any(
+        w.code == "SIMULATION_FAILED"
+        and w.params == {"variant": "too_many_points", "advice": "tran_max_step"}
+        for w in res_tran_overflow.warnings
+    )
+
 
 def test_leds_and_timestep_populate_params() -> None:
     led_schema = _schema(
@@ -217,8 +236,30 @@ def test_leds_and_timestep_populate_params() -> None:
     assert ts_warnings[0].code == "TRAN_STEP_TOO_LARGE"
     assert ts_warnings[0].params["comp"] == "V1"
     assert ts_warnings[0].params["source_kind"] == "sin"
+    assert ts_warnings[0].params["variant"] == "min_points"
     assert ts_warnings[0].params["min_points"] == 200_000
     assert ts_warnings[1].params["source_kind"] == "pulse_high"
+    assert ts_warnings[1].params["variant"] == "min_points"
+
+    fast_sin = _schema(
+        [
+            _comp(
+                "v1",
+                "voltage_source",
+                "V1",
+                waveform="sin",
+                frequency="1e12",
+                amplitude="5",
+                offset="0",
+            ),
+            _comp("g", "ground"),
+        ],
+        [_pin_wire("w1", "v1", "-", "g", "1")],
+    )
+    too_many_warnings = tran_step_warnings(fast_sin, TranAnalysis(stop_time=1.0, points=100))
+    assert too_many_warnings[0].code == "TRAN_STEP_TOO_LARGE"
+    assert too_many_warnings[0].params["variant"] == "too_many"
+    assert "min_points" not in too_many_warnings[0].params
 
 
 def test_runner_and_models_populate_params(monkeypatch) -> None:

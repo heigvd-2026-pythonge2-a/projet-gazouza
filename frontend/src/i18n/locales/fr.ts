@@ -227,6 +227,8 @@ export const fr = {
     "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
   "diag.SIMULATION_FAILED.manyPoints":
     "La simulation produira au moins {points} points : elle peut être lente et les courbes lourdes à afficher. Pour aller plus vite, {advice}.",
+  "diag.SIMULATION_FAILED.tooManyPoints":
+    "La simulation produira un nombre de points démesuré : elle peut être lente et les courbes lourdes à afficher. Pour aller plus vite, {advice}.",
   "diag.SIMULATION_FAILED.adviceTranPoints": "réduis le nombre de points ou la durée",
   "diag.SIMULATION_FAILED.adviceTranMaxStep": "augmente le pas maximal ou réduis la durée",
   "diag.SIMULATION_FAILED.adviceDcStep": "augmente le pas du balayage",

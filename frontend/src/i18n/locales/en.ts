@@ -221,6 +221,8 @@ export const en: Record<MessageKey, string> = {
     "The ngspice simulation exceeded the {timeout} s timeout and was aborted.",
   "diag.SIMULATION_FAILED.manyPoints":
     "The simulation will produce at least {points} points: it may be slow and the curves heavy to render. To speed it up, {advice}.",
+  "diag.SIMULATION_FAILED.tooManyPoints":
+    "The simulation will produce an excessive number of points: it may be slow and the curves heavy to render. To speed it up, {advice}.",
   "diag.SIMULATION_FAILED.adviceTranPoints": "reduce the number of points or the duration",
   "diag.SIMULATION_FAILED.adviceTranMaxStep": "increase the maximum step or reduce the duration",
   "diag.SIMULATION_FAILED.adviceDcStep": "increase the sweep step",
