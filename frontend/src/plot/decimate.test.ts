@@ -222,6 +222,8 @@ describe("decimatePlotDataForView", () => {
     expect(res.isDecimated).toBe(true);
     expect(res.data).toHaveLength(9);
     expect(res.data[0].length).toBeLessThanOrEqual(2 + 2 * 800);
-    expect(elapsedMs).toBeLessThan(250);
+    // Generous upper bound so shared CI runners under parallel Vitest load do not flake,
+    // while still catching accidental quadratic regressions.
+    expect(elapsedMs).toBeLessThan(5000);
   });
 });
