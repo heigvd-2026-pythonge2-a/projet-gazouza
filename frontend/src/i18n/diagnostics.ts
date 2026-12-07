@@ -262,12 +262,17 @@ export function translateImportDiagnostic(
   for (const [name, value] of Object.entries(params)) values[camelCase(name)] = value;
   if (typeof values.names === "string") values.names = quoteList(values.names, locale);
   if (values.ltspiceModel === "") values.ltspiceModel = translate(locale, "diag.IMPORT.noModel");
+  const template = DICTIONARIES[locale][key as MessageKey] ?? DICTIONARIES.fr[key as MessageKey];
+  for (const [, name = ""] of template.matchAll(/\{(\w+)\}/g)) {
+    if (!Object.hasOwn(values, name)) return message;
+  }
   return translate(locale, key as MessageKey, values);
 }
 
 /**
  * Translates a backend diagnostic using `code` and structured `params`, falling back to the
- * backend's French `message` when expected parameters are absent (e.g. importer free-text warnings).
+ * backend's French `message` when expected parameters are absent (e.g. a backend too old to
+ * send them).
  */
 export function translateDiagnostic(
   diagnostic: { code: string; message: string; params?: DiagnosticParams },

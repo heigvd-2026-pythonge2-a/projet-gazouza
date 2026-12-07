@@ -50,6 +50,13 @@ describe("LTspice import diagnostics (#521)", () => {
   it("has an English message for every variant sent by the backend", () => {
     for (const variant of IMPORT_VARIANTS) {
       const params: Params = WITH_COUNT.has(variant) ? { variant, count: 2 } : { variant };
+      const key = Object.keys(DICTIONARIES.en).find((k) =>
+        k.startsWith(`diag.IMPORT.${variant.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}`),
+      );
+      // Give every placeholder of the entry a value, as the backend does.
+      const template = key ? DICTIONARIES.en[key as keyof typeof DICTIONARIES.en] : "";
+      for (const [, name = ""] of template.matchAll(/\{(\w+)\}/g))
+        params[name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)] = "x";
       expect(translateImportDiagnostic("fr", params, "en"), variant).not.toBe("fr");
     }
   });
@@ -135,6 +142,13 @@ describe("LTspice import diagnostics (#521)", () => {
     expect(
       translateDiagnostic(
         { code: "IMPORT_CHANGED", message, params: { variant: "new_case" } },
+        "en",
+      ),
+    ).toBe(message);
+    // Known variant, but a placeholder value is missing: no raw "{name}" in the text.
+    expect(
+      translateDiagnostic(
+        { code: "IMPORT_SKIPPED", message, params: { variant: "unknown_symbol", name: "U1" } },
         "en",
       ),
     ).toBe(message);
