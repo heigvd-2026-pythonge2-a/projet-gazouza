@@ -140,7 +140,8 @@ async def _simulation_events(
         while not engine.done():
             await asyncio.wait({engine}, timeout=PROGRESS_INTERVAL_SECONDS)
             progress = latest[0]
-            if not engine.done() and progress is not None and progress is not sent:
+            # By value: the engine may build a new, equal object for each ngspice line.
+            if not engine.done() and progress is not None and progress != sent:
                 sent = progress
                 yield _ndjson_line(SimulationProgressEvent(progress=progress))
         yield _ndjson_line(SimulationResultEvent(result=engine.result()))
@@ -150,6 +151,14 @@ async def _simulation_events(
         watcher.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await watcher
+        # Stream closed early: nobody awaits the engine any more. Read its outcome when it ends
+        # so that an unexpected error is not reported as "exception was never retrieved".
+        engine.add_done_callback(_ignore_outcome)
+
+
+def _ignore_outcome(future: "asyncio.Future[SimulationResult]") -> None:
+    if not future.cancelled():
+        future.exception()
 
 
 def _ndjson_line(event: SimulationProgressEvent | SimulationResultEvent) -> str:

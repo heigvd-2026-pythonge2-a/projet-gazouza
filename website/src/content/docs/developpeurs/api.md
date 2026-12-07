@@ -50,7 +50,7 @@ est remplacé) et relit la bibliothèque : la réponse `ModelFileResult` donne l
 
 ### `SimulationRequest`
 
-Le corps de `POST /api/netlist` et `POST /api/simulate` :
+Le corps de `POST /api/netlist`, `POST /api/simulate` et `POST /api/simulate/stream` :
 
 ```json
 {
@@ -109,13 +109,12 @@ Le corps de `POST /api/netlist` et `POST /api/simulate` :
 
 Même entrée et même résultat que `POST /api/simulate`, mais la réponse arrive **ligne par ligne**
 pendant la simulation, pour afficher sa progression (#242, #548). Le type est
-`application/x-ndjson` : une ligne = un objet JSON `SimulationEvent`, terminé par `
-`.
+`application/x-ndjson` : une ligne = un objet JSON `SimulationEvent`, terminé par `\n`.
 
 ```json
 {"type": "progress", "progress": {"fraction": 0.25, "value": 0.001, "target": 0.004, "unit": "s"}}
 {"type": "progress", "progress": {"fraction": 0.5, "value": 0.002, "target": 0.004, "unit": "s"}}
-{"type": "result", "result": {"analysis": "tran", "axis": {}, "traces": [], "errors": [], "warnings": []}}
+{"type": "result", "result": {"analysis": "tran", "axis": {"name": "time", "unit": "s", "values": [0, 0.004]}, "traces": [], "errors": [], "warnings": []}}
 ```
 
 - 0 ou plusieurs lignes `progress` pendant que ngspice calcule, au plus une toutes les 0,2 s.
@@ -127,8 +126,7 @@ pendant la simulation, pour afficher sa progression (#242, #548). Le type est
 - **Arrêter** : le client ferme la connexion (`AbortController` sur le `fetch`), le backend arrête
   ngspice, comme pour `POST /api/simulate`.
 
-Côté client, on lit le corps avec `response.body.getReader()` et on découpe sur `
-`
+Côté client, on lit le corps avec `response.body.getReader()` et on découpe sur `\n`
 (`EventSource` ne sait pas envoyer un `POST` avec un corps). `POST /api/simulate` ne change pas.
 
 ## Erreurs : toujours HTTP 200

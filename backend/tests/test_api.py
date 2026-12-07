@@ -280,6 +280,18 @@ def test_stream_rejects_malformed_json_before_streaming() -> None:
 
 def test_stream_sends_progress_lines_then_the_result(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main_module, "PROGRESS_INTERVAL_SECONDS", 0.01)
+    # No sleeps to tune: the fake engine waits until the stream has sent each progress line.
+    sent_lines: list[threading.Event] = [threading.Event(), threading.Event()]
+    write_line = main_module._ndjson_line
+
+    def counting_line(event: object) -> str:
+        line = write_line(event)  # type: ignore[arg-type]
+        if '"type":"progress"' in line:
+            next(e for e in sent_lines if not e.is_set()).set()
+        return line
+
+    def report(step: int) -> SimulationProgress:
+        return SimulationProgress(fraction=step / 4, value=step * 1e-3, target=4e-3, unit="s")
 
     def engine_with_progress(
         netlist: NetlistResult,
@@ -288,13 +300,15 @@ def test_stream_sends_progress_lines_then_the_result(monkeypatch: pytest.MonkeyP
         on_progress: main_module.ProgressCallback | None,
     ) -> SimulationResult:
         assert on_progress is not None
-        for step in (1, 2):
-            on_progress(
-                SimulationProgress(fraction=step / 4, value=step * 1e-3, target=4e-3, unit="s")
-            )
-            time.sleep(0.1)  # several intervals: the same progress is sent once
+        on_progress(report(1))
+        assert sent_lines[0].wait(timeout=5)
+        on_progress(report(1))  # a new object with the same values: not sent again
+        time.sleep(0.05)
+        on_progress(report(2))
+        assert sent_lines[1].wait(timeout=5)
         return SimulationResult(analysis="tran")
 
+    monkeypatch.setattr(main_module, "_ndjson_line", counting_line)
     monkeypatch.setattr(main_module, "_run_engine", engine_with_progress)
     events = stream_events(fixture_request("rc_tran"))
 
@@ -302,6 +316,20 @@ def test_stream_sends_progress_lines_then_the_result(monkeypatch: pytest.MonkeyP
     assert events[0]["progress"] == {"fraction": 0.25, "value": 1e-3, "target": 4e-3, "unit": "s"}
     assert events[1]["progress"]["fraction"] == 0.5
     assert events[2]["result"]["analysis"] == "tran"
+
+
+def test_unexpected_engine_error_after_an_early_close_is_read() -> None:
+    loop = asyncio.new_event_loop()
+    try:
+        failed: asyncio.Future[SimulationResult] = loop.create_future()
+        failed.set_exception(RuntimeError("boom"))
+        main_module._ignore_outcome(failed)  # reads the exception: no "never retrieved" log
+        assert failed._log_traceback is False  # type: ignore[attr-defined]
+        cancelled: asyncio.Future[SimulationResult] = loop.create_future()
+        cancelled.cancel()
+        main_module._ignore_outcome(cancelled)
+    finally:
+        loop.close()
 
 
 def test_stream_stops_the_engine_when_the_client_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
