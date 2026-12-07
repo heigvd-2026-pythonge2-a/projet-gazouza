@@ -124,6 +124,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/simulate/stream": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Simulate Stream
+     * @description Same as POST /api/simulate, with live progress lines before the result (#548).
+     */
+    post: operations["simulate_stream_api_simulate_stream_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -614,6 +634,44 @@ export interface components {
        */
       texts?: components["schemas"]["Text"][];
     };
+    /**
+     * SimulationProgress
+     * @description Live progress reported while ngspice is running (#242, #548).
+     */
+    SimulationProgress: {
+      /**
+       * Fraction
+       * @description Progress between 0 and 1, or None when the total is unknown.
+       */
+      fraction?: number | null;
+      /**
+       * Value
+       * @description Current simulated axis value in SI units (e.g. time in s for .tran).
+       */
+      value?: number | null;
+      /**
+       * Target
+       * @description Axis value at which the analysis ends, in SI units (e.g. stop_time for .tran).
+       */
+      target?: number | null;
+      /**
+       * Unit
+       * @description Unit of `value` and `target`: 's', 'Hz', 'V' or 'A'.
+       */
+      unit?: string | null;
+    };
+    /**
+     * SimulationProgressEvent
+     * @description One line of POST /api/simulate/stream while ngspice runs.
+     */
+    SimulationProgressEvent: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "progress";
+      progress: components["schemas"]["SimulationProgress"];
+    };
     /** SimulationRequest */
     SimulationRequest: {
       schematic: components["schemas"]["Schematic"];
@@ -638,6 +696,18 @@ export interface components {
       errors?: components["schemas"]["Diagnostic"][];
       /** Warnings */
       warnings?: components["schemas"]["Diagnostic"][];
+    };
+    /**
+     * SimulationResultEvent
+     * @description Last line of POST /api/simulate/stream: the same result as POST /api/simulate.
+     */
+    SimulationResultEvent: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "result";
+      result: components["schemas"]["SimulationResult"];
     };
     /**
      * Text
@@ -1004,6 +1074,41 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SimulationResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  simulate_stream_api_simulate_stream_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SimulationRequest"];
+      };
+    };
+    responses: {
+      /** @description 0 or more `progress` lines, then exactly 1 `result` line. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/x-ndjson":
+            | components["schemas"]["SimulationProgressEvent"]
+            | components["schemas"]["SimulationResultEvent"];
         };
       };
       /** @description Validation Error */

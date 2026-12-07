@@ -3,15 +3,26 @@
 import asyncio
 import contextlib
 import threading
+from collections.abc import AsyncIterator, Callable
 
 from fastapi import FastAPI, Request
+from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.api.imports import router as imports_router
 from app.api.library import router as library_router
 from app.api.models import router as models_router
 from app.engines import run_simulation
-from app.models import NetlistResult, SimulationRequest, SimulationResult
+from app.models import (
+    Analysis,
+    NetlistResult,
+    SimulationEvent,
+    SimulationProgress,
+    SimulationProgressEvent,
+    SimulationRequest,
+    SimulationResult,
+    SimulationResultEvent,
+)
 from app.netlist.generate import generate_netlist as build_netlist
 from app.netlist.generate import netlist_and_nodes
 from app.netlist.leds import led_warnings
@@ -62,11 +73,122 @@ async def simulate(request: SimulationRequest, http_request: Request) -> Simulat
             await watcher
 
 
-def _simulate(request: SimulationRequest, cancel: threading.Event) -> SimulationResult:
+ProgressCallback = Callable[[SimulationProgress], None]
+
+# The stream sends at most one progress line per interval: ngspice reports far more often.
+PROGRESS_INTERVAL_SECONDS = 0.2
+
+
+# Each line is one SimulationEvent: FastAPI cannot infer that for a streamed body (it would say
+# "string"). response_model still puts the event models in the OpenAPI components.
+_EVENT_SCHEMA = {
+    "type": "object",
+    "oneOf": [
+        {"$ref": "#/components/schemas/SimulationProgressEvent"},
+        {"$ref": "#/components/schemas/SimulationResultEvent"},
+    ],
+    "discriminator": {
+        "propertyName": "type",
+        "mapping": {
+            "progress": "#/components/schemas/SimulationProgressEvent",
+            "result": "#/components/schemas/SimulationResultEvent",
+        },
+    },
+}
+
+
+class NDJSONResponse(StreamingResponse):
+    """One JSON object per line (application/x-ndjson)."""
+
+    media_type = "application/x-ndjson"
+
+
+@app.post(
+    "/api/simulate/stream",
+    response_model=SimulationEvent,
+    response_class=NDJSONResponse,
+    responses={
+        200: {
+            "description": "0 or more `progress` lines, then exactly 1 `result` line.",
+            "content": {"application/x-ndjson": {"schema": _EVENT_SCHEMA}},
+        }
+    },
+)
+async def simulate_stream(request: SimulationRequest, http_request: Request) -> NDJSONResponse:
+    """Same as POST /api/simulate, with live progress lines before the result (#548)."""
+    # A body that does not validate is still HTTP 422, before the stream starts.
+    return NDJSONResponse(
+        _simulation_events(request, http_request),
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+async def _simulation_events(
+    request: SimulationRequest, http_request: Request
+) -> AsyncIterator[str]:
+    cancel = threading.Event()
+    # Written by the engine thread, read here: a plain reference swap is atomic in Python.
+    latest: list[SimulationProgress | None] = [None]
+
+    def on_progress(progress: SimulationProgress) -> None:
+        latest[0] = progress
+
+    engine = asyncio.ensure_future(run_in_threadpool(_simulate, request, cancel, on_progress))
+    watcher = asyncio.create_task(_cancel_when_disconnected(http_request, cancel))
+    sent: SimulationProgress | None = None
+    try:
+        while not engine.done():
+            await asyncio.wait({engine}, timeout=PROGRESS_INTERVAL_SECONDS)
+            progress = latest[0]
+            # By value: the engine may build a new, equal object for each ngspice line.
+            if not engine.done() and progress is not None and progress != sent:
+                sent = progress
+                yield _ndjson_line(SimulationProgressEvent(progress=progress))
+        yield _ndjson_line(SimulationResultEvent(result=engine.result()))
+    finally:
+        # Stop button (the client closes the stream) or end of the result: ngspice must stop.
+        cancel.set()
+        watcher.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watcher
+        # Stream closed early: nobody awaits the engine any more. Read its outcome when it ends
+        # so that an unexpected error is not reported as "exception was never retrieved".
+        engine.add_done_callback(_ignore_outcome)
+
+
+def _ignore_outcome(future: "asyncio.Future[SimulationResult]") -> None:
+    if not future.cancelled():
+        future.exception()
+
+
+def _ndjson_line(event: SimulationProgressEvent | SimulationResultEvent) -> str:
+    return event.model_dump_json() + "\n"
+
+
+def _simulate(
+    request: SimulationRequest,
+    cancel: threading.Event,
+    on_progress: ProgressCallback | None = None,
+) -> SimulationResult:
     # Netlist errors stop here: the engine returns them without starting ngspice.
     # ngspice errors come back as diagnostics too: always HTTP 200.
     netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
-    result = run_simulation(netlist, request.analysis, cancel_event=cancel)
+    result = _run_engine(netlist, request.analysis, cancel, on_progress)
     # A LED that would burn out is only known once the currents are computed (#293).
     result.warnings += led_warnings(request.schematic, result, nodes=nodes)
     return result
+
+
+def _run_engine(
+    netlist: NetlistResult,
+    analysis: Analysis,
+    cancel: threading.Event,
+    on_progress: ProgressCallback | None,
+) -> SimulationResult:
+    """Run ngspice. Progress: the engine does not report it yet (engine part of #242).
+
+    Until then the stream sends only the result line; once `run_simulation` accepts an
+    `on_progress` callback, pass it here and nothing else changes.
+    """
+    del on_progress
+    return run_simulation(netlist, analysis, cancel_event=cancel)
