@@ -262,8 +262,8 @@ export function ungraduatedSeries(
  */
 function normalizeOrderedArrays<T>(
   axisValues: number[],
-  yArrays: T[][],
-): { xValues: number[]; yArrays: T[][] } | null {
+  yArrays: readonly (readonly T[])[],
+): { xValues: number[]; yArrays: (readonly T[])[] } | null {
   let pointCount = axisValues.length;
   for (const arr of yArrays) {
     if (arr.length < pointCount) pointCount = arr.length;
@@ -347,7 +347,7 @@ export function buildPlotData(
     leftAxis,
     rightAxis,
     series,
-    data: [xValues, ...yArrays],
+    data: [xValues, ...yArrays] as uPlot.AlignedData,
     xMin,
     xMax,
     hasVoltage,
