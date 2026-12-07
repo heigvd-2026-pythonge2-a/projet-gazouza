@@ -471,7 +471,8 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 {
   "code": "DUPLICATE_NAME",
   "message": "Deux composants s'appellent R1.",
-  "targets": [ { "comp": "c2" }, { "comp": "c5" } ]
+  "targets": [ { "comp": "c2" }, { "comp": "c5" } ],
+  "params": { "variant": "same", "name": "R1" }
 }
 ```
 
@@ -480,6 +481,7 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 | `code` | Valeur d'une **liste fermée** (ci-dessous). En Pydantic un `Literal`, donc une union de chaînes en TypeScript. Stable : c'est ce que les tests vérifient. |
 | `message` | En français, pour l'étudiant, avec le nom du composant. Peut changer. |
 | `targets` | Les éléments à surligner. **Peut être vide** (`NO_GROUND` n'a rien à montrer). |
+| `params` | Valeurs structurées facultatives (chaînes ou nombres) permettant au frontend de traduire `code` sans parser `message`. |
 
 Une cible est l'une de ces formes :
 

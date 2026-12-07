@@ -38,13 +38,15 @@ interface MockOpts {
 
 const mockInstances: Array<{
   opts: MockOpts;
-  data: unknown;
+  data: ArrayLike<number | null | undefined>[];
   over: HTMLDivElement;
   ctx: Record<string, unknown>;
   bbox: { left: number; top: number; width: number; height: number };
   axes: Array<{ show?: boolean }>;
   scales: Record<string, { min: number; max: number }>;
-  setScale: ReturnType<typeof vi.fn>;
+  setData: ReturnType<typeof vi.fn>;
+  batch: ReturnType<typeof vi.fn>;
+  setScale: ReturnType<typeof vi.fn<(key: string, limits: { min: number; max: number }) => void>>;
   setSeries: ReturnType<typeof vi.fn>;
   setSize: ReturnType<typeof vi.fn>;
   redraw: ReturnType<typeof vi.fn>;
@@ -54,12 +56,18 @@ const mockInstances: Array<{
 vi.mock("uplot", () => {
   class MockUPlot {
     opts: MockOpts;
-    data: number[][];
+    data: ArrayLike<number | null | undefined>[];
     over: HTMLDivElement;
     ctx: Record<string, unknown> = {};
     bbox = { left: 0, top: 0, width: 400, height: 240 };
     axes: Array<{ show?: boolean }>;
     scales: Record<string, { min: number; max: number }>;
+    setData = vi.fn((nextData: ArrayLike<number | null | undefined>[]) => {
+      this.data = nextData;
+    });
+    batch = vi.fn((fn: (u: MockUPlot) => void) => {
+      fn(this);
+    });
     setScale = vi.fn((key: string, limits: { min: number; max: number }) => {
       this.scales[key] = limits;
       for (const hook of this.opts.hooks?.setScale ?? []) {
@@ -71,7 +79,7 @@ vi.mock("uplot", () => {
     redraw = vi.fn();
     destroy = vi.fn();
 
-    constructor(opts: MockOpts, data: number[][], host: HTMLElement) {
+    constructor(opts: MockOpts, data: ArrayLike<number | null | undefined>[], host: HTMLElement) {
       this.opts = opts;
       this.data = data;
       const xVals = data[0] ?? [0, 1];
@@ -1623,5 +1631,90 @@ describe("PlotPanel", () => {
     act(() => editorState().setSimulation(dcResult));
     rerender(<PlotPanel />);
     expect(screen.queryByRole("button", { name: "FFT" })).not.toBeInTheDocument();
+  });
+
+  it("decimates large transient data for uPlot, re-decimates on zoom, and keeps full-resolution CSV, cursors, and measurements (#501)", async () => {
+    const user = userEvent.setup();
+    const n = 20_000;
+    const xValues = Array.from({ length: n }, (_, i) => i * 1e-6);
+    const vIn = Array.from({ length: n }, (_, i) => Math.sin(i * 0.01));
+    // Inject a narrow 1-sample spike at index 5000 (t = 5 ms) that would be lost by naive sampling.
+    vIn[5000] = 9.5;
+    const vOut = Array.from({ length: n }, (_, i) => Math.cos(i * 0.01) * 2);
+
+    const largeTran: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: xValues },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: vIn },
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: vOut },
+      ],
+    };
+
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:large-csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(largeTran));
+      render(<PlotPanel />);
+
+      await waitFor(() => expect(mockInstances).toHaveLength(1));
+      const chart = mockInstances[0]!;
+
+      // Initial render sends decimated Float64Array data (<< 20,000 points) while keeping spike peak.
+      expect(chart.data[0]).toBeInstanceOf(Float64Array);
+      expect(chart.data[0]!.length).toBeLessThan(1200);
+      expect(Math.max(...Array.from(chart.data[1] as Float64Array))).toBe(9.5);
+
+      // Measurements table shows full-resolution peak (9.5 V).
+      const measTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+      expect(within(measTable).getByText(/9[.,]5 V/)).toBeInTheDocument();
+
+      // Wheel zoom re-decimates to the zoomed window via setData without resetting scales.
+      chart.setData.mockClear();
+      fireEvent.wheel(chart.over, { deltaY: -100, clientX: 200 });
+      expect(chart.setData).toHaveBeenCalledTimes(1);
+      expect(chart.setData.mock.calls[0]![1]).toBe(false);
+
+      // Drag-zoom (or setScale) deep into a ~200-sample window switches to exact full-resolution points.
+      chart.setData.mockClear();
+      act(() => {
+        chart.setScale("x", { min: 0.0049, max: 0.0051 });
+      });
+      await waitFor(() => expect(chart.setData).toHaveBeenCalled());
+      const zoomedLen = chart.data[0]!.length;
+      expect(zoomedLen).toBeGreaterThanOrEqual(201);
+      expect(zoomedLen).toBeLessThanOrEqual(205);
+      expect(Array.from(chart.data[1] as number[])).toContain(9.5);
+
+      // Reset zoom restores decimated full-span view.
+      chart.setData.mockClear();
+      await user.click(screen.getByRole("button", { name: "Réinitialiser le zoom" }));
+      expect(chart.setData).toHaveBeenCalled();
+      expect(chart.scales.x).toEqual({ min: 0, max: xValues[n - 1] });
+
+      // Cursor jump to exact spike position works on full-resolution data.
+      const c1Input = screen.getByRole("textbox", { name: "Position ou valeur pour C1" });
+      await user.clear(c1Input);
+      await user.type(c1Input, "5ms{enter}");
+      const cursorTable = screen.getByRole("table", { name: "Mesures des curseurs" });
+      expect(within(cursorTable).getByText(/9[.,]5 V/)).toBeInTheDocument();
+
+      // CSV export still contains all 20,000 full-resolution rows (+ 1 header line).
+      await user.click(screen.getByRole("button", { name: "Exporter CSV" }));
+      expect(savedBlob).not.toBeNull();
+      const csvLines = (await savedBlob!.text()).split("\n");
+      expect(csvLines).toHaveLength(n + 1);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
   });
 });
