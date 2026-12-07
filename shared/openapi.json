@@ -205,6 +205,60 @@
           }
         }
       }
+    },
+    "/api/simulate/stream": {
+      "post": {
+        "summary": "Simulate Stream",
+        "description": "Same as POST /api/simulate, with live progress lines before the result (#548).",
+        "operationId": "simulate_stream_api_simulate_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "0 or more `progress` lines, then exactly 1 `result` line.",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SimulationProgressEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SimulationResultEvent"
+                    }
+                  ],
+                  "type": "object",
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "progress": "#/components/schemas/SimulationProgressEvent",
+                      "result": "#/components/schemas/SimulationResultEvent"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1085,6 +1139,82 @@
         "title": "Schematic",
         "description": "Root document, saved as-is on disk (`.psice`; older files: `.psice.json`)."
       },
+      "SimulationProgress": {
+        "properties": {
+          "fraction": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fraction",
+            "description": "Progress between 0 and 1, or None when the total is unknown."
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "Current simulated axis value in SI units (e.g. time in s for .tran)."
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target",
+            "description": "Axis value at which the analysis ends, in SI units (e.g. stop_time for .tran)."
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "Unit of `value` and `target`: 's', 'Hz', 'V' or 'A'."
+          }
+        },
+        "type": "object",
+        "title": "SimulationProgress",
+        "description": "Live progress reported while ngspice is running (#242, #548)."
+      },
+      "SimulationProgressEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "progress",
+            "title": "Type",
+            "default": "progress"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/SimulationProgress"
+          }
+        },
+        "type": "object",
+        "required": [
+          "progress"
+        ],
+        "title": "SimulationProgressEvent",
+        "description": "One line of POST /api/simulate/stream while ngspice runs."
+      },
       "SimulationRequest": {
         "properties": {
           "schematic": {
@@ -1173,6 +1303,25 @@
           "analysis"
         ],
         "title": "SimulationResult"
+      },
+      "SimulationResultEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "result",
+            "title": "Type",
+            "default": "result"
+          },
+          "result": {
+            "$ref": "#/components/schemas/SimulationResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "SimulationResultEvent",
+        "description": "Last line of POST /api/simulate/stream: the same result as POST /api/simulate."
       },
       "Text": {
         "properties": {

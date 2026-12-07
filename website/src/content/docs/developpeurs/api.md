@@ -14,14 +14,15 @@ essayer chaque route depuis le navigateur.
 
 ## Routes
 
-| Méthode | Route             | Reçoit                                                | Renvoie                     |
-| ------- | ----------------- | ----------------------------------------------------- | --------------------------- |
-| `GET`   | `/api/health`     | —                                                     | `{ "status": "ok" }`        |
-| `GET`   | `/api/library`    | —                                                     | Liste de `LibraryComponent` |
-| `POST`  | `/api/netlist`    | `SimulationRequest`                                   | `NetlistResult`             |
-| `POST`  | `/api/simulate`   | `SimulationRequest`                                   | `SimulationResult`          |
-| `POST`  | `/api/import/asc` | `{ "text": "...", "title": "..." }` (texte du `.asc`) | `ImportResult`              |
-| `POST`  | `/api/models`     | `{ "text": "...", "file_name": "njm4565.json" }`      | `ModelFileResult`           |
+| Méthode | Route                  | Reçoit                                                | Renvoie                          |
+| ------- | ---------------------- | ----------------------------------------------------- | -------------------------------- |
+| `GET`   | `/api/health`          | —                                                     | `{ "status": "ok" }`             |
+| `GET`   | `/api/library`         | —                                                     | Liste de `LibraryComponent`      |
+| `POST`  | `/api/netlist`         | `SimulationRequest`                                   | `NetlistResult`                  |
+| `POST`  | `/api/simulate`        | `SimulationRequest`                                   | `SimulationResult`               |
+| `POST`  | `/api/simulate/stream` | `SimulationRequest`                                   | Flux NDJSON de `SimulationEvent` |
+| `POST`  | `/api/import/asc`      | `{ "text": "...", "title": "..." }` (texte du `.asc`) | `ImportResult`                   |
+| `POST`  | `/api/models`          | `{ "text": "...", "file_name": "njm4565.json" }`      | `ModelFileResult`                |
 
 ### `GET /api/library`
 
@@ -49,7 +50,7 @@ est remplacé) et relit la bibliothèque : la réponse `ModelFileResult` donne l
 
 ### `SimulationRequest`
 
-Le corps de `POST /api/netlist` et `POST /api/simulate` :
+Le corps de `POST /api/netlist`, `POST /api/simulate` et `POST /api/simulate/stream` :
 
 ```json
 {
@@ -103,6 +104,30 @@ Le corps de `POST /api/netlist` et `POST /api/simulate` :
 - `pin` : pour un composant à plus de deux broches (transistor), une trace par broche, nommée
   `i(Q1:C)`, `i(Q1:B)`, `i(Q1:E)` : le courant **entrant** dans cette broche (la somme des
   courants d'un transistor vaut 0). Absent pour un composant à deux broches.
+
+### `POST /api/simulate/stream`
+
+Même entrée et même résultat que `POST /api/simulate`, mais la réponse arrive **ligne par ligne**
+pendant la simulation, pour afficher sa progression (#242, #548). Le type est
+`application/x-ndjson` : une ligne = un objet JSON `SimulationEvent`, terminé par `\n`.
+
+```json
+{"type": "progress", "progress": {"fraction": 0.25, "value": 0.001, "target": 0.004, "unit": "s"}}
+{"type": "progress", "progress": {"fraction": 0.5, "value": 0.002, "target": 0.004, "unit": "s"}}
+{"type": "result", "result": {"analysis": "tran", "axis": {"name": "time", "unit": "s", "values": [0, 0.004]}, "traces": [], "errors": [], "warnings": []}}
+```
+
+- 0 ou plusieurs lignes `progress` pendant que ngspice calcule, au plus une toutes les 0,2 s.
+  `fraction` (0 à 1), `value` et `target` (dans l'unité `unit`) peuvent être `null` quand ils ne
+  sont pas connus. Pas de ligne `progress` pour une simulation rapide ni pour `.op`.
+- Exactement **1** ligne `result`, la dernière : le même `SimulationResult` que
+  `POST /api/simulate`, erreurs comprises (toujours HTTP 200). Un JSON mal formé donne toujours
+  **422**, avant le début du flux.
+- **Arrêter** : le client ferme la connexion (`AbortController` sur le `fetch`), le backend arrête
+  ngspice, comme pour `POST /api/simulate`.
+
+Côté client, on lit le corps avec `response.body.getReader()` et on découpe sur `\n`
+(`EventSource` ne sait pas envoyer un `POST` avec un corps). `POST /api/simulate` ne change pas.
 
 ## Erreurs : toujours HTTP 200
 

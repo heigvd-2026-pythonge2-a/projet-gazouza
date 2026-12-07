@@ -15,6 +15,7 @@ import {
   buildOpCsv,
   buildPlotCsv,
   buildPlotData,
+  buildRawCsv,
   colorForTrace,
   computeCursorReadout,
   computeTraceMeasurements,
@@ -741,6 +742,94 @@ describe("CSV export builders (#113)", () => {
       ],
     })!;
     expect(quoted).toContain('"v(""a,b"")",3,V');
+  });
+});
+
+describe("buildRawCsv (#487)", () => {
+  it("exports all .tran and .dc traces in ascending X order regardless of legend visibility", () => {
+    const tranCsv = buildRawCsv(rcResult)!;
+    const tranLines = tranCsv.split("\n");
+    expect(tranLines[0]).toBe("Temps (s),v(in) (V),v(out) (V),i(V1) (A),i(R1) (A),i(C1) (A)");
+    expect(tranLines).toHaveLength(rcResult.axis!.values.length + 1);
+
+    const dcCsv = buildRawCsv(dcResult)!;
+    const dcLines = dcCsv.split("\n");
+    expect(dcLines[0]).toBe("V1 (V),v(n1) (V),v(n2) (V),i(V1) (A),i(R1) (A),i(R2) (A),i(R3) (A)");
+    expect(dcLines).toHaveLength(dcResult.axis!.values.length + 1);
+
+    const descendingDc: SimulationResult = {
+      analysis: "dc",
+      axis: { name: "V1", unit: "V", values: [10, 0] },
+      traces: [{ name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [5, 0] }],
+    };
+    expect(buildRawCsv(descendingDc)).toBe("V1 (V),v(out) (V)\n0,0\n10,5");
+  });
+
+  it("exports all .ac traces with Re and Im columns and handles missing imag or descending axis", () => {
+    const acCsv = buildRawCsv(acResult)!;
+    const lines = acCsv.split("\n");
+    expect(lines[0]).toBe(
+      "Fréquence (Hz),v(in) Re (V),v(in) Im (V),v(out) Re (V),v(out) Im (V),i(V1) Re (A),i(V1) Im (A),i(R1) Re (A),i(R1) Im (A),i(C1) Re (A),i(C1) Im (A)",
+    );
+    expect(lines).toHaveLength(acResult.axis!.values.length + 1);
+
+    const fcIdx = nearestIndex(acResult.axis!.values, 1000, true);
+    const cols = lines[fcIdx + 1]!.split(",").map(Number);
+    expect(cols[0]).toBeCloseTo(1000, 1);
+    // Low-pass RC at cutoff: v(out) ≈ 0.5 - 0.5j (|H| ≈ 1/sqrt(2))
+    expect(cols[3]).toBeCloseTo(0.5, 2);
+    expect(cols[4]).toBeCloseTo(-0.5, 2);
+    expect(Math.hypot(cols[3]!, cols[4]!)).toBeCloseTo(Math.SQRT1_2, 2);
+
+    const noImagDescending: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [1000, 100] },
+      traces: [
+        {
+          name: 'v("a,b")',
+          kind: "voltage",
+          unit: "V",
+          net: "a",
+          values: [0.25, 1],
+          imag: null,
+        },
+      ],
+    };
+    expect(buildRawCsv(noImagDescending)).toBe(
+      'Fréquence (Hz),"v(""a,b"") Re (V)","v(""a,b"") Im (V)"\n100,1,0\n1000,0.25,0',
+    );
+  });
+
+  it("delegates .op to buildOpCsv and returns null when data is empty", () => {
+    expect(buildRawCsv(opResult)).toBe(buildOpCsv(opResult));
+    expect(buildRawCsv({ analysis: "op", axis: null, traces: [] })).toBeNull();
+    expect(
+      buildRawCsv({
+        analysis: "tran",
+        axis: { name: "time", unit: "s", values: [] },
+        traces: [],
+      }),
+    ).toBeNull();
+  });
+
+  it("handles truncated imag arrays in .ac and preserves non-finite cells as empty", () => {
+    const partialAc: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [10, 100] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [1, Number.NaN],
+          imag: [-0.5],
+        },
+      ],
+    };
+    expect(buildRawCsv(partialAc)).toBe(
+      "Fréquence (Hz),v(out) Re (V),v(out) Im (V)\n10,1,-0.5\n100,,0",
+    );
   });
 });
 

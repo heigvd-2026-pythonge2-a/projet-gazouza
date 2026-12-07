@@ -19,7 +19,8 @@ import { fixtureDoc } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { PlotPanel } from "./PlotPanel";
-import { colorForTrace } from "./plotData";
+import { TranChart } from "./TranChart";
+import { buildPlotData, colorForTrace } from "./plotData";
 
 interface MockOpts {
   scales?: { x?: { time?: boolean; distr?: number; log?: number } };
@@ -1081,6 +1082,201 @@ describe("PlotPanel", () => {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it("exports all raw traces even when hidden and exports Re/Im in .ac (#487)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(rcResult));
+      const { rerender } = render(<PlotPanel />);
+
+      // Uncheck every trace so "Exporter CSV" (visible curves) is disabled.
+      const legend = screen.getByRole("group", { name: "Traces affichées" });
+      for (const box of within(legend).getAllByRole("checkbox") as HTMLInputElement[]) {
+        if (box.checked) await user.click(box);
+      }
+      expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+
+      const optionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+      expect(optionsBtn).toBeEnabled();
+      expect(optionsBtn).toHaveAttribute("aria-expanded", "false");
+      await user.click(optionsBtn);
+      expect(optionsBtn).toHaveAttribute("aria-expanded", "true");
+
+      expect(screen.getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+      const rawMenuItem = screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
+      expect(rawMenuItem).toHaveFocus();
+      await user.click(rawMenuItem);
+
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).toBe("psice-tran-brut.csv");
+      const tranBytes = new Uint8Array(await savedBlob!.arrayBuffer());
+      expect(Array.from(tranBytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const tranText = await savedBlob!.text();
+      expect(
+        tranText.startsWith("Temps (s),v(in) (V),v(out) (V),i(V1) (A),i(R1) (A),i(C1) (A)\n"),
+      ).toBe(true);
+
+      // Escape closes the dropdown menu and returns focus to the trigger button.
+      await user.click(optionsBtn);
+      expect(screen.getByRole("menu", { name: "Options d'export CSV" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+      expect(optionsBtn).toHaveFocus();
+
+      // Clicking outside closes the dropdown menu.
+      await user.click(optionsBtn);
+      expect(screen.getByRole("menu", { name: "Options d'export CSV" })).toBeInTheDocument();
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+
+      // Switch to .dc (descending sweep) and verify raw export in MultiTranChart sorts ascending.
+      const descendingDc: SimulationResult = {
+        analysis: "dc",
+        axis: { name: "V1", unit: "V", values: [10, 0] },
+        traces: [
+          { name: "v(n1)", kind: "voltage", unit: "V", net: "n1", values: [10, 0], imag: null },
+          {
+            name: "i(R1)",
+            kind: "current",
+            unit: "A",
+            component_id: "r1",
+            values: [0.01, 0],
+            imag: null,
+          },
+        ],
+      };
+      act(() => editorState().setSimulation(descendingDc));
+      rerender(<PlotPanel />);
+
+      await user.click(screen.getByRole("button", { name: "Options d'export CSV" }));
+      // ArrowDown/ArrowUp cycles between enabled menu items when at least one trace is visible.
+      const visibleItem = screen.getByRole("menuitem", { name: /Courbes affichées/ });
+      const dcRawItem = screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
+      expect(visibleItem).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(dcRawItem).toHaveFocus();
+      await user.keyboard("{ArrowUp}");
+      expect(visibleItem).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      await user.click(dcRawItem);
+
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+      expect((clickSpy.mock.contexts[1] as HTMLAnchorElement).download).toBe("psice-dc-brut.csv");
+      const dcText = await savedBlob!.text();
+      expect(dcText).toBe("V1 (V),v(n1) (V),i(R1) (A)\n0,0,0\n10,10,0.01");
+
+      // Switch to .ac (BodeChart) and export raw Re/Im values even when all traces are hidden.
+      act(() => {
+        editorState().openDocument(fixtureDoc("lowpass_ac"));
+        editorState().setSimulation(acResult);
+      });
+      rerender(<PlotPanel />);
+
+      const acLegend = screen.getByRole("group", { name: "Traces affichées" });
+      for (const box of within(acLegend).getAllByRole("checkbox") as HTMLInputElement[]) {
+        if (box.checked) await user.click(box);
+      }
+      expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+
+      const acOptionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+      await user.click(acOptionsBtn);
+      expect(screen.getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+      await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+
+      expect(clickSpy).toHaveBeenCalledTimes(3);
+      expect((clickSpy.mock.contexts[2] as HTMLAnchorElement).download).toBe("psice-ac-brut.csv");
+      const acText = await savedBlob!.text();
+      const acLines = acText.trimEnd().split("\n");
+      expect(acLines[0]).toBe(
+        "Fréquence (Hz),v(in) Re (V),v(in) Im (V),v(out) Re (V),v(out) Im (V),i(V1) Re (A),i(V1) Im (A),i(R1) Re (A),i(R1) Im (A),i(C1) Re (A),i(C1) Im (A)",
+      );
+      expect(acLines).toHaveLength(acResult.axis!.values.length + 1);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("excludes differential probes from raw CSV export and preserves raw export when charts are split (#487, #420)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => {
+        editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+        editorState().startProbe();
+        editorState().probeAt({ wire: "w1" }, true);
+        editorState().probeAt({ wire: "w2" }, true);
+      });
+      render(<PlotPanel />);
+
+      await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+      expect(screen.getByRole("region", { name: "Graphique 2" })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Options d'export CSV" }));
+      await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+
+      expect(clickSpy).toHaveBeenCalledOnce();
+      const rawHeader = (await savedBlob!.text()).split("\n")[0];
+      expect(rawHeader).toBe("Temps (s),v(in) (V),v(out) (V),i(V1) (A),i(R1) (A),i(C1) (A)");
+      expect(rawHeader).not.toContain("v(in) - v(out)");
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("supports accessible CSV export menu in standalone TranChart (#487)", async () => {
+    const user = userEvent.setup();
+    const onExportRawCsv = vi.fn();
+    const plotData = buildPlotData(rcResult)!;
+
+    render(
+      <TranChart
+        plotData={plotData}
+        visibleNames={new Set()}
+        showControls={true}
+        onExportRawCsv={onExportRawCsv}
+        rawExportHint="Toutes les traces, même masquées"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+    const optionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+    await user.click(optionsBtn);
+
+    const menu = screen.getByRole("menu", { name: "Options d'export CSV" });
+    expect(within(menu).getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+    const rawItem = within(menu).getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
+    expect(rawItem).toBeEnabled();
+    expect(rawItem).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+    expect(optionsBtn).toHaveFocus();
+
+    await user.click(optionsBtn);
+    await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+    expect(onExportRawCsv).toHaveBeenCalledOnce();
   });
 
   it("plots differential probes (v(in) - v(out)) with matching colorForTrace and subtracted data (#167)", async () => {
