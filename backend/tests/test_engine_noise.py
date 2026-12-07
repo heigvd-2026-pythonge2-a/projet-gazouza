@@ -341,30 +341,36 @@ def test_run_noise_analysis_early_validation_and_cancel() -> None:
     res_err = run_noise_analysis(_make_netlist_result(errors=[net_err]), _make_config())
     assert res_err.errors == [net_err]
 
-    assert run_noise_analysis(_make_netlist_result(netlist=""), _make_config()).errors[0].code == (
-        "SIMULATION_FAILED"
-    )
-    assert run_noise_analysis(_make_netlist_result(), _make_config(), timeout=0).errors[0].code == (
-        "SIMULATION_FAILED"
-    )
-    assert (
-        run_noise_analysis(_make_netlist_result(), _make_config(), max_points=0).errors[0].code
-        == "SIMULATION_FAILED"
-    )
-    assert (
-        run_noise_analysis(_make_netlist_result(), _make_config(), max_raw_bytes=-1).errors[0].code
-        == "SIMULATION_FAILED"
-    )
+    empty_err = run_noise_analysis(_make_netlist_result(netlist=""), _make_config()).errors[0]
+    assert empty_err.code == "SIMULATION_FAILED"
+    assert empty_err.params == {"variant": "empty_netlist"}
+
+    timeout_err = run_noise_analysis(_make_netlist_result(), _make_config(), timeout=0).errors[0]
+    assert timeout_err.code == "SIMULATION_FAILED"
+    assert timeout_err.params == {"variant": "bad_timeout"}
+
+    pts_err = run_noise_analysis(_make_netlist_result(), _make_config(), max_points=0).errors[0]
+    assert pts_err.code == "SIMULATION_FAILED"
+    assert pts_err.params == {"variant": "bad_max_points"}
+
+    raw_err = run_noise_analysis(_make_netlist_result(), _make_config(), max_raw_bytes=-1).errors[0]
+    assert raw_err.code == "SIMULATION_FAILED"
+    assert raw_err.params == {"variant": "bad_max_raw_bytes"}
 
     ev = threading.Event()
     ev.set()
-    assert (
-        run_noise_analysis(_make_netlist_result(), _make_config(), cancel_event=ev).errors[0].code
-        == "SIMULATION_FAILED"
-    )
+    cancel_err = run_noise_analysis(_make_netlist_result(), _make_config(), cancel_event=ev).errors[
+        0
+    ]
+    assert cancel_err.code == "SIMULATION_FAILED"
+    assert cancel_err.params == {"variant": "cancelled"}
 
     huge = _make_netlist_result(netlist="* " + ("a" * MAX_NETLIST_BYTES) + "\n.end\n")
-    assert run_noise_analysis(huge, _make_config()).errors[0].code == "SIMULATION_FAILED"
+    huge_err = run_noise_analysis(huge, _make_config()).errors[0]
+    assert huge_err.code == "SIMULATION_FAILED"
+    assert huge_err.params["variant"] == "netlist_too_large"
+    assert huge_err.params["max_bytes"] == MAX_NETLIST_BYTES
+    assert int(huge_err.params["bytes"]) > MAX_NETLIST_BYTES
 
 
 def test_run_noise_analysis_mocked_job_success_and_failure(

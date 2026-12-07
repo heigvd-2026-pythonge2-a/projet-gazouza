@@ -379,17 +379,21 @@ def test_run_temperature_sweep_validation_and_cancellation() -> None:
     cancelled.set()
     res_cancel = run_temperature_sweep(nr, valid_cfg, cancel_event=cancelled)
     assert res_cancel.errors[0].code == "SIMULATION_FAILED"
+    assert res_cancel.errors[0].params == {"variant": "cancelled"}
 
     res_timeout = run_temperature_sweep(nr, valid_cfg, timeout=-1.0)
     assert res_timeout.errors[0].code == "SIMULATION_FAILED"
+    assert res_timeout.errors[0].params == {"variant": "bad_timeout"}
 
     res_pts = run_temperature_sweep(nr, valid_cfg, max_points=0)
     assert res_pts.errors[0].code == "SIMULATION_FAILED"
+    assert res_pts.errors[0].params == {"variant": "bad_max_points"}
 
     res_cfg = run_temperature_sweep(
         nr, TempSweepConfig(start_temp=20.0, stop_temp=20.0, step_temp=5.0)
     )
     assert res_cfg.errors[0].code == "SIMULATION_FAILED"
+    assert res_cfg.errors[0].params["variant"] == "invalid_temp_config"
 
 
 def test_run_temperature_sweep_mocked_success_and_failure(

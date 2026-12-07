@@ -1082,12 +1082,6 @@ def apply_temperature_to_netlist(netlist: str, temperature: float) -> str:
                 out_lines.append(temp_line)
                 inserted = True
             continue
-        if base_token == ".end":
-            if not inserted:
-                out_lines.append(temp_line)
-                inserted = True
-            out_lines.extend(block.lines)
-            continue
         out_lines.extend(block.lines)
 
     if not inserted:
@@ -1953,6 +1947,7 @@ def _run_raw_ngspice_job(
                             "Le simulateur ngspice est introuvable. "
                             "Vérifiez son installation dans backend/vendor/ngspice/."
                         ),
+                        params={"variant": "ngspice_not_found"},
                     )
                 ],
                 "",
@@ -1996,6 +1991,7 @@ def _run_raw_ngspice_job(
                     Diagnostic(
                         code="SIMULATION_FAILED",
                         message=f"Impossible d'exécuter le simulateur ngspice : {exc}.",
+                        params={"variant": "os_error", "detail": str(exc)},
                     )
                 ],
                 "",
@@ -2005,7 +2001,13 @@ def _run_raw_ngspice_job(
         if failure_kind == "cancelled":
             return (
                 None,
-                [Diagnostic(code="SIMULATION_FAILED", message="La simulation a été annulée.")],
+                [
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message="La simulation a été annulée.",
+                        params={"variant": "cancelled"},
+                    )
+                ],
                 stdout_text,
                 stderr_text,
             )
@@ -2020,6 +2022,7 @@ def _run_raw_ngspice_job(
                             f"La simulation ngspice a dépassé le délai maximal de {timeout:g} s "
                             "et a été interrompue."
                         ),
+                        params={"timeout": timeout},
                     )
                 ],
                 stdout_text,
@@ -2058,6 +2061,7 @@ def _run_raw_ngspice_job(
                             "Impossible d'inspecter le fichier de résultats produit par "
                             f"ngspice : {exc}."
                         ),
+                        params={"variant": "raw_inspect_error", "detail": str(exc)},
                     )
                 ],
                 stdout_text,
@@ -2080,9 +2084,20 @@ def _run_raw_ngspice_job(
                 if summary
                 else "La simulation ngspice s'est terminée sans produire de fichier de résultats."
             )
+            no_raw_params: dict[str, str | float | int] = (
+                {"variant": "no_raw_file", "summary": summary}
+                if summary
+                else {"variant": "no_raw_file"}
+            )
             return (
                 None,
-                [Diagnostic(code="SIMULATION_FAILED", message=message)],
+                [
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message=message,
+                        params=no_raw_params,
+                    )
+                ],
                 stdout_text,
                 stderr_text,
             )
@@ -2097,6 +2112,11 @@ def _run_raw_ngspice_job(
                             "Le fichier de résultats ngspice dépasse la taille maximale autorisée "
                             f"({raw_size} > {max_raw_bytes} octets)."
                         ),
+                        params={
+                            "variant": "raw_too_large",
+                            "bytes": raw_size,
+                            "max_bytes": max_raw_bytes,
+                        },
                     )
                 ],
                 stdout_text,
@@ -2112,6 +2132,7 @@ def _run_raw_ngspice_job(
                     Diagnostic(
                         code="SIMULATION_FAILED",
                         message=f"Impossible de lire les résultats produits par ngspice : {exc}.",
+                        params={"variant": "raw_read_error", "detail": str(exc)},
                     )
                 ],
                 stdout_text,

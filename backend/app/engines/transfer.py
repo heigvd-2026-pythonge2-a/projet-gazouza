@@ -1,6 +1,5 @@
 """DC Transfer Function (``.tf``) simulation engine and rawfile parser."""
 
-import math
 import re
 import threading
 from dataclasses import dataclass, field
@@ -14,13 +13,13 @@ from app.engines.runner import (
     MAX_RAWFILE_BYTES,
     UnsafeNetlistError,
     _extract_error_summary,
-    _format_spice_number,
     _is_positive_finite,
     _is_positive_int,
     _match_ngspice_diagnostic,
     _parse_body_blocks,
     _run_raw_ngspice_job,
     _validate_netlist_and_components_safety,
+    apply_temperature_to_netlist,
     validate_netlist_safety,
 )
 from app.models.netlist import Diagnostic, NetlistResult
@@ -51,6 +50,19 @@ class TransferFunctionResult:
     output_expr: str | None = None
     errors: list[Diagnostic] = field(default_factory=list)
     warnings: list[Diagnostic] = field(default_factory=list)
+
+
+def _tf_error_result(
+    message: str,
+    warnings: list[Diagnostic],
+    *,
+    params: dict[str, str | float | int] | None = None,
+) -> TransferFunctionResult:
+    """Build a failed ``TransferFunctionResult`` preserving any netlist warnings."""
+    return TransferFunctionResult(
+        errors=[Diagnostic(code="SIMULATION_FAILED", message=message, params=params or {})],
+        warnings=list(warnings),
+    )
 
 
 def _validate_identifier(identifier: str, *, label: str) -> str:
@@ -161,16 +173,6 @@ def prepare_tf_netlist(
     _validate_netlist_and_components_safety(netlist_result)
     output_expr, input_source, _, _ = _resolve_tf_endpoints(netlist_result, config)
 
-    if config.temperature is not None and (
-        isinstance(config.temperature, bool)
-        or not isinstance(config.temperature, int | float)
-        or not math.isfinite(config.temperature)
-        or config.temperature <= -273.15
-    ):
-        raise ValueError(
-            "La température de simulation doit être supérieure au zéro absolu (-273,15 °C)."
-        )
-
     normalized = netlist_result.netlist.replace("\r\n", "\n").replace("\r", "\n")
     raw_lines = normalized.splitlines()
     if not raw_lines:
@@ -194,20 +196,15 @@ def prepare_tf_netlist(
             subckt_depth = max(0, subckt_depth - 1)
             body_lines.extend(block.lines)
             continue
-        if subckt_depth == 0 and (
-            base in _ANALYSIS_DIRECTIVES
-            or base == ".end"
-            or (config.temperature is not None and base == ".temp")
-        ):
+        if subckt_depth == 0 and (base in _ANALYSIS_DIRECTIVES or base == ".end"):
             continue
         body_lines.extend(block.lines)
-
-    if config.temperature is not None:
-        body_lines.append(f".temp {_format_spice_number(float(config.temperature))}")
 
     body_lines.append(f".tf {output_expr} {input_source}")
     body_lines.append(".end")
     prepared = "\n".join(body_lines) + "\n"
+    if config.temperature is not None:
+        prepared = apply_temperature_to_netlist(prepared, config.temperature)
     validate_netlist_safety(prepared)
     return prepared
 
@@ -271,14 +268,16 @@ def parse_tf_output(
             warnings=warnings,
         )
     except RawParseError as exc:
-        return TransferFunctionResult(
-            errors=[Diagnostic(code="SIMULATION_FAILED", message=exc.user_message)],
-            warnings=warnings,
+        return _tf_error_result(
+            exc.user_message,
+            warnings,
+            params={"variant": "raw_parse_error", "detail": exc.user_message},
         )
     except ValueError as exc:
-        return TransferFunctionResult(
-            errors=[Diagnostic(code="SIMULATION_FAILED", message=str(exc))],
-            warnings=warnings,
+        return _tf_error_result(
+            str(exc),
+            warnings,
+            params={"variant": "tf_parse_error", "detail": str(exc)},
         )
 
 
@@ -301,67 +300,59 @@ def run_transfer_function(
         )
 
     if not netlist_result.netlist.strip():
-        return TransferFunctionResult(
-            errors=[Diagnostic(code="SIMULATION_FAILED", message="La netlist SPICE est vide.")],
-            warnings=warnings,
+        return _tf_error_result(
+            "La netlist SPICE est vide.",
+            warnings,
+            params={"variant": "empty_netlist"},
         )
 
     if not _is_positive_finite(timeout):
-        return TransferFunctionResult(
-            errors=[
-                Diagnostic(
-                    code="SIMULATION_FAILED",
-                    message="Le délai maximal de simulation doit être strictement positif.",
-                )
-            ],
-            warnings=warnings,
+        return _tf_error_result(
+            "Le délai maximal de simulation doit être strictement positif.",
+            warnings,
+            params={"variant": "bad_timeout"},
         )
 
     if not _is_positive_int(max_raw_bytes):
-        return TransferFunctionResult(
-            errors=[
-                Diagnostic(
-                    code="SIMULATION_FAILED",
-                    message=(
-                        "La taille maximale du fichier de résultats doit être strictement positive."
-                    ),
-                )
-            ],
-            warnings=warnings,
+        return _tf_error_result(
+            "La taille maximale du fichier de résultats doit être strictement positive.",
+            warnings,
+            params={"variant": "bad_max_raw_bytes"},
         )
 
     if cancel_event is not None and cancel_event.is_set():
-        return TransferFunctionResult(
-            errors=[Diagnostic(code="SIMULATION_FAILED", message="La simulation a été annulée.")],
-            warnings=warnings,
+        return _tf_error_result(
+            "La simulation a été annulée.",
+            warnings,
+            params={"variant": "cancelled"},
         )
 
     netlist_bytes = len(netlist_result.netlist.encode("utf-8"))
     if netlist_bytes > MAX_NETLIST_BYTES:
-        return TransferFunctionResult(
-            errors=[
-                Diagnostic(
-                    code="SIMULATION_FAILED",
-                    message=(
-                        "La netlist SPICE dépasse la taille maximale autorisée "
-                        f"({netlist_bytes} > {MAX_NETLIST_BYTES} octets)."
-                    ),
-                )
-            ],
-            warnings=warnings,
+        return _tf_error_result(
+            "La netlist SPICE dépasse la taille maximale autorisée "
+            f"({netlist_bytes} > {MAX_NETLIST_BYTES} octets).",
+            warnings,
+            params={
+                "variant": "netlist_too_large",
+                "bytes": netlist_bytes,
+                "max_bytes": MAX_NETLIST_BYTES,
+            },
         )
 
     try:
         prepared_netlist = prepare_tf_netlist(netlist_result, config)
     except UnsafeNetlistError as exc:
-        return TransferFunctionResult(
-            errors=[Diagnostic(code="SIMULATION_FAILED", message=exc.user_message)],
-            warnings=warnings,
+        return _tf_error_result(
+            exc.user_message,
+            warnings,
+            params={"variant": "unsafe_netlist", "detail": exc.user_message},
         )
     except ValueError as exc:
-        return TransferFunctionResult(
-            errors=[Diagnostic(code="SIMULATION_FAILED", message=str(exc))],
-            warnings=warnings,
+        return _tf_error_result(
+            str(exc),
+            warnings,
+            params={"variant": "invalid_tf_config", "detail": str(exc)},
         )
 
     raw_bytes, job_errors, stdout_text, stderr_text = _run_raw_ngspice_job(
@@ -375,14 +366,10 @@ def run_transfer_function(
     if job_errors:
         return TransferFunctionResult(errors=job_errors, warnings=warnings)
     if raw_bytes is None:
-        return TransferFunctionResult(
-            errors=[
-                Diagnostic(
-                    code="SIMULATION_FAILED",
-                    message="La simulation ngspice n'a produit aucun résultat.",
-                )
-            ],
-            warnings=warnings,
+        return _tf_error_result(
+            "La simulation ngspice n'a produit aucun résultat.",
+            warnings,
+            params={"variant": "no_raw_file"},
         )
 
     parsed = parse_tf_output(raw_bytes, netlist_result, config)
@@ -392,13 +379,9 @@ def run_transfer_function(
             return TransferFunctionResult(errors=[matched], warnings=warnings)
         summary = _extract_error_summary(stderr_text, stdout_text)
         if summary:
-            return TransferFunctionResult(
-                errors=[
-                    Diagnostic(
-                        code="SIMULATION_FAILED",
-                        message=f"{parsed.errors[0].message} ({summary})",
-                    )
-                ],
-                warnings=warnings,
+            return _tf_error_result(
+                f"{parsed.errors[0].message} ({summary})",
+                warnings,
+                params={**parsed.errors[0].params, "summary": summary},
             )
     return parsed

@@ -57,11 +57,13 @@ def _error_result(
     code: DiagnosticCode,
     message: str,
     warnings: list[Diagnostic],
+    *,
+    params: dict[str, str | float | int] | None = None,
 ) -> SimulationResult:
     """Build a failed DC SimulationResult preserving any netlist warnings."""
     return SimulationResult(
         analysis="dc",
-        errors=[Diagnostic(code=code, message=message)],
+        errors=[Diagnostic(code=code, message=message, params=params or {})],
         warnings=list(warnings),
     )
 
@@ -251,6 +253,7 @@ def _map_temp_plot_to_result(
             "SIMULATION_FAILED",
             "La sortie ngspice ne correspond pas à un balayage en température.",
             warnings,
+            params={"variant": "temp_invalid_plot"},
         )
 
     temp_values: list[float] | None = None
@@ -264,6 +267,7 @@ def _map_temp_plot_to_result(
             "SIMULATION_FAILED",
             "L'axe de température ('temp-sweep') est absent des résultats ngspice.",
             warnings,
+            params={"variant": "temp_missing_axis"},
         )
 
     axis = Axis.model_construct(name="temp", unit="°C", values=temp_values)
@@ -282,6 +286,7 @@ def _map_temp_plot_to_result(
             "SIMULATION_FAILED",
             "Aucune grandeur électrique attendue n'a été trouvée dans la sortie ngspice.",
             warnings,
+            params={"variant": "no_traces"},
         )
 
     return SimulationResult.model_construct(
@@ -325,7 +330,12 @@ def parse_temp_sweep_output(
         else:
             plot = parse_raw_ascii(raw_output, max_points=max_points)
     except RawParseError as exc:
-        return _error_result("SIMULATION_FAILED", exc.user_message, warnings)
+        return _error_result(
+            "SIMULATION_FAILED",
+            exc.user_message,
+            warnings,
+            params={"variant": "raw_parse_error", "detail": exc.user_message},
+        )
 
     return _map_temp_plot_to_result(
         plot,
@@ -355,13 +365,19 @@ def run_temperature_sweep(
         )
 
     if not netlist_result.netlist.strip():
-        return _error_result("SIMULATION_FAILED", "La netlist SPICE est vide.", warnings)
+        return _error_result(
+            "SIMULATION_FAILED",
+            "La netlist SPICE est vide.",
+            warnings,
+            params={"variant": "empty_netlist"},
+        )
 
     if not _is_positive_finite(timeout):
         return _error_result(
             "SIMULATION_FAILED",
             "Le délai maximal de simulation doit être strictement positif.",
             warnings,
+            params={"variant": "bad_timeout"},
         )
 
     if max_points is not None and not _is_positive_int(max_points):
@@ -369,6 +385,7 @@ def run_temperature_sweep(
             "SIMULATION_FAILED",
             "Le nombre maximal de points de mesure doit être strictement positif.",
             warnings,
+            params={"variant": "bad_max_points"},
         )
 
     if not _is_positive_int(max_raw_bytes):
@@ -376,14 +393,25 @@ def run_temperature_sweep(
             "SIMULATION_FAILED",
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
+            params={"variant": "bad_max_raw_bytes"},
         )
 
     config_error = _validate_temp_sweep_config(config)
     if config_error is not None:
-        return _error_result("SIMULATION_FAILED", config_error, warnings)
+        return _error_result(
+            "SIMULATION_FAILED",
+            config_error,
+            warnings,
+            params={"variant": "invalid_temp_config", "detail": config_error},
+        )
 
     if cancel_event is not None and cancel_event.is_set():
-        return _error_result("SIMULATION_FAILED", "La simulation a été annulée.", warnings)
+        return _error_result(
+            "SIMULATION_FAILED",
+            "La simulation a été annulée.",
+            warnings,
+            params={"variant": "cancelled"},
+        )
 
     netlist_bytes = len(netlist_result.netlist.encode("utf-8"))
     if netlist_bytes > MAX_NETLIST_BYTES:
@@ -392,6 +420,11 @@ def run_temperature_sweep(
             f"La netlist SPICE dépasse la taille maximale autorisée "
             f"({netlist_bytes} > {MAX_NETLIST_BYTES} octets).",
             warnings,
+            params={
+                "variant": "netlist_too_large",
+                "bytes": netlist_bytes,
+                "max_bytes": MAX_NETLIST_BYTES,
+            },
         )
 
     try:
@@ -399,7 +432,12 @@ def run_temperature_sweep(
             netlist_result, config
         )
     except UnsafeNetlistError as exc:
-        return _error_result("SIMULATION_FAILED", exc.user_message, warnings)
+        return _error_result(
+            "SIMULATION_FAILED",
+            exc.user_message,
+            warnings,
+            params={"variant": "unsafe_netlist", "detail": exc.user_message},
+        )
 
     raw_bytes, job_errors, stdout_text, stderr_text = _run_raw_ngspice_job(
         prepared_netlist,
@@ -418,6 +456,7 @@ def run_temperature_sweep(
                 Diagnostic(
                     code="SIMULATION_FAILED",
                     message="La simulation ngspice a échoué sans produire de résultats.",
+                    params={"variant": "no_raw_file"},
                 )
             ],
             warnings=warnings,
@@ -449,6 +488,7 @@ def run_temperature_sweep(
                 "SIMULATION_FAILED",
                 f"{parsed.errors[0].message} : {summary}",
                 warnings,
+                params={**parsed.errors[0].params, "summary": summary},
             )
 
     return parsed

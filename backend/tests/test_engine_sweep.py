@@ -274,19 +274,28 @@ def test_run_parameter_sweep_validation_and_netlist_errors() -> None:
 
     nl = _make_divider_netlist()
     empty_cfg = StepSweepConfig(target_kind="component", target="R1", values=())
-    assert run_parameter_sweep(nl, OpAnalysis(), empty_cfg).errors
+    res_empty = run_parameter_sweep(nl, OpAnalysis(), empty_cfg)
+    assert res_empty.errors
+    assert res_empty.errors[0].params == {"variant": "empty_sweep_values"}
 
     too_many = StepSweepConfig(
         target_kind="component",
         target="R1",
         values=tuple(float(i) for i in range(1, MAX_SWEEP_STEPS + 2)),
     )
-    assert run_parameter_sweep(nl, OpAnalysis(), too_many).errors
+    res_too_many = run_parameter_sweep(nl, OpAnalysis(), too_many)
+    assert res_too_many.errors
+    assert res_too_many.errors[0].params == {
+        "variant": "too_many_steps",
+        "count": MAX_SWEEP_STEPS + 1,
+        "max_steps": MAX_SWEEP_STEPS,
+    }
 
     missing_comp = StepSweepConfig(target_kind="component", target="R99", values=(100.0,))
     with patch("app.engines.sweep.run_simulation") as mock_sim:
         res_missing = run_parameter_sweep(nl, OpAnalysis(), missing_comp)
     assert res_missing.errors
+    assert res_missing.errors[0].params["variant"] == "invalid_sweep_config"
     mock_sim.assert_not_called()
 
 
@@ -299,6 +308,7 @@ def test_run_parameter_sweep_cancellation() -> None:
     with patch("app.engines.sweep.run_simulation") as mock_sim:
         res_pre = run_parameter_sweep(nl, OpAnalysis(), cfg, cancel_event=pre_cancelled)
     assert res_pre.errors
+    assert res_pre.errors[0].params == {"variant": "cancelled"}
     assert res_pre.steps == []
     mock_sim.assert_not_called()
 

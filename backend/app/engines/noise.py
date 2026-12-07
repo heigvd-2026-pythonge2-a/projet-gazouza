@@ -67,10 +67,11 @@ def _noise_error_result(
     warnings: list[Diagnostic],
     *,
     code: Literal["SIMULATION_FAILED", "SIMULATION_TIMEOUT"] = "SIMULATION_FAILED",
+    params: dict[str, str | float | int] | None = None,
 ) -> NoiseResult:
     """Build a failed ``NoiseResult`` preserving any netlist warnings."""
     return NoiseResult(
-        errors=[Diagnostic(code=code, message=message)],
+        errors=[Diagnostic(code=code, message=message, params=params or {})],
         warnings=list(warnings),
     )
 
@@ -85,42 +86,6 @@ def _validate_node_identifier(node: str, *, role: str) -> None:
                 "pour des raisons de sécurité."
             ),
         )
-
-
-def _inject_temperature_line(netlist: str, temperature: float) -> str:
-    """Insert or replace top-level ``.temp`` before ``.end`` while preserving ``.subckt``."""
-    raw_lines = netlist.replace("\r\n", "\n").replace("\r", "\n").splitlines()
-    title_line = raw_lines[0]
-    blocks = _parse_body_blocks(raw_lines)
-    temp_line = f".temp {_format_spice_number(temperature)}"
-
-    out_lines: list[str] = [title_line]
-    inserted = False
-    subckt_depth = 0
-    for block in blocks:
-        if not block.tokens:
-            out_lines.extend(block.lines)
-            continue
-        base = block.tokens[0].lower().split(";", 1)[0]
-        if base == ".subckt":
-            subckt_depth += 1
-            out_lines.extend(block.lines)
-            continue
-        if base == ".ends":
-            subckt_depth = max(0, subckt_depth - 1)
-            out_lines.extend(block.lines)
-            continue
-        if subckt_depth == 0 and base == ".temp":
-            if not inserted:
-                out_lines.append(temp_line)
-                inserted = True
-            continue
-        out_lines.extend(block.lines)
-
-    if not inserted:
-        out_lines.append(temp_line)
-    out_lines.append(".end")
-    return "\n".join(out_lines) + "\n"
 
 
 def _validate_noise_config(
@@ -243,11 +208,7 @@ def prepare_noise_netlist(
 
     prepared = "\n".join(body_lines) + "\n"
     if config.temperature is not None:
-        try:
-            prepared = apply_temperature_to_netlist(prepared, float(config.temperature))
-        except AttributeError:
-            # runner.apply_temperature_to_netlist currently references _SpiceBlock.is_subckt.
-            prepared = _inject_temperature_line(prepared, float(config.temperature))
+        prepared = apply_temperature_to_netlist(prepared, float(config.temperature))
 
     validate_netlist_safety(prepared)
     return prepared
@@ -285,14 +246,23 @@ def parse_noise_output(
     try:
         plots = parse_raw_all(raw_output, max_points=max_points)
     except RawParseError as exc:
-        return _noise_error_result(exc.user_message, warnings)
+        return _noise_error_result(
+            exc.user_message,
+            warnings,
+            params={"variant": "raw_parse_error", "detail": exc.user_message},
+        )
     except ValueError as exc:
-        return _noise_error_result(str(exc), warnings)
+        return _noise_error_result(
+            str(exc),
+            warnings,
+            params={"variant": "noise_parse_error", "detail": str(exc)},
+        )
 
     if not plots:
         return _noise_error_result(
             "La sortie ngspice ne contient aucun tracé d'analyse de bruit.",
             warnings,
+            params={"variant": "noise_no_plot"},
         )
 
     spectrum_plot = plots[0]
@@ -311,6 +281,7 @@ def parse_noise_output(
             "Les vecteurs de densité spectrale de bruit attendus sont absents "
             "de la sortie ngspice.",
             warnings,
+            params={"variant": "noise_missing_vectors"},
         )
 
     _, _, freq_values = freq_match
@@ -381,28 +352,39 @@ def run_noise_analysis(
         return NoiseResult(errors=list(netlist_result.errors), warnings=warnings)
 
     if not netlist_result.netlist.strip():
-        return _noise_error_result("La netlist SPICE est vide.", warnings)
+        return _noise_error_result(
+            "La netlist SPICE est vide.",
+            warnings,
+            params={"variant": "empty_netlist"},
+        )
 
     if not _is_positive_finite(timeout):
         return _noise_error_result(
             "Le délai maximal de simulation doit être strictement positif.",
             warnings,
+            params={"variant": "bad_timeout"},
         )
 
     if max_points is not None and not _is_positive_int(max_points):
         return _noise_error_result(
             "Le nombre maximal de points de mesure doit être strictement positif.",
             warnings,
+            params={"variant": "bad_max_points"},
         )
 
     if not _is_positive_int(max_raw_bytes):
         return _noise_error_result(
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
+            params={"variant": "bad_max_raw_bytes"},
         )
 
     if cancel_event is not None and cancel_event.is_set():
-        return _noise_error_result("La simulation a été annulée.", warnings)
+        return _noise_error_result(
+            "La simulation a été annulée.",
+            warnings,
+            params={"variant": "cancelled"},
+        )
 
     netlist_bytes = len(netlist_result.netlist.encode("utf-8"))
     if netlist_bytes > MAX_NETLIST_BYTES:
@@ -410,14 +392,27 @@ def run_noise_analysis(
             f"La netlist SPICE dépasse la taille maximale autorisée "
             f"({netlist_bytes} > {MAX_NETLIST_BYTES} octets).",
             warnings,
+            params={
+                "variant": "netlist_too_large",
+                "bytes": netlist_bytes,
+                "max_bytes": MAX_NETLIST_BYTES,
+            },
         )
 
     try:
         prepared_netlist = prepare_noise_netlist(netlist_result, config)
     except UnsafeNetlistError as exc:
-        return _noise_error_result(exc.user_message, warnings)
+        return _noise_error_result(
+            exc.user_message,
+            warnings,
+            params={"variant": "unsafe_netlist", "detail": exc.user_message},
+        )
     except ValueError as exc:
-        return _noise_error_result(str(exc), warnings)
+        return _noise_error_result(
+            str(exc),
+            warnings,
+            params={"variant": "invalid_noise_config", "detail": str(exc)},
+        )
 
     prepared_bytes = len(prepared_netlist.encode("utf-8"))
     if prepared_bytes > MAX_NETLIST_BYTES:
@@ -425,6 +420,11 @@ def run_noise_analysis(
             f"La netlist SPICE préparée dépasse la taille maximale autorisée "
             f"({prepared_bytes} > {MAX_NETLIST_BYTES} octets).",
             warnings,
+            params={
+                "variant": "netlist_too_large",
+                "bytes": prepared_bytes,
+                "max_bytes": MAX_NETLIST_BYTES,
+            },
         )
 
     raw_bytes, job_errors, stdout_text, stderr_text = _run_raw_ngspice_job(
@@ -447,7 +447,12 @@ def run_noise_analysis(
             if summary
             else "La simulation de bruit ngspice a échoué sans produire de résultats."
         )
-        return _noise_error_result(message, warnings)
+        noise_failed_params: dict[str, str | float | int] = (
+            {"variant": "noise_failed", "summary": summary}
+            if summary
+            else {"variant": "noise_failed"}
+        )
+        return _noise_error_result(message, warnings, params=noise_failed_params)
 
     return parse_noise_output(
         raw_bytes,

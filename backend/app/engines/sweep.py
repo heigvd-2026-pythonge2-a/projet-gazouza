@@ -19,6 +19,7 @@ from app.engines.runner import (
     _is_positive_int,
     _parse_spice_number,
     _unfold_block_tokens,
+    apply_temperature_to_netlist,
     run_simulation,
     validate_netlist_safety,
 )
@@ -270,47 +271,6 @@ def _split_netlist_blocks(raw_lines: list[str]) -> tuple[list[_NetlistBlock], li
     return blocks, trailing_lines
 
 
-def _apply_temperature(netlist: str, temperature: float) -> str:
-    """Inject or replace a top-level `.temp` directive while preserving `.subckt` and `.end`."""
-    if not _is_finite_number(temperature) or float(temperature) <= -273.15:
-        raise ValueError(
-            "La température de simulation doit être supérieure au zéro absolu (-273,15 °C)."
-        )
-    normalized = netlist.replace("\r\n", "\n").replace("\r", "\n")
-    raw_lines = normalized.splitlines()
-    title_line = raw_lines[0]
-    blocks, trailing_lines = _split_netlist_blocks(raw_lines)
-    temp_line = f".temp {_format_spice_number(float(temperature))}"
-
-    out_lines: list[str] = [title_line]
-    inserted = False
-    for block in blocks:
-        if block.in_subckt:
-            out_lines.extend(block.lines)
-            continue
-        if block.is_end:
-            if not inserted:
-                out_lines.append(temp_line)
-                inserted = True
-            out_lines.extend(block.lines)
-            continue
-        if not block.tokens:
-            out_lines.extend(block.lines)
-            continue
-        base_token = block.tokens[0].lower().split(";", 1)[0]
-        if base_token == ".temp":
-            if not inserted:
-                out_lines.append(temp_line)
-                inserted = True
-            continue
-        out_lines.extend(block.lines)
-
-    if not inserted:
-        out_lines.append(temp_line)
-    out_lines.extend(trailing_lines)
-    return "\n".join(out_lines) + "\n"
-
-
 def _apply_param(netlist: str, param_name: str, value: float) -> str:
     """Replace or insert a top-level `.param <param_name>=<value>` assignment."""
     cleaned_name = param_name.strip()
@@ -472,7 +432,7 @@ def apply_step_value_to_netlist(
     validate_netlist_safety(netlist_result.netlist)
 
     if config.target_kind == "temp":
-        updated_netlist = _apply_temperature(netlist_result.netlist, float(value))
+        updated_netlist = apply_temperature_to_netlist(netlist_result.netlist, float(value))
     elif config.target_kind == "param":
         updated_netlist = _apply_param(netlist_result.netlist, config.target, float(value))
     elif config.target_kind == "component":
@@ -499,6 +459,7 @@ def _sweep_error_result(
     *,
     code: Literal["SIMULATION_FAILED", "SIMULATION_TIMEOUT"] = "SIMULATION_FAILED",
     steps: list[StepRunResult] | None = None,
+    params: dict[str, str | float | int] | None = None,
 ) -> StepSweepResult:
     """Build a failed `StepSweepResult` with a single French `Diagnostic`."""
     return StepSweepResult(
@@ -507,7 +468,7 @@ def _sweep_error_result(
         unit=config.unit,
         values=[float(v) for v in config.values if _is_finite_number(v)],
         steps=steps or [],
-        errors=[Diagnostic(code=code, message=message)],
+        errors=[Diagnostic(code=code, message=message, params=params or {})],
         warnings=list(warnings),
     )
 
@@ -539,18 +500,27 @@ def run_parameter_sweep(
         )
 
     if not netlist_result.netlist.strip():
-        return _sweep_error_result(config, "La netlist SPICE est vide.", warnings)
+        return _sweep_error_result(
+            config,
+            "La netlist SPICE est vide.",
+            warnings,
+            params={"variant": "empty_netlist"},
+        )
 
     if not _is_positive_int(config.max_steps):
         return _sweep_error_result(
             config,
             "Le nombre maximal d'étapes du balayage doit être strictement positif.",
             warnings,
+            params={"variant": "bad_max_steps"},
         )
 
     if not config.values:
         return _sweep_error_result(
-            config, "La liste des valeurs du balayage paramétrique est vide.", warnings
+            config,
+            "La liste des valeurs du balayage paramétrique est vide.",
+            warnings,
+            params={"variant": "empty_sweep_values"},
         )
 
     if len(config.values) > config.max_steps:
@@ -559,6 +529,11 @@ def run_parameter_sweep(
             f"Le balayage paramétrique dépasse la limite de {config.max_steps} étapes "
             f"({len(config.values)}).",
             warnings,
+            params={
+                "variant": "too_many_steps",
+                "count": len(config.values),
+                "max_steps": config.max_steps,
+            },
         )
 
     if any(not _is_finite_number(v) for v in config.values):
@@ -566,6 +541,7 @@ def run_parameter_sweep(
             config,
             "Toutes les valeurs du balayage paramétrique doivent être des nombres finis.",
             warnings,
+            params={"variant": "non_finite_sweep_values"},
         )
 
     if config.target_kind not in ("component", "param", "temp"):
@@ -573,14 +549,26 @@ def run_parameter_sweep(
             config,
             f"Type de cible de balayage inconnu : « {config.target_kind} ».",
             warnings,
+            params={
+                "variant": "unknown_sweep_target_kind",
+                "target_kind": str(config.target_kind),
+            },
         )
 
     if config.target_kind in ("component", "param") and not config.target.strip():
-        return _sweep_error_result(config, "La cible du balayage paramétrique est vide.", warnings)
+        return _sweep_error_result(
+            config,
+            "La cible du balayage paramétrique est vide.",
+            warnings,
+            params={"variant": "empty_sweep_target"},
+        )
 
     if not _is_positive_finite(timeout):
         return _sweep_error_result(
-            config, "Le délai maximal de simulation doit être strictement positif.", warnings
+            config,
+            "Le délai maximal de simulation doit être strictement positif.",
+            warnings,
+            params={"variant": "bad_timeout"},
         )
 
     if max_points is not None and not _is_positive_int(max_points):
@@ -588,6 +576,7 @@ def run_parameter_sweep(
             config,
             "Le nombre maximal de points de mesure doit être strictement positif.",
             warnings,
+            params={"variant": "bad_max_points"},
         )
 
     if not _is_positive_int(max_raw_bytes):
@@ -595,6 +584,7 @@ def run_parameter_sweep(
             config,
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
+            params={"variant": "bad_max_raw_bytes"},
         )
 
     if max_workers is not None and not _is_positive_int(max_workers):
@@ -602,19 +592,35 @@ def run_parameter_sweep(
             config,
             "Le nombre maximal de tâches parallèles doit être strictement positif.",
             warnings,
+            params={"variant": "bad_max_workers"},
         )
 
     if cancel_event is not None and cancel_event.is_set():
-        return _sweep_error_result(config, "La simulation a été annulée.", warnings)
+        return _sweep_error_result(
+            config,
+            "La simulation a été annulée.",
+            warnings,
+            params={"variant": "cancelled"},
+        )
 
     step_netlists: list[NetlistResult] = []
     for val in config.values:
         try:
             step_netlists.append(apply_step_value_to_netlist(netlist_result, config, float(val)))
         except UnsafeNetlistError as exc:
-            return _sweep_error_result(config, exc.user_message, warnings)
+            return _sweep_error_result(
+                config,
+                exc.user_message,
+                warnings,
+                params={"variant": "unsafe_netlist", "detail": exc.user_message},
+            )
         except ValueError as exc:
-            return _sweep_error_result(config, str(exc), warnings)
+            return _sweep_error_result(
+                config,
+                str(exc),
+                warnings,
+                params={"variant": "invalid_sweep_config", "detail": str(exc)},
+            )
 
     deadline = time.monotonic() + float(timeout)
     values_list = [float(v) for v in config.values]
@@ -667,13 +673,18 @@ def run_parameter_sweep(
     sweep_errors: list[Diagnostic] = []
     if cancelled:
         sweep_errors.append(
-            Diagnostic(code="SIMULATION_FAILED", message="La simulation a été annulée.")
+            Diagnostic(
+                code="SIMULATION_FAILED",
+                message="La simulation a été annulée.",
+                params={"variant": "cancelled"},
+            )
         )
     elif timed_out:
         sweep_errors.append(
             Diagnostic(
                 code="SIMULATION_TIMEOUT",
                 message="Le délai maximal du balayage paramétrique a été dépassé.",
+                params={"variant": "sweep_timeout", "timeout": timeout},
             )
         )
 

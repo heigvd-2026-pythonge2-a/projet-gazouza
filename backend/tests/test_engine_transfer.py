@@ -361,12 +361,17 @@ def test_run_transfer_function_error_and_cancel_paths(monkeypatch: pytest.Monkey
         cfg,
     )
     assert res_empty.errors[0].code == "SIMULATION_FAILED"
+    assert res_empty.errors[0].params == {"variant": "empty_netlist"}
     assert res_empty.warnings == [warn]
 
     # 3. Invalid timeout / max_raw_bytes
-    assert run_transfer_function(nl, cfg, timeout=0).errors[0].code == "SIMULATION_FAILED"
+    err_to = run_transfer_function(nl, cfg, timeout=0).errors[0]
+    assert err_to.code == "SIMULATION_FAILED"
+    assert err_to.params == {"variant": "bad_timeout"}
     assert run_transfer_function(nl, cfg, timeout=math.nan).errors[0].code == "SIMULATION_FAILED"
-    assert run_transfer_function(nl, cfg, max_raw_bytes=0).errors[0].code == "SIMULATION_FAILED"
+    err_raw = run_transfer_function(nl, cfg, max_raw_bytes=0).errors[0]
+    assert err_raw.code == "SIMULATION_FAILED"
+    assert err_raw.params == {"variant": "bad_max_raw_bytes"}
     assert run_transfer_function(nl, cfg, max_raw_bytes=True).errors[0].code == "SIMULATION_FAILED"
 
     # 4. Cancelled before launch
@@ -374,6 +379,7 @@ def test_run_transfer_function_error_and_cancel_paths(monkeypatch: pytest.Monkey
     cancel_ev.set()
     res_cancel = run_transfer_function(nl, cfg, cancel_event=cancel_ev)
     assert res_cancel.errors[0].code == "SIMULATION_FAILED"
+    assert res_cancel.errors[0].params == {"variant": "cancelled"}
     assert "annulée" in res_cancel.errors[0].message
 
     # 5. Oversized netlist
@@ -384,12 +390,15 @@ def test_run_transfer_function_error_and_cancel_paths(monkeypatch: pytest.Monkey
     )
     res_big = run_transfer_function(big_nl, cfg)
     assert res_big.errors[0].code == "SIMULATION_FAILED"
+    assert res_big.errors[0].params["variant"] == "netlist_too_large"
+    assert res_big.errors[0].params["max_bytes"] == MAX_NETLIST_BYTES
 
     # 6. Preparation error
     res_prep_err = run_transfer_function(
         nl, TransferFunctionConfig(input_source_id="comp_v1", output_node="0")
     )
     assert res_prep_err.errors[0].code == "SIMULATION_FAILED"
+    assert res_prep_err.errors[0].params["variant"] == "invalid_tf_config"
 
     # 7. Job returns errors
     monkeypatch.setattr(
