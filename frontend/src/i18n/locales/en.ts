@@ -398,6 +398,12 @@ export const en: Record<MessageKey, string> = {
   "store.probe.preview.voltage": "Voltage — {trace}",
   "store.probe.preview.currentComp": "Current through {name} — {trace}",
   "store.probe.preview.current": "Current — {trace}",
+  "store.probe.powerAnalysis":
+    "Power probes are only available for transient and DC sweep analyses.",
+  "store.probe.powerComponent": "Alt + click a component to measure its power.",
+  "store.probe.powerGround": "All pins of this component are grounded: its power is always 0 W.",
+  "store.probe.preview.power": "Alt + click: power in {name} — {trace}",
+  "store.probe.preview.powerRemove": "Alt + click: remove {name}",
 
   "store.sim.tranStopInvalid": "Invalid simulation duration: for example 10m (10 milliseconds).",
   "store.sim.tranMaxStepInvalid":
@@ -491,7 +497,7 @@ export const en: Record<MessageKey, string> = {
     "Click: place copy · R: rotate · M: mirror · Esc or right-click: cancel",
   "editor.status.hint.text": "Click: place text, edit in properties · Esc: cancel",
   "editor.status.hint.probe":
-    "Click a wire: voltage · Click a component: current · Click again: remove · Esc: stop",
+    "Click a wire: voltage · Click a component: current · Alt + click: power · Click again: remove · Esc: stop",
   "editor.status.shortcutsDialog": "Shortcuts",
   "editor.status.selection.bend": "Selection: wire bend",
   "editor.status.selection.segment": "Selection: wire segment",
@@ -606,6 +612,8 @@ export const en: Record<MessageKey, string> = {
   "editor.shortcuts.probe.wire": "Plot its node voltage",
   "editor.shortcuts.probe.comp.keys": "Click a component (probe)",
   "editor.shortcuts.probe.comp": "Plot current through it",
+  "editor.shortcuts.probe.power.keys": "Alt + click a component (probe)",
+  "editor.shortcuts.probe.power": "Plot dissipated power (v·i, in W)",
   "editor.shortcuts.probe.remove.keys": "Click again (probe)",
   "editor.shortcuts.probe.remove": "Remove probe",
   "editor.shortcuts.probe.stop.keys": "Esc (probe)",
@@ -693,7 +701,8 @@ export const en: Record<MessageKey, string> = {
   "editor.toolbar.exportImage.submit": "Export…",
   "editor.toolbar.exportNetlist": "Export SPICE netlist (.cir), with the selected analysis",
   "editor.toolbar.text": "Add text to the schematic (T)",
-  "editor.toolbar.probe": "Probe: click a wire for its voltage, or a component for its current (P)",
+  "editor.toolbar.probe":
+    "Probe: click a wire for its voltage, a component for its current, or Alt + click for its power (P)",
   "editor.toolbar.undo": "Undo (Ctrl+Z)",
   "editor.toolbar.redo": "Redo (Ctrl+Y)",
   "editor.toolbar.delete": "Delete (Del)",

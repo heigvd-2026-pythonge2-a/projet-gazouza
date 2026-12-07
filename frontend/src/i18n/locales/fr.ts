@@ -412,6 +412,13 @@ export const fr = {
   "store.probe.preview.voltage": "Tension — {trace}",
   "store.probe.preview.currentComp": "Courant dans {name} — {trace}",
   "store.probe.preview.current": "Courant — {trace}",
+  "store.probe.powerAnalysis":
+    "La sonde de puissance n'est possible qu'en transitoire et en balayage DC.",
+  "store.probe.powerComponent": "Alt + clic sur un composant pour mesurer sa puissance.",
+  "store.probe.powerGround":
+    "Toutes les broches de ce composant sont à la masse : sa puissance vaut toujours 0 W.",
+  "store.probe.preview.power": "Alt + clic : puissance dans {name} — {trace}",
+  "store.probe.preview.powerRemove": "Alt + clic : retirer {name}",
 
   "store.sim.tranStopInvalid":
     "Durée de la simulation invalide : par exemple 10m (10 millisecondes).",
@@ -512,7 +519,7 @@ export const fr = {
   "editor.status.hint.text":
     "Clic : poser un texte, à écrire dans les propriétés · Échap : arrêter",
   "editor.status.hint.probe":
-    "Clic sur un fil : sa tension · Clic sur un composant : son courant · Nouveau clic : retirer · Échap : arrêter",
+    "Clic sur un fil : sa tension · Clic sur un composant : son courant · Alt + clic : sa puissance · Nouveau clic : retirer · Échap : arrêter",
   "editor.status.shortcutsDialog": "Raccourcis",
   "editor.status.selection.bend": "Sélection : coude de fil",
   "editor.status.selection.segment": "Sélection : tronçon de fil",
@@ -628,6 +635,8 @@ export const fr = {
   "editor.shortcuts.probe.wire": "Tracer la tension de son nœud",
   "editor.shortcuts.probe.comp.keys": "Clic sur un composant (sonde)",
   "editor.shortcuts.probe.comp": "Tracer le courant qui le traverse",
+  "editor.shortcuts.probe.power.keys": "Alt + clic sur un composant (sonde)",
+  "editor.shortcuts.probe.power": "Tracer la puissance dissipée (v·i, en W)",
   "editor.shortcuts.probe.remove.keys": "Nouveau clic (sonde)",
   "editor.shortcuts.probe.remove": "Retirer la sonde",
   "editor.shortcuts.probe.stop.keys": "Échap (sonde)",
@@ -719,7 +728,7 @@ export const fr = {
   "editor.toolbar.exportNetlist": "Exporter la netlist SPICE (.cir), avec l'analyse choisie",
   "editor.toolbar.text": "Ajouter un texte sur le schéma (T)",
   "editor.toolbar.probe":
-    "Sonder : clic sur un fil pour sa tension, sur un composant pour son courant (P)",
+    "Sonder : clic sur un fil pour sa tension, sur un composant pour son courant, Alt + clic pour sa puissance (P)",
   "editor.toolbar.undo": "Annuler (Ctrl+Z)",
   "editor.toolbar.redo": "Rétablir (Ctrl+Y)",
   "editor.toolbar.delete": "Supprimer (Suppr)",

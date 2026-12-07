@@ -194,6 +194,10 @@ export function shortcutGroups(): ShortcutGroup[] {
           action: t("editor.shortcuts.probe.comp"),
         },
         {
+          keys: t("editor.shortcuts.probe.power.keys"),
+          action: t("editor.shortcuts.probe.power"),
+        },
+        {
           keys: t("editor.shortcuts.probe.remove.keys"),
           action: t("editor.shortcuts.probe.remove"),
         },
