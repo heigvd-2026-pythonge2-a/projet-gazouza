@@ -290,7 +290,7 @@ export function ungraduatedSeries(
  */
 function normalizeOrderedArrays<T>(
   axisValues: number[],
-  yArrays: T[][],
+  yArrays: readonly (readonly T[])[],
 ): { xValues: number[]; yArrays: T[][] } | null {
   let pointCount = axisValues.length;
   for (const arr of yArrays) {
@@ -303,7 +303,7 @@ function normalizeOrderedArrays<T>(
   if (!isDescending) {
     const xValues = axisValues.length === pointCount ? axisValues : axisValues.slice(0, pointCount);
     const alignedY = yArrays.map((arr) =>
-      arr.length === pointCount ? arr : arr.slice(0, pointCount),
+      arr.length === pointCount ? (arr as T[]) : arr.slice(0, pointCount),
     );
     return { xValues, yArrays: alignedY };
   }
