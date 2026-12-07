@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { SimulationResult } from "../api/client";
+import { translateDiagnostic, useLocale, useT } from "../i18n";
 import { COLORS, UI, probeName, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
 import { MultiTranChart } from "./MultiTranChart";
@@ -59,6 +60,8 @@ function saveBodeGainUnit(unit: BodeGainUnit): void {
 }
 
 function DiagnosticsList({ result }: { result: SimulationResult }) {
+  const t = useT();
+  const locale = useLocale();
   const errors = result.errors ?? [];
   const warnings = result.warnings ?? [];
   if (errors.length === 0 && warnings.length === 0) return null;
@@ -76,7 +79,7 @@ function DiagnosticsList({ result }: { result: SimulationResult }) {
             color: UI.error,
           }}
         >
-          <strong>Erreur :</strong> {err.message}
+          <strong>{t("plot.panel.errorPrefix")}</strong> {translateDiagnostic(err, locale)}
         </div>
       ))}
       {warnings.map((warn, idx) => (
@@ -90,7 +93,7 @@ function DiagnosticsList({ result }: { result: SimulationResult }) {
             color: UI.warning,
           }}
         >
-          <strong>Avertissement :</strong> {warn.message}
+          <strong>{t("plot.panel.warningPrefix")}</strong> {translateDiagnostic(warn, locale)}
         </div>
       ))}
     </div>
@@ -104,13 +107,14 @@ function OperatingPointTable({
   result: SimulationResult;
   probedNames: ReadonlySet<string>;
 }) {
+  const t = useT();
   const traces = result.traces ?? [];
   if (traces.length === 0) {
-    return <p style={{ color: UI.muted }}>Aucun point de fonctionnement calculé.</p>;
+    return <p style={{ color: UI.muted }}>{t("plot.panel.noOp")}</p>;
   }
   return (
     <table
-      aria-label="Point de fonctionnement"
+      aria-label={t("plot.panel.opTableAria")}
       style={{
         width: "100%",
         borderCollapse: "collapse",
@@ -128,7 +132,7 @@ function OperatingPointTable({
               borderBottom: `1px solid ${UI.border}`,
             }}
           >
-            Grandeur
+            {t("plot.table.quantity")}
           </th>
           <th
             style={{
@@ -137,7 +141,7 @@ function OperatingPointTable({
               borderBottom: `1px solid ${UI.border}`,
             }}
           >
-            Valeur
+            {t("plot.panel.opValue")}
           </th>
         </tr>
       </thead>
@@ -183,6 +187,7 @@ function OperatingPointSection({
   result: SimulationResult;
   probedNames: ReadonlySet<string>;
 }) {
+  const t = useT();
   const hasTraces = (result.traces ?? []).length > 0;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -191,10 +196,10 @@ function OperatingPointSection({
           <button
             type="button"
             onClick={() => void saveCsvFile(buildOpCsv(result), "psice-op.csv")}
-            title="Exporter le point de fonctionnement au format CSV"
+            title={t("plot.panel.exportOpCsvTitle")}
             style={PLOT_BTN}
           >
-            Exporter CSV
+            {t("plot.toolbar.exportCsv")}
           </button>
         </div>
       )}
@@ -220,10 +225,11 @@ function TraceLegend({
   onRemoveEquation?: (name: string) => void;
   onClearProbes: () => void;
 }) {
+  const t = useT();
   return (
     <div
       role="group"
-      aria-label="Traces affichées"
+      aria-label={t("plot.panel.tracesAria")}
       style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: 12 }}
     >
       {series.map((s) => {
@@ -275,7 +281,7 @@ function TraceLegend({
               color: UI.warning,
             }}
           >
-            sans axe
+            {t("plot.chart.ungraduatedBadge")}
           </span>
         ) : null;
         if (s.isEquation && onRemoveEquation) {
@@ -283,11 +289,7 @@ function TraceLegend({
             <span
               key={s.name}
               style={pillStyle}
-              title={
-                ungraduated
-                  ? "Trace calculée par équation (sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe)"
-                  : "Trace calculée par équation"
-              }
+              title={ungraduated ? t("plot.equation.titleUngraduated") : t("plot.equation.title")}
             >
               <label
                 style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}
@@ -297,8 +299,8 @@ function TraceLegend({
               {ungraduatedBadge}
               <button
                 type="button"
-                aria-label={`Supprimer l'équation ${s.name}`}
-                title="Supprimer cette équation"
+                aria-label={t("plot.equation.removeAria", { name: s.name })}
+                title={t("plot.equation.removeTitle")}
                 onClick={() => onRemoveEquation(s.name)}
                 style={{
                   border: "none",
@@ -317,11 +319,7 @@ function TraceLegend({
         }
         if (ungraduatedBadge) {
           return (
-            <span
-              key={s.name}
-              title="Sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe"
-              style={pillStyle}
-            >
+            <span key={s.name} title={t("plot.chart.ungraduatedTitle")} style={pillStyle}>
               <label
                 style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}
               >
@@ -334,7 +332,7 @@ function TraceLegend({
         return (
           <label
             key={s.name}
-            title={probed ? "Trace sondée sur le schéma" : undefined}
+            title={probed ? t("plot.panel.probedTitle") : undefined}
             style={{ ...pillStyle, cursor: "pointer" }}
           >
             {labelContent}
@@ -345,7 +343,7 @@ function TraceLegend({
         <button
           type="button"
           onClick={onClearProbes}
-          title="Retirer toutes les sondes posées sur le schéma"
+          title={t("plot.panel.clearProbesTitle")}
           style={{
             fontFamily: "inherit",
             fontSize: 11,
@@ -357,7 +355,7 @@ function TraceLegend({
             cursor: "pointer",
           }}
         >
-          Effacer les sondes
+          {t("plot.panel.clearProbes")}
         </button>
       )}
     </div>
@@ -405,6 +403,7 @@ function CurveSection({
   onUserChoice: (name: string, nextVisible: boolean) => void;
   onClearProbes: () => void;
 }) {
+  const t = useT();
   const probedNames = useMemo(() => activeProbeNames(series, probedTraces), [series, probedTraces]);
   const probesKey = useMemo(() => [...probedNames].sort().join("\0"), [probedNames]);
 
@@ -439,8 +438,8 @@ function CurveSection({
   );
 
   // The chart layout survives re-simulations of the same analysis (traces are reconciled by
-  // name) but restarts from a single chart when the X axis changes (e.g. .tran -> .dc).
-  const layoutKey = plotData?.xLabel ?? "";
+  // name) and language changes, restarting only when the X axis changes (e.g. .tran -> .dc).
+  const layoutKey = plotData ? `${plotData.xUnit}:${plotData.xLog ? "log" : "lin"}` : "";
   const [chartLayout, setChartLayout] = useState<{ forKey: string; groups: PlotChartGroup[] }>(
     () => ({ forKey: layoutKey, groups: createInitialChartGroups(series) }),
   );
@@ -476,9 +475,7 @@ function CurveSection({
   const handleExportRawCsv = () =>
     void saveCsvFile(buildRawCsv(result), `psice-${result.analysis}-brut.csv`);
   const rawExportHint =
-    result.analysis === "ac"
-      ? "Toutes les traces, parties Re/Im incluses"
-      : "Toutes les traces, même masquées";
+    result.analysis === "ac" ? t("plot.csv.rawHintAc") : t("plot.csv.rawHintAll");
 
   const handleAddChart = () => {
     setRawChartGroups((prev) => addChartGroup(reconcileChartGroups(prev, series)));
@@ -565,6 +562,8 @@ function CurveSection({
  * `.op` tables, interactive trace legends, custom trace equations, cursors and diagnostics.
  */
 export function PlotPanel() {
+  const t = useT();
+  const locale = useLocale();
   const simulation = useEditorStore((s) => s.simulation);
   const doc = useEditorStore((s) => s.doc);
   const [bodeGainUnit, setBodeGainUnit] = useState<BodeGainUnit>(loadBodeGainUnit);
@@ -663,7 +662,7 @@ export function PlotPanel() {
         broken.push({
           id: eq.id,
           expression: eq.expression,
-          error: `Une trace nommée « ${eq.expression} » existe déjà.`,
+          error: t("plot.equation.duplicate", { name: eq.expression }),
         });
         continue;
       }
@@ -686,22 +685,22 @@ export function PlotPanel() {
       }
     }
     return { computedTraces: computed, brokenEquations: broken, equationWarnings: warnings };
-  }, [exprContext, equations, augmentedTraceNames]);
+  }, [exprContext, equations, augmentedTraceNames, t]);
 
   const handleAddEquation = (raw: string): string | null => {
     const trimmed = raw.trim();
     if (!trimmed) {
-      return "Saisis une équation (ex. v(in) - v(out)).";
+      return t("plot.equation.empty");
     }
     if (!exprContext) {
-      return "Aucune simulation compatible pour évaluer cette équation.";
+      return t("plot.equation.noSimulation");
     }
     const existingNames = new Set([
       ...augmentedTraceNames,
       ...equations.map((eq) => eq.expression),
     ]);
     if (existingNames.has(trimmed)) {
-      return `Une trace nommée « ${trimmed} » existe déjà.`;
+      return t("plot.equation.duplicate", { name: trimmed });
     }
     const evalRes = evaluateTraceExpression(trimmed, exprContext);
     if (!evalRes.ok) {
@@ -727,19 +726,21 @@ export function PlotPanel() {
   };
 
   const bodeData = useMemo(
-    () => (result?.analysis === "ac" ? buildBodePlotData(result, bodeGainUnit) : null),
-    [result, bodeGainUnit],
+    () => (locale && result?.analysis === "ac" ? buildBodePlotData(result, bodeGainUnit) : null),
+    [result, bodeGainUnit, locale],
   );
   const plotData = useMemo(
     () =>
-      augmentedResult && (augmentedResult.analysis === "tran" || augmentedResult.analysis === "dc")
+      locale &&
+      augmentedResult &&
+      (augmentedResult.analysis === "tran" || augmentedResult.analysis === "dc")
         ? buildPlotData(augmentedResult, computedTraces)
         : null,
-    [augmentedResult, computedTraces],
+    [augmentedResult, computedTraces, locale],
   );
 
   if (!result) {
-    return <p style={{ color: UI.muted }}>Les courbes s'afficheront ici après une simulation.</p>;
+    return <p style={{ color: UI.muted }}>{t("plot.panel.empty")}</p>;
   }
 
   const series = bodeData ? bodeData.gain.series : (plotData?.series ?? []);
@@ -757,7 +758,7 @@ export function PlotPanel() {
             fontSize: 12,
           }}
         >
-          Le schéma a été modifié depuis cette simulation.
+          {t("plot.panel.stale")}
         </div>
       )}
 
@@ -792,7 +793,7 @@ export function PlotPanel() {
       )}
 
       {result.analysis !== "op" && !plotData && !bodeData && (result.errors ?? []).length === 0 && (
-        <p style={{ color: UI.muted }}>Aucune courbe à afficher.</p>
+        <p style={{ color: UI.muted }}>{t("plot.panel.noCurves")}</p>
       )}
     </div>
   );
