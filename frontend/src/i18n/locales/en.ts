@@ -857,4 +857,11 @@ export const en: Record<MessageKey, string> = {
   "editor.canvas.fitTitle": "Fit view to circuit (F key)",
   "editor.canvas.fitLabel": "Fit",
   "editor.canvas.dropHint": "Drop to open schematic",
+  "api.aborted": "Request cancelled.",
+  "api.timeout": "The simulation server did not respond in time ({seconds} s).",
+  "api.unreachable": "The simulation server is unreachable.",
+  "api.httpError": "The simulation server returned an error (HTTP {status}).",
+  "api.invalid": "Unreadable response from the simulation server ({request}).",
+  "api.demoUnavailable":
+    "The online demo only simulates the built-in example circuits as-is: install Psice to simulate your own.",
 };
