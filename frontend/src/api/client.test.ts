@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { useLocaleStore } from "../i18n";
 import { fixtureLibrary } from "../store/testFixtures";
 import {
   ApiError,
@@ -10,7 +11,7 @@ import {
   simulate,
   type SimulationRequest,
 } from "./client";
-import { DEMO_UNAVAILABLE } from "./demoBackend";
+import { demoUnavailable } from "./demoBackend";
 
 const request = {} as SimulationRequest;
 
@@ -120,7 +121,44 @@ describe("API client in the online demo (mode demo)", () => {
     vi.stubEnv("MODE", "demo");
     const error = await failure(simulate(request));
     expect(error.kind).toBe("unreachable");
-    expect(error.message).toBe(DEMO_UNAVAILABLE);
+    expect(error.message).toBe(demoUnavailable());
+
+    useLocaleStore.getState().setLocale("en");
+    const enError = await failure(simulate(request));
+    expect(enError.message).toBe(
+      "The online demo only simulates the built-in example circuits as-is: install Psice to simulate your own.",
+    );
+  });
+});
+
+describe("API client in English (#521)", () => {
+  it("translates network, timeout, abort, HTTP, and invalid JSON errors", async () => {
+    useLocaleStore.getState().setLocale("en");
+
+    stubFetch(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    expect((await failure(getHealth())).message).toBe("The simulation server is unreachable.");
+
+    stubFetch(hanging);
+    expect((await failure(simulate(request, { timeoutMs: 20 }))).message).toMatch(
+      /The simulation server did not respond in time \(1 s\)\./,
+    );
+
+    const controller = new AbortController();
+    const call = simulate(request, { signal: controller.signal, timeoutMs: 10_000 });
+    controller.abort();
+    expect((await failure(call)).message).toBe("Request cancelled.");
+
+    stubFetch(async () => new Response("<html>Bad gateway</html>", { status: 502 }));
+    expect((await failure(simulate(request))).message).toBe(
+      "The simulation server returned an error (HTTP 502).",
+    );
+
+    stubFetch(async () => new Response("not JSON", { status: 200 }));
+    expect((await failure(getHealth())).message).toBe(
+      "Unreadable response from the simulation server (GET /api/health).",
+    );
   });
 });
 

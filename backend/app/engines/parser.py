@@ -290,18 +290,13 @@ def _check_finite_floats(values: list[float] | memoryview | array.array[float]) 
         )
 
 
-def parse_raw_binary(raw_bytes: bytes, max_points: int | None = None) -> RawPlot:
-    """Parse a SPICE3 binary rawfile byte buffer into a structured RawPlot.
-
-    Supports both ``Flags: real`` (1 IEEE 754 float64 per variable per point) and
-    ``Flags: complex`` (2 IEEE 754 float64s per variable per point). Only the ASCII
-    header slice is decoded as UTF-8; the binary payload is read at C speed via
-    :class:`memoryview` (or :class:`array.array` on big-endian hosts).
-
-    Raises:
-        RawParseError: If the rawfile is empty, ASCII, exceeds ``max_points`` (when
-            set), has 0 points, or is malformed/truncated.
-    """
+def _parse_single_binary_plot(
+    raw_bytes: bytes,
+    max_points: int | None = None,
+    *,
+    allow_trailing: bool = False,
+) -> tuple[RawPlot, int]:
+    """Parse one SPICE3 binary rawfile plot from ``raw_bytes``, returning ``(plot, consumed)``."""
     _validate_max_points(max_points)
 
     if not raw_bytes or (not raw_bytes[:64].strip() and not raw_bytes.strip()):
@@ -344,16 +339,19 @@ def parse_raw_binary(raw_bytes: bytes, max_points: int | None = None) -> RawPlot
     expected_doubles = num_points * doubles_per_point
     expected_bytes = expected_doubles * 8
 
-    payload_view = memoryview(raw_bytes)[data_offset:]
+    remaining_bytes = len(raw_bytes) - data_offset
+    if remaining_bytes < expected_bytes or (
+        not allow_trailing and remaining_bytes != expected_bytes
+    ):
+        raise RawParseError(
+            f"Expected {expected_bytes} bytes in 'Binary:' for {num_points} points and "
+            f"{num_vars} variables, got {remaining_bytes}.",
+            user_message="Les données numériques produites par ngspice sont incomplètes.",
+        )
+
+    payload_view = memoryview(raw_bytes)[data_offset : data_offset + expected_bytes]
     doubles_view: memoryview | None = None
     try:
-        if len(payload_view) != expected_bytes:
-            raise RawParseError(
-                f"Expected {expected_bytes} bytes in 'Binary:' for {num_points} points and "
-                f"{num_vars} variables, got {len(payload_view)}.",
-                user_message="Les données numériques produites par ngspice sont incomplètes.",
-            )
-
         if sys.byteorder == "little":
             doubles_view = payload_view.cast("d")
             doubles: memoryview | array.array[float] = doubles_view
@@ -388,7 +386,7 @@ def parse_raw_binary(raw_bytes: bytes, max_points: int | None = None) -> RawPlot
             doubles_view.release()
         payload_view.release()
 
-    return RawPlot(
+    plot = RawPlot(
         title=metadata["title"],
         date=metadata["date"],
         plotname=metadata["plotname"],
@@ -398,19 +396,58 @@ def parse_raw_binary(raw_bytes: bytes, max_points: int | None = None) -> RawPlot
         columns=columns,
         imag_columns=imag_columns,
     )
+    return plot, data_offset + expected_bytes
 
 
-def parse_raw_ascii(raw_text: str, max_points: int | None = None) -> RawPlot:
-    """Parse a SPICE3 ASCII rawfile string into a structured RawPlot.
+def parse_raw_binary(raw_bytes: bytes, max_points: int | None = None) -> RawPlot:
+    """Parse a SPICE3 binary rawfile byte buffer into a structured RawPlot.
 
-    Supports both ``Flags: real`` scalar values and ``Flags: complex`` (``real,imag``)
-    values. When ``max_points`` is ``None`` (default), no arbitrary point-count cap is
-    applied beyond the input text size itself.
+    Supports both ``Flags: real`` (1 IEEE 754 float64 per variable per point) and
+    ``Flags: complex`` (2 IEEE 754 float64s per variable per point). Only the ASCII
+    header slice is decoded as UTF-8; the binary payload is read at C speed via
+    :class:`memoryview` (or :class:`array.array` on big-endian hosts).
 
     Raises:
-        RawParseError: If the rawfile is empty, binary, exceeds ``max_points`` (when
-            set), or is malformed.
+        RawParseError: If the rawfile is empty, ASCII, exceeds ``max_points`` (when
+            set), has 0 points, or is malformed/truncated.
     """
+    plot, _ = _parse_single_binary_plot(raw_bytes, max_points=max_points, allow_trailing=False)
+    return plot
+
+
+def parse_raw_binary_all(raw_bytes: bytes, max_points: int | None = None) -> list[RawPlot]:
+    """Parse one or more concatenated SPICE3 binary rawfile plots from ``raw_bytes``."""
+    _validate_max_points(max_points)
+
+    if not raw_bytes or (not raw_bytes[:64].strip() and not raw_bytes.strip()):
+        raise RawParseError(
+            "Ngspice raw output is empty.",
+            user_message="La simulation ngspice n'a produit aucune donnée.",
+        )
+
+    plots: list[RawPlot] = []
+    offset = 0
+    total = len(raw_bytes)
+    while offset < total:
+        if not raw_bytes[offset:].strip():
+            break
+        plot, consumed = _parse_single_binary_plot(
+            raw_bytes[offset:],
+            max_points=max_points,
+            allow_trailing=True,
+        )
+        plots.append(plot)
+        offset += consumed
+    return plots
+
+
+def _parse_single_ascii_plot(
+    raw_text: str,
+    max_points: int | None = None,
+    *,
+    allow_trailing: bool = False,
+) -> tuple[RawPlot, int]:
+    """Parse one SPICE3 ASCII rawfile plot from ``raw_text``, returning ``(plot, consumed)``."""
     _validate_max_points(max_points)
 
     if not raw_text or not raw_text.strip():
@@ -438,8 +475,15 @@ def parse_raw_ascii(raw_text: str, max_points: int | None = None) -> RawPlot:
     point_idx = 0
     slot = 0
     token_count = 0
+    consumed = values_start
     for line_match in _LINE_RE.finditer(raw_text, values_start):
-        for token in line_match.group(0).split():
+        line_text = line_match.group(0)
+        if allow_trailing and point_idx >= num_points and not line_text.strip():
+            consumed = line_match.end()
+            continue
+        if allow_trailing and point_idx >= num_points:
+            break
+        for token in line_text.split():
             token_count += 1
             if point_idx >= num_points:
                 raise RawParseError(
@@ -467,6 +511,7 @@ def parse_raw_ascii(raw_text: str, max_points: int | None = None) -> RawPlot:
                     slot = 0
                 else:
                     slot += 1
+        consumed = line_match.end()
 
     if token_count != expected_tokens:
         raise RawParseError(
@@ -483,7 +528,7 @@ def parse_raw_ascii(raw_text: str, max_points: int | None = None) -> RawPlot:
             if is_complex:
                 imag_columns[var.name] = imag_series[var_idx]
 
-    return RawPlot(
+    plot = RawPlot(
         title=metadata["title"],
         date=metadata["date"],
         plotname=metadata["plotname"],
@@ -493,6 +538,62 @@ def parse_raw_ascii(raw_text: str, max_points: int | None = None) -> RawPlot:
         columns=columns,
         imag_columns=imag_columns,
     )
+    return plot, consumed
+
+
+def parse_raw_ascii(raw_text: str, max_points: int | None = None) -> RawPlot:
+    """Parse a SPICE3 ASCII rawfile string into a structured RawPlot.
+
+    Supports both ``Flags: real`` scalar values and ``Flags: complex`` (``real,imag``)
+    values. When ``max_points`` is ``None`` (default), no arbitrary point-count cap is
+    applied beyond the input text size itself.
+
+    Raises:
+        RawParseError: If the rawfile is empty, binary, exceeds ``max_points`` (when
+            set), or is malformed.
+    """
+    plot, _ = _parse_single_ascii_plot(raw_text, max_points=max_points, allow_trailing=False)
+    return plot
+
+
+def parse_raw_ascii_all(raw_text: str, max_points: int | None = None) -> list[RawPlot]:
+    """Parse one or more concatenated SPICE3 ASCII rawfile plots from ``raw_text``."""
+    _validate_max_points(max_points)
+
+    if not raw_text or not raw_text.strip():
+        raise RawParseError(
+            "Ngspice raw output is empty.",
+            user_message="La simulation ngspice n'a produit aucune donnée.",
+        )
+
+    plots: list[RawPlot] = []
+    offset = 0
+    total = len(raw_text)
+    while offset < total:
+        remaining = raw_text[offset:]
+        if not remaining.strip():
+            break
+        plot, consumed = _parse_single_ascii_plot(
+            remaining,
+            max_points=max_points,
+            allow_trailing=True,
+        )
+        plots.append(plot)
+        offset += consumed
+    return plots
+
+
+def parse_raw_all(raw_output: str | bytes, max_points: int | None = None) -> list[RawPlot]:
+    """Parse one or more SPICE3 ASCII or binary rawfile plots from ``raw_output``."""
+    if isinstance(raw_output, bytes):
+        section, _ = _find_raw_data_section_bytes(raw_output)
+        if section == b"binary:":
+            return parse_raw_binary_all(raw_output, max_points=max_points)
+        return parse_raw_ascii_all(
+            raw_output.decode("utf-8", errors="replace"),
+            max_points=max_points,
+        )
+    return parse_raw_ascii_all(raw_output, max_points=max_points)
 
 
 def _extract_voltage_net(var_name: str) -> str | None:
@@ -744,10 +845,11 @@ def _error_result(
     warnings: list[Diagnostic],
     *,
     code: DiagnosticCode = "SIMULATION_FAILED",
+    params: dict[str, str | float | int] | None = None,
 ) -> SimulationResult:
     return SimulationResult(
         analysis=analysis.kind,
-        errors=[Diagnostic(code=code, message=message, targets=[])],
+        errors=[Diagnostic(code=code, message=message, targets=[], params=params or {})],
         warnings=list(warnings),
     )
 
@@ -805,6 +907,7 @@ def map_plot_to_simulation_result(
             analysis,
             f"Le type d'analyse « {analysis.kind} » n'est pas encore pris en charge.",
             warnings,
+            params={"variant": "unsupported_analysis", "kind": analysis.kind},
         )
 
     if plot.num_points == 0:
@@ -880,6 +983,7 @@ def map_plot_to_simulation_result(
                 "La source balayée de l'analyse DC est introuvable dans la netlist.",
                 warnings,
                 code="DC_SOURCE_NOT_FOUND",
+                params={"variant": "not_in_netlist"},
             )
         sweep_values = _extract_dc_sweep_values(plot, columns_by_lower, spice_name)
         if sweep_values is None:
@@ -981,6 +1085,7 @@ def parse_ngspice_output(
             analysis,
             f"Le type d'analyse « {analysis.kind} » n'est pas encore pris en charge.",
             list(netlist_result.warnings),
+            params={"variant": "unsupported_analysis", "kind": analysis.kind},
         )
 
     try:

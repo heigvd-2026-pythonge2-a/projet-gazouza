@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import json
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -10,7 +12,13 @@ from pydantic import TypeAdapter
 import app.main as main_module
 from app.engines import NgspiceNotFoundError, locate_ngspice
 from app.main import app
-from app.models import Analysis, LibraryComponent, NetlistResult, SimulationResult
+from app.models import (
+    Analysis,
+    LibraryComponent,
+    NetlistResult,
+    SimulationProgress,
+    SimulationResult,
+)
 
 client = TestClient(app)
 
@@ -237,3 +245,174 @@ def test_stop_kills_a_long_simulation(monkeypatch: pytest.MonkeyPatch) -> None:
     request = main_module.SimulationRequest.model_validate(fixture_request("rc_tran"))
     asyncio.run(main_module.simulate(request, LeavesAfterStart()))  # type: ignore[arg-type]
     assert stopped.is_set()
+
+
+def stream_events(request: dict) -> list[dict]:
+    response = client.post("/api/simulate/stream", json=request)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/x-ndjson"
+    assert response.text.endswith("\n")
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_stream_ends_with_the_same_result_as_simulate(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main_module, "run_simulation", lambda *_, **__: read_result("divider_op"))
+    events = stream_events(fixture_request("divider_op"))
+    # Mocked engine does not emit progress: only the result line.
+    assert events == [
+        {
+            "type": "result",
+            "result": client.post("/api/simulate", json=fixture_request("divider_op")).json(),
+        }
+    ]
+
+
+def test_stream_returns_netlist_errors_in_the_result_line() -> None:
+    [event] = stream_events(EMPTY_REQUEST)
+    assert event["type"] == "result"
+    assert [e["code"] for e in event["result"]["errors"]] == ["NO_GROUND"]
+
+
+def test_stream_rejects_malformed_json_before_streaming() -> None:
+    response = client.post("/api/simulate/stream", json={"schematic": {"version": 1}})
+    assert response.status_code == 422
+
+
+def test_stream_sends_progress_lines_then_the_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(main_module, "PROGRESS_INTERVAL_SECONDS", 0.01)
+    # No sleeps to tune: the fake engine waits until the stream has sent each progress line.
+    sent_lines: list[threading.Event] = [threading.Event(), threading.Event()]
+    write_line = main_module._ndjson_line
+
+    def counting_line(event: object) -> str:
+        line = write_line(event)  # type: ignore[arg-type]
+        if '"type":"progress"' in line:
+            next(e for e in sent_lines if not e.is_set()).set()
+        return line
+
+    def report(step: int) -> SimulationProgress:
+        return SimulationProgress(fraction=step / 4, value=step * 1e-3, target=4e-3, unit="s")
+
+    def engine_with_progress(
+        netlist: NetlistResult,
+        analysis: Analysis,
+        cancel: threading.Event,
+        on_progress: main_module.ProgressCallback | None,
+    ) -> SimulationResult:
+        assert on_progress is not None
+        on_progress(report(1))
+        assert sent_lines[0].wait(timeout=5)
+        on_progress(report(1))  # a new object with the same values: not sent again
+        time.sleep(0.05)
+        on_progress(report(2))
+        assert sent_lines[1].wait(timeout=5)
+        return SimulationResult(analysis="tran")
+
+    monkeypatch.setattr(main_module, "_ndjson_line", counting_line)
+    monkeypatch.setattr(main_module, "_run_engine", engine_with_progress)
+    events = stream_events(fixture_request("rc_tran"))
+
+    assert [e["type"] for e in events] == ["progress", "progress", "result"]
+    assert events[0]["progress"] == {"fraction": 0.25, "value": 1e-3, "target": 4e-3, "unit": "s"}
+    assert events[1]["progress"]["fraction"] == 0.5
+    assert events[2]["result"]["analysis"] == "tran"
+
+
+def test_unexpected_engine_error_after_an_early_close_is_read() -> None:
+    loop = asyncio.new_event_loop()
+    try:
+        failed: asyncio.Future[SimulationResult] = loop.create_future()
+        failed.set_exception(RuntimeError("boom"))
+        main_module._ignore_outcome(failed)  # reads the exception: no "never retrieved" log
+        assert failed._log_traceback is False  # type: ignore[attr-defined]
+        cancelled: asyncio.Future[SimulationResult] = loop.create_future()
+        cancelled.cancel()
+        main_module._ignore_outcome(cancelled)
+    finally:
+        loop.close()
+
+
+def test_stream_stops_the_engine_when_the_client_leaves(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Closing the stream (Stop button) tells ngspice to stop, as for /api/simulate (#241)."""
+    started = threading.Event()
+    stopped = threading.Event()
+
+    def slow_run(netlist: NetlistResult, analysis: Analysis, **kwargs: object) -> SimulationResult:
+        cancel = kwargs["cancel_event"]
+        assert isinstance(cancel, threading.Event)
+        started.set()
+        if cancel.wait(timeout=5):
+            stopped.set()
+        return SimulationResult(analysis="op")
+
+    class LeavesAfterStart:
+        async def is_disconnected(self) -> bool:
+            return started.is_set()
+
+    async def read_all() -> list[str]:
+        request = main_module.SimulationRequest.model_validate(fixture_request("rc_tran"))
+        events = main_module._simulation_events(request, LeavesAfterStart())  # type: ignore[arg-type]
+        return [line async for line in events]
+
+    monkeypatch.setattr(main_module, "run_simulation", slow_run)
+    lines = asyncio.run(read_all())
+    assert stopped.is_set()
+    assert json.loads(lines[-1])["type"] == "result"
+
+
+def test_stream_closed_early_cancels_the_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = threading.Event()
+    stopped = threading.Event()
+
+    def slow_run(netlist: NetlistResult, analysis: Analysis, **kwargs: object) -> SimulationResult:
+        cancel = kwargs["cancel_event"]
+        assert isinstance(cancel, threading.Event)
+        started.set()
+        if cancel.wait(timeout=5):
+            stopped.set()
+        return SimulationResult(analysis="op")
+
+    class StaysConnected:
+        async def is_disconnected(self) -> bool:
+            return False
+
+    async def close_after_start() -> None:
+        request = main_module.SimulationRequest.model_validate(fixture_request("rc_tran"))
+        events = main_module._simulation_events(request, StaysConnected())  # type: ignore[arg-type]
+        reader = asyncio.ensure_future(anext(events))
+        await asyncio.to_thread(started.wait, 5)
+        reader.cancel()  # what Starlette does when the client closes the stream
+        with contextlib.suppress(asyncio.CancelledError):
+            await reader
+        await events.aclose()
+        await asyncio.to_thread(stopped.wait, 5)
+
+    monkeypatch.setattr(main_module, "run_simulation", slow_run)
+    asyncio.run(close_after_start())
+    assert stopped.is_set()
+
+
+def test_stream_events_are_in_the_contract() -> None:
+    spec = client.get("/openapi.json").json()
+    assert {"SimulationProgress", "SimulationProgressEvent", "SimulationResultEvent"} <= set(
+        spec["components"]["schemas"]
+    )
+    content = spec["paths"]["/api/simulate/stream"]["post"]["responses"]["200"]["content"]
+    refs = [s["$ref"] for s in content["application/x-ndjson"]["schema"]["oneOf"]]
+    assert refs == [
+        "#/components/schemas/SimulationProgressEvent",
+        "#/components/schemas/SimulationResultEvent",
+    ]
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_stream_with_real_ngspice_emits_progress_then_result() -> None:
+    request = fixture_request("rc_tran")
+    # Run long enough for ngspice to flush Reference value lines (~0.25 s each).
+    request["analysis"] = {"kind": "tran", "stop_time": 0.6, "max_step": 1e-6}
+    events = stream_events(request)
+    assert len(events) >= 2
+    assert all(e["type"] == "progress" for e in events[:-1])
+    assert events[-1]["type"] == "result"
+    assert events[-1]["result"]["errors"] == []

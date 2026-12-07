@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { shortcutKey } from "./paletteLayout";
-import { SHORTCUT_GROUPS } from "./shortcuts";
+import { shortcutGroups } from "./shortcuts";
 import { StatusBar } from "./StatusBar";
 
 beforeEach(resetEditorStore);
@@ -87,9 +87,9 @@ describe("StatusBar", () => {
   });
 
   it("lists the digit keys of the palette tools", () => {
-    const digits = SHORTCUT_GROUPS.flatMap((g) => g.items).find((i) =>
-      i.action.includes("outils de la palette"),
-    );
+    const digits = shortcutGroups()
+      .flatMap((g) => g.items)
+      .find((i) => i.action.includes("outils de la palette"));
     // The help names the whole key range: the palette has more tools than keys once the
     // semiconductors are loaded, and fewer with the basic library.
     expect(digits?.keys).toBe(`${shortcutKey(0)} à ${shortcutKey(8)}`);

@@ -1,9 +1,10 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 
+import { useT } from "../i18n";
 import { isEmptyDoc, useEditorStore } from "../store";
-import { EXAMPLES } from "./examples";
+import { examples } from "./examples";
 import { openExample } from "./fileActions";
-import { entryForKey } from "./paletteLayout";
+import { entryForKey, wireLabel } from "./paletteLayout";
 import { COLORS, UI } from "./theme";
 
 const Key = ({ children }: { children: ReactNode }) => (
@@ -34,10 +35,12 @@ const buttonStyle: CSSProperties = {
 };
 
 /** What the first palette key picks, in words, for the hint. */
-function firstKeyAction(): string | null {
+function firstKeyAction(t: ReturnType<typeof useT>): string | null {
   const entry = entryForKey("1");
   if (!entry) return null;
-  return `choisir « ${entry.kind === "wire" ? "Fil" : entry.def.label} »`;
+  return t("editor.emptyHint.pickFirst", {
+    label: entry.kind === "wire" ? wireLabel() : entry.def.label,
+  });
 }
 
 /**
@@ -47,15 +50,17 @@ function firstKeyAction(): string | null {
  * its own buttons.
  */
 export function EmptyCanvasHint() {
+  const t = useT();
   const empty = useEditorStore((s) => isEmptyDoc(s.doc));
   const [examplesOpen, setExamplesOpen] = useState(false);
   if (!empty) return null;
-  const first = firstKeyAction();
+  const first = firstKeyAction(t);
+  const exampleList = examples();
 
   return (
     <div
       role="note"
-      aria-label="Premiers pas"
+      aria-label={t("editor.emptyHint.aria")}
       style={{
         position: "absolute",
         inset: 0,
@@ -77,21 +82,26 @@ export function EmptyCanvasHint() {
           userSelect: "none",
         }}
       >
-        <p style={{ margin: "0 0 6px", fontWeight: 600 }}>Le schéma est vide</p>
+        <p style={{ margin: "0 0 6px", fontWeight: 600 }}>{t("editor.emptyHint.title")}</p>
         <ul style={{ margin: 0, paddingLeft: 18 }}>
           <li>
-            Glissez un composant depuis la palette
+            {t("editor.emptyHint.drag")}
             {first && (
               <>
-                , ou appuyez sur <Key>1</Key> pour {first}
+                {t("editor.emptyHint.orPressBefore")}
+                <Key>1</Key>
+                {t("editor.emptyHint.orPressAfter", { action: first })}
               </>
             )}
           </li>
           <li>
-            Reliez les broches avec un fil (touche <Key>W</Key>)
+            {t("editor.emptyHint.wireBefore")}
+            <Key>W</Key>
+            {t("editor.emptyHint.wireAfter")}
           </li>
           <li>
-            <Key>?</Key> pour voir tous les raccourcis
+            <Key>?</Key>
+            {t("editor.emptyHint.shortcutsAfter")}
           </li>
         </ul>
         <div style={{ marginTop: 10 }}>
@@ -101,15 +111,15 @@ export function EmptyCanvasHint() {
             style={buttonStyle}
             onClick={() => setExamplesOpen((o) => !o)}
           >
-            Ouvrir un exemple
+            {t("editor.emptyHint.openExample")}
           </button>
           {examplesOpen && (
             <div
               role="group"
-              aria-label="Exemples"
+              aria-label={t("editor.emptyHint.examplesGroup")}
               style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}
             >
-              {EXAMPLES.map((example) => (
+              {exampleList.map((example) => (
                 <button
                   key={example.name}
                   type="button"

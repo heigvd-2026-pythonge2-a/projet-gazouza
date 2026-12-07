@@ -1,14 +1,7 @@
 // Wire routing while drawing: orthogonal paths on the grid that go around the components.
 
-import {
-  isDiagonalRotation,
-  samePoint,
-  toWorld,
-  turnedRect,
-  type EditorDoc,
-  type GridPoint,
-  type PlacedComponent,
-} from "./document";
+import type { EditorDoc, PlacedComponent } from "./document";
+import { isDiagonalRotation, samePoint, toWorld, turnedRect, type GridPoint } from "./geometry";
 import { getDef, symbolBounds, type SymbolShape } from "./library";
 
 /** Extra cost of a bend, in grid steps: a slightly longer path with fewer bends is preferred. */

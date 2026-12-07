@@ -3,11 +3,13 @@ import { createRoot } from "react-dom/client";
 
 import App from "./App";
 import { keepRecoveryCopy, LibraryGate, saveRescueCopy } from "./editor";
+import { installLocale } from "./i18n";
 import { AppErrorBoundary } from "./layout";
 import { installTheme } from "./store";
 
-// Before the first render, so the night-blue theme never flashes white.
+// Before the first render, so the night-blue theme never flashes white and `<html lang>` matches.
 installTheme();
+installLocale();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element not found");

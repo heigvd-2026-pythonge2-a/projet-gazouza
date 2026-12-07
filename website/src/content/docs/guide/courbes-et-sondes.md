@@ -122,10 +122,24 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
 - **Hauteur du graphique** : glisse la poignée sous un graphique (ou sous chaque volet d'un
   diagramme de Bode) pour l'étirer ou le rétrécir ; les graduations des axes s'adaptent sans
   perdre le zoom ni les curseurs (double-clic sur la poignée pour revenir à la hauteur par défaut).
-- **Curseurs** : deux curseurs verticaux (`C1` et `C2`) déplaçables directement à la souris (ou
-  via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
-  (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
-  - **Positionnement exact au clavier** : saisis une valeur dans le champ à côté de _Placer C1_ ou
+- **Curseurs** : à côté de _Masquer / Afficher les curseurs_, trois modes sont disponibles en
+  `.tran` et `.dc` (**Vertical**, **Horizontal**, **Croix**) ; leurs positions sont mémorisées
+  en unités physiques et suivent fidèlement le zoom :
+  - **Vertical (`C1` et `C2`)** : deux curseurs verticaux déplaçables directement à la souris (ou
+    via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
+    (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
+  - **Horizontal (`H1` et `H2`)** : deux lignes horizontales réglables en ordonnée sur toute la
+    largeur du graphe avec leur valeur affichée sur l'axe (`V` à gauche, `A` à droite). Lorsque le
+    graphique affiche à la fois des tensions et des courants, les menus **Axe H1** et **Axe H2**
+    permettent d'associer chaque curseur à l'axe `V` ou `A` ; le tableau affiche `H1`, `H2` et
+    `ΔY` (ou `—` si les deux curseurs sont sur des axes différents).
+  - **Croix (`C1` et `C2`)** : chaque curseur combine une ligne verticale et une ligne horizontale
+    libres en `(X, Y)` (non aimantées aux échantillons). Attrape l'intersection pour déplacer X et Y
+    ensemble, ou saisis uniquement la barre verticale (X) ou horizontale (Y). Comme en mode
+    horizontal, chaque curseur peut être attaché à l'axe `V` ou `A` ; le tableau indique `X`, `Y`,
+    `ΔX`, `1/|Δt|` (en `.tran`), `ΔY` et la pente **`ΔY/ΔX`** (lorsque les deux curseurs partagent
+    le même axe Y et que `ΔX ≠ 0`).
+  - **Positionnement exact au clavier** (en mode **Vertical**) : saisis une valeur dans le champ à côté de _Placer C1_ ou
     _Placer C2_ puis appuie sur **Entrée** (la virgule décimale est acceptée ; devant une unité comme
     `5MHz`, `2MV` ou `5ms`, `M` majuscule vaut méga `10⁶` et `m` minuscule vaut milli `10⁻³`, tandis
     que sans unité comme `2.5u` ou `1meg`, les suffixes SPICE s'appliquent où `M` vaut milli et
@@ -138,6 +152,30 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
       pour avancer au passage suivant, ou sur **Maj+Entrée** pour revenir au passage précédent.
       Après le dernier passage, **Entrée** repart du premier (et **Maj+Entrée** du dernier) ; le
       sélecteur **Tout / Montant / Descendant** filtre le sens des fronts cherchés.
+
+## Équations de traces
+
+En analyses **`.tran`** et **`.dc`**, le champ **Équation** sous la légende permet de tracer
+des grandeurs calculées à partir des signaux simulés (à la manière de LTspice) :
+
+- **Signaux disponibles** : tensions de nœuds (`v(in)`, `v(out)`), courants de branches
+  (`i(R1)`, `i(Q1:C)`) et variable d'axe (`time` en `.tran`, nom de la source balayée en `.dc`).
+  L'autocomplétion propose les signaux du résultat courant dès le début de la saisie (navigation
+  au clavier avec `↑` / `↓`, insertion avec `Entrée` ou `Tab`, fermeture avec `Échap`, ou clic).
+- **Opérateurs et fonctions** : `+`, `-`, `*`, `/`, `^`, parenthèses, constantes numériques avec
+  suffixes SPICE/SI (`f`, `p`, `n`, `u`/`µ`, `m` pour milli, `k`, `Meg` pour méga, `G`, `T` — le
+  suffixe `M` seul est refusé car ambigu ; écris `m` pour milli ou `Meg` pour méga), constantes
+  `pi` et `e`, et fonctions `abs`, `sqrt`, `sin`, `cos`, `tan`, `log`, `log10`, `exp`, `min`,
+  `max`.
+- **Unités et mesures** : l'unité est déduite automatiquement lorsque c'est possible (`V`, `A`,
+  `W` pour `v(out) * i(R1)`, `Ω` pour `v(out) / i(R1)`, `Hz` pour `1 / time`). Additionner ou
+  soustraire des grandeurs d'unités incompatibles (`v(out) + i(R1)`) reste permis comme dans
+  LTspice, avec un avertissement non bloquant et sans unité. Un même graphique n'affiche que deux
+  axes verticaux gradués (gauche et droite) : si une troisième unité (`W`, `Ω`…) cohabite avec
+  `V` et `A`, un bandeau signale l'absence d'axe gradué et tu peux déplacer la courbe sur un
+  second graphique (ou cliquer sur _Séparer par grandeur_) pour afficher son axe. La courbe
+  calculée s'ajoute à la légende (case à cocher et bouton `×` pour la supprimer), aux curseurs
+  `C1`/`C2`, au tableau des mesures et à l'export CSV.
 
 ## Mesures
 
@@ -156,17 +194,27 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 - Les **courbes en image** (bouton **Exporter image** dans la barre d'outils des analyses
   `.tran`, `.ac` et `.dc`) :
   - Format **PNG** ou **SVG** (vectoriel, net à toutes les tailles) et **Fond blanc** ou
-    **Transparent** ; tes deux derniers choix sont conservés pour les exports suivants.
+    **Transparent** ; tes deux derniers choix sont conservés pour les exports suivants (tu peux
+    aussi les régler ou les réinitialiser dans **Paramètres**, <kbd>Ctrl+,</kbd>).
   - L'image reprend fidèlement l'affichage courant (traces cochées, plage zoomée, axes et titres,
-    légende, et curseurs `C1`/`C2` avec leurs valeurs s'ils sont affichés) dans les couleurs du
-    **thème clair**, quel que soit le thème actif de l'application, pour rester lisible à
-    l'impression.
+    légende, et curseurs verticaux `C1`/`C2` avec leurs valeurs s'ils sont affichés — les lignes
+    horizontales des modes **Horizontal** et **Croix** ne sont pas reprises dans l'image exportée,
+    seules les barres verticales apparaissent en mode **Croix**) dans les couleurs du **thème
+    clair**, quel que soit le thème actif de l'application, pour rester lisible à l'impression.
   - Lorsqu'il y a **plusieurs graphiques** (le **Gain** et la **Phase** d'un diagramme de Bode, ou
     les graphiques ajoutés en `.tran` et `.dc`), tu peux cocher ceux à inclure : ils sont réunis dans une seule image, l'un sous
     l'autre, avec leurs axes X alignés.
-- Les **courbes** en CSV (bouton **Exporter CSV** dans le panneau Résultats) : exporte l'axe
-  des abscisses et les traces actuellement affichées (avec leurs unités, ou le tableau du `.op`)
-  dans un fichier ouvrable directement dans Excel, LibreOffice Calc ou Python.
+- Les **courbes** en CSV (bouton **Exporter CSV** et son menu **▾** dans le panneau Résultats) :
+  - **Courbes affichées** (clic direct sur **Exporter CSV**) : exporte l'axe des abscisses et les
+    traces cochées dans la légende (avec leurs unités ; Gain et Phase en `.ac`, ou le tableau
+    complet du `.op`).
+  - **Toutes les valeurs brutes** (via le menu **▾** à droite de **Exporter CSV**) : exporte
+    **toutes** les traces calculées par la simulation, même celles masquées dans la légende (sans
+    inclure les sondes différentielles ni d'éventuelles formules personnalisées). En `.dc`
+    décroissant, les lignes sont triées par abscisse croissante comme sur les courbes ; en `.ac`,
+    chaque trace est exportée avec ses parties réelle et imaginaire (`Re` et `Im`) afin de pouvoir
+    refaire n'importe quel calcul complexe dans Excel, LibreOffice Calc ou Python
+    (`pandas.read_csv`).
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.
 

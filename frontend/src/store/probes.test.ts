@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { t } from "../i18n";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { partPath, pinPosition } from "./document";
 import { useEditorStore } from "./editorStore";
@@ -8,13 +9,6 @@ import {
   keptProbes,
   pairProbe,
   type Probe,
-  PROBE_DIFF_ANALYSIS,
-  PROBE_DIFF_KIND,
-  PROBE_DIFF_PLUS,
-  PROBE_GROUND,
-  PROBE_NEW_ITEM,
-  PROBE_NO_SIMULATION,
-  PROBE_NO_TRACE,
   probeFor,
   probeMarks,
   probeName,
@@ -62,18 +56,20 @@ describe("probeFor (#105)", () => {
     if (!("probes" in first)) throw new Error(first.error);
     expect(toggleProbe(first.probes, sim, { wire: "j1" })).toEqual({ probes: [] });
     // A junction placed after the simulation is not in its document.
-    expect(probeFor(simulation(), { wire: "j1" })).toEqual({ error: PROBE_NEW_ITEM });
+    expect(probeFor(simulation(), { wire: "j1" })).toEqual({ error: t("store.probe.newItem") });
   });
 
   it("says why there is nothing to probe", () => {
-    expect(probeFor(null, { wire: "w1" })).toEqual({ error: PROBE_NO_SIMULATION });
-    expect(probeFor(simulation(), { wire: "w3" })).toEqual({ error: PROBE_GROUND });
+    expect(probeFor(null, { wire: "w1" })).toEqual({ error: t("store.probe.noSimulation") });
+    expect(probeFor(simulation(), { wire: "w3" })).toEqual({ error: t("store.probe.ground") });
     // Drawn after the simulation: not in its nodes, not in its document.
-    expect(probeFor(simulation(), { wire: "w99" })).toEqual({ error: PROBE_NEW_ITEM });
-    expect(probeFor(simulation(), { component: "c99" })).toEqual({ error: PROBE_NEW_ITEM });
+    expect(probeFor(simulation(), { wire: "w99" })).toEqual({ error: t("store.probe.newItem") });
+    expect(probeFor(simulation(), { component: "c99" })).toEqual({
+      error: t("store.probe.newItem"),
+    });
     const noTraces = { ...simulation(), result: { ...fixtureResult("rc_tran"), traces: [] } };
-    expect(probeFor(noTraces, { wire: "w1" })).toEqual({ error: PROBE_NO_TRACE });
-    expect(probeFor(noTraces, { component: "c1" })).toEqual({ error: PROBE_NO_TRACE });
+    expect(probeFor(noTraces, { wire: "w1" })).toEqual({ error: t("store.probe.noTrace") });
+    expect(probeFor(noTraces, { component: "c1" })).toEqual({ error: t("store.probe.noTrace") });
   });
 });
 
@@ -136,19 +132,23 @@ describe("pairProbe (#167)", () => {
   it("subtracts only two probes of the same kind, in transient or DC sweep", () => {
     const plus = { trace: "v(in)", kind: "voltage", at: { wire: "w1" } } as const;
     expect(pairProbe([], simulation(), { component: "c2" }, plus)).toEqual({
-      error: PROBE_DIFF_KIND,
+      error: t("store.probe.diffKind"),
     });
     const ac = {
       ...simulation(),
       result: { ...fixtureResult("rc_tran"), analysis: "ac" } as const,
     };
-    expect(pairProbe([], ac, { wire: "w1" }, null)).toEqual({ error: PROBE_DIFF_ANALYSIS });
+    expect(pairProbe([], ac, { wire: "w1" }, null)).toEqual({
+      error: t("store.probe.diffAnalysis"),
+    });
     const dc = {
       ...simulation(),
       result: { ...fixtureResult("rc_tran"), analysis: "dc" } as const,
     };
     expect(pairProbe([], dc, { wire: "w1" }, null)).not.toHaveProperty("error");
-    expect(pairProbe([], simulation(), { wire: "w3" }, plus)).toEqual({ error: PROBE_GROUND });
+    expect(pairProbe([], simulation(), { wire: "w3" }, plus)).toEqual({
+      error: t("store.probe.ground"),
+    });
   });
 });
 
@@ -165,7 +165,7 @@ describe("probing a label (#524)", () => {
     expect(probeFor(simulation(), { component: "c7" })).toEqual({
       probe: { trace: "v(out)", kind: "voltage", at: { component: "c7" } },
     });
-    expect(probeFor(simulation(), { component: "c4" })).toEqual({ error: PROBE_GROUND });
+    expect(probeFor(simulation(), { component: "c4" })).toEqual({ error: t("store.probe.ground") });
   });
 
   it("finds the node by the name of a label with no wire", () => {
@@ -178,7 +178,7 @@ describe("probing a label (#524)", () => {
       c.id === "c7" ? { ...c, params: { net: "nowhere" } } : c,
     );
     expect(probeFor({ ...simulation(), doc }, { component: "c7" })).toEqual({
-      error: PROBE_NO_TRACE,
+      error: t("store.probe.noTrace"),
     });
   });
 
@@ -230,15 +230,15 @@ describe("probePreview (#522)", () => {
       kind: "remove",
     });
     expect(probePreview([], simulation(), { wire: "w3" })).toEqual({
-      text: PROBE_GROUND,
+      text: t("store.probe.ground"),
       kind: "error",
     });
     expect(probePreview([], null, { wire: "w1" })).toEqual({
-      text: PROBE_NO_SIMULATION,
+      text: t("store.probe.noSimulation"),
       kind: "error",
     });
     expect(probePreview([], simulation(), { wire: "w99" })).toEqual({
-      text: PROBE_NEW_ITEM,
+      text: t("store.probe.newItem"),
       kind: "error",
     });
   });
@@ -257,7 +257,7 @@ describe("probePreview (#522)", () => {
       kind: "remove",
     });
     expect(probePreview([], simulation(), { component: "c2" }, vIn)).toEqual({
-      text: PROBE_DIFF_KIND,
+      text: t("store.probe.diffKind"),
       kind: "error",
     });
   });
@@ -352,7 +352,7 @@ describe("the probe tool in the store (#105)", () => {
   it("says in the status bar why a click probes nothing", () => {
     editorState().startProbe();
     editorState().probeAt({ wire: "w1" });
-    expect(editorState().notice).toBe(PROBE_NO_SIMULATION);
+    expect(editorState().notice).toBe(t("store.probe.noSimulation"));
     simulate();
     editorState().probeAt({ wire: "w1" });
     expect(editorState().notice).toBeNull();
@@ -385,7 +385,7 @@ describe("differential probes in the store (#167)", () => {
       kind: "probe",
       plus: { trace: "v(in)", kind: "voltage", at: { wire: "w1" } },
     });
-    expect(editorState().notice).toBe(PROBE_DIFF_PLUS);
+    expect(editorState().notice).toBe(t("store.probe.diffPlus"));
     expect(editorState().probes).toEqual([]);
     editorState().probeAt({ wire: "w2" }, true);
     expect(editorState().probes).toEqual([DIFF]);
@@ -394,7 +394,7 @@ describe("differential probes in the store (#167)", () => {
 
     editorState().probeAt({ component: "c2" }, true);
     editorState().probeAt({ wire: "w1" }, true);
-    expect(editorState().notice).toBe(PROBE_DIFF_KIND);
+    expect(editorState().notice).toBe(t("store.probe.diffKind"));
     editorState().probeAt({ component: "c3" });
     expect(editorState().tool).toEqual({ kind: "probe" });
     expect(editorState().probes.map(probeName)).toEqual(["v(in) - v(out)", "i(C1)"]);

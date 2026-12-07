@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { t } from "../i18n";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { addComponent, emptyDoc, pinPosition, type EditorDoc, type GridPoint } from "./document";
-import { describeNet, describeNode, GROUND_NAME, netItem } from "./netNames";
+import { describeNet, describeNode, netItem } from "./netNames";
 import { nodeIndex, type NodeItem } from "./nodes";
 
 const p = (x: number, y: number): GridPoint => ({ x, y });
@@ -34,7 +35,7 @@ describe("describeNode", () => {
   it("calls the ground node Masse", () => {
     const r1 = dropComponent("resistor", p(0, 0));
     dropComponent("ground", p(0, 2));
-    expect(nameOf({ comp: r1.id, pin: "2" })).toBe(GROUND_NAME);
+    expect(nameOf({ comp: r1.id, pin: "2" })).toBe(t("store.net.ground"));
   });
 
   it("prefers a transistor pin, then a source terminal", () => {
@@ -88,6 +89,6 @@ describe("describeNet", () => {
 
   it("falls back on the netlist name when the node is not found", () => {
     expect(describeNet(editorState().doc, "n7", ["w42"])).toEqual({ name: "Nœud n7", item: null });
-    expect(describeNet(editorState().doc, "0").name).toBe(GROUND_NAME);
+    expect(describeNet(editorState().doc, "0").name).toBe(t("store.net.ground"));
   });
 });

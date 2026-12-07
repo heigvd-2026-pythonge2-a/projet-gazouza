@@ -2,10 +2,11 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { t } from "../i18n";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { CloseDialog } from "./CloseDialog";
 import { openLaunchedFile, saveFile } from "./fileActions";
-import { answerUnsavedQuestion, askBeforeDroppingChanges, NATIVE_QUESTION } from "./unsavedDialog";
+import { answerUnsavedQuestion, askBeforeDroppingChanges } from "./unsavedDialog";
 
 vi.mock("./fileActions", () => ({ saveFile: vi.fn(), openLaunchedFile: vi.fn() }));
 
@@ -186,7 +187,7 @@ describe("CloseDialog", () => {
     vi.stubGlobal("confirm", confirm);
     dropComponent("resistor");
     expect(await askBeforeDroppingChanges("new")).toBe(true);
-    expect(confirm).toHaveBeenCalledWith(NATIVE_QUESTION);
+    expect(confirm).toHaveBeenCalledWith(t("editor.unsaved.native"));
 
     // Once a dialog has come and gone, the same.
     render(<CloseDialog />).unmount();

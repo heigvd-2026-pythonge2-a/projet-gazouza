@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
 
+import { useT } from "../i18n";
 import {
   componentBox,
   componentProblems,
@@ -57,6 +58,7 @@ function Bubble({
   container: RefObject<HTMLDivElement | null>;
   onPick: () => void;
 }) {
+  const t = useT();
   const ref = useRef<HTMLButtonElement>(null);
   // After every render (the canvas redraws the bubbles whenever the view moves or resizes):
   // centre the box under the arrow, then slide it back inside the canvas if it sticks out.
@@ -95,7 +97,7 @@ function Bubble({
         type="button"
         onClick={onPick}
         title={title}
-        aria-label={`${label} : ${problem.message}`}
+        aria-label={t("editor.bubbles.aria", { label, message: problem.message })}
         data-level={problem.level}
         style={{
           position: "absolute",
@@ -144,6 +146,7 @@ export function ErrorBubbles({
   marks?: DiagnosticMark[];
   onPickMark?: (mark: DiagnosticMark) => void;
 }) {
+  const t = useT();
   const container = useRef<HTMLDivElement>(null);
   const problems = componentProblems(doc);
   if (problems.length === 0 && marks.length === 0) return null;
@@ -165,7 +168,7 @@ export function ErrorBubbles({
             key={p.comp}
             problem={p}
             label={c.name ?? c.params.net ?? c.id}
-            title="Corriger dans le panneau Propriétés"
+            title={t("editor.bubbles.fixInInspector")}
             {...at((box.min.x + box.max.x) / 2, box.max.y + GAP)}
             container={container}
             onPick={() => onPick(p.comp, p.param)}
@@ -176,8 +179,10 @@ export function ErrorBubbles({
         <Bubble
           key={m.key}
           problem={m}
-          label={m.level === "error" ? "Erreur de simulation" : "Avertissement de simulation"}
-          title="Sélectionner les éléments concernés"
+          label={
+            m.level === "error" ? t("editor.bubbles.simError") : t("editor.bubbles.simWarning")
+          }
+          title={t("editor.bubbles.selectTargets")}
           {...at(m.anchor.x, m.anchor.y)}
           container={container}
           onPick={() => onPickMark?.(m)}

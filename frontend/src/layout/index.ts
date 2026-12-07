@@ -7,3 +7,5 @@ export { PanelErrorBoundary } from "./PanelErrorBoundary";
 export { loadLayout, parseLayout, saveLayout } from "./storage";
 export { PanelHandle, HANDLE_SIZE } from "./PanelHandle";
 export { AppErrorBoundary } from "./AppErrorBoundary";
+export { SettingsDialog } from "./SettingsDialog";
+export { isSettingsShortcut } from "./settingsShortcut";

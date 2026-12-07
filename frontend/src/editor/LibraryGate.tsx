@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
+import { useT } from "../i18n";
 import { COLORS, isLibraryLoaded, loadLibrary } from "../store";
 
 type Status = "loading" | "ready" | "error";
@@ -22,6 +23,7 @@ const screenStyle = {
  * Every part of the editor needs it (palette, symbols, files), so nothing is shown before.
  */
 export function LibraryGate({ children }: { children: ReactNode }) {
+  const t = useT();
   const [status, setStatus] = useState<Status>(() => (isLibraryLoaded() ? "ready" : "loading"));
 
   // The status only changes once the request is over (the first render already says "loading").
@@ -43,17 +45,15 @@ export function LibraryGate({ children }: { children: ReactNode }) {
   if (status === "loading") {
     return (
       <main style={screenStyle} aria-busy="true">
-        <p>Chargement de la bibliothèque de composants…</p>
+        <p>{t("editor.libraryGate.loading")}</p>
       </main>
     );
   }
   return (
     <main style={screenStyle}>
-      <p role="alert">
-        Impossible de charger la bibliothèque de composants : le simulateur ne répond pas.
-      </p>
+      <p role="alert">{t("editor.libraryGate.error")}</p>
       <button type="button" onClick={retry}>
-        Réessayer
+        {t("editor.libraryGate.retry")}
       </button>
     </main>
   );

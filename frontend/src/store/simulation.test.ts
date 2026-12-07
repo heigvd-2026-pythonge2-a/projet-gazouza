@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import schematic from "../../../shared/fixtures/divider_op/schematic.json";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
+import { useLocaleStore } from "../i18n";
 import {
   analysisSources,
   DC_DEFAULTS,
@@ -310,6 +311,14 @@ describe("formatSimulationProgress (#242)", () => {
       detail: "0,5 / 2",
       text: "0,5 / 2",
     });
+  });
+
+  it("follows the active locale for the percent sign and the decimal separator", () => {
+    useLocaleStore.setState({ locale: "en" });
+    expect(
+      formatSimulationProgress({ fraction: 0.42, value: 0.0042, target: 0.01, unit: "s" }),
+    ).toEqual({ percent: 42, detail: "4.2 ms / 10 ms", text: "42% · 4.2 ms / 10 ms" });
+    expect(formatSimulationProgress({ value: 0.5, target: 2 })?.text).toBe("0.5 / 2");
   });
 
   it("returns null when nothing is known or numbers are non-finite", () => {

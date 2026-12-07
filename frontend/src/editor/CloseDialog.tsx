@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { useT } from "../i18n";
 import { openLaunchedFile, saveFile } from "./fileActions";
 import { endRecovery } from "./recovery";
 import { COLORS, UI } from "./theme";
@@ -17,6 +18,7 @@ import {
   answerUnsavedQuestion,
   askBeforeDroppingChanges,
   registerUnsavedDialog,
+  unsavedQuestion,
   useUnsavedDialog,
 } from "./unsavedDialog";
 
@@ -91,8 +93,9 @@ export function CloseDialog() {
     else setSaving(false);
   };
 
+  const t = useT();
   if (!pending) return null;
-  const { question } = pending;
+  const question = unsavedQuestion(pending.action);
   // In the page's body rather than in the schematic: the toolbar can ask while the schematic is
   // hidden (results shown full screen), and a dialog hidden with it would block the keyboard.
   return createPortal(
@@ -130,11 +133,11 @@ export function CloseDialog() {
           {question.title}
         </h2>
         <p id="psice-close-message" style={{ margin: "0 0 16px" }}>
-          Le schéma contient des modifications non enregistrées.
+          {t("editor.unsaved.body")}
         </p>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
           <button type="button" style={BUTTON} disabled={saving} onClick={() => answer(false)}>
-            Annuler
+            {t("editor.unsaved.cancel")}
           </button>
           <button type="button" style={BUTTON} disabled={saving} onClick={() => answer(true)}>
             {question.discard}

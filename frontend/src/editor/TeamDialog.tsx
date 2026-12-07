@@ -6,8 +6,9 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 
+import { useT } from "../i18n";
 import { version } from "../version";
-import { REPOSITORY_URL, TEAM } from "./team";
+import { REPOSITORY_URL, teamMembers } from "./team";
 import { COLORS, UI } from "./theme";
 
 // Each name rises after the previous one, then the roles fade in. Nothing moves for those who
@@ -96,6 +97,7 @@ function Logo() {
 }
 
 export function TeamDialog({ animated, onClose }: { animated: boolean; onClose: () => void }) {
+  const t = useT();
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // Keep the editor's shortcuts off while the window is shown: its Escape would also clear
@@ -151,15 +153,15 @@ export function TeamDialog({ animated, onClose }: { animated: boolean; onClose: 
           <Logo />
           <div>
             <h2 id="psice-team-title" style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>
-              {animated ? "L'équipe Psice" : "À propos de Psice"}
+              {animated ? t("editor.team.titleTeam") : t("editor.team.titleAbout")}
             </h2>
             <div style={{ color: UI.muted, fontSize: 12 }}>
-              Simulateur de circuits pour débutants · version {version}
+              {t("editor.team.subtitle", { version })}
             </div>
           </div>
         </div>
         <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
-          {TEAM.map((member, i) => (
+          {teamMembers().map((member, i) => (
             <li
               key={member.name}
               className="psice-team-member"
@@ -175,8 +177,7 @@ export function TeamDialog({ animated, onClose }: { animated: boolean; onClose: 
           ))}
         </ul>
         <p style={{ margin: "12px 0 0", color: UI.muted, fontSize: 11, lineHeight: 1.5 }}>
-          Projet HEIG-VD, 2026. Logiciel libre sous licence MIT : vous pouvez le copier et le
-          modifier, à condition de garder les noms des auteurs.
+          {t("editor.team.license")}
           <br />
           <a
             href={REPOSITORY_URL}
@@ -190,7 +191,7 @@ export function TeamDialog({ animated, onClose }: { animated: boolean; onClose: 
           </a>
         </p>
         <div style={{ marginTop: 8, textAlign: "right", color: UI.muted, fontSize: 11 }}>
-          Échap ou clic pour fermer
+          {t("editor.team.closeHint")}
         </div>
       </div>
     </div>,

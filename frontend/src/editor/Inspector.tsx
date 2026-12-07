@@ -1,5 +1,6 @@
 import { useId, useRef, type CSSProperties, type KeyboardEvent } from "react";
 
+import { useT } from "../i18n";
 import {
   TEXT_MAX_LENGTH,
   choiceValue,
@@ -155,6 +156,7 @@ function Field(props: {
 }
 
 function ComponentProperties({ component: c }: { component: PlacedComponent }) {
+  const t = useT();
   const doc = useEditorStore((s) => s.doc);
   const renameComponent = useEditorStore((s) => s.renameComponent);
   const setParam = useEditorStore((s) => s.setParam);
@@ -184,7 +186,7 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
       <div style={layout}>
         {def.prefix !== null && (
           <Field
-            label="Nom"
+            label={t("editor.inspector.name")}
             field={NAME_FIELD}
             wide
             required
@@ -221,13 +223,13 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
         })}
       </div>
       {def.params.length === 0 && (
-        <p style={{ fontSize: 12, color: UI.muted }}>Ce composant n'a pas de paramètre.</p>
+        <p style={{ fontSize: 12, color: UI.muted }}>{t("editor.inspector.noParams")}</p>
       )}
       {hasValues && (
         <p style={{ fontSize: 12, color: UI.muted, lineHeight: 1.5 }}>
-          Suffixes : p, n, u (micro), m (milli), k, Meg (méga), G.
+          {t("editor.inspector.suffixes")}
           <br />
-          Attention : « M » veut dire milli, pas méga.
+          {t("editor.inspector.milliNote")}
         </p>
       )}
     </>
@@ -239,6 +241,7 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
  * Ctrl+Enter keeps what was typed, Escape takes it back.
  */
 function TextProperties({ text }: { text: EditorText }) {
+  const t = useT();
   const setTextContent = useEditorStore((s) => s.setTextContent);
   const id = useId();
   const edited = useRef(false);
@@ -255,12 +258,12 @@ function TextProperties({ text }: { text: EditorText }) {
   };
   return (
     <>
-      <h3 style={UI.heading}>Texte</h3>
+      <h3 style={UI.heading}>{t("editor.inspector.textHeading")}</h3>
       <label
         htmlFor={id}
         style={{ display: "block", fontSize: 12, color: UI.label, marginBottom: 3 }}
       >
-        Contenu
+        {t("editor.inspector.textContent")}
       </label>
       <textarea
         id={id}
@@ -289,9 +292,9 @@ function TextProperties({ text }: { text: EditorText }) {
       />
       <TextStyleControls text={text} />
       <p style={{ fontSize: 12, color: UI.muted, lineHeight: 1.5 }}>
-        Texte décoratif : il n'a aucun effet sur la simulation.
+        {t("editor.inspector.textDecorative")}
         <br />
-        Entrée : nouvelle ligne · Ctrl+Entrée : valider · Échap : annuler.
+        {t("editor.inspector.textKeys")}
       </p>
     </>
   );
@@ -299,12 +302,13 @@ function TextProperties({ text }: { text: EditorText }) {
 
 /** Properties of the selected component or text, editable. */
 export function Inspector() {
+  const t = useT();
   const doc = useEditorStore((s) => s.doc);
   const selection = useEditorStore((s) => s.selection);
 
   const selected =
     selection.length === 1 ? doc.components.find((c) => c.id === selection[0]) : null;
-  const selectedText = selection.length === 1 ? doc.texts.find((t) => t.id === selection[0]) : null;
+  const selectedText = selection.length === 1 ? doc.texts.find((x) => x.id === selection[0]) : null;
 
   let content;
   if (selected) content = <ComponentProperties component={selected} />;
@@ -312,13 +316,13 @@ export function Inspector() {
   else {
     const text =
       selection.length > 1
-        ? `${selection.length} éléments sélectionnés.`
+        ? t("editor.inspector.multiSelected", { count: selection.length })
         : selection.length === 1
-          ? "Un fil n'a pas de propriétés."
-          : "Sélectionnez un composant ou un texte pour voir et modifier ses propriétés.";
+          ? t("editor.inspector.wireNoProps")
+          : t("editor.inspector.empty");
     content = (
       <>
-        <h3 style={UI.heading}>Propriétés</h3>
+        <h3 style={UI.heading}>{t("editor.inspector.title")}</h3>
         <p style={{ fontSize: 13, color: UI.muted }}>{text}</p>
       </>
     );
@@ -327,7 +331,7 @@ export function Inspector() {
   return (
     <section
       id={INSPECTOR_ID}
-      aria-label="Propriétés"
+      aria-label={t("editor.inspector.title")}
       style={{
         padding: 10,
         background: UI.panel,
