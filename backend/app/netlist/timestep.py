@@ -59,14 +59,18 @@ def _number(comp: Component, name: str) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _limit(comp: Component, stop_time: float) -> tuple[float, str] | None:
-    """The largest step that draws this source right, and how the source is described."""
+def _limit(comp: Component, stop_time: float) -> tuple[float, str, dict[str, str | float]] | None:
+    """The largest step that draws this source right, its description, and i18n params."""
     waveform = comp.params.get("waveform")
     if waveform == "sin":
         frequency, delay = _number(comp, "frequency"), _number(comp, "sin_delay") or 0
         if frequency is None or frequency <= 0 or delay >= stop_time:
             return None
-        return 1 / frequency / POINTS_PER_PERIOD, f"sinusoïde de {french_si(frequency, 'Hz')}"
+        return (
+            1 / frequency / POINTS_PER_PERIOD,
+            f"sinusoïde de {french_si(frequency, 'Hz')}",
+            {"source_kind": "sin", "frequency": frequency},
+        )
     if waveform == "pulse":
         times = [_number(comp, n) for n in ("delay", "rise", "fall", "width", "period")]
         if any(t is None for t in times):
@@ -74,15 +78,19 @@ def _limit(comp: Component, stop_time: float) -> tuple[float, str] | None:
         delay, rise, fall, width, period = (t or 0 for t in times)
         if delay >= stop_time:
             return None
-        plateaus = [("durée haute", width)]
+        plateaus = [("durée haute", "pulse_high", width)]
         if period > 0:
-            plateaus.append(("durée basse", period - width - rise - fall))
+            plateaus.append(("durée basse", "pulse_low", period - width - rise - fall))
         # Negative edges (-1e308) can push the low part to infinity: not a usable plateau.
-        positive = [p for p in plateaus if 0 < p[1] < math.inf]
+        positive = [p for p in plateaus if 0 < p[2] < math.inf]
         if not positive:
             return None
-        label, plateau = min(positive, key=lambda p: p[1])
-        return plateau / POINTS_PER_PLATEAU, f"impulsion, {label} {french_si(plateau, 's')}"
+        label, source_kind, plateau = min(positive, key=lambda p: p[2])
+        return (
+            plateau / POINTS_PER_PLATEAU,
+            f"impulsion, {label} {french_si(plateau, 's')}",
+            {"source_kind": source_kind, "plateau": plateau},
+        )
     return None
 
 
@@ -100,21 +108,31 @@ def tran_step_warnings(schematic: Schematic, analysis: TranAnalysis) -> list[Dia
         found = _limit(comp, analysis.stop_time)
         if found is None or step <= found[0] * (1 + 1e-9):  # rounding of stop_time / points
             continue
-        limit, what = found
+        limit, what, limit_params = found
         # A float first: with extreme values (1e300 Hz over 1e10 s) the division overflows to
         # infinity, which math.ceil refuses, and a number of 300 digits says nothing anyway.
         # A limit of 0 (a plateau of 5e-324 s divided by 10 underflows): no number of points.
         needed = analysis.stop_time / limit * (1 - 1e-9) if limit > 0 else math.inf
+        params: dict[str, str | float | int] = {
+            "comp": comp.name or comp.id,
+            "step": step,
+            **limit_params,
+        }
         if needed <= MAX_ADVISED_POINTS:
-            advice = f"Demande au moins {thousands(math.ceil(needed))} points."
+            min_points = math.ceil(needed)
+            advice = f"Demande au moins {thousands(min_points)} points."
+            params["variant"] = "min_points"
+            params["min_points"] = min_points
         else:
             advice = "Il faudrait un nombre de points démesuré : réduis la durée de la simulation."
+            params["variant"] = "too_many"
         warnings.append(
             Diagnostic(
                 code="TRAN_STEP_TOO_LARGE",
                 message=f"{comp.name or comp.id} ({what}) : un point toutes les "
                 f"{french_si(step, 's')}, la courbe sera mal dessinée. {advice}",
                 targets=[ComponentTarget(comp=comp.id)],
+                params=params,
             )
         )
     return warnings

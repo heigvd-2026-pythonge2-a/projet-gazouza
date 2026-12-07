@@ -401,6 +401,7 @@ def test_run_simulation_dc_missing_source_returns_diagnostic_without_ngspice(
             code="DC_SOURCE_NOT_FOUND",
             message="La source balayée de l'analyse DC est introuvable dans la netlist.",
             targets=[],
+            params={"variant": "not_in_netlist"},
         )
     ]
     assert result.warnings == [warning]
@@ -2545,6 +2546,7 @@ def test_run_simulation_ac_and_dc_source_not_found_checks_missing_and_non_source
                 code="AC_SOURCE_NOT_FOUND",
                 message="La source d'entrée de l'analyse AC est introuvable dans la netlist.",
                 targets=[],
+                params={"variant": "not_in_netlist"},
             )
         ]
         assert res_ac.warnings == [warning]

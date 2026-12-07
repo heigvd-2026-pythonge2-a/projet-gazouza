@@ -329,6 +329,13 @@ export interface components {
         | components["schemas"]["JunctionTarget"]
         | components["schemas"]["NetTarget"]
       )[];
+      /**
+       * Params
+       * @description Structured values for translating `code` on the frontend. May be empty.
+       */
+      params?: {
+        [key: string]: string | number;
+      };
     };
     /**
      * FreeEnd
