@@ -139,6 +139,19 @@ const BIPOLAR_BODY: SymbolShape[] = [
   { kind: "line", points: [-0.5, 0.4, 1, 1.2, 1, 2] },
 ];
 
+// Enhancement MOSFET: gate (G) on the left, the two other pins at (1, -2) and (1, 2).
+// Gate kept inside the envelope (ends at 1.18 from its centre, radius 1.2, #338).
+const MOSFET_BODY: SymbolShape[] = [
+  TRANSISTOR_ENVELOPE,
+  { kind: "line", points: [-2, 0, -0.7, 0] },
+  { kind: "line", points: [-0.7, -0.7, -0.7, 0.7] },
+  { kind: "line", points: [-0.4, -0.95, -0.4, -0.45] },
+  { kind: "line", points: [-0.4, -0.25, -0.4, 0.25] },
+  { kind: "line", points: [-0.4, 0.45, -0.4, 0.95] },
+  { kind: "line", points: [-0.4, -0.7, 1, -0.7, 1, -2] },
+  { kind: "line", points: [-0.4, 0.7, 1, 0.7, 1, 2] },
+];
+
 /** Length of the head of an emitter arrow, along the emitter, and its half-width. */
 const ARROW_LENGTH = 0.4;
 const ARROW_HALF_WIDTH = 0.2;
@@ -307,17 +320,20 @@ const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
     // Enhancement MOSFET, N channel: drain (D) at the top, source (S) at the bottom, gate (G) on
     // the left. Broken channel line, bulk tied to the source, arrow pointing into the channel.
     symbol: [
-      TRANSISTOR_ENVELOPE,
-      { kind: "line", points: [-2, 0, -0.7, 0] },
-      // Gate: kept inside the envelope (ends at 1.18 from its centre, radius 1.2, #338).
-      { kind: "line", points: [-0.7, -0.7, -0.7, 0.7] },
-      { kind: "line", points: [-0.4, -0.95, -0.4, -0.45] },
-      { kind: "line", points: [-0.4, -0.25, -0.4, 0.25] },
-      { kind: "line", points: [-0.4, 0.45, -0.4, 0.95] },
-      { kind: "line", points: [-0.4, -0.7, 1, -0.7, 1, -2] },
-      { kind: "line", points: [-0.4, 0.7, 1, 0.7, 1, 2] },
+      ...MOSFET_BODY,
       { kind: "line", points: [-0.4, 0, 1, 0, 1, 0.7] },
       { kind: "line", points: [0, -0.2, -0.35, 0, 0, 0.2] },
+    ],
+  },
+  {
+    type: "pmos",
+    category: "semiconductor",
+    // Enhancement MOSFET, P channel: source (S) at the top, drain (D) at the bottom, gate (G) on
+    // the left. Broken channel line, bulk tied to the source, arrow pointing out of the channel.
+    symbol: [
+      ...MOSFET_BODY,
+      { kind: "line", points: [-0.4, 0, 1, 0, 1, -0.7] },
+      { kind: "line", points: [0.1, -0.2, 0.45, 0, 0.1, 0.2] },
     ],
   },
   { type: "opamp", category: "amplifier", drivers: ["out"], symbol: OPAMP_BODY },

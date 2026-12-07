@@ -193,10 +193,18 @@ describe("i18n translation, fallback and plurals (#521)", () => {
 describe("i18n library, diagnostics and store messages (#521)", () => {
   it("translates component library definitions, categories and keeps custom fallbacks", () => {
     expect(getDef("resistor").label).toBe("Résistance");
+    expect(getDef("pmos").label).toBe("MOSFET canal P");
+    expect(getDef("pmos").params.find((p) => p.name === "model")?.options[0]?.label).toBe(
+      "Usage général (type BS250, seuil -2 V)",
+    );
     expect(paletteGroups().map((g) => g.label)).toContain("Passifs");
 
     useLocaleStore.getState().setLocale("en");
     expect(getDef("resistor").label).toBe("Resistor");
+    expect(getDef("pmos").label).toBe("P-channel MOSFET");
+    expect(getDef("pmos").params.find((p) => p.name === "model")?.options[0]?.label).toBe(
+      "General purpose (BS250-like, -2 V threshold)",
+    );
     expect(getDef("resistor").params[0]?.label).toBe("Resistance");
     expect(getDef("voltage_source").params.find((p) => p.name === "dc")?.label).toBe("DC voltage");
     expect(getDef("current_source").params.find((p) => p.name === "dc")?.label).toBe("DC current");

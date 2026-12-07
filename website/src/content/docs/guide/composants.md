@@ -28,6 +28,7 @@ de code. Les symboles suivent la norme **CEI 60617**.
 | Transistor NPN    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
 | Transistor PNP    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
 | MOSFET canal N    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
+| MOSFET canal P    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
 
 Le **préfixe** est la première lettre du nom du composant (`R1`, `Rcharge`). Tu peux renommer
 un composant, mais son nom doit garder ce préfixe et rester unique. Seule exception, les
@@ -178,6 +179,11 @@ alimentations : entre -13,5 V et +13,5 V avec ±15 V.
 | Transistor NPN | Usage général (type 2N3904)            | `C` (collecteur), `B` (base), `E` (émetteur) |
 | Transistor PNP | Usage général (type 2N3906)            | `C`, `B`, `E`                                |
 | MOSFET canal N | Usage général (type 2N7000, seuil 2 V) | `D` (drain), `G` (grille), `S` (source)      |
+| MOSFET canal P | Usage général (type BS250, seuil −2 V) | `D`, `G`, `S` (la source en haut)            |
+
+Le MOSFET canal P se branche **côté alimentation** : sa source va au `+`, la charge entre son
+drain et la masse. Il conduit quand sa grille descend d'au moins 2 V sous sa source (grille à
+0 V pour une source à 12 V), et il se bloque quand la grille remonte à la tension de la source.
 
 ## Ajouter un modèle depuis une fiche technique
 
@@ -203,7 +209,7 @@ Un modèle s'ajoute avec un petit **fichier de modèles** (`.json`) :
 ```
 
 - `type` : le composant qui reçoit le modèle (`diode`, `zener`, `led`, `opamp`, `opamp_real`,
-  `npn`, `pnp`, `nmos`) ;
+  `npn`, `pnp`, `nmos`, `pmos`) ;
 - `value` : le nom du modèle, qui commence par une lettre (`D1N5819`, pas `1N5819`) et qui
   n'est pas déjà pris ;
 - `label` : le texte affiché dans la liste (80 caractères au plus) ;

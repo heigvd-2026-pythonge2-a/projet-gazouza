@@ -88,6 +88,7 @@ def test_the_bundled_library_is_not_changed() -> None:
         ("led", ".model D_TEST D(Is=1e-20 N=1.8 Rs=5)"),  # list labelled "Couleur"
         ("pnp", ".model D_TEST PNP(Bf=250)"),
         ("nmos", ".model D_TEST NMOS(Vto=1.6 Kp=0.1)"),
+        ("pmos", ".model D_TEST PMOS(Vto=-1.6 Kp=0.05)"),
         ("opamp", ".subckt D_TEST inp inn out\nE1 out 0 inp inn 1e5\n.ends"),
     ],
 )

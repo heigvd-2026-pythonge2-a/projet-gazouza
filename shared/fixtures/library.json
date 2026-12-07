@@ -565,6 +565,44 @@
     ]
   },
   {
+    "type": "pmos",
+    "label": "MOSFET canal P",
+    "prefix": "M",
+    "pins": [
+      {
+        "name": "D",
+        "x": 1,
+        "y": 2
+      },
+      {
+        "name": "G",
+        "x": -2,
+        "y": 0
+      },
+      {
+        "name": "S",
+        "x": 1,
+        "y": -2
+      }
+    ],
+    "params": [
+      {
+        "name": "model",
+        "label": "Modèle",
+        "unit": "",
+        "default": "M_PMOS_GP",
+        "kind": "choice",
+        "options": [
+          {
+            "value": "M_PMOS_GP",
+            "label": "Usage général (type BS250, seuil -2 V)"
+          }
+        ],
+        "waveforms": []
+      }
+    ]
+  },
+  {
     "type": "pnp",
     "label": "Transistor PNP",
     "prefix": "Q",
