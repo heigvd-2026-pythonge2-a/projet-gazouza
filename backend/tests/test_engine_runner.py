@@ -18,7 +18,6 @@ from app.engines import (
     DEFAULT_TIMEOUT_SECONDS,
     MAX_NETLIST_BYTES,
     MAX_RAWFILE_BYTES,
-    MAX_RESULT_POINTS,
     NgspiceNotFoundError,
     UnsafeNetlistError,
     prepare_netlist,
@@ -2072,7 +2071,6 @@ def test_oversized_rawfile_rejected_before_reading(
 def test_run_simulation_forwards_max_points_and_validates_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert MAX_RESULT_POINTS == 200_000
     fake_exe = tmp_path / "ngspice_con.exe"
 
     tran_raw_3pts = (
@@ -2140,7 +2138,8 @@ def test_run_simulation_allows_over_200k_points_by_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake_exe = tmp_path / "ngspice_con.exe"
-    num_points = MAX_RESULT_POINTS + 5
+    points_cap = 200_000
+    num_points = points_cap + 5
     rows = "\n".join(f"{idx}\t{idx * 1e-6:.6e}\t5.0" for idx in range(num_points))
     tran_raw_over_200k = (
         "Title: * high_density_tran\n"
@@ -2183,11 +2182,11 @@ def test_run_simulation_allows_over_200k_points_by_default(
         tran_netlist,
         TranAnalysis(stop_time=0.200005),
         ngspice_path=fake_exe,
-        max_points=MAX_RESULT_POINTS,
+        max_points=points_cap,
     )
     assert len(res_capped.errors) == 1
     assert res_capped.errors[0].code == "SIMULATION_FAILED"
-    assert f"{num_points} > {MAX_RESULT_POINTS}" in res_capped.errors[0].message
+    assert f"{num_points} > {points_cap}" in res_capped.errors[0].message
 
 
 def test_build_ngspice_env_sets_spice_scripts_when_spinit_exists(
@@ -3386,7 +3385,7 @@ def test_ngspice_explicit_save_excludes_subckt_and_sense_nodes_and_supports_100k
     assert res_100k.errors == []
     assert res_100k.axis is not None
     assert len(res_100k.axis.values) > 100_000
-    assert len(res_100k.axis.values) <= MAX_RESULT_POINTS
+    assert len(res_100k.axis.values) <= 200_000
     traces_100k = {t.name: t for t in res_100k.traces}
     assert "i(X1)" not in traces_100k
     assert min(traces_100k["v(out)"].values) == pytest.approx(-5.0, abs=0.05)

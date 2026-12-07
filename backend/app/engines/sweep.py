@@ -9,9 +9,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from app.engines.memory import resolve_max_raw_bytes
 from app.engines.runner import (
     DEFAULT_TIMEOUT_SECONDS,
-    MAX_RAWFILE_BYTES,
     UnsafeNetlistError,
     _format_spice_number,
     _is_finite_number,
@@ -481,7 +481,7 @@ def run_parameter_sweep(
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ngspice_path: Path | None = None,
     max_points: int | None = None,
-    max_raw_bytes: int = MAX_RAWFILE_BYTES,
+    max_raw_bytes: int | None = None,
     cancel_event: threading.Event | None = None,
     max_workers: int | None = None,
 ) -> StepSweepResult:
@@ -579,13 +579,19 @@ def run_parameter_sweep(
             params={"variant": "bad_max_points"},
         )
 
-    if not _is_positive_int(max_raw_bytes):
+    if max_raw_bytes is not None and not _is_positive_int(max_raw_bytes):
         return _sweep_error_result(
             config,
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
             params={"variant": "bad_max_raw_bytes"},
         )
+
+    if max_raw_bytes is None:
+        effective_total_raw_bytes, _ = resolve_max_raw_bytes(None)
+        per_step_max_raw_bytes = max(1, effective_total_raw_bytes // max(1, len(config.values)))
+    else:
+        per_step_max_raw_bytes = max_raw_bytes
 
     if max_workers is not None and not _is_positive_int(max_workers):
         return _sweep_error_result(
@@ -642,7 +648,7 @@ def run_parameter_sweep(
             timeout=remaining,
             ngspice_path=ngspice_path,
             max_points=max_points,
-            max_raw_bytes=max_raw_bytes,
+            max_raw_bytes=per_step_max_raw_bytes,
             cancel_event=cancel_event,
         )
         return StepRunResult(step_index=step_index, value=val, result=sim_result)

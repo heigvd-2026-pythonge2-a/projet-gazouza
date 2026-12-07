@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.engines.memory import resolve_max_raw_bytes
 from app.engines.parser import (
     RawParseError,
     RawPlot,
@@ -19,7 +20,6 @@ from app.engines.runner import (
     _ANALYSIS_DIRECTIVES,
     DEFAULT_TIMEOUT_SECONDS,
     MAX_NETLIST_BYTES,
-    MAX_RAWFILE_BYTES,
     UnsafeNetlistError,
     _allocate_unique_name,
     _collect_existing_identifiers,
@@ -351,7 +351,7 @@ def run_temperature_sweep(
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ngspice_path: Path | None = None,
     max_points: int | None = None,
-    max_raw_bytes: int = MAX_RAWFILE_BYTES,
+    max_raw_bytes: int | None = None,
     cancel_event: threading.Event | None = None,
 ) -> SimulationResult:
     """Execute a ``.dc temp`` temperature sweep with ngspice in a temporary directory."""
@@ -388,13 +388,15 @@ def run_temperature_sweep(
             params={"variant": "bad_max_points"},
         )
 
-    if not _is_positive_int(max_raw_bytes):
+    if max_raw_bytes is not None and not _is_positive_int(max_raw_bytes):
         return _error_result(
             "SIMULATION_FAILED",
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
             params={"variant": "bad_max_raw_bytes"},
         )
+
+    effective_max_raw_bytes, _available_ram_bytes = resolve_max_raw_bytes(max_raw_bytes)
 
     config_error = _validate_temp_sweep_config(config)
     if config_error is not None:
@@ -444,7 +446,7 @@ def run_temperature_sweep(
         netlist_result,
         timeout=timeout,
         ngspice_path=ngspice_path,
-        max_raw_bytes=max_raw_bytes,
+        max_raw_bytes=effective_max_raw_bytes,
         cancel_event=cancel_event,
         node_aliases=node_aliases or None,
     )

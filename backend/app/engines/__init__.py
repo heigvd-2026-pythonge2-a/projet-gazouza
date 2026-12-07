@@ -6,6 +6,15 @@ from app.engines.locator import (
     clear_ngspice_cache,
     locate_ngspice,
 )
+from app.engines.memory import (
+    DEFAULT_MAX_RAWFILE_BYTES,
+    MAX_RAWFILE_CEILING_BYTES,
+    MIN_RAWFILE_BYTES,
+    RAM_TO_RAW_FACTOR,
+    compute_max_raw_bytes,
+    estimate_rawfile_bytes,
+    get_available_ram_bytes,
+)
 from app.engines.noise import (
     NoiseAnalysisConfig,
     NoiseResult,
@@ -14,7 +23,6 @@ from app.engines.noise import (
     run_noise_analysis,
 )
 from app.engines.parser import (
-    MAX_RESULT_POINTS,
     RawParseError,
     RawPlot,
     RawVariable,
@@ -62,15 +70,18 @@ from app.engines.transfer import (
 )
 
 __all__ = [
+    "DEFAULT_MAX_RAWFILE_BYTES",
     "DEFAULT_TIMEOUT_SECONDS",
     "MAX_NETLIST_BYTES",
     "MAX_RAWFILE_BYTES",
-    "MAX_RESULT_POINTS",
+    "MAX_RAWFILE_CEILING_BYTES",
     "MAX_SWEEP_STEPS",
+    "MIN_RAWFILE_BYTES",
     "NGSPICE_PATH_ENV_VAR",
     "NgspiceNotFoundError",
     "NoiseAnalysisConfig",
     "NoiseResult",
+    "RAM_TO_RAW_FACTOR",
     "RawParseError",
     "RawPlot",
     "RawVariable",
@@ -84,9 +95,12 @@ __all__ = [
     "apply_step_value_to_netlist",
     "apply_temperature_to_netlist",
     "clear_ngspice_cache",
+    "compute_max_raw_bytes",
+    "estimate_rawfile_bytes",
     "generate_decade_sweep",
     "generate_linear_sweep",
     "generate_octave_sweep",
+    "get_available_ram_bytes",
     "locate_ngspice",
     "map_plot_to_simulation_result",
     "parse_ngspice_output",

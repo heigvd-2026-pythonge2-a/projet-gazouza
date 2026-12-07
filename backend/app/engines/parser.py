@@ -29,7 +29,6 @@ class RawParseError(ValueError):
         self.user_message = user_message or message
 
 
-MAX_RESULT_POINTS: int = 200_000
 _LINE_RE = re.compile(r"[^\r\n\x0b\x0c\x1c-\x1e\x85\u2028\u2029]+")
 
 

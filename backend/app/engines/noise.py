@@ -6,12 +6,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from app.engines.memory import resolve_max_raw_bytes
 from app.engines.parser import RawParseError, RawPlot, parse_raw_all, resolve_source_name
 from app.engines.runner import (
     _ANALYSIS_DIRECTIVES,
     DEFAULT_TIMEOUT_SECONDS,
     MAX_NETLIST_BYTES,
-    MAX_RAWFILE_BYTES,
     UnsafeNetlistError,
     _extract_error_summary,
     _format_spice_number,
@@ -342,7 +342,7 @@ def run_noise_analysis(
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ngspice_path: Path | None = None,
     max_points: int | None = None,
-    max_raw_bytes: int = MAX_RAWFILE_BYTES,
+    max_raw_bytes: int | None = None,
     cancel_event: threading.Event | None = None,
 ) -> NoiseResult:
     """Execute a SPICE ``.noise`` analysis with ngspice and return ``NoiseResult``."""
@@ -372,12 +372,14 @@ def run_noise_analysis(
             params={"variant": "bad_max_points"},
         )
 
-    if not _is_positive_int(max_raw_bytes):
+    if max_raw_bytes is not None and not _is_positive_int(max_raw_bytes):
         return _noise_error_result(
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
             params={"variant": "bad_max_raw_bytes"},
         )
+
+    effective_max_raw_bytes, _available_ram_bytes = resolve_max_raw_bytes(max_raw_bytes)
 
     if cancel_event is not None and cancel_event.is_set():
         return _noise_error_result(
@@ -432,7 +434,7 @@ def run_noise_analysis(
         netlist_result,
         timeout=timeout,
         ngspice_path=ngspice_path,
-        max_raw_bytes=max_raw_bytes,
+        max_raw_bytes=effective_max_raw_bytes,
         cancel_event=cancel_event,
     )
     if job_errors or raw_bytes is None:
