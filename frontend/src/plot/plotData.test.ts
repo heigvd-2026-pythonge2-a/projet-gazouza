@@ -86,6 +86,13 @@ describe("buildPlotData", () => {
     expect(plot.xMax).toBe(10);
   });
 
+  it("reuses ascending equal-length axis and trace arrays without copying", () => {
+    const plot = buildPlotData(rcResult)!;
+    expect(plot.xValues).toBe(rcResult.axis!.values);
+    expect(plot.data[0]).toBe(rcResult.axis!.values);
+    expect(plot.data[1]).toBe(rcResult.traces![0]!.values);
+  });
+
   it("returns null when axis or traces are missing", () => {
     expect(buildPlotData({ analysis: "op", axis: null, traces: [] })).toBeNull();
     expect(
@@ -671,6 +678,34 @@ describe("findCrossing & resolveCursorJump (#243)", () => {
     expect(meas[0]!.min).toBeCloseTo(1, 8);
     expect(meas[0]!.max).toBeCloseTo(3, 8);
     expect(meas[0]!.mean).toBeCloseTo(2, 8);
+  });
+
+  it("computes measurements accurately on large traces without per-point object allocations", () => {
+    const n = 200_000;
+    const x = new Array<number>(n);
+    const y = new Array<number>(n);
+    for (let i = 0; i < n; i++) {
+      x[i] = (i / (n - 1)) * 0.01;
+      y[i] = i < 50_000 ? 0 : i < 100_000 ? ((i - 50_000) / 50_000) * 5 : 5;
+    }
+    const plot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: x },
+      traces: [{ name: "v(step)", kind: "voltage", unit: "V", net: "step", values: y }],
+    })!;
+
+    const full = computeTraceMeasurements(plot, new Set(["v(step)"]));
+    expect(full[0]!.min).toBe(0);
+    expect(full[0]!.max).toBe(5);
+    expect(full[0]!.riseTime).toBeCloseTo(0.0025 * 0.8, 4);
+
+    const sub = computeTraceMeasurements(plot, new Set(["v(step)"]), {
+      startX: 0.0025,
+      endX: 0.005,
+    });
+    expect(sub[0]!.min).toBeCloseTo(0, 3);
+    expect(sub[0]!.max).toBeCloseTo(5, 3);
+    expect(sub[0]!.mean).toBeCloseTo(2.5, 2);
   });
 });
 

@@ -13,6 +13,7 @@ export {
 } from "./TranChart";
 export {
   MAX_DEFAULT_TRACES,
+  MIN_DECIMATE_BUCKETS,
   activeProbeNames,
   addChartGroup,
   buildBodeCsv,
@@ -28,6 +29,7 @@ export {
   computeZoomBounds,
   createInitialChartGroups,
   dbToLinear,
+  decimatePlotDataForView,
   defaultVisibleTraceNames,
   findCrossing,
   interpolateAt,
@@ -56,6 +58,8 @@ export {
   type CursorReadout,
   type CursorTargetSeries,
   type CursorTraceDelta,
+  type DecimateViewOptions,
+  type DecimatedPlotView,
   type MeasurementRange,
   type PlotAxisMeta,
   type PlotChartGroup,
