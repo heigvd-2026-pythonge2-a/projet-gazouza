@@ -185,10 +185,5 @@ def _run_engine(
     cancel: threading.Event,
     on_progress: ProgressCallback | None,
 ) -> SimulationResult:
-    """Run ngspice. Progress: the engine does not report it yet (engine part of #242).
-
-    Until then the stream sends only the result line; once `run_simulation` accepts an
-    `on_progress` callback, pass it here and nothing else changes.
-    """
-    del on_progress
-    return run_simulation(netlist, analysis, cancel_event=cancel)
+    """Run ngspice, forwarding live progress to ``on_progress`` when provided (#242)."""
+    return run_simulation(netlist, analysis, cancel_event=cancel, on_progress=on_progress)

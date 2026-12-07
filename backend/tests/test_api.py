@@ -258,7 +258,7 @@ def stream_events(request: dict) -> list[dict]:
 def test_stream_ends_with_the_same_result_as_simulate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main_module, "run_simulation", lambda *_, **__: read_result("divider_op"))
     events = stream_events(fixture_request("divider_op"))
-    # The engine reports no progress yet (#242): only the result line.
+    # Mocked engine does not emit progress: only the result line.
     assert events == [
         {
             "type": "result",
@@ -403,3 +403,16 @@ def test_stream_events_are_in_the_contract() -> None:
         "#/components/schemas/SimulationProgressEvent",
         "#/components/schemas/SimulationResultEvent",
     ]
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_stream_with_real_ngspice_emits_progress_then_result() -> None:
+    request = fixture_request("rc_tran")
+    # Run long enough for ngspice to flush Reference value lines (~0.25 s each).
+    request["analysis"] = {"kind": "tran", "stop_time": 0.6, "max_step": 1e-6}
+    events = stream_events(request)
+    assert len(events) >= 2
+    assert all(e["type"] == "progress" for e in events[:-1])
+    assert events[-1]["type"] == "result"
+    assert events[-1]["result"]["errors"] == []
