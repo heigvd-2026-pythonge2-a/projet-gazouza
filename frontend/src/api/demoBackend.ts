@@ -5,12 +5,13 @@
 // when one of them is simulated as it is. Only imported in demo mode, so the fixtures are not
 // bundled in the app.
 import library from "../../../shared/fixtures/library.json";
+import { t } from "../i18n";
 import type { SimulationRequest } from "./client";
 
 /** Message shown when the demo is asked for something only the real backend can do. */
-export const DEMO_UNAVAILABLE =
-  "La démo en ligne ne simule que les circuits d'exemple, tels quels : installez Psice pour " +
-  "simuler les vôtres.";
+export function demoUnavailable(): string {
+  return t("api.demoUnavailable");
+}
 
 const files = import.meta.glob<unknown>(
   "../../../shared/fixtures/*/{schematic,analysis,result,netlist}.json",

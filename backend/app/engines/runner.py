@@ -64,10 +64,13 @@ _ALLOWED_DOT_DIRECTIVES: frozenset[str] = frozenset(
         ".param",
         ".ic",
         ".nodeset",
+        ".temp",
         ".op",
         ".tran",
         ".ac",
         ".dc",
+        ".tf",
+        ".noise",
         ".end",
         ".save",
     }
@@ -78,7 +81,7 @@ _ALLOWED_MODEL_TYPES: frozenset[str] = frozenset(
 _ALLOWED_ELEMENT_PREFIXES: frozenset[str] = frozenset(
     {"r", "c", "l", "v", "i", "d", "q", "m", "j", "e", "f", "g", "h", "s", "w", "x"}
 )
-_ANALYSIS_DIRECTIVES: frozenset[str] = frozenset({".op", ".tran", ".ac", ".dc"})
+_ANALYSIS_DIRECTIVES: frozenset[str] = frozenset({".op", ".tran", ".ac", ".dc", ".tf", ".noise"})
 _ANALYSIS_KIND_TO_DIRECTIVE: dict[str, str] = {
     "op": ".op",
     "tran": ".tran",
@@ -1034,6 +1037,69 @@ def _prepare_netlist_for_execution(
     return prepared, current_aliases, node_aliases
 
 
+def apply_temperature_to_netlist(netlist: str, temperature: float) -> str:
+    """Inject or replace a top-level ``.temp`` directive in a SPICE netlist.
+
+    Preserves the title line (line 0) and any ``.subckt``/``.ends`` blocks intact.
+    """
+    if not _is_finite_number(temperature) or temperature <= -273.15:
+        raise ValueError(
+            "La température de simulation doit être supérieure au zéro absolu (-273,15 °C)."
+        )
+    validate_netlist_safety(netlist)
+
+    normalized = netlist.replace("\r\n", "\n").replace("\r", "\n")
+    raw_lines = normalized.splitlines()
+    if not raw_lines:
+        raise ValueError("La netlist SPICE est vide.")
+
+    title_line = raw_lines[0]
+    blocks = _parse_body_blocks(raw_lines)
+    temp_line = f".temp {_format_spice_number(float(temperature))}"
+
+    out_lines: list[str] = [title_line]
+    inserted = False
+    subckt_depth = 0
+    for block in blocks:
+        tokens = block.tokens or _unfold_block_tokens(block.lines)
+        if not tokens:
+            out_lines.extend(block.lines)
+            continue
+        base_token = tokens[0].lower().split(";", 1)[0]
+        if base_token == ".subckt":
+            subckt_depth += 1
+            out_lines.extend(block.lines)
+            continue
+        if base_token == ".ends":
+            subckt_depth = max(0, subckt_depth - 1)
+            out_lines.extend(block.lines)
+            continue
+        if subckt_depth > 0:
+            out_lines.extend(block.lines)
+            continue
+        if base_token == ".temp":
+            if not inserted:
+                out_lines.append(temp_line)
+                inserted = True
+            continue
+        out_lines.extend(block.lines)
+
+    if not inserted:
+        out_lines.append(temp_line)
+
+    has_end = any(
+        line.strip().lstrip("\ufeff").strip().split(None, 1)[0].lower().split(";", 1)[0] == ".end"
+        for line in raw_lines[1:]
+        if line.strip().lstrip("\ufeff").strip()
+    )
+    if has_end:
+        out_lines.append(".end")
+
+    result = "\n".join(out_lines) + "\n"
+    validate_netlist_safety(result)
+    return result
+
+
 def prepare_netlist(
     netlist_result: NetlistResult,
     analysis: Analysis | None = None,
@@ -1853,6 +1919,227 @@ def _run_ngspice_subprocess(
                 _terminate_process(proc)
                 return -1, "", "", "timeout"
             poll_interval = min(poll_interval * 2.0, _CANCEL_POLL_INTERVAL_SECONDS)
+
+
+def _run_raw_ngspice_job(
+    prepared_netlist: str,
+    netlist_result: NetlistResult,
+    *,
+    timeout: float,
+    ngspice_path: Path | None,
+    max_raw_bytes: int,
+    cancel_event: threading.Event | None,
+    node_aliases: Mapping[str, str] | None = None,
+    num_threads: int = 1,
+    on_stdout_progress: Callable[[float], None] | None = None,
+) -> tuple[bytes | None, list[Diagnostic], str, str]:
+    """Execute ngspice on a prepared netlist and return ``(raw_bytes, errors, stdout, stderr)``."""
+    if ngspice_path is None:
+        try:
+            executable = locate_ngspice()
+        except NgspiceNotFoundError:
+            return (
+                None,
+                [
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message=(
+                            "Le simulateur ngspice est introuvable. "
+                            "Vérifiez son installation dans backend/vendor/ngspice/."
+                        ),
+                        params={"variant": "ngspice_not_found"},
+                    )
+                ],
+                "",
+                "",
+            )
+    else:
+        executable = ngspice_path
+
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+    env = _build_ngspice_env(executable)
+
+    with tempfile.TemporaryDirectory(prefix="psice_ngspice_") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        circuit_path = tmp_path / _CIRCUIT_FILENAME
+        raw_path = tmp_path / _RAWFILE_FILENAME
+        circuit_path.write_text(prepared_netlist, encoding="utf-8", newline="\n")
+
+        try:
+            returncode, stdout_text, stderr_text, failure_kind = _run_ngspice_subprocess(
+                [
+                    str(executable),
+                    "-n",
+                    "-D",
+                    f"num_threads={num_threads}",
+                    "-b",
+                    _CIRCUIT_FILENAME,
+                    "-r",
+                    _RAWFILE_FILENAME,
+                ],
+                cwd=tmp_path,
+                env=env,
+                creationflags=creationflags,
+                timeout=timeout,
+                cancel_event=cancel_event,
+                on_stdout_progress=on_stdout_progress,
+            )
+        except OSError as exc:
+            return (
+                None,
+                [
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message=f"Impossible d'exécuter le simulateur ngspice : {exc}.",
+                        params={"variant": "os_error", "detail": str(exc)},
+                    )
+                ],
+                "",
+                "",
+            )
+
+        if failure_kind == "cancelled":
+            return (
+                None,
+                [
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message="La simulation a été annulée.",
+                        params={"variant": "cancelled"},
+                    )
+                ],
+                stdout_text,
+                stderr_text,
+            )
+
+        if failure_kind == "timeout":
+            return (
+                None,
+                [
+                    Diagnostic(
+                        code="SIMULATION_TIMEOUT",
+                        message=(
+                            f"La simulation ngspice a dépassé le délai maximal de {timeout:g} s "
+                            "et a été interrompue."
+                        ),
+                        params={"timeout": timeout},
+                    )
+                ],
+                stdout_text,
+                stderr_text,
+            )
+
+        if returncode != 0:
+            diagnostic = _build_failure_diagnostic(
+                stdout_text,
+                stderr_text,
+                returncode,
+                netlist_result,
+                node_aliases=node_aliases,
+            )
+            return None, [diagnostic], stdout_text, stderr_text
+
+        structural_diagnostic = _match_structural_ngspice_diagnostic(
+            stdout_text,
+            stderr_text,
+            netlist_result,
+            node_aliases=node_aliases,
+        )
+        if structural_diagnostic is not None:
+            return None, [structural_diagnostic], stdout_text, stderr_text
+
+        try:
+            is_raw_file = raw_path.is_file()
+            raw_size = raw_path.stat().st_size if is_raw_file else 0
+        except OSError as exc:
+            return (
+                None,
+                [
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message=(
+                            "Impossible d'inspecter le fichier de résultats produit par "
+                            f"ngspice : {exc}."
+                        ),
+                        params={"variant": "raw_inspect_error", "detail": str(exc)},
+                    )
+                ],
+                stdout_text,
+                stderr_text,
+            )
+
+        if not is_raw_file:
+            diagnostic = _match_ngspice_diagnostic(
+                stdout_text,
+                stderr_text,
+                netlist_result,
+                node_aliases=node_aliases,
+            )
+            if diagnostic is not None:
+                return None, [diagnostic], stdout_text, stderr_text
+            summary = _extract_error_summary(stderr_text, stdout_text)
+            message = (
+                "La simulation ngspice s'est terminée sans produire de fichier de résultats : "
+                f"{summary}"
+                if summary
+                else "La simulation ngspice s'est terminée sans produire de fichier de résultats."
+            )
+            no_raw_params: dict[str, str | float | int] = (
+                {"variant": "no_raw_file", "summary": summary}
+                if summary
+                else {"variant": "no_raw_file"}
+            )
+            return (
+                None,
+                [
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message=message,
+                        params=no_raw_params,
+                    )
+                ],
+                stdout_text,
+                stderr_text,
+            )
+
+        if raw_size > max_raw_bytes:
+            return (
+                None,
+                [
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message=(
+                            "Le fichier de résultats ngspice dépasse la taille maximale autorisée "
+                            f"({raw_size} > {max_raw_bytes} octets)."
+                        ),
+                        params={
+                            "variant": "raw_too_large",
+                            "bytes": raw_size,
+                            "max_bytes": max_raw_bytes,
+                        },
+                    )
+                ],
+                stdout_text,
+                stderr_text,
+            )
+
+        try:
+            raw_bytes = raw_path.read_bytes()
+        except OSError as exc:
+            return (
+                None,
+                [
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message=f"Impossible de lire les résultats produits par ngspice : {exc}.",
+                        params={"variant": "raw_read_error", "detail": str(exc)},
+                    )
+                ],
+                stdout_text,
+                stderr_text,
+            )
+
+    return raw_bytes, [], stdout_text, stderr_text
 
 
 def run_simulation(

@@ -354,7 +354,9 @@ def test_import_asc_too_large(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 
 def test_import_asc_decoding_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(_: bytes) -> str:
-        raise tools.AscFormatError("Le fichier est trop volumineux pour un schéma LTspice.")
+        raise tools.AscFormatError(
+            "Le fichier est trop volumineux pour un schéma LTspice.", "too_large"
+        )
 
     monkeypatch.setattr(tools, "decode", refuse)
     path = tmp_path / "a.asc"

@@ -262,7 +262,7 @@ export function ungraduatedSeries(
  */
 function normalizeOrderedArrays<T>(
   axisValues: number[],
-  yArrays: ReadonlyArray<readonly T[]>,
+  yArrays: readonly (readonly T[])[],
 ): { xValues: number[]; yArrays: (readonly T[])[] } | null {
   let pointCount = axisValues.length;
   for (const arr of yArrays) {

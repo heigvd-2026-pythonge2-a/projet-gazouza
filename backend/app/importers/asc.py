@@ -52,6 +52,8 @@ __all__ = ["AscFormatError", "AscImport", "import_asc"]
 
 GROUND_NAMES = {"0", "gnd"}
 
+Params = dict[str, str | float | int]
+
 
 @dataclass
 class AscImport:
@@ -60,6 +62,20 @@ class AscImport:
     warnings: list[str] = field(default_factory=list)  # French, for the student
     errors: list[str] = field(default_factory=list)  # what could not be imported
     ac_sources: list[str] = field(default_factory=list)  # ids of the sources marked "AC ..."
+    # Same order as `warnings` / `errors`: the case of each message (`variant`) and its values,
+    # so the editor can translate it (Diagnostic.params, #521).
+    warning_params: list[Params] = field(default_factory=list)
+    error_params: list[Params] = field(default_factory=list)
+
+    def warn(self, message: str, variant: str, **params: str | float | int) -> None:
+        """A part adapted to Psice (IMPORT_CHANGED)."""
+        self.warnings.append(message)
+        self.warning_params.append({"variant": variant, **params})
+
+    def skip(self, message: str, variant: str, **params: str | float | int) -> None:
+        """A part left out (IMPORT_SKIPPED)."""
+        self.errors.append(message)
+        self.error_params.append({"variant": variant, **params})
 
 
 @dataclass
@@ -102,9 +118,11 @@ def _apply_params(asc: AscFile, result: AscImport) -> None:
     it is computed too."""
     params, unresolved = read_params(asc.directives)
     for item in unresolved:
-        result.warnings.append(
+        result.warn(
             f"Le paramètre « {item} » n'a pas pu être calculé : les valeurs qui l'utilisent "
-            "restent à corriger."
+            "restent à corriger.",
+            "param_unresolved",
+            param=item,
         )
     for symbol in asc.symbols:
         for key in ("Value", "Value2"):
@@ -117,9 +135,11 @@ def _apply_params(asc: AscFile, result: AscImport) -> None:
     if not params:
         return
     values = ", ".join(f"{name} = {number_text(value)}" for name, value in params.items())
-    result.warnings.append(
+    result.warn(
         f"Psice n'a pas de .param : les paramètres ({values}) sont remplacés par leur valeur "
-        "dans les composants et les analyses."
+        "dans les composants et les analyses.",
+        "params_replaced",
+        values=values,
     )
 
 
@@ -141,14 +161,22 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
         name = symbol.attributes.get("InstName", "?")
         definition = find_symbol(symbol.name)
         if definition is None:
-            result.errors.append(
-                f"Le symbole « {symbol.name} » ({name}) n'est pas pris en charge par Psice."
+            result.skip(
+                f"Le symbole « {symbol.name} » ({name}) n'est pas pris en charge par Psice.",
+                "unknown_symbol",
+                symbol=symbol.name,
+                name=name,
             )
             continue
         try:
             rotation, mirror = parse_orientation(symbol.orientation)
         except ValueError:
-            result.errors.append(f"{name} : orientation « {symbol.orientation} » inconnue.")
+            result.skip(
+                f"{name} : orientation « {symbol.orientation} » inconnue.",
+                "bad_orientation",
+                name=name,
+                orientation=symbol.orientation,
+            )
             continue
 
         pins = {}
@@ -166,16 +194,23 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             # parts placed before it (the first one keeps its name).
             new_name = _spice_name(name, prefix, taken_in_netlist)
             if new_name != name:
-                result.warnings.append(
+                result.warn(
                     f"{name} est renommé {new_name} : un autre composant porte déjà ce nom "
-                    "dans la netlist."
+                    "dans la netlist.",
+                    "renamed_taken",
+                    name=name,
+                    new_name=new_name,
                 )
         else:
             new_name = _spice_name(name, prefix, taken_by_file)
             if new_name != name:
-                result.warnings.append(
+                result.warn(
                     f"{name} est renommé {new_name} : en SPICE, le nom de ce composant doit "
-                    f"commencer par {prefix}."
+                    f"commencer par {prefix}.",
+                    "renamed_prefix",
+                    name=name,
+                    new_name=new_name,
+                    prefix=prefix,
                 )
         component = Component(
             id=f"c{len(placed) + 1}",
@@ -244,9 +279,12 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
                 taken.add(names[flag.name.lower()].lower())
             net = names[flag.name.lower()]
             if net != flag.name and not known:
-                result.warnings.append(
+                result.warn(
                     f"Le nœud « {flag.name} » est renommé « {net} » (lettres, chiffres et _ "
-                    "seulement)."
+                    "seulement).",
+                    "node_renamed",
+                    node=flag.name,
+                    new_name=net,
                 )
             params = {"net": net, "direction": directions.get((flag.x, flag.y), "auto")}
             component = Component(id=comp_id, type="label", position=position, params=params)
@@ -284,19 +322,25 @@ def _merge_labels(schematic: Schematic, result: AscImport) -> None:
         if root == groups.find("ground"):
             for label in members:
                 label.type, label.params = "ground", {}
-            result.warnings.append(
+            result.warn(
                 f"Étiquette {quoted} reliée à la masse : LTspice appelle ce nœud 0, elle "
                 "devient une masse."
                 if len(names) == 1
                 else f"Étiquettes {quoted} reliées à la masse : LTspice appelle ce nœud 0, "
-                "elles deviennent des masses."
+                "elles deviennent des masses.",
+                "label_on_ground",
+                names=", ".join(names),
+                count=len(names),
             )
         elif len(names) > 1:
             for label in members:
                 label.params["net"] = names[0]
-            result.warnings.append(
+            result.warn(
                 f"Les étiquettes {quoted} sont sur le même nœud : LTspice n'en fait qu'un, "
-                f"Psice garde le nom « {names[0]} »."
+                f"Psice garde le nom « {names[0]} ».",
+                "labels_merged",
+                names=", ".join(names),
+                kept=names[0],
             )
 
 
@@ -350,9 +394,12 @@ def _inductor_spice_line(spice_line: str, name: str, result: AscImport) -> str:
         except InvalidValueError:
             same = False
         if not same:
-            result.warnings.append(
+            result.warn(
                 f"{name} : la résistance série « {token} » est remplacée par 1 mΩ, celle que "
-                "Psice met dans toutes les bobines (comme LTspice par défaut)."
+                "Psice met dans toutes les bobines (comme LTspice par défaut).",
+                "inductor_rser",
+                name=name,
+                token=token,
             )
     return " ".join(kept)
 
@@ -368,7 +415,12 @@ def _values(
     if definition.psice_type == "inductor":
         spice_line = _inductor_spice_line(spice_line, name, result)
     if spice_line.strip():
-        result.warnings.append(f"{name} : les paramètres LTspice « {spice_line} » sont ignorés.")
+        result.warn(
+            f"{name} : les paramètres LTspice « {spice_line} » sont ignorés.",
+            "spice_line_ignored",
+            name=name,
+            spice_line=spice_line,
+        )
 
     if definition.psice_type in ("voltage_source", "current_source"):
         params.update(_source(f"{value} {attributes.get('Value2', '')}", definition, name, result))
@@ -376,9 +428,14 @@ def _values(
         params["model"] = "OA_IDEAL"
     elif definition.psice_type == "opamp_real":
         params["model"] = "OA_GENERIC"
-        result.warnings.append(
-            f"{name} : l'ampli-op LTspice « {symbol.name.split(chr(92))[-1]} » est remplacé par "
-            "le modèle générique Psice OA_GENERIC."
+        ltspice_symbol = symbol.name.split("\\")[-1]
+        result.warn(
+            f"{name} : l'ampli-op LTspice « {ltspice_symbol} » est remplacé par "
+            "le modèle générique Psice OA_GENERIC.",
+            "opamp_generic",
+            name=name,
+            symbol=ltspice_symbol,
+            model="OA_GENERIC",
         )
     elif definition.psice_type in TRANSISTOR_MODELS:
         params["model"] = _transistor_model(definition.psice_type, value, name, result)
@@ -388,7 +445,9 @@ def _values(
         if value:
             params[definition.value_param] = value
         else:
-            result.warnings.append(f"{name} n'a pas de valeur : valeur par défaut utilisée.")
+            result.warn(
+                f"{name} n'a pas de valeur : valeur par défaut utilisée.", "no_value", name=name
+            )
     return params
 
 
@@ -407,9 +466,12 @@ def _source(text: str, definition: SymbolDef, name: str, result: AscImport) -> d
     if kind == "sine":  # the LTspice editor writes SINE(...), SPICE and Psice say SIN
         kind = "sin"
     if kind not in WAVEFORM_ARGS:
-        result.errors.append(
+        result.skip(
             f"{name} : la forme d'onde {function['kind'].upper()} n'est pas prise en charge "
-            "(seulement DC, PULSE et SIN)."
+            "(seulement DC, PULSE et SIN).",
+            "unsupported_waveform",
+            name=name,
+            waveform=function["kind"].upper(),
         )
         return params
     params["waveform"] = kind
@@ -418,7 +480,12 @@ def _source(text: str, definition: SymbolDef, name: str, result: AscImport) -> d
         key = f"{letter}{slot}" if slot in ("1", "2") else slot
         params[key] = arg
     if len(args) > len(WAVEFORM_ARGS[kind]):
-        result.warnings.append(f"{name} : le nombre de cycles de {kind.upper()} est ignoré.")
+        result.warn(
+            f"{name} : le nombre de cycles de {kind.upper()} est ignoré.",
+            "cycles_ignored",
+            name=name,
+            waveform=kind.upper(),
+        )
     return params
 
 
@@ -469,9 +536,13 @@ def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: As
     """The generic Psice model, with a warning unless the file already names it."""
     chosen = TRANSISTOR_MODELS[psice_type]
     if ltspice_model.upper() != chosen:
-        result.warnings.append(
+        result.warn(
             f"{name} : le modèle LTspice « {ltspice_model or '(aucun)'} » est remplacé par le "
-            f"modèle générique Psice {chosen}."
+            f"modèle générique Psice {chosen}.",
+            "model_generic",
+            name=name,
+            ltspice_model=ltspice_model,
+            model=chosen,
         )
     return chosen
 
@@ -488,9 +559,13 @@ def _diode_model(psice_type: str, ltspice_model: str, name: str, result: AscImpo
         chosen = "D_RECT" if re.search(r"400[1-7]|RECT", upper) else "D_SIGNAL"
     if upper in _models(psice_type):  # already a Psice model: keep it, no warning
         return upper
-    result.warnings.append(
+    result.warn(
         f"{name} : le modèle LTspice « {ltspice_model or '(aucun)'} » est remplacé par le "
-        f"modèle Psice {chosen}."
+        f"modèle Psice {chosen}.",
+        "model_replaced",
+        name=name,
+        ltspice_model=ltspice_model,
+        model=chosen,
     )
     return chosen
 
@@ -633,10 +708,15 @@ def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImp
                 if len(lone) == 1
                 else f"les broches {', '.join(lone)} ne sont reliées"
             )
-            result.warnings.append(
+            result.warn(
                 f"{item.component.name} : {pins} à rien. "
                 f"Le symbole LTspice « {item.symbol} » n'a peut-être pas le brochage habituel "
-                "des amplis-op : vérifie ses liaisons dans Psice."
+                "des amplis-op : vérifie ses liaisons dans Psice.",
+                "opamp_pinout",
+                name=item.component.name or "",
+                pins=", ".join(lone),
+                count=len(lone),
+                symbol=item.symbol,
             )
 
 
@@ -687,15 +767,23 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
         elif command in (".param", ".params"):
             continue  # already written in the values (_apply_params)
         else:
-            result.warnings.append(f"La directive « {directive} » est ignorée.")
+            result.warn(
+                f"La directive « {directive} » est ignorée.",
+                "directive_ignored",
+                directive=directive,
+            )
             continue
         if analysis is None:
             if len(result.warnings) == known_warnings:  # no precise message yet
-                result.warnings.append(f"La directive « {directive} » n'a pas pu être lue.")
+                result.warn(
+                    f"La directive « {directive} » n'a pas pu être lue.",
+                    "directive_unreadable",
+                    directive=directive,
+                )
         else:
             found.append(analysis)
     if len(found) > 1:
-        result.warnings.append("Plusieurs analyses : seule la première est gardée.")
+        result.warn("Plusieurs analyses : seule la première est gardée.", "several_analyses")
     return found[0] if found else None
 
 
@@ -716,20 +804,24 @@ def _dc_args(args: list[str], result: AscImport) -> list[str]:
     if args and args[0].lower() == "lin":  # the default sweep of LTspice, written out
         args = args[1:]
     if args and args[0].lower() in ("dec", "oct"):
-        result.warnings.append(
-            "Analyse .dc : seul le balayage linéaire est pris en charge (pas « dec » ni « oct »)."
+        result.warn(
+            "Analyse .dc : seul le balayage linéaire est pris en charge (pas « dec » ni « oct »).",
+            "dc_linear_only",
         )
         return []
     if args and args[0].lower() == "temp":
-        result.warnings.append(
+        result.warn(
             "Analyse .dc : le balayage en température n'est pas pris en charge, Psice balaie "
-            "une source."
+            "une source.",
+            "dc_temperature",
         )
         return []
     if len(args) > 4:
-        result.warnings.append(
+        result.warn(
             f"Analyse .dc : seul le premier balayage ({args[0]}) est gardé, Psice ne balaie "
-            "qu'une source à la fois."
+            "qu'une source à la fois.",
+            "dc_first_sweep",
+            source=args[0],
         )
     return args[:4]
 
@@ -737,33 +829,42 @@ def _dc_args(args: list[str], result: AscImport) -> list[str]:
 def _ac(args: list[str], result: AscImport) -> Analysis | None:
     sweep = args[0].lower() if args else ""
     if len(args) != 4 or sweep not in ("dec", "oct", "lin"):
-        result.warnings.append(
-            "Seules les analyses .ac « dec », « oct » et « lin » sont prises en charge."
+        result.warn(
+            "Seules les analyses .ac « dec », « oct » et « lin » sont prises en charge.",
+            "ac_sweep_unsupported",
         )
         return None
     values = _numbers(args[1:])
     if len(values) != 3:
         return None
     if values[0] < 1 or values[1] <= 0 or values[2] <= values[1]:
-        result.warnings.append(
-            "Analyse .ac : il faut au moins 1 point et 0 < fréquence de départ < fréquence de fin."
+        result.warn(
+            "Analyse .ac : il faut au moins 1 point et 0 < fréquence de départ < fréquence de fin.",
+            "ac_bad_range",
         )
         return None
     per_decade = _per_decade(sweep, values[0], values[1], values[2])
     if sweep != "dec":
-        result.warnings.append(
+        result.warn(
             f"Analyse .ac « {sweep} {args[1]} » : Psice compte les points par décade, elle "
-            f"devient {per_decade} points par décade."
+            f"devient {per_decade} points par décade.",
+            "ac_per_decade",
+            sweep=sweep,
+            points=args[1],
+            per_decade=per_decade,
         )
     if not result.ac_sources:
-        result.warnings.append("Analyse .ac : aucune source n'a d'amplitude « AC ».")
+        result.warn("Analyse .ac : aucune source n'a d'amplitude « AC ».", "ac_no_source")
         return None
     if len(result.ac_sources) > 1:
         names = {c.id: c.name for c in result.schematic.components}
         sources = ", ".join(str(names[i]) for i in result.ac_sources)
-        result.warnings.append(
+        result.warn(
             f"Analyse .ac : plusieurs sources ont une amplitude « AC » ({sources}) ; Psice "
-            f"n'en utilise qu'une : {names[result.ac_sources[0]]} sert d'entrée."
+            f"n'en utilise qu'une : {names[result.ac_sources[0]]} sert d'entrée.",
+            "ac_many_sources",
+            sources=sources,
+            input=str(names[result.ac_sources[0]]),
         )
     return AcAnalysis(
         input_source_id=result.ac_sources[0],

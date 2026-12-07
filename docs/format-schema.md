@@ -552,6 +552,11 @@ câblé donne donc une erreur `PIN_NOT_CONNECTED` par broche.
 
 L'import est **partiel** : un composant inconnu ne bloque pas le reste du schéma.
 
+Chaque message d'import a un `params.variant` qui dit de quel cas il s'agit (`renamed_prefix`,
+`unknown_symbol`, `not_asc`…), plus les valeurs du message (`name`, `new_name`, `line`…) : le
+frontend s'en sert pour le traduire (`frontend/src/i18n/diagnostics.ts`). La liste des cas est
+dans `backend/tests/test_api_import.py` ; un nouveau message s'ajoute aux deux endroits.
+
 **Installation d'un fichier de modèles** (`POST /api/models`, réponse `ModelFileResult`, #472) :
 
 | Code | Type | Quand | Cible |
