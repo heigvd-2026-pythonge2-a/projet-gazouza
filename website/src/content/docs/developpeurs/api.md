@@ -138,7 +138,8 @@ Chaque erreur est un `Diagnostic` :
 {
   "code": "DUPLICATE_NAME",
   "message": "Plusieurs composants s'appellent R1.",
-  "targets": [ { "comp": "c2" }, { "comp": "c5" } ]
+  "targets": [ { "comp": "c2" }, { "comp": "c5" } ],
+  "params": { "variant": "same", "name": "R1" }
 }
 ```
 
@@ -147,6 +148,7 @@ Chaque erreur est un `Diagnostic` :
 | `code`    | Valeur d'une liste fermée, stable (c'est ce que les tests vérifient)           |
 | `message` | En français, pour l'étudiant ; peut changer                                    |
 | `targets` | Les éléments à surligner : `comp`, `comp` + `pin`, `wire`, `junction` ou `net` |
+| `params`  | Paramètres structurés (chaînes ou nombres) pour traduire `code` côté frontend  |
 
 Un JSON mal formé donne **422** (validation Pydantic), un bug du serveur **500**. La liste des
 codes est sur la page [Messages d'erreur](/projet-gazouza/guide/erreurs/).

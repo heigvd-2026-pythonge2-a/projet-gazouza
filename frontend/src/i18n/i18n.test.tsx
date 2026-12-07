@@ -262,6 +262,281 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
     };
     expect(translateDiagnostic(namedLoop, "en")).toBe(namedLoop.message);
 
+    expect(
+      translateDiagnostic(
+        {
+          code: "SINGULAR_MATRIX",
+          message: "fr",
+          params: { node: "n2" },
+        },
+        "en",
+      ),
+    ).toBe('Singular matrix: node "n2" is floating or has no DC path to ground.');
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "VOLTAGE_SOURCE_LOOP",
+          message: "fr",
+          params: { variant: "one", name: "V1" },
+        },
+        "en",
+      ),
+    ).toBe("Voltage source or inductor loop detected around V1.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "MISSING_PARAM",
+          message: "fr",
+          params: {
+            subject_kind: "named",
+            subject_name: "R1",
+            comp_type: "resistor",
+            param: "resistance",
+            param_label: "Résistance",
+          },
+        },
+        "en",
+      ),
+    ).toBe('R1: "Resistance" is missing.');
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "PIN_NOT_CONNECTED",
+          message: "fr",
+          params: { subject_kind: "label", subject_name: "out", variant: "single" },
+        },
+        "en",
+      ),
+    ).toBe("Label out is not connected to anything.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SHORTED_COMPONENT",
+          message: "fr",
+          params: {
+            subject_kind: "named",
+            subject_name: "R3",
+            variant: "node",
+            node: "n2",
+          },
+        },
+        "en",
+      ),
+    ).toBe("R3 is shorted: all its pins are connected to the same node (n2), so it has no effect.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "LED_OVERCURRENT",
+          message: "fr",
+          params: { name: "D1", current_ma: 40 },
+        },
+        "en",
+      ),
+    ).toContain("LED D1 receives 40 mA");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "TRAN_STEP_TOO_LARGE",
+          message: "fr",
+          params: {
+            variant: "min_points",
+            comp: "V1",
+            source_kind: "sin",
+            frequency: 10_000,
+            step: 1e-3,
+            min_points: 200_000,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "V1 (10 kHz sine wave): one point every 1 ms, the waveform will be poorly drawn. Request at least 200,000 points.",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "TRAN_STEP_TOO_LARGE",
+          message: "fr",
+          params: {
+            variant: "too_many",
+            comp: "V1",
+            source_kind: "sin",
+            frequency: 1e10,
+            step: 1e-2,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "V1 (10 GHz sine wave): one point every 10 ms, the waveform will be poorly drawn. An excessive number of points would be required: reduce the simulation duration.",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "TRAN_STEP_TOO_LARGE",
+          message: "fr fallback",
+          params: {
+            comp: "V1",
+            source_kind: "sin",
+            frequency: 10_000,
+            step: 1e-3,
+          },
+        },
+        "en",
+      ),
+    ).toBe("fr fallback");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "many_points", points: 250_000, advice: "tran_points" },
+        },
+        "en",
+      ),
+    ).toContain("at least 250,000 points");
+
+    const tooManyPoints = translateDiagnostic(
+      {
+        code: "SIMULATION_FAILED",
+        message: "fr",
+        params: { variant: "too_many_points", advice: "tran_max_step" },
+      },
+      "en",
+    );
+    expect(tooManyPoints).toContain("excessive number of points");
+    expect(tooManyPoints).toContain("increase the maximum step or reduce the duration");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_TIMEOUT",
+          message: "fr",
+          params: { timeout: 30 },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation exceeded the 30 s timeout and was aborted.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "MODEL_FILE_INVALID",
+          message: "fr",
+          params: { reason: "Invalid JSON" },
+        },
+        "en",
+      ),
+    ).toContain("Invalid JSON");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "AC_SOURCE_NOT_FOUND",
+          message: "fr",
+          params: { variant: "not_in_netlist" },
+        },
+        "en",
+      ),
+    ).toBe("The AC analysis input source could not be found in the netlist.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "DC_SOURCE_NOT_FOUND",
+          message: "fr",
+          params: { variant: "not_in_netlist" },
+        },
+        "en",
+      ),
+    ).toBe("The DC sweep source could not be found in the netlist.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "exit_code", returncode: 2, summary: "fatal error" },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation failed (exit code 2): fatal error");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "exit_code", returncode: 2 },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation failed (exit code 2).");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "no_raw_file", summary: "missing output" },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation finished without producing a result file: missing output");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "no_raw_file" },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation finished without producing a result file.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "raw_too_large", bytes: 2048, max_bytes: 1024 },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice result file exceeds the maximum allowed size (2048 > 1024 bytes).");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "raw_inspect_error", detail: "EACCES" },
+        },
+        "en",
+      ),
+    ).toBe("Unable to inspect the result file produced by ngspice: EACCES.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "raw_read_error", detail: "EIO" },
+        },
+        "en",
+      ),
+    ).toBe("Unable to read the results produced by ngspice: EIO.");
+
     const badValue = { code: "BAD_VALUE", message: "R1 : valeur « foo » invalide." };
     expect(translateDiagnostic(badValue, "en")).toBe(badValue.message);
   });
