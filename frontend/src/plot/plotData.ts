@@ -4,7 +4,7 @@ import type uPlot from "uplot";
 
 import type { SimulationResult } from "../api/client";
 import { parseSpiceNumber, probeName, type Probe } from "../store";
-import { formatSI } from "./siFormat";
+import { formatSI, formatSignedSI } from "./siFormat";
 
 export {
   MIN_DECIMATE_BUCKETS,
@@ -177,7 +177,7 @@ function axisLabelFor(name: string, unit: string): string {
   return unit ? `${label} (${unit})` : label;
 }
 
-function axisLabelForUnit(unit: PlotUnit): string {
+export function axisLabelForUnit(unit: PlotUnit): string {
   switch (unit) {
     case "V":
       return "Tension (V)";
@@ -912,6 +912,371 @@ export function computeCursorReadout(
     });
 
   return { x1, x2, dx, freqHz, traces };
+}
+
+export type CursorMode = "vertical" | "horizontal" | "cross";
+export type CursorDragAxis = "x" | "y" | "xy";
+
+export interface CursorHit {
+  which: "c1" | "c2";
+  axis: CursorDragAxis;
+}
+
+export interface CursorScreenPosition {
+  xPos: number | null;
+  yPos: number | null;
+}
+
+export interface HorizontalCursorReadout {
+  y1: number;
+  y1Unit: PlotUnit;
+  y2: number;
+  y2Unit: PlotUnit;
+  dy: number | null;
+  deltaUnit: PlotUnit | null;
+}
+
+export interface CrossCursorReadout {
+  x1: number;
+  x2: number;
+  dx: number;
+  freqHz: number | null;
+  y1: number;
+  y1Unit: PlotUnit;
+  y2: number;
+  y2Unit: PlotUnit;
+  dy: number | null;
+  deltaYUnit: PlotUnit | null;
+  slope: number | null;
+  slopeUnit: string | null;
+}
+
+/**
+ * Return the ordered Y-axis units (`leftAxis` then `rightAxis`) that currently have at least one
+ * visible trace, falling back to all declared axes when no trace is visible.
+ */
+export function visibleYAxes(
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+): PlotUnit[] {
+  const axes: PlotUnit[] = [];
+  if (
+    plotData.leftAxis &&
+    plotData.series.some((s) => s.unit === plotData.leftAxis!.scale && visibleNames.has(s.name))
+  ) {
+    axes.push(plotData.leftAxis.scale);
+  }
+  if (
+    plotData.rightAxis &&
+    plotData.series.some((s) => s.unit === plotData.rightAxis!.scale && visibleNames.has(s.name))
+  ) {
+    axes.push(plotData.rightAxis.scale);
+  }
+  if (axes.length > 0) return axes;
+  if (plotData.leftAxis) axes.push(plotData.leftAxis.scale);
+  if (plotData.rightAxis) axes.push(plotData.rightAxis.scale);
+  return axes;
+}
+
+/**
+ * Pick `preferred` when it exists in `available`, otherwise default to the first available axis
+ * (normally the left voltage axis) or `"V"`.
+ */
+export function resolveCursorYAxis(
+  preferred: PlotUnit | undefined,
+  available: readonly PlotUnit[],
+): PlotUnit {
+  if (preferred && available.includes(preferred)) return preferred;
+  return available[0] ?? "V";
+}
+
+/**
+ * Compute `[min, max]` data bounds for `unit` across visible series (falling back to all series of
+ * `unit` if none are visible). Pads flat signals symmetrically so default cursors stay distinct.
+ */
+export function computeAxisDataBounds(
+  plotData: TranPlotData,
+  unit: PlotUnit,
+  visibleNames: ReadonlySet<string>,
+): { min: number; max: number } | null {
+  const matching = plotData.series.filter((s) => s.unit === unit);
+  if (matching.length === 0) return null;
+  const visible = matching.filter((s) => visibleNames.has(s.name));
+  const pool = visible.length > 0 ? visible : matching;
+
+  let min = Infinity;
+  let max = -Infinity;
+  for (const s of pool) {
+    const yArr = plotData.data[s.seriesIndex];
+    if (!yArr) continue;
+    for (let i = 0; i < yArr.length; i++) {
+      const y = yArr[i];
+      if (typeof y === "number" && Number.isFinite(y)) {
+        if (y < min) min = y;
+        if (y > max) max = y;
+      }
+    }
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  if (min === max) {
+    const pad = min === 0 ? 1 : Math.max(0.5, Math.abs(min) * 0.1);
+    return { min: min - pad, max: max + pad };
+  }
+  return { min, max };
+}
+
+/** Default vertical cursor positions at 20 % and 75 % of the X samples. */
+export function computeDefaultVerticalPositions(plotData: TranPlotData): {
+  x1: number;
+  x2: number;
+} {
+  const pointCount = plotData.xValues.length;
+  const idx1 = Math.floor(pointCount * 0.2);
+  const idx2 = Math.max(idx1, Math.floor(pointCount * 0.75));
+  return {
+    x1: plotData.xValues[idx1] ?? plotData.xMin,
+    x2: plotData.xValues[idx2] ?? plotData.xMax,
+  };
+}
+
+/** Default horizontal cursor levels at 25 % and 75 % of the active Y axis span. */
+export function computeDefaultHorizontalPositions(
+  plotData: TranPlotData,
+  unit: PlotUnit,
+  visibleNames: ReadonlySet<string>,
+): { y1: number; y2: number } {
+  const bounds = computeAxisDataBounds(plotData, unit, visibleNames);
+  if (!bounds) return { y1: 0, y2: 1 };
+  const span = bounds.max - bounds.min;
+  return {
+    y1: bounds.min + 0.25 * span,
+    y2: bounds.min + 0.75 * span,
+  };
+}
+
+/**
+ * Map a physical data value `val` within `[min, max]` to a pixel coordinate in `[originPx, originPx + spanPx]`.
+ * Set `invert` to `true` for Y axes where larger values are toward smaller pixel coordinates (top).
+ */
+export function valueToPixel(
+  val: number,
+  min: number,
+  max: number,
+  originPx: number,
+  spanPx: number,
+  options: { invert?: boolean; log?: boolean } = {},
+): number | null {
+  if (
+    !Number.isFinite(val) ||
+    !Number.isFinite(min) ||
+    !Number.isFinite(max) ||
+    !Number.isFinite(originPx) ||
+    !Number.isFinite(spanPx) ||
+    spanPx <= 0 ||
+    max <= min
+  ) {
+    return null;
+  }
+  let t: number;
+  if (options.log) {
+    if (val <= 0 || min <= 0 || max <= 0) return null;
+    const lMin = Math.log10(min);
+    const lMax = Math.log10(max);
+    if (lMax <= lMin) return null;
+    t = (Math.log10(val) - lMin) / (lMax - lMin);
+  } else {
+    t = (val - min) / (max - min);
+  }
+  return options.invert ? originPx + (1 - t) * spanPx : originPx + t * spanPx;
+}
+
+/**
+ * Inverse of `valueToPixel`: convert a pixel coordinate `px` into a physical value on `[min, max]`.
+ */
+export function pixelToValue(
+  px: number,
+  min: number,
+  max: number,
+  originPx: number,
+  spanPx: number,
+  options: { invert?: boolean; log?: boolean; clampToBounds?: boolean } = {},
+): number | null {
+  if (
+    !Number.isFinite(px) ||
+    !Number.isFinite(min) ||
+    !Number.isFinite(max) ||
+    !Number.isFinite(originPx) ||
+    !Number.isFinite(spanPx) ||
+    spanPx <= 0 ||
+    max <= min
+  ) {
+    return null;
+  }
+  const effectivePx = options.clampToBounds
+    ? Math.min(Math.max(px, originPx), originPx + spanPx)
+    : px;
+  const frac = (effectivePx - originPx) / spanPx;
+  const t = options.invert ? 1 - frac : frac;
+  if (options.log) {
+    if (min <= 0 || max <= 0) return null;
+    const lMin = Math.log10(min);
+    const lMax = Math.log10(max);
+    return 10 ** (lMin + t * (lMax - lMin));
+  }
+  return min + t * (max - min);
+}
+
+/**
+ * Compute horizontal cursor readout (`H1`, `H2`, and `ΔY = H2 - H1` when both share the same unit).
+ */
+export function computeHorizontalCursorReadout(
+  y1: number,
+  y1Unit: PlotUnit,
+  y2: number,
+  y2Unit: PlotUnit,
+): HorizontalCursorReadout {
+  const safeY1 = Number.isFinite(y1) ? y1 : 0;
+  const safeY2 = Number.isFinite(y2) ? y2 : 0;
+  const sameUnit = y1Unit === y2Unit;
+  const dy = sameUnit && Number.isFinite(y1) && Number.isFinite(y2) ? safeY2 - safeY1 : null;
+  return {
+    y1: safeY1,
+    y1Unit,
+    y2: safeY2,
+    y2Unit,
+    dy,
+    deltaUnit: sameUnit ? y1Unit : null,
+  };
+}
+
+/**
+ * Compute crosshair cursor readout (`X1/Y1`, `X2/Y2`, `ΔX`, `1/|ΔX|` for time, `ΔY`, and `ΔY/ΔX`).
+ * `ΔY` and slope are `null` when cursors are bound to different Y axes (or `ΔX === 0` for slope).
+ */
+export function computeCrossCursorReadout(
+  plotData: TranPlotData,
+  c1X: number,
+  c1Y: number,
+  c1YUnit: PlotUnit,
+  c2X: number,
+  c2Y: number,
+  c2YUnit: PlotUnit,
+): CrossCursorReadout {
+  const clampX = (x: number) =>
+    plotData.xValues.length === 0
+      ? 0
+      : Number.isFinite(x)
+        ? Math.min(Math.max(x, plotData.xMin), plotData.xMax)
+        : plotData.xMin;
+  const x1 = clampX(c1X);
+  const x2 = clampX(c2X);
+  const dx = x2 - x1;
+  const freqHz = dx !== 0 && plotData.xUnit === "s" ? 1 / Math.abs(dx) : null;
+  const safeY1 = Number.isFinite(c1Y) ? c1Y : 0;
+  const safeY2 = Number.isFinite(c2Y) ? c2Y : 0;
+  const sameYAxis = c1YUnit === c2YUnit;
+  const dy = sameYAxis && Number.isFinite(c1Y) && Number.isFinite(c2Y) ? safeY2 - safeY1 : null;
+  const slope = dy !== null && dx !== 0 ? dy / dx : null;
+  const slopeUnit =
+    sameYAxis && slope !== null
+      ? plotData.xUnit
+        ? `${c1YUnit}/${plotData.xUnit}`
+        : c1YUnit
+      : null;
+
+  return {
+    x1,
+    x2,
+    dx,
+    freqHz,
+    y1: safeY1,
+    y1Unit: c1YUnit,
+    y2: safeY2,
+    y2Unit: c2YUnit,
+    dy,
+    deltaYUnit: sameYAxis ? c1YUnit : null,
+    slope,
+    slopeUnit,
+  };
+}
+
+/** Format a signed slope `ΔY/ΔX` with SI prefixes (e.g. `+5 kV/s`), or `—` when undefined. */
+export function formatSlope(slope: number | null, yUnit: PlotUnit | null, xUnit: string): string {
+  if (slope === null || !Number.isFinite(slope) || !yUnit) return "—";
+  const unit = xUnit ? `${yUnit}/${xUnit}` : yUnit;
+  return formatSignedSI(slope, unit);
+}
+
+/**
+ * Hit-test cursor lines and crosshair intersections at pointer `(px, py)` in CSS pixels.
+ * In `cross` mode, intersections (`xy`) take priority over individual vertical (`x`) or
+ * horizontal (`y`) lines when the pointer is within `thresholdPx` of both lines of a cursor.
+ */
+export function hitTestCursors(
+  px: number,
+  py: number,
+  mode: CursorMode,
+  c1: CursorScreenPosition,
+  c2: CursorScreenPosition,
+  thresholdPx = 8,
+): CursorHit | null {
+  if (!Number.isFinite(px) || !Number.isFinite(py) || thresholdPx < 0) return null;
+
+  const distX = (pos: CursorScreenPosition) =>
+    pos.xPos !== null && Number.isFinite(pos.xPos) ? Math.abs(px - pos.xPos) : Infinity;
+  const distY = (pos: CursorScreenPosition) =>
+    pos.yPos !== null && Number.isFinite(pos.yPos) ? Math.abs(py - pos.yPos) : Infinity;
+
+  if (mode === "vertical") {
+    const d1 = distX(c1);
+    const d2 = distX(c2);
+    if (Math.min(d1, d2) > thresholdPx) return null;
+    return { which: d1 <= d2 ? "c1" : "c2", axis: "x" };
+  }
+
+  if (mode === "horizontal") {
+    const d1 = distY(c1);
+    const d2 = distY(c2);
+    if (Math.min(d1, d2) > thresholdPx) return null;
+    return { which: d1 <= d2 ? "c1" : "c2", axis: "y" };
+  }
+
+  const dx1 = distX(c1);
+  const dy1 = distY(c1);
+  const dx2 = distX(c2);
+  const dy2 = distY(c2);
+
+  const hitCross1 = dx1 <= thresholdPx && dy1 <= thresholdPx;
+  const hitCross2 = dx2 <= thresholdPx && dy2 <= thresholdPx;
+  if (hitCross1 || hitCross2) {
+    const dist1 = hitCross1 ? Math.hypot(dx1, dy1) : Infinity;
+    const dist2 = hitCross2 ? Math.hypot(dx2, dy2) : Infinity;
+    return { which: dist1 <= dist2 ? "c1" : "c2", axis: "xy" };
+  }
+
+  const candidates: Array<{ which: "c1" | "c2"; axis: "x" | "y"; dist: number }> = [];
+  if (dx1 <= thresholdPx) candidates.push({ which: "c1", axis: "x", dist: dx1 });
+  if (dy1 <= thresholdPx) candidates.push({ which: "c1", axis: "y", dist: dy1 });
+  if (dx2 <= thresholdPx) candidates.push({ which: "c2", axis: "x", dist: dx2 });
+  if (dy2 <= thresholdPx) candidates.push({ which: "c2", axis: "y", dist: dy2 });
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => a.dist - b.dist);
+  const best = candidates[0]!;
+  return { which: best.which, axis: best.axis };
+}
+
+/** Return the CSS cursor name corresponding to a cursor hit-test result. */
+export function hoverCursorForHit(hit: CursorHit | null): string {
+  if (!hit) return "";
+  switch (hit.axis) {
+    case "xy":
+      return "move";
+    case "x":
+      return "ew-resize";
+    case "y":
+      return "ns-resize";
+  }
 }
 
 /**

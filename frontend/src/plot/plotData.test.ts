@@ -17,7 +17,12 @@ import {
   buildPlotData,
   buildRawCsv,
   colorForTrace,
+  computeAxisDataBounds,
+  computeCrossCursorReadout,
   computeCursorReadout,
+  computeDefaultHorizontalPositions,
+  computeDefaultVerticalPositions,
+  computeHorizontalCursorReadout,
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
@@ -25,19 +30,26 @@ import {
   dbToLinear,
   defaultVisibleTraceNames,
   findCrossing,
+  formatSlope,
+  hitTestCursors,
+  hoverCursorForHit,
   interpolateAt,
   linearToDb,
   moveTraceToChart,
   nearestIndex,
   parseCursorInput,
+  pixelToValue,
   pruneTraceChoices,
   reconcileChartGroups,
   removeChartGroup,
   resolveCursorJump,
+  resolveCursorYAxis,
   seriesHasGraduatedAxis,
   slicePlotDataForGroup,
   splitChartGroups,
   ungraduatedSeries,
+  valueToPixel,
+  visibleYAxes,
   withDifferentialProbes,
 } from "./plotData";
 
@@ -1185,5 +1197,159 @@ describe("multi-chart group helpers (#420)", () => {
     expect(voltageSlice.rightAxis).toBeNull();
     expect(voltageSlice.series[0]!.seriesIndex).toBe(1);
     expect(voltageSlice.series[0]!.color).toBe(plot.series[1]!.color);
+  });
+});
+
+describe("horizontal & cross cursor helpers (#270)", () => {
+  it("resolves visible Y axes and defaults to left/voltage when available", () => {
+    const plot = buildPlotData(rcResult)!;
+    expect(visibleYAxes(plot, new Set(["v(out)"]))).toEqual(["V"]);
+    expect(visibleYAxes(plot, new Set(["i(R1)"]))).toEqual(["A"]);
+    expect(visibleYAxes(plot, new Set(["v(out)", "i(R1)"]))).toEqual(["V", "A"]);
+    expect(visibleYAxes(plot, new Set())).toEqual(["V", "A"]);
+
+    expect(resolveCursorYAxis("A", ["V", "A"])).toBe("A");
+    expect(resolveCursorYAxis("A", ["V"])).toBe("V");
+    expect(resolveCursorYAxis(undefined, ["A"])).toBe("A");
+    expect(resolveCursorYAxis(undefined, [])).toBe("V");
+  });
+
+  it("computes axis data bounds and default vertical/horizontal cursor positions", () => {
+    const plot = buildPlotData(rcResult)!;
+    const vBounds = computeAxisDataBounds(plot, "V", new Set(["v(out)"]))!;
+    expect(vBounds.min).toBeCloseTo(0, 6);
+    expect(vBounds.max).toBeCloseTo(4.966, 2);
+
+    const hDefaults = computeDefaultHorizontalPositions(plot, "V", new Set(["v(out)"]));
+    expect(hDefaults.y1).toBeCloseTo(vBounds.min + 0.25 * (vBounds.max - vBounds.min), 6);
+    expect(hDefaults.y2).toBeCloseTo(vBounds.min + 0.75 * (vBounds.max - vBounds.min), 6);
+
+    const vDefaults = computeDefaultVerticalPositions(plot);
+    expect(vDefaults.x1).toBeGreaterThan(plot.xMin);
+    expect(vDefaults.x2).toBeGreaterThan(vDefaults.x1);
+    expect(vDefaults.x2).toBeLessThanOrEqual(plot.xMax);
+
+    // Flat constant signal pads symmetrically so H1 and H2 remain distinct.
+    const flatSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001] },
+      traces: [{ name: "v(const)", kind: "voltage", unit: "V", values: [5, 5] }],
+    };
+    const flatPlot = buildPlotData(flatSim)!;
+    const flatDefaults = computeDefaultHorizontalPositions(flatPlot, "V", new Set(["v(const)"]));
+    expect(flatDefaults.y2).toBeGreaterThan(flatDefaults.y1);
+  });
+
+  it("maps values to pixels and back cleanly for linear, inverted Y, and log X axes", () => {
+    // Inverted Y axis: top (0 px) = 5 V, bottom (200 px) = 0 V.
+    expect(valueToPixel(5, 0, 5, 0, 200, { invert: true })).toBeCloseTo(0, 6);
+    expect(valueToPixel(0, 0, 5, 0, 200, { invert: true })).toBeCloseTo(200, 6);
+    expect(valueToPixel(2.5, 0, 5, 10, 200, { invert: true })).toBeCloseTo(110, 6);
+
+    expect(pixelToValue(110, 0, 5, 10, 200, { invert: true })).toBeCloseTo(2.5, 6);
+    expect(pixelToValue(-50, 0, 5, 0, 200, { invert: true, clampToBounds: true })).toBeCloseTo(
+      5,
+      6,
+    );
+    expect(pixelToValue(300, 0, 5, 0, 200, { invert: true, clampToBounds: true })).toBeCloseTo(
+      0,
+      6,
+    );
+
+    // Log X axis: 10 Hz .. 1000 Hz over 400 px -> 100 Hz is at 200 px.
+    expect(valueToPixel(100, 10, 1000, 0, 400, { log: true })).toBeCloseTo(200, 6);
+    expect(pixelToValue(200, 10, 1000, 0, 400, { log: true })).toBeCloseTo(100, 6);
+
+    // Degenerate spans return null cleanly.
+    expect(valueToPixel(1, 5, 5, 0, 200)).toBeNull();
+    expect(pixelToValue(50, 0, 5, 0, 0)).toBeNull();
+  });
+
+  it("computes horizontal cursor readouts and hides ΔY when axes differ", () => {
+    const same = computeHorizontalCursorReadout(1.2, "V", 3.5, "V");
+    expect(same).toEqual({
+      y1: 1.2,
+      y1Unit: "V",
+      y2: 3.5,
+      y2Unit: "V",
+      dy: 2.3,
+      deltaUnit: "V",
+    });
+
+    const mixed = computeHorizontalCursorReadout(3.3, "V", 0.012, "A");
+    expect(mixed.dy).toBeNull();
+    expect(mixed.deltaUnit).toBeNull();
+  });
+
+  it("computes crosshair readouts, 1/ΔX frequency, and ΔY/ΔX slope", () => {
+    const plot = buildPlotData(rcResult)!;
+    const sameAxis = computeCrossCursorReadout(plot, 0.001, 1.0, "V", 0.003, 6.0, "V");
+    expect(sameAxis.dx).toBeCloseTo(0.002, 8);
+    expect(sameAxis.freqHz).toBeCloseTo(500, 6);
+    expect(sameAxis.dy).toBeCloseTo(5.0, 8);
+    expect(sameAxis.deltaYUnit).toBe("V");
+    expect(sameAxis.slope).toBeCloseTo(2500, 6);
+    expect(sameAxis.slopeUnit).toBe("V/s");
+    expect(formatSlope(sameAxis.slope, sameAxis.deltaYUnit, plot.xUnit)).toMatch(
+      /^\+2[.,]5 kV\/s$/,
+    );
+
+    // Zero ΔX produces null freqHz and null slope.
+    const zeroDx = computeCrossCursorReadout(plot, 0.002, 1.0, "V", 0.002, 4.0, "V");
+    expect(zeroDx.freqHz).toBeNull();
+    expect(zeroDx.slope).toBeNull();
+    expect(formatSlope(zeroDx.slope, zeroDx.deltaYUnit, plot.xUnit)).toBe("—");
+
+    // Different Y axes produce null ΔY and null slope.
+    const diffAxis = computeCrossCursorReadout(plot, 0.001, 3.3, "V", 0.003, 0.01, "A");
+    expect(diffAxis.dy).toBeNull();
+    expect(diffAxis.deltaYUnit).toBeNull();
+    expect(diffAxis.slope).toBeNull();
+    expect(formatSlope(diffAxis.slope, diffAxis.deltaYUnit, plot.xUnit)).toBe("—");
+
+    // DC sweep slope uses V/V or A/V.
+    const dcPlot = buildPlotData(dcResult)!;
+    const dcCross = computeCrossCursorReadout(dcPlot, 2, 0.001, "A", 6, 0.005, "A");
+    expect(dcCross.freqHz).toBeNull();
+    expect(dcCross.slope).toBeCloseTo(0.001, 8);
+    expect(dcCross.slopeUnit).toBe("A/V");
+    expect(formatSlope(dcCross.slope, dcCross.deltaYUnit, dcPlot.xUnit)).toMatch(/^\+1 mA\/V$/);
+  });
+
+  it("hit-tests vertical lines, horizontal lines, and cross intersections with correct hover cursors", () => {
+    const c1 = { xPos: 100, yPos: 80 };
+    const c2 = { xPos: 250, yPos: 180 };
+
+    // Vertical mode.
+    expect(hitTestCursors(104, 150, "vertical", c1, c2)).toEqual({ which: "c1", axis: "x" });
+    expect(hitTestCursors(245, 20, "vertical", c1, c2)).toEqual({ which: "c2", axis: "x" });
+    expect(hitTestCursors(150, 80, "vertical", c1, c2)).toBeNull();
+
+    // Horizontal mode.
+    expect(hitTestCursors(10, 83, "horizontal", c1, c2)).toEqual({ which: "c1", axis: "y" });
+    expect(hitTestCursors(300, 175, "horizontal", c1, c2)).toEqual({ which: "c2", axis: "y" });
+    expect(hitTestCursors(100, 130, "horizontal", c1, c2)).toBeNull();
+
+    // Cross mode: intersection wins over individual line when within threshold of both.
+    const hitCross = hitTestCursors(103, 84, "cross", c1, c2);
+    expect(hitCross).toEqual({ which: "c1", axis: "xy" });
+    expect(hoverCursorForHit(hitCross)).toBe("move");
+
+    const hitVert = hitTestCursors(252, 40, "cross", c1, c2);
+    expect(hitVert).toEqual({ which: "c2", axis: "x" });
+    expect(hoverCursorForHit(hitVert)).toBe("ew-resize");
+
+    const hitHoriz = hitTestCursors(40, 177, "cross", c1, c2);
+    expect(hitHoriz).toEqual({ which: "c2", axis: "y" });
+    expect(hoverCursorForHit(hitHoriz)).toBe("ns-resize");
+
+    expect(hitTestCursors(180, 120, "cross", c1, c2)).toBeNull();
+    expect(hoverCursorForHit(null)).toBe("");
+
+    // Clipped/missing axis (null yPos) still allows grabbing the visible vertical line.
+    expect(hitTestCursors(101, 80, "cross", { xPos: 100, yPos: null }, c2)).toEqual({
+      which: "c1",
+      axis: "x",
+    });
   });
 });
