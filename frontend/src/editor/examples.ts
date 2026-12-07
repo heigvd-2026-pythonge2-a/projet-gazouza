@@ -3,6 +3,7 @@
 // bundled in the app (a few kilobytes), not their results.
 
 import type { SimulationRequest } from "../api/client";
+import { t } from "../i18n";
 import type { AnalysisSettings, EditorDoc, EditorWire } from "../store";
 
 type Analysis = SimulationRequest["analysis"];
@@ -83,28 +84,30 @@ export interface Example {
 }
 
 /** The examples, in the order of the menu: from the simplest analysis to the hardest. */
-export const EXAMPLES: Example[] = [
-  {
-    name: "divider_op",
-    title: "Diviseur de tension (.op)",
-    description: "Deux résistances : la tension de sortie et le courant, en un clic.",
-  },
-  {
-    name: "rc_tran",
-    title: "Circuit RC sur une impulsion (.tran)",
-    description: "Le condensateur se charge puis se décharge en suivant une exponentielle.",
-  },
-  {
-    name: "lowpass_ac",
-    title: "Filtre passe-bas RC (.ac)",
-    description: "Le gain baisse au-delà de la fréquence de coupure : diagramme de Bode.",
-  },
-  {
-    name: "loaded_divider_dc",
-    title: "Diviseur chargé (.dc)",
-    description: "La tension de sortie quand la tension d'entrée varie de 0 à 10 V.",
-  },
-];
+export function examples(): Example[] {
+  return [
+    {
+      name: "divider_op",
+      title: t("editor.examples.divider_op.title"),
+      description: t("editor.examples.divider_op.description"),
+    },
+    {
+      name: "rc_tran",
+      title: t("editor.examples.rc_tran.title"),
+      description: t("editor.examples.rc_tran.description"),
+    },
+    {
+      name: "lowpass_ac",
+      title: t("editor.examples.lowpass_ac.title"),
+      description: t("editor.examples.lowpass_ac.description"),
+    },
+    {
+      name: "loaded_divider_dc",
+      title: t("editor.examples.loaded_divider_dc.title"),
+      description: t("editor.examples.loaded_divider_dc.description"),
+    },
+  ];
+}
 
 /** The document and the toolbar settings of an example, or null if its files are missing. */
 export function exampleContent(

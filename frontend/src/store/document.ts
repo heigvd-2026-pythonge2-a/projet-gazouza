@@ -8,6 +8,7 @@
 // Every operation returns a new document and never mutates its input, so undo/redo can later
 // be implemented by keeping snapshots.
 
+import { t } from "../i18n";
 import { getDef, symbolBounds } from "./library";
 import { pathBlocked, routeBetween } from "./routing";
 import { endKey, pinKey, wireGroups, WireGroups } from "./wireGroups";
@@ -1903,13 +1904,13 @@ const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
  */
 export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string): string | null {
   const name = c.name ?? "";
-  if (name === "") return "Le nom est obligatoire.";
+  if (name === "") return t("store.name.required");
   if (prefix !== SUBCIRCUIT_PREFIX && !name.toUpperCase().startsWith(prefix.toUpperCase()))
-    return `Le nom doit commencer par « ${prefix} ».`;
+    return t("store.name.prefix", { prefix });
   if (!IDENTIFIER.test(name)) {
     return prefix === SUBCIRCUIT_PREFIX
-      ? "Une lettre puis des lettres, chiffres ou _ (par ex. U1)."
-      : "Lettres, chiffres et _ seulement.";
+      ? t("store.name.identifierSubcircuit")
+      : t("store.name.identifier");
   }
   // SPICE ignores case (R1 and r1 are the same element) and an op-amp gets an X in the netlist
   // (U1 and XU1 are the same element).
@@ -1918,17 +1919,21 @@ export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string):
     (o) => o.id !== c.id && o.name && spiceName(o.name, prefixOf(o.type)).toUpperCase() === asked,
   );
   if (!other?.name) return null;
-  if (other.name.toUpperCase() === name.toUpperCase())
-    return `Un autre composant s'appelle déjà ${name}.`;
-  return `${name} et ${other.name} donnent le même nom ${spiceName(other.name, prefixOf(other.type))} dans la netlist : renomme l'un des deux.`;
+  if (other.name.toUpperCase() === name.toUpperCase()) {
+    return t("store.name.duplicate", { name });
+  }
+  return t("store.name.netlistCollision", {
+    name,
+    other: other.name,
+    spice: spiceName(other.name, prefixOf(other.type)),
+  });
 }
 
 /** Problem with a label's node name, or null if it is fine (docs/format-schema.md). */
 export function netNameProblem(net: string): string | null {
-  if (net === "") return "Le nom du nœud est obligatoire.";
-  if (!IDENTIFIER.test(net))
-    return "Lettres, chiffres et _ seulement, en commençant par une lettre.";
-  if (/^n\d+$/i.test(net)) return "Ce nom est réservé aux nœuds automatiques (n1, n2…).";
+  if (net === "") return t("store.netName.required");
+  if (!IDENTIFIER.test(net)) return t("store.netName.identifier");
+  if (/^n\d+$/i.test(net)) return t("store.netName.reserved");
   return null;
 }
 

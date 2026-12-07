@@ -24,7 +24,7 @@ Si c'est nécessaire, arrête-toi et signale-le à l'humain (il en parlera au pr
 | `shared/fixtures/` | Tous (chaque fichier a un producteur, voir `shared/fixtures/README.md`) |
 | `website/` | Noé Guenin |
 | `.github/` (CI, modèles), configs racine, réglages du dépôt (labels, milestones, règles) | Noé Guenin (gère le dépôt ; changement à annoncer à l'équipe) |
-| `frontend/src/api/client.ts`, `frontend/src/App.tsx` | À coordonner en équipe |
+| `frontend/src/api/client.ts`, `frontend/src/App.tsx`, `frontend/src/layout/`, `frontend/src/i18n/` | À coordonner en équipe |
 
 [`.github/CODEOWNERS`](.github/CODEOWNERS) reprend ce tableau : GitHub demande la relecture du
 propriétaire sur chaque PR qui touche son module. Garde les deux à jour ensemble.

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import App from "./App";
 import { SHOW_INSPECTOR_EVENT } from "./editor";
 import { LAYOUT_STORAGE_KEY } from "./layout/storage";
+import { COLLAPSED_GROUPS_KEY, useThemeStore } from "./store";
 import { fixtureDoc, fixtureResult } from "./store/testFixtures";
 import { editorState, resetEditorStore } from "./test/editorStore";
 
@@ -16,8 +17,9 @@ vi.mock("./editor", async (importOriginal) => ({
 }));
 
 beforeEach(() => {
-  resetEditorStore();
   window.localStorage.clear();
+  resetEditorStore();
+  useThemeStore.setState({ theme: "light", chosen: false });
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => Response.json({ status: "ok" })),
@@ -193,5 +195,77 @@ describe("App", () => {
     window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ resultsPosition: "right" }));
     render(<App />);
     expect(button("Résultats : à droite")).toBeInTheDocument();
+  });
+
+  it("opens Settings with the button or Ctrl+,, changes preferences and resets layout (#520)", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Collapse a palette group first to verify layout reset unfolds it immediately.
+    const passivesHeader = screen.getByRole("button", { name: /^Passifs$/ });
+    await user.click(passivesHeader);
+    expect(passivesHeader).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(button("Paramètres (Ctrl+,)"));
+    const dialog = screen.getByRole("dialog", { name: "Paramètres" });
+    await user.click(within(dialog).getByRole("radio", { name: /Bleu nuit/ }));
+    expect(useThemeStore.getState()).toMatchObject({ theme: "dark", chosen: true });
+
+    await user.click(within(dialog).getByRole("tab", { name: "Disposition" }));
+    await user.click(within(dialog).getByRole("radio", { name: /À droite/ }));
+    expect(button("Résultats : à droite")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Réinitialiser la disposition" }));
+    expect(button("Résultats : en bas")).toBeInTheDocument();
+    expect(passivesHeader).toHaveAttribute("aria-expanded", "true");
+    expect(window.localStorage.getItem(COLLAPSED_GROUPS_KEY)).toBeNull();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Paramètres" })).toBeNull();
+
+    // Ctrl+, toggles Settings open and closed.
+    await user.keyboard("{Control>},{/Control}");
+    expect(screen.getByRole("dialog", { name: "Paramètres" })).toBeInTheDocument();
+    await user.keyboard("{Control>},{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Paramètres" })).toBeNull();
+  });
+
+  it("keeps full screen when Escape closes Settings (#552)", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const properties = screen.getByRole("region", { name: "Propriétés" });
+
+    await user.click(button("Afficher le schéma en plein écran"));
+    expect(properties).not.toBeVisible();
+
+    await user.keyboard("{Control>},{/Control}");
+    expect(screen.getByRole("dialog", { name: "Paramètres" })).toBeInTheDocument();
+
+    // First Escape closes Settings only; second Escape leaves full screen.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Paramètres" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Propriétés", hidden: true })).not.toBeVisible();
+
+    await user.keyboard("{Escape}");
+    expect(properties).toBeVisible();
+  });
+
+  it("translates the app shell live when changing language in Settings (#521)", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(button("Résultats")).toBeInTheDocument();
+    expect(button("Propriétés")).toBeInTheDocument();
+
+    await user.keyboard("{Control>},{/Control}");
+    const dialog = screen.getByRole("dialog", { name: "Paramètres" });
+    await user.click(within(dialog).getByRole("tab", { name: "Langue" }));
+    await user.click(within(dialog).getByRole("radio", { name: "English" }));
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+
+    expect(button("Results")).toBeInTheDocument();
+    expect(button("Properties")).toBeInTheDocument();
+    expect(button("Results: bottom")).toBeInTheDocument();
+    expect(button("Reset layout")).toBeInTheDocument();
   });
 });

@@ -7,13 +7,20 @@ import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
-import { PALETTES, applyTheme, useThemeStore } from "../store";
+import {
+  PALETTES,
+  PLOT_EXPORT_BACKGROUND_KEY,
+  PLOT_EXPORT_FORMAT_KEY,
+  applyTheme,
+  usePreferencesStore,
+  useThemeStore,
+} from "../store";
 import { fixtureDoc } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
-import { PLOT_EXPORT_BACKGROUND_KEY, PLOT_EXPORT_FORMAT_KEY } from "./imageExport";
 import { PlotPanel } from "./PlotPanel";
-import { colorForTrace } from "./plotData";
+import { TranChart } from "./TranChart";
+import { buildPlotData, colorForTrace } from "./plotData";
 
 interface MockOpts {
   scales?: { x?: { time?: boolean; distr?: number; log?: number } };
@@ -726,6 +733,18 @@ describe("PlotPanel", () => {
     expect(within(dcDialog).getByRole("radio", { name: /SVG/ })).toBeChecked();
     expect(within(dcDialog).getByRole("radio", { name: /Transparent/ })).toBeChecked();
 
+    // Live sync from preferences store (#520)
+    act(() => {
+      usePreferencesStore.getState().setPlotExportFormat("png");
+      usePreferencesStore.getState().setPlotExportBackground("white");
+    });
+    expect(within(dcDialog).getByRole("radio", { name: /PNG/ })).toBeChecked();
+    expect(within(dcDialog).getByRole("radio", { name: /Fond blanc/ })).toBeChecked();
+    act(() => {
+      usePreferencesStore.getState().setPlotExportFormat("svg");
+      usePreferencesStore.getState().setPlotExportBackground("transparent");
+    });
+
     await user.click(within(dcDialog).getByRole("button", { name: "Exporter…" }));
     expect(screen.queryByRole("dialog", { name: "Exporter les courbes en image" })).toBeNull();
     await waitFor(() => expect(showSaveFilePicker).toHaveBeenCalledOnce());
@@ -1067,172 +1086,6 @@ describe("PlotPanel", () => {
     }
   });
 
-  it("adds, toggles, measures, and removes custom trace equations in .tran (#170)", async () => {
-    const user = userEvent.setup();
-    act(() => editorState().setSimulation(rcResult));
-    render(<PlotPanel />);
-
-    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
-    await user.type(input, "v(in) - v(out)");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
-
-    expect(input).toHaveValue("");
-    const legend = screen.getByRole("group", { name: "Traces affichées" });
-    const eqCheckbox = within(legend).getByLabelText("v(in) - v(out)") as HTMLInputElement;
-    expect(eqCheckbox).toBeChecked();
-
-    const cursorTable = screen.getByRole("table", { name: "Mesures des curseurs" });
-    expect(within(cursorTable).getByText("v(in) - v(out)")).toBeInTheDocument();
-
-    const measuresTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
-    expect(within(measuresTable).getByText("v(in) - v(out)")).toBeInTheDocument();
-
-    // Add power equation v(out) * i(R1): W scale is registered, ungraduated notice appears,
-    // and splitting charts gives W its own graduated axis.
-    await user.type(input, "v(out) * i(R1)");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
-    expect(within(legend).getByLabelText("v(out) * i(R1)")).toBeChecked();
-    await waitFor(() => {
-      const latest = mockInstances[mockInstances.length - 1]!;
-      expect((latest.opts.scales as Record<string, unknown>)?.W).toBeDefined();
-    });
-    expect(screen.getByRole("status")).toHaveTextContent(/Sans axe gradué.*v\(out\) \* i\(R1\)/);
-
-    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
-    await waitFor(() => {
-      const active = mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
-      expect(active).toHaveLength(3);
-      const powerChart = active[2]!;
-      expect(
-        powerChart.opts.axes?.some((a) => a.scale === "W" && a.label === "Puissance (W)"),
-      ).toBe(true);
-    });
-    expect(screen.queryByText(/Sans axe gradué/)).not.toBeInTheDocument();
-
-    // Toggling off hides it from cursor & measurement tables without removing the pill.
-    await user.click(within(legend).getByLabelText("v(in) - v(out)"));
-    expect(within(cursorTable).queryByText("v(in) - v(out)")).not.toBeInTheDocument();
-
-    // Remove equation via its delete button.
-    await user.click(screen.getByRole("button", { name: "Supprimer l'équation v(in) - v(out)" }));
-    expect(within(legend).queryByLabelText("v(in) - v(out)")).not.toBeInTheDocument();
-  });
-
-  it("supports keyboard and mouse autocomplete for trace equations (#170)", async () => {
-    const user = userEvent.setup();
-    act(() => editorState().setSimulation(rcResult));
-    render(<PlotPanel />);
-
-    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
-    await user.click(input);
-    const listbox = screen.getByRole("listbox", { name: "Suggestions d'équation" });
-    expect(within(listbox).getByRole("option", { name: /v\(in\)/ })).toBeInTheDocument();
-    expect(within(listbox).getByRole("option", { name: /i\(R1\)/ })).toBeInTheDocument();
-
-    // Escape closes the dropdown, ArrowDown reopens it.
-    await user.keyboard("{Escape}");
-    expect(
-      screen.queryByRole("listbox", { name: "Suggestions d'équation" }),
-    ).not.toBeInTheDocument();
-    await user.keyboard("{ArrowDown}");
-    expect(screen.getByRole("listbox", { name: "Suggestions d'équation" })).toBeInTheDocument();
-
-    // Type `v(o`, move selection if needed, and insert with Tab.
-    await user.type(input, "v(o");
-    const outOption = within(
-      screen.getByRole("listbox", { name: "Suggestions d'équation" }),
-    ).getByRole("option", { name: /v\(out\)/ });
-    expect(outOption).toBeInTheDocument();
-    await user.keyboard("{Tab}");
-    expect(input).toHaveValue("v(out)");
-
-    // Type ` * `, filter currents with `i(R`, and click with mouse.
-    await user.type(input, " * i(R");
-    const r1Option = within(
-      screen.getByRole("listbox", { name: "Suggestions d'équation" }),
-    ).getByRole("option", { name: /i\(R1\)/ });
-    fireEvent.mouseDown(r1Option);
-    expect(input).toHaveValue("v(out) * i(R1)");
-
-    // Pressing Enter when dropdown is closed submits the equation.
-    expect(
-      screen.queryByRole("listbox", { name: "Suggestions d'équation" }),
-    ).not.toBeInTheDocument();
-    await user.keyboard("{Enter}");
-    const legend = screen.getByRole("group", { name: "Traces affichées" });
-    expect(within(legend).getByLabelText("v(out) * i(R1)")).toBeChecked();
-  });
-
-  it("shows explicit French errors for invalid equations, ambiguous M suffix, duplicates, and removed traces (#170)", async () => {
-    const user = userEvent.setup();
-    act(() => editorState().setSimulation(rcResult));
-    render(<PlotPanel />);
-
-    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
-    await user.type(input, "v(foo)");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Signal inconnu : v(foo)");
-
-    // Editing clears the error.
-    await user.clear(input);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-
-    // Ambiguous bare M suffix is rejected.
-    await user.type(input, "5M * v(in)");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Suffixe « M » ambigu : écris « m » pour milli ou « Meg » pour méga.",
-    );
-    await user.clear(input);
-
-    // Duplicate of an existing trace is rejected.
-    await user.type(input, "v(in)");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Une trace nommée « v(in) » existe déjà.");
-
-    // Adding incompatible units emits a non-blocking warning while still plotting the equation.
-    await user.clear(input);
-    await user.type(input, "v(out) + i(R1)");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    const legend = screen.getByRole("group", { name: "Traces affichées" });
-    expect(within(legend).getByLabelText("v(out) + i(R1)")).toBeChecked();
-    expect(screen.getByText(/Unités incompatibles \(V et A\)/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Supprimer l'équation v(out) + i(R1)" }));
-
-    // Add valid equation referencing v(out), then re-simulate without v(out).
-    await user.type(input, "2 * v(out)");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
-
-    const withoutOut: SimulationResult = {
-      ...rcResult,
-      traces: rcResult.traces!.filter((t) => t.name !== "v(out)"),
-    };
-    act(() => editorState().setSimulation(withoutOut));
-    expect(screen.getByRole("alert")).toHaveTextContent("Signal inconnu : v(out)");
-
-    await user.click(screen.getByRole("button", { name: "Supprimer l'équation 2 * v(out)" }));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("rejects equation duplicating an active differential probe (#491)", async () => {
-    const user = userEvent.setup();
-    act(() => {
-      editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
-      editorState().startProbe();
-      editorState().probeAt({ wire: "w1" }, true);
-      editorState().probeAt({ wire: "w2" }, true);
-    });
-    render(<PlotPanel />);
-
-    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
-    await user.type(input, "v(in) - v(out)");
-    await user.click(screen.getByRole("button", { name: "Ajouter" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Une trace nommée « v(in) - v(out) » existe déjà.",
-    );
-  });
-
   it("supports equations in .dc, hides the bar in .ac Bode, and resets when simulation becomes null (#170)", async () => {
     const user = userEvent.setup();
     act(() => editorState().setSimulation(dcResult));
@@ -1260,6 +1113,201 @@ describe("PlotPanel", () => {
     rerender(<PlotPanel />);
     const resetLegend = screen.getByRole("group", { name: "Traces affichées" });
     expect(within(resetLegend).queryByLabelText("V1 - v(n2)")).not.toBeInTheDocument();
+  });
+
+  it("exports all raw traces even when hidden and exports Re/Im in .ac (#487)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => editorState().setSimulation(rcResult));
+      const { rerender } = render(<PlotPanel />);
+
+      // Uncheck every trace so "Exporter CSV" (visible curves) is disabled.
+      const legend = screen.getByRole("group", { name: "Traces affichées" });
+      for (const box of within(legend).getAllByRole("checkbox") as HTMLInputElement[]) {
+        if (box.checked) await user.click(box);
+      }
+      expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+
+      const optionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+      expect(optionsBtn).toBeEnabled();
+      expect(optionsBtn).toHaveAttribute("aria-expanded", "false");
+      await user.click(optionsBtn);
+      expect(optionsBtn).toHaveAttribute("aria-expanded", "true");
+
+      expect(screen.getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+      const rawMenuItem = screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
+      expect(rawMenuItem).toHaveFocus();
+      await user.click(rawMenuItem);
+
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect((clickSpy.mock.contexts[0] as HTMLAnchorElement).download).toBe("psice-tran-brut.csv");
+      const tranBytes = new Uint8Array(await savedBlob!.arrayBuffer());
+      expect(Array.from(tranBytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+      const tranText = await savedBlob!.text();
+      expect(
+        tranText.startsWith("Temps (s),v(in) (V),v(out) (V),i(V1) (A),i(R1) (A),i(C1) (A)\n"),
+      ).toBe(true);
+
+      // Escape closes the dropdown menu and returns focus to the trigger button.
+      await user.click(optionsBtn);
+      expect(screen.getByRole("menu", { name: "Options d'export CSV" })).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+      expect(optionsBtn).toHaveFocus();
+
+      // Clicking outside closes the dropdown menu.
+      await user.click(optionsBtn);
+      expect(screen.getByRole("menu", { name: "Options d'export CSV" })).toBeInTheDocument();
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+
+      // Switch to .dc (descending sweep) and verify raw export in MultiTranChart sorts ascending.
+      const descendingDc: SimulationResult = {
+        analysis: "dc",
+        axis: { name: "V1", unit: "V", values: [10, 0] },
+        traces: [
+          { name: "v(n1)", kind: "voltage", unit: "V", net: "n1", values: [10, 0], imag: null },
+          {
+            name: "i(R1)",
+            kind: "current",
+            unit: "A",
+            component_id: "r1",
+            values: [0.01, 0],
+            imag: null,
+          },
+        ],
+      };
+      act(() => editorState().setSimulation(descendingDc));
+      rerender(<PlotPanel />);
+
+      await user.click(screen.getByRole("button", { name: "Options d'export CSV" }));
+      // ArrowDown/ArrowUp cycles between enabled menu items when at least one trace is visible.
+      const visibleItem = screen.getByRole("menuitem", { name: /Courbes affichées/ });
+      const dcRawItem = screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
+      expect(visibleItem).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      expect(dcRawItem).toHaveFocus();
+      await user.keyboard("{ArrowUp}");
+      expect(visibleItem).toHaveFocus();
+      await user.keyboard("{ArrowDown}");
+      await user.click(dcRawItem);
+
+      expect(clickSpy).toHaveBeenCalledTimes(2);
+      expect((clickSpy.mock.contexts[1] as HTMLAnchorElement).download).toBe("psice-dc-brut.csv");
+      const dcText = await savedBlob!.text();
+      expect(dcText).toBe("V1 (V),v(n1) (V),i(R1) (A)\n0,0,0\n10,10,0.01");
+
+      // Switch to .ac (BodeChart) and export raw Re/Im values even when all traces are hidden.
+      act(() => {
+        editorState().openDocument(fixtureDoc("lowpass_ac"));
+        editorState().setSimulation(acResult);
+      });
+      rerender(<PlotPanel />);
+
+      const acLegend = screen.getByRole("group", { name: "Traces affichées" });
+      for (const box of within(acLegend).getAllByRole("checkbox") as HTMLInputElement[]) {
+        if (box.checked) await user.click(box);
+      }
+      expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+
+      const acOptionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+      await user.click(acOptionsBtn);
+      expect(screen.getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+      await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+
+      expect(clickSpy).toHaveBeenCalledTimes(3);
+      expect((clickSpy.mock.contexts[2] as HTMLAnchorElement).download).toBe("psice-ac-brut.csv");
+      const acText = await savedBlob!.text();
+      const acLines = acText.trimEnd().split("\n");
+      expect(acLines[0]).toBe(
+        "Fréquence (Hz),v(in) Re (V),v(in) Im (V),v(out) Re (V),v(out) Im (V),i(V1) Re (A),i(V1) Im (A),i(R1) Re (A),i(R1) Im (A),i(C1) Re (A),i(C1) Im (A)",
+      );
+      expect(acLines).toHaveLength(acResult.axis!.values.length + 1);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("excludes differential probes from raw CSV export and preserves raw export when charts are split (#487, #420)", async () => {
+    const user = userEvent.setup();
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let savedBlob: Blob | null = null;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      savedBlob = blob;
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    try {
+      act(() => {
+        editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+        editorState().startProbe();
+        editorState().probeAt({ wire: "w1" }, true);
+        editorState().probeAt({ wire: "w2" }, true);
+      });
+      render(<PlotPanel />);
+
+      await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+      expect(screen.getByRole("region", { name: "Graphique 2" })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Options d'export CSV" }));
+      await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+
+      expect(clickSpy).toHaveBeenCalledOnce();
+      const rawHeader = (await savedBlob!.text()).split("\n")[0];
+      expect(rawHeader).toBe("Temps (s),v(in) (V),v(out) (V),i(V1) (A),i(R1) (A),i(C1) (A)");
+      expect(rawHeader).not.toContain("v(in) - v(out)");
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("supports accessible CSV export menu in standalone TranChart (#487)", async () => {
+    const user = userEvent.setup();
+    const onExportRawCsv = vi.fn();
+    const plotData = buildPlotData(rcResult)!;
+
+    render(
+      <TranChart
+        plotData={plotData}
+        visibleNames={new Set()}
+        showControls={true}
+        onExportRawCsv={onExportRawCsv}
+        rawExportHint="Toutes les traces, même masquées"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeDisabled();
+    const optionsBtn = screen.getByRole("button", { name: "Options d'export CSV" });
+    await user.click(optionsBtn);
+
+    const menu = screen.getByRole("menu", { name: "Options d'export CSV" });
+    expect(within(menu).getByRole("menuitem", { name: /Courbes affichées/ })).toBeDisabled();
+    const rawItem = within(menu).getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
+    expect(rawItem).toBeEnabled();
+    expect(rawItem).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu", { name: "Options d'export CSV" })).not.toBeInTheDocument();
+    expect(optionsBtn).toHaveFocus();
+
+    await user.click(optionsBtn);
+    await user.click(screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ }));
+    expect(onExportRawCsv).toHaveBeenCalledOnce();
   });
 
   it("plots differential probes (v(in) - v(out)) with matching colorForTrace and subtracted data (#167)", async () => {

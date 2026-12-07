@@ -2,6 +2,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { t } from "../i18n";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { symbolRect, toLocal } from "./captions";
 import {
@@ -15,7 +16,6 @@ import {
   type PlacedComponent,
   type Rotation,
 } from "./document";
-import { DIAGONAL_NOTICE } from "./editorStore";
 import { parseDoc, serializeDoc } from "./fileFormat";
 import { toSchematic } from "./simulation";
 
@@ -131,7 +131,7 @@ describe("Shift+R: turning by 45 degrees", () => {
     const before = editorState().doc;
     editorState().rotate(45);
     expect(editorState().doc).toBe(before);
-    expect(editorState().notice).toBe(DIAGONAL_NOTICE);
+    expect(editorState().notice).toBe(t("store.notice.diagonal"));
 
     const r = dropComponent("resistor", { x: 20, y: 0 });
     editorState().select([amp.id, r.id]);

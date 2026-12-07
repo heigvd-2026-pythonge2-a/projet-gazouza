@@ -240,6 +240,9 @@ export const THEME_STORAGE_KEY = "psice.theme";
 
 const DARK_QUERY = "(prefers-color-scheme: dark)";
 
+/** User preference: follow the OS setting, or pin light / dark. */
+export type ThemeMode = ThemeName | "system";
+
 /** The stored choice, or null when the user never chose (or storage holds something else). */
 export function parseTheme(raw: string | null): ThemeName | null {
   return raw === "light" || raw === "dark" ? raw : null;
@@ -261,6 +264,15 @@ export function saveTheme(theme: ThemeName): void {
   }
 }
 
+/** Clears the pinned theme so the app follows the system setting again. */
+export function clearTheme(): void {
+  try {
+    window.localStorage.removeItem(THEME_STORAGE_KEY);
+  } catch {
+    // Storage unavailable: the choice just won't be remembered.
+  }
+}
+
 /** The system setting (Windows: Paramètres > Personnalisation > Couleurs). */
 export function systemTheme(): ThemeName {
   if (typeof window.matchMedia !== "function") return "light";
@@ -272,7 +284,13 @@ interface ThemeState {
   /** Whether the user chose the theme: it then no longer follows the system setting. */
   chosen: boolean;
   toggle: () => void;
+  setMode: (mode: ThemeMode) => void;
   followSystem: (theme: ThemeName) => void;
+}
+
+/** Effective mode represented by `state`: `"system"` when not pinned. */
+export function themeMode(state: Pick<ThemeState, "theme" | "chosen">): ThemeMode {
+  return state.chosen ? state.theme : "system";
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => {
@@ -284,6 +302,15 @@ export const useThemeStore = create<ThemeState>((set, get) => {
       const theme = get().theme === "dark" ? "light" : "dark";
       saveTheme(theme);
       set({ theme, chosen: true });
+    },
+    setMode: (mode) => {
+      if (mode === "system") {
+        clearTheme();
+        set({ theme: systemTheme(), chosen: false });
+      } else {
+        saveTheme(mode);
+        set({ theme: mode, chosen: true });
+      }
     },
     followSystem: (theme) => {
       if (!get().chosen) set({ theme });

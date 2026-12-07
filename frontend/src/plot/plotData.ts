@@ -1446,3 +1446,56 @@ export function buildOpCsv(result: SimulationResult): string | null {
   );
   return [header, ...rows].join("\n");
 }
+
+/**
+ * Build RFC 4180 CSV content containing ALL raw simulation traces (regardless of legend selection).
+ * - `.op`: exports all operating-point values (`Grandeur,Valeur,Unité`).
+ * - `.tran` / `.dc`: X axis column followed by `<name> (<unit>)` for every trace.
+ * - `.ac`: frequency column followed by `<name> Re (<unit>)` and `<name> Im (<unit>)` for every trace.
+ * Returns `null` when there are no traces or no samples.
+ */
+export function buildRawCsv(result: SimulationResult): string | null {
+  if (result.analysis === "op") {
+    return buildOpCsv(result);
+  }
+  const traces = result.traces ?? [];
+  if (!result.axis || result.axis.values.length === 0 || traces.length === 0) {
+    return null;
+  }
+
+  let pointCount = result.axis.values.length;
+  for (const t of traces) {
+    pointCount = Math.min(pointCount, t.values.length);
+  }
+  if (pointCount === 0) return null;
+
+  const indices = Array.from({ length: pointCount }, (_, i) => i);
+  if (pointCount >= 2 && (result.axis.values[pointCount - 1] ?? 0) < (result.axis.values[0] ?? 0)) {
+    indices.reverse();
+  }
+
+  const xHeader = csvCell(axisLabelFor(result.axis.name, result.axis.unit));
+  if (result.analysis === "ac") {
+    const headerCells = [xHeader];
+    for (const t of traces) {
+      headerCells.push(csvCell(`${t.name} Re (${t.unit})`), csvCell(`${t.name} Im (${t.unit})`));
+    }
+    const rows = indices.map((i) => {
+      const cells = [formatCsvNumber(result.axis!.values[i])];
+      for (const t of traces) {
+        cells.push(formatCsvNumber(t.values[i]), formatCsvNumber(t.imag?.[i] ?? 0));
+      }
+      return cells.join(",");
+    });
+    return [headerCells.join(","), ...rows].join("\n");
+  }
+
+  const header = [xHeader, ...traces.map((t) => csvCell(`${t.name} (${t.unit})`))].join(",");
+  const rows = indices.map((i) =>
+    [
+      formatCsvNumber(result.axis!.values[i]),
+      ...traces.map((t) => formatCsvNumber(t.values[i])),
+    ].join(","),
+  );
+  return [header, ...rows].join("\n");
+}

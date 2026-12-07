@@ -21,7 +21,10 @@ async function load() {
     ...store,
     state: () => store.useEditorStore.getState(),
     /** The question about unsaved changes shown to the user, if any. */
-    question: () => dialog.useUnsavedDialog.getState().pending?.question ?? null,
+    question: () => {
+      const pending = dialog.useUnsavedDialog.getState().pending;
+      return pending ? dialog.unsavedQuestion(pending.action) : null;
+    },
   };
 }
 

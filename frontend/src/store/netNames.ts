@@ -1,15 +1,16 @@
 // Readable names of the nodes of the schematic (#292), for display only: the netlist keeps its
 // own names ("n1", "n2"…), which mean nothing on the schematic. A node is named after a node label
 // placed by the user, else after its most telling pin ("Base de Q1", "Borne + de V1"), else after
-// the components it joins ("Entre R1 et C1"). Texts in French.
+// the components it joins ("Entre R1 et C1").
 
+import { t, type MessageKey } from "../i18n";
 import { normalizeContacts, type EditorDoc } from "./document";
 import { nodeIndex, type CircuitNode, type NodeItem } from "./nodes";
 
 /** How a pin is named, and how telling it is (lower first). */
 interface PinWording {
   rank: number;
-  text: string;
+  key: MessageKey;
 }
 
 const TRANSISTOR = 1;
@@ -19,29 +20,29 @@ const INPUT = 4;
 const DIODE = 5;
 
 const BJT: Record<string, PinWording> = {
-  B: { rank: TRANSISTOR, text: "Base" },
-  C: { rank: TRANSISTOR, text: "Collecteur" },
-  E: { rank: TRANSISTOR, text: "Émetteur" },
+  B: { rank: TRANSISTOR, key: "store.net.pin.B" },
+  C: { rank: TRANSISTOR, key: "store.net.pin.C" },
+  E: { rank: TRANSISTOR, key: "store.net.pin.E" },
 };
 const MOSFET: Record<string, PinWording> = {
-  D: { rank: TRANSISTOR, text: "Drain" },
-  G: { rank: TRANSISTOR, text: "Grille" },
-  S: { rank: TRANSISTOR, text: "Source" },
+  D: { rank: TRANSISTOR, key: "store.net.pin.D" },
+  G: { rank: TRANSISTOR, key: "store.net.pin.G" },
+  S: { rank: TRANSISTOR, key: "store.net.pin.S" },
 };
 const OPAMP: Record<string, PinWording> = {
-  out: { rank: OUTPUT, text: "Sortie" },
-  "+": { rank: INPUT, text: "Entrée +" },
-  "-": { rank: INPUT, text: "Entrée −" },
-  "V+": { rank: INPUT, text: "Alimentation +" },
-  "V-": { rank: INPUT, text: "Alimentation −" },
+  out: { rank: OUTPUT, key: "store.net.pin.out" },
+  "+": { rank: INPUT, key: "store.net.pin.inPlus" },
+  "-": { rank: INPUT, key: "store.net.pin.inMinus" },
+  "V+": { rank: INPUT, key: "store.net.pin.supplyPlus" },
+  "V-": { rank: INPUT, key: "store.net.pin.supplyMinus" },
 };
 const TWO_TERMINAL_SOURCE: Record<string, PinWording> = {
-  "+": { rank: SOURCE, text: "Borne +" },
-  "-": { rank: SOURCE, text: "Borne −" },
+  "+": { rank: SOURCE, key: "store.net.pin.termPlus" },
+  "-": { rank: SOURCE, key: "store.net.pin.termMinus" },
 };
 const DIODE_PINS: Record<string, PinWording> = {
-  A: { rank: DIODE, text: "Anode" },
-  K: { rank: DIODE, text: "Cathode" },
+  A: { rank: DIODE, key: "store.net.pin.A" },
+  K: { rank: DIODE, key: "store.net.pin.K" },
 };
 
 /** Wording of the pins worth naming a node after, by component type. */
@@ -59,13 +60,11 @@ const PIN_WORDING: Record<string, Record<string, PinWording>> = {
   zener: DIODE_PINS,
 };
 
-/** Name shown for the ground node. */
-export const GROUND_NAME = "Masse";
-
 /**
- * Readable name of a node of `doc`: the name of a node label on it, "Masse" for the ground, else
- * its most telling pin (transistors, then op-amp outputs, sources, op-amp inputs, diodes, the
- * first one drawn on a tie), else the components it joins. Null for a node with no component.
+ * Readable name of a node of `doc`: the name of a node label on it, "Masse"/"Ground" for the
+ * ground, else its most telling pin (transistors, then op-amp outputs, sources, op-amp inputs,
+ * diodes, the first one drawn on a tie), else the components it joins. Null for a node with no
+ * component.
  */
 export function describeNode(doc: EditorDoc, node: CircuitNode): string | null {
   const comps = new Map(doc.components.map((c, i) => [c.id, { c, order: i }]));
@@ -78,13 +77,16 @@ export function describeNode(doc: EditorDoc, node: CircuitNode): string | null {
 
   const label = pins.find(({ c }) => c.type === "label" && (c.params.net ?? "").trim() !== "");
   if (label) return (label.c.params.net ?? "").trim();
-  if (pins.some(({ c }) => c.type === "ground")) return GROUND_NAME;
+  if (pins.some(({ c }) => c.type === "ground")) return t("store.net.ground");
 
   let best: { rank: number; text: string } | null = null;
   for (const { c, pin } of pins) {
     const wording = PIN_WORDING[c.type]?.[pin];
     if (wording && (!best || wording.rank < best.rank)) {
-      best = { rank: wording.rank, text: `${wording.text} de ${c.name ?? c.id}` };
+      best = {
+        rank: wording.rank,
+        text: t("store.net.pinOf", { pin: t(wording.key), name: c.name ?? c.id }),
+      };
     }
   }
   if (best) return best.text;
@@ -93,9 +95,9 @@ export function describeNode(doc: EditorDoc, node: CircuitNode): string | null {
     ...new Set(pins.filter(({ c }) => c.type !== "label").map(({ c }) => c.name ?? c.id)),
   ];
   const [first, second] = names;
-  if (first && second) return `Entre ${first} et ${second}`;
+  if (first && second) return t("store.net.between", { first, second });
   const only = pins.find(({ c }) => c.type !== "label");
-  return only ? `Borne ${only.pin} de ${only.c.name ?? only.c.id}` : null;
+  return only ? t("store.net.terminalOf", { pin: only.pin, name: only.c.name ?? only.c.id }) : null;
 }
 
 /**
@@ -131,6 +133,8 @@ export function describeNet(
 ): NetDescription {
   const item = netItem(doc, wireIds);
   const node = item && nodeIndex(doc)(item);
-  const name = (node && describeNode(doc, node)) ?? (net === "0" ? GROUND_NAME : `Nœud ${net}`);
+  const name =
+    (node && describeNode(doc, node)) ??
+    (net === "0" ? t("store.net.ground") : t("store.net.node", { net }));
   return { name, item };
 }

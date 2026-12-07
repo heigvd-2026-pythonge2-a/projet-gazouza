@@ -35,6 +35,8 @@ interface MultiTranChartProps {
   onRemoveChart: (groupId: number) => void;
   onMoveTrace: (traceName: string, targetGroupId: number) => void;
   onSplitCharts: () => void;
+  onExportRawCsv?: () => void;
+  rawExportHint?: string;
 }
 
 function ChartPaneHeader({
@@ -150,6 +152,8 @@ export function MultiTranChart({
   onRemoveChart,
   onMoveTrace,
   onSplitCharts,
+  onExportRawCsv,
+  rawExportHint,
 }: MultiTranChartProps) {
   const pointCount = plotData.xValues.length;
   const defaultC1Idx = Math.floor(pointCount * 0.2);
@@ -304,6 +308,9 @@ export function MultiTranChart({
         onExportCsv={() =>
           void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
         }
+        onExportRawCsv={onExportRawCsv}
+        exportRawCsvDisabled={plotData.series.length === 0 || plotData.xValues.length === 0}
+        rawExportHint={rawExportHint}
         onToggleCursors={() =>
           setShowCursors((prev) => {
             if (prev) {

@@ -4,14 +4,8 @@
 import { create } from "zustand";
 
 import type { SimulationResult } from "../api/client";
-import {
-  keptProbes,
-  pairProbe,
-  PROBE_DIFF_PLUS,
-  toggleProbe,
-  type Probe,
-  type ProbeTarget,
-} from "./probes";
+import { t } from "../i18n";
+import { keptProbes, pairProbe, toggleProbe, type Probe, type ProbeTarget } from "./probes";
 import {
   addComponent,
   addText,
@@ -89,9 +83,6 @@ export type Tool =
    * point of a differential probe, placed with Ctrl + click, waiting for the second one (#167).
    */
   | { kind: "probe"; plus?: Probe };
-
-/** Why Shift+R did nothing (#161). */
-export const DIAGONAL_NOTICE = "Seuls les composants à deux broches se tournent de 45°.";
 
 /** Content of a free text just placed, selected in the properties panel to be typed over. */
 export const NEW_TEXT = "Texte";
@@ -445,9 +436,6 @@ function turned(doc: EditorDoc, selection: string[]): EditorDoc {
 const tidy = (doc: EditorDoc): EditorDoc =>
   orientLabels(removeHiddenWires(mergeOverlappingWires(normalizeContacts(straightenWires(doc)))));
 
-/** Why a wire is not added (see `closesWireLoop`), shown in the status bar (#257). */
-export const WIRE_LOOP_NOTICE = "Fil non ajouté : ces deux points sont déjà reliés par des fils.";
-
 /** Keeps only the selected ids that still exist (after an undo or a redo). */
 function existing(doc: EditorDoc, selection: string[]): string[] {
   const ids = new Set(docIds(doc));
@@ -559,7 +547,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         return {
           probes: next.probes,
           tool: next.plus ? { kind: "probe", plus: next.plus } : { kind: "probe" },
-          notice: next.plus ? PROBE_DIFF_PLUS : null,
+          notice: next.plus ? t("store.probe.diffPlus") : null,
         };
       }
       // A plain click forgets a `+` point still waiting for its pair.
@@ -622,7 +610,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       return {
         ...(doc && !loop ? change(s, doc) : {}),
         draft: null,
-        notice: loop ? WIRE_LOOP_NOTICE : null,
+        notice: loop ? t("store.notice.wireLoop") : null,
         ...(draft.returnToSelect ? { tool: { kind: "select" } as const } : {}),
       };
     }),
@@ -644,7 +632,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   rotate: (step = 90) =>
     set((s) => {
       if (s.tool.kind === "place") {
-        if (step === 45 && !canTurnDiagonally(s.tool.type)) return { notice: DIAGONAL_NOTICE };
+        if (step === 45 && !canTurnDiagonally(s.tool.type)) {
+          return { notice: t("store.notice.diagonal") };
+        }
         return { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation, step) } };
       }
       if (s.tool.kind === "paste") {
@@ -660,7 +650,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       const comps = s.doc.components.filter((c) => ids.has(c.id));
       const notice =
         step === 45 && comps.length > 0 && !comps.some((c) => canTurnDiagonally(c.type))
-          ? { notice: DIAGONAL_NOTICE }
+          ? { notice: t("store.notice.diagonal") }
           : {};
       if (comps.length === 0) return { ...change(s, texts), ...notice };
       return {

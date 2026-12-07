@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
+import { useT } from "../i18n";
 import {
   componentBox,
   getDef,
@@ -34,6 +35,7 @@ export function ValuePopover({
   viewport: Viewport;
   onClose: () => void;
 }) {
+  const t = useT();
   const component = useEditorStore((s) => s.doc.components.find((c) => c.id === componentId));
   const setParam = useEditorStore((s) => s.setParam);
   const ref = useRef<HTMLDivElement>(null);
@@ -103,7 +105,9 @@ export function ValuePopover({
     <div
       ref={ref}
       role="dialog"
-      aria-label={`Valeur de ${component.name ?? component.params.net ?? ""}`}
+      aria-label={t("editor.valuePopover.aria", {
+        name: component.name ?? component.params.net ?? "",
+      })}
       style={{
         position: "absolute",
         left: 0,
@@ -178,7 +182,7 @@ export function ValuePopover({
             textDecoration: "underline",
           }}
         >
-          Plus de paramètres…
+          {t("editor.valuePopover.moreParams")}
         </button>
       )}
     </div>
