@@ -1,10 +1,13 @@
 """Structured `Diagnostic.params` tests across netlist checks, warnings, engine, and models."""
 
+import threading
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
 from fastapi.testclient import TestClient
 
+from app.engines import parser as parser_module
 from app.engines import runner as runner_module
 from app.engines.runner import run_simulation
 from app.main import app
@@ -288,3 +291,254 @@ def test_runner_and_models_populate_params(monkeypatch) -> None:
     payload = resp.json()
     assert payload["errors"][0]["code"] == "MODEL_FILE_INVALID"
     assert "reason" in payload["errors"][0]["params"]
+
+
+def test_runner_and_parser_diagnostic_params_complete(monkeypatch) -> None:
+    valid_nl = NetlistResult(
+        netlist="* divider\nV1 n1 0 DC 5\nR1 n1 0 1k\n.op\n.end\n",
+        nets={"n1": ["w1"], "0": ["w2"]},
+        components={"V1": "c1", "R1": "c2"},
+    )
+
+    assert run_simulation(valid_nl, OpAnalysis(), timeout=0).errors[0].params == {
+        "variant": "bad_timeout"
+    }
+    assert run_simulation(valid_nl, OpAnalysis(), max_points=0).errors[0].params == {
+        "variant": "bad_max_points"
+    }
+    assert run_simulation(valid_nl, OpAnalysis(), max_raw_bytes=0).errors[0].params == {
+        "variant": "bad_max_raw_bytes"
+    }
+
+    cancelled_event = threading.Event()
+    cancelled_event.set()
+    assert run_simulation(valid_nl, OpAnalysis(), cancel_event=cancelled_event).errors[
+        0
+    ].params == {"variant": "cancelled"}
+
+    monkeypatch.setattr(runner_module, "MAX_NETLIST_BYTES", 5)
+    too_large_res = run_simulation(valid_nl, OpAnalysis())
+    assert too_large_res.errors[0].params == {
+        "variant": "netlist_too_large",
+        "bytes": len(valid_nl.netlist.encode("utf-8")),
+        "max_bytes": 5,
+    }
+    monkeypatch.undo()
+
+    ac_missing = run_simulation(
+        valid_nl, AcAnalysis(input_source_id="missing", start_frequency=1, stop_frequency=10)
+    )
+    assert ac_missing.errors[0].code == "AC_SOURCE_NOT_FOUND"
+    assert ac_missing.errors[0].params == {"variant": "not_in_netlist"}
+
+    dc_missing = run_simulation(valid_nl, DcAnalysis(source_id="missing", start=0, stop=5, step=1))
+    assert dc_missing.errors[0].code == "DC_SOURCE_NOT_FOUND"
+    assert dc_missing.errors[0].params == {"variant": "not_in_netlist"}
+
+    # Parser diagnostics
+    bad_analysis_parsed = parser_module.parse_ngspice_output(
+        "", valid_nl, cast(Analysis, SimpleNamespace(kind="op"))
+    )
+    assert bad_analysis_parsed.errors[0].params == {
+        "variant": "unsupported_analysis",
+        "kind": "op",
+    }
+
+    dc_plot = parser_module.RawPlot(
+        title="DC",
+        date="today",
+        plotname="DC transfer characteristic",
+        flags=("real",),
+        variables=(parser_module.RawVariable(0, "v(n1)", "voltage"),),
+        num_points=1,
+        columns={"v(n1)": [5.0]},
+    )
+    dc_plot_res = parser_module.map_plot_to_simulation_result(
+        dc_plot, valid_nl, DcAnalysis(source_id="missing", start=0, stop=5, step=1)
+    )
+    assert dc_plot_res.errors[0].code == "DC_SOURCE_NOT_FOUND"
+    assert dc_plot_res.errors[0].params == {"variant": "not_in_netlist"}
+
+    # Runner subprocess & I/O paths
+    monkeypatch.setattr(runner_module, "locate_ngspice", lambda: Path("ngspice"))
+
+    def _raise_os_error(*_args, **_kwargs):
+        raise OSError("boom")
+
+    monkeypatch.setattr(runner_module, "_run_ngspice_subprocess", _raise_os_error)
+    assert run_simulation(valid_nl, OpAnalysis()).errors[0].params == {
+        "variant": "os_error",
+        "detail": "boom",
+    }
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (-1, "", "", "cancelled"),
+    )
+    assert run_simulation(valid_nl, OpAnalysis()).errors[0].params == {"variant": "cancelled"}
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (-1, "", "", "timeout"),
+    )
+    timeout_res = run_simulation(valid_nl, OpAnalysis(), timeout=2.5)
+    assert timeout_res.errors[0].code == "SIMULATION_TIMEOUT"
+    assert timeout_res.errors[0].params == {"timeout": 2.5}
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (2, "", "Error: misc failure\n", None),
+    )
+    assert run_simulation(valid_nl, OpAnalysis()).errors[0].params == {
+        "variant": "exit_code",
+        "returncode": 2,
+        "summary": "Error: misc failure",
+    }
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (2, "", "", None),
+    )
+    assert run_simulation(valid_nl, OpAnalysis()).errors[0].params == {
+        "variant": "exit_code",
+        "returncode": 2,
+    }
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (0, "", "", None),
+    )
+    assert run_simulation(valid_nl, OpAnalysis()).errors[0].params == {"variant": "no_raw_file"}
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (0, "", "Error: missing output\n", None),
+    )
+    assert run_simulation(valid_nl, OpAnalysis()).errors[0].params == {
+        "variant": "no_raw_file",
+        "summary": "Error: missing output",
+    }
+
+    def _write_large_raw(*_args, cwd: Path, **_kwargs):
+        (cwd / runner_module._RAWFILE_FILENAME).write_bytes(b"x" * 64)
+        return 0, "", "", None
+
+    monkeypatch.setattr(runner_module, "_run_ngspice_subprocess", _write_large_raw)
+    assert run_simulation(valid_nl, OpAnalysis(), max_raw_bytes=16).errors[0].params == {
+        "variant": "raw_too_large",
+        "bytes": 64,
+        "max_bytes": 16,
+    }
+
+    def _write_small_raw(*_args, cwd: Path, **_kwargs):
+        (cwd / runner_module._RAWFILE_FILENAME).write_bytes(b"ok")
+        return 0, "", "", None
+
+    monkeypatch.setattr(runner_module, "_run_ngspice_subprocess", _write_small_raw)
+    orig_stat = Path.stat
+
+    def _stat_fail_raw(self: Path, *args, **kwargs):
+        if self.name == runner_module._RAWFILE_FILENAME:
+            raise OSError("stat failed")
+        return orig_stat(self, *args, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "stat", _stat_fail_raw)
+        assert run_simulation(valid_nl, OpAnalysis()).errors[0].params == {
+            "variant": "raw_inspect_error",
+            "detail": "stat failed",
+        }
+
+    orig_read_bytes = Path.read_bytes
+
+    def _read_fail_raw(self: Path):
+        if self.name == runner_module._RAWFILE_FILENAME:
+            raise OSError("read failed")
+        return orig_read_bytes(self)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(Path, "read_bytes", _read_fail_raw)
+        assert run_simulation(valid_nl, OpAnalysis()).errors[0].params == {
+            "variant": "raw_read_error",
+            "detail": "read failed",
+        }
+
+    # Regex matchers through run_simulation
+    shorted_v1 = NetlistResult(
+        netlist="* loop\nV1 0 0 DC 5\n.op\n.end\n",
+        nets={"0": ["w1"]},
+        components={"V1": "c1"},
+    )
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (1, "", "Fatal error: voltage source/inductor loop\n", None),
+    )
+    loop_one = run_simulation(shorted_v1, OpAnalysis())
+    assert loop_one.errors[0].code == "VOLTAGE_SOURCE_LOOP"
+    assert loop_one.errors[0].params == {"variant": "one", "name": "V1"}
+
+    parallel_vs = NetlistResult(
+        netlist="* loop\nV1 n1 0 DC 5\nV2 n1 0 DC 3\n.op\n.end\n",
+        nets={"n1": ["w1"], "0": ["w2"]},
+        components={"V1": "c1", "V2": "c2"},
+    )
+    loop_many = run_simulation(parallel_vs, OpAnalysis())
+    assert loop_many.errors[0].code == "VOLTAGE_SOURCE_LOOP"
+    assert loop_many.errors[0].params == {"variant": "many", "names": "V1, V2"}
+
+    loop_generic = run_simulation(
+        NetlistResult(netlist="* r\nR1 n1 0 1k\n.op\n.end\n", nets={"n1": ["w1"]}),
+        OpAnalysis(),
+    )
+    assert loop_generic.errors[0].code == "VOLTAGE_SOURCE_LOOP"
+    assert loop_generic.errors[0].params == {}
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (1, "", "Warning: singular matrix: check node n1\n", None),
+    )
+    sing_resolved = run_simulation(valid_nl, OpAnalysis())
+    assert sing_resolved.errors[0].code == "SINGULAR_MATRIX"
+    assert sing_resolved.errors[0].params == {"node": "n1"}
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (1, "", "Warning: singular matrix: check node x_unknown\n", None),
+    )
+    sing_unresolved = run_simulation(valid_nl, OpAnalysis())
+    assert sing_unresolved.errors[0].code == "SINGULAR_MATRIX"
+    assert sing_unresolved.errors[0].params == {"node": "x_unknown"}
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (1, "", "Error: singular matrix\n", None),
+    )
+    sing_generic = run_simulation(valid_nl, OpAnalysis())
+    assert sing_generic.errors[0].code == "SINGULAR_MATRIX"
+    assert sing_generic.errors[0].params == {}
+
+    monkeypatch.setattr(
+        runner_module,
+        "_run_ngspice_subprocess",
+        lambda *_a, **_kw: (1, "", "Error on line 3 : r1 n1 0 oops\n", None),
+    )
+    syntax_detail = run_simulation(valid_nl, OpAnalysis())
+    assert syntax_detail.errors[0].code == "SIMULATION_FAILED"
+    assert syntax_detail.errors[0].params == {
+        "variant": "syntax",
+        "summary": "Error on line 3 : r1 n1 0 oops",
+    }
+
+    syntax_plain = runner_module._match_syntax_or_model_error("syntax error", "", "")
+    assert syntax_plain is not None
+    assert syntax_plain.params == {"variant": "syntax"}

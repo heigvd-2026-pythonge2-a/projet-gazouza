@@ -438,6 +438,105 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
       ),
     ).toContain("Invalid JSON");
 
+    expect(
+      translateDiagnostic(
+        {
+          code: "AC_SOURCE_NOT_FOUND",
+          message: "fr",
+          params: { variant: "not_in_netlist" },
+        },
+        "en",
+      ),
+    ).toBe("The AC analysis input source could not be found in the netlist.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "DC_SOURCE_NOT_FOUND",
+          message: "fr",
+          params: { variant: "not_in_netlist" },
+        },
+        "en",
+      ),
+    ).toBe("The DC sweep source could not be found in the netlist.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "exit_code", returncode: 2, summary: "fatal error" },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation failed (exit code 2): fatal error");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "exit_code", returncode: 2 },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation failed (exit code 2).");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "no_raw_file", summary: "missing output" },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation finished without producing a result file: missing output");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "no_raw_file" },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice simulation finished without producing a result file.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "raw_too_large", bytes: 2048, max_bytes: 1024 },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice result file exceeds the maximum allowed size (2048 > 1024 bytes).");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "raw_inspect_error", detail: "EACCES" },
+        },
+        "en",
+      ),
+    ).toBe("Unable to inspect the result file produced by ngspice: EACCES.");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: { variant: "raw_read_error", detail: "EIO" },
+        },
+        "en",
+      ),
+    ).toBe("Unable to read the results produced by ngspice: EIO.");
+
     const badValue = { code: "BAD_VALUE", message: "R1 : valeur « foo » invalide." };
     expect(translateDiagnostic(badValue, "en")).toBe(badValue.message);
   });

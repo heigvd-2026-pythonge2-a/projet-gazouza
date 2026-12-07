@@ -1024,6 +1024,7 @@ def test_dc_missing_source_id_returns_dc_source_not_found() -> None:
             code="DC_SOURCE_NOT_FOUND",
             message="La source balayée de l'analyse DC est introuvable dans la netlist.",
             targets=[],
+            params={"variant": "not_in_netlist"},
         )
     ]
     assert res_parse.warnings == [warning]

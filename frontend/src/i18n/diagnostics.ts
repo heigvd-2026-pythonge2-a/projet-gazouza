@@ -139,6 +139,39 @@ function translateSimulationFailed(
         ? translate(locale, "diag.SIMULATION_FAILED.syntaxDetail", { summary })
         : translate(locale, "diag.SIMULATION_FAILED.syntax");
     }
+    case "exit_code": {
+      const returncode = numParam(params, "returncode");
+      if (returncode === undefined) return fallback;
+      const summary = strParam(params, "summary");
+      return summary
+        ? translate(locale, "diag.SIMULATION_FAILED.exitCodeDetail", { returncode, summary })
+        : translate(locale, "diag.SIMULATION_FAILED.exitCode", { returncode });
+    }
+    case "no_raw_file": {
+      const summary = strParam(params, "summary");
+      return summary
+        ? translate(locale, "diag.SIMULATION_FAILED.noRawFileDetail", { summary })
+        : translate(locale, "diag.SIMULATION_FAILED.noRawFile");
+    }
+    case "raw_too_large": {
+      const bytes = numParam(params, "bytes");
+      const maxBytes = numParam(params, "max_bytes");
+      return bytes !== undefined && maxBytes !== undefined
+        ? translate(locale, "diag.SIMULATION_FAILED.rawTooLarge", { bytes, maxBytes })
+        : fallback;
+    }
+    case "raw_inspect_error": {
+      const detail = strParam(params, "detail");
+      return detail !== undefined
+        ? translate(locale, "diag.SIMULATION_FAILED.rawInspectError", { detail })
+        : fallback;
+    }
+    case "raw_read_error": {
+      const detail = strParam(params, "detail");
+      return detail !== undefined
+        ? translate(locale, "diag.SIMULATION_FAILED.rawReadError", { detail })
+        : fallback;
+    }
     default:
       return fallback;
   }

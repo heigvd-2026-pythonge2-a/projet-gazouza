@@ -1550,7 +1550,12 @@ def _build_failure_diagnostic(
         if summary
         else f"Échec de la simulation ngspice (code {returncode})."
     )
-    return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[])
+    params: dict[str, str | float | int] = (
+        {"variant": "exit_code", "returncode": returncode, "summary": summary}
+        if summary
+        else {"variant": "exit_code", "returncode": returncode}
+    )
+    return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[], params=params)
 
 
 @functools.lru_cache(maxsize=16)
@@ -1758,6 +1763,7 @@ def run_simulation(
             "AC_SOURCE_NOT_FOUND",
             "La source d'entrée de l'analyse AC est introuvable dans la netlist.",
             warnings,
+            params={"variant": "not_in_netlist"},
         )
 
     if (
@@ -1769,6 +1775,7 @@ def run_simulation(
             "DC_SOURCE_NOT_FOUND",
             "La source balayée de l'analyse DC est introuvable dans la netlist.",
             warnings,
+            params={"variant": "not_in_netlist"},
         )
 
     normalized = netlist_result.netlist.replace("\r\n", "\n").replace("\r", "\n")
@@ -1906,6 +1913,7 @@ def run_simulation(
                 "SIMULATION_FAILED",
                 f"Impossible d'inspecter le fichier de résultats produit par ngspice : {exc}.",
                 warnings,
+                params={"variant": "raw_inspect_error", "detail": str(exc)},
             )
 
         if not is_raw_file:
@@ -1928,11 +1936,17 @@ def run_simulation(
                 if summary
                 else "La simulation ngspice s'est terminée sans produire de fichier de résultats."
             )
+            no_raw_params: dict[str, str | float | int] = (
+                {"variant": "no_raw_file", "summary": summary}
+                if summary
+                else {"variant": "no_raw_file"}
+            )
             return _error_result(
                 analysis,
                 "SIMULATION_FAILED",
                 message,
                 warnings,
+                params=no_raw_params,
             )
 
         if raw_size > max_raw_bytes:
@@ -1942,6 +1956,11 @@ def run_simulation(
                 f"Le fichier de résultats ngspice dépasse la taille maximale autorisée "
                 f"({raw_size} > {max_raw_bytes} octets).",
                 warnings,
+                params={
+                    "variant": "raw_too_large",
+                    "bytes": raw_size,
+                    "max_bytes": max_raw_bytes,
+                },
             )
 
         try:
@@ -1952,6 +1971,7 @@ def run_simulation(
                 "SIMULATION_FAILED",
                 f"Impossible de lire les résultats produits par ngspice : {exc}.",
                 warnings,
+                params={"variant": "raw_read_error", "detail": str(exc)},
             )
 
     parsed = parse_ngspice_output(

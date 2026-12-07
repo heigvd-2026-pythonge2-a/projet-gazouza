@@ -251,6 +251,19 @@ export const fr = {
   "diag.SIMULATION_FAILED.osError": "Impossible d'exécuter le simulateur ngspice : {detail}.",
   "diag.SIMULATION_FAILED.syntaxDetail": "Erreur dans la netlist SPICE : {summary}",
   "diag.SIMULATION_FAILED.syntax": "Erreur de syntaxe ou de modèle dans la netlist SPICE.",
+  "diag.SIMULATION_FAILED.exitCode": "Échec de la simulation ngspice (code {returncode}).",
+  "diag.SIMULATION_FAILED.exitCodeDetail":
+    "Échec de la simulation ngspice (code {returncode}) : {summary}",
+  "diag.SIMULATION_FAILED.noRawFile":
+    "La simulation ngspice s'est terminée sans produire de fichier de résultats.",
+  "diag.SIMULATION_FAILED.noRawFileDetail":
+    "La simulation ngspice s'est terminée sans produire de fichier de résultats : {summary}",
+  "diag.SIMULATION_FAILED.rawTooLarge":
+    "Le fichier de résultats ngspice dépasse la taille maximale autorisée ({bytes} > {maxBytes} octets).",
+  "diag.SIMULATION_FAILED.rawInspectError":
+    "Impossible d'inspecter le fichier de résultats produit par ngspice : {detail}.",
+  "diag.SIMULATION_FAILED.rawReadError":
+    "Impossible de lire les résultats produits par ngspice : {detail}.",
   "diag.MODEL_FILE_INVALID":
     "Ce fichier de modèles est refusé, rien n'a été ajouté. Raison (pour la personne qui a écrit le fichier) : {reason}",
 

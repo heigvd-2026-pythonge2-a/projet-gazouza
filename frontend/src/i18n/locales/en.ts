@@ -242,6 +242,19 @@ export const en: Record<MessageKey, string> = {
   "diag.SIMULATION_FAILED.osError": "Unable to run the ngspice simulator: {detail}.",
   "diag.SIMULATION_FAILED.syntaxDetail": "Error in SPICE netlist: {summary}",
   "diag.SIMULATION_FAILED.syntax": "Syntax or model error in SPICE netlist.",
+  "diag.SIMULATION_FAILED.exitCode": "The ngspice simulation failed (exit code {returncode}).",
+  "diag.SIMULATION_FAILED.exitCodeDetail":
+    "The ngspice simulation failed (exit code {returncode}): {summary}",
+  "diag.SIMULATION_FAILED.noRawFile":
+    "The ngspice simulation finished without producing a result file.",
+  "diag.SIMULATION_FAILED.noRawFileDetail":
+    "The ngspice simulation finished without producing a result file: {summary}",
+  "diag.SIMULATION_FAILED.rawTooLarge":
+    "The ngspice result file exceeds the maximum allowed size ({bytes} > {maxBytes} bytes).",
+  "diag.SIMULATION_FAILED.rawInspectError":
+    "Unable to inspect the result file produced by ngspice: {detail}.",
+  "diag.SIMULATION_FAILED.rawReadError":
+    "Unable to read the results produced by ngspice: {detail}.",
   "diag.MODEL_FILE_INVALID":
     "This model file was rejected; nothing was added. Reason (for the file author): {reason}",
 

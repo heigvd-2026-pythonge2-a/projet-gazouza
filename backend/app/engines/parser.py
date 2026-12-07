@@ -806,6 +806,7 @@ def map_plot_to_simulation_result(
             analysis,
             f"Le type d'analyse « {analysis.kind} » n'est pas encore pris en charge.",
             warnings,
+            params={"variant": "unsupported_analysis", "kind": analysis.kind},
         )
 
     if plot.num_points == 0:
@@ -881,6 +882,7 @@ def map_plot_to_simulation_result(
                 "La source balayée de l'analyse DC est introuvable dans la netlist.",
                 warnings,
                 code="DC_SOURCE_NOT_FOUND",
+                params={"variant": "not_in_netlist"},
             )
         sweep_values = _extract_dc_sweep_values(plot, columns_by_lower, spice_name)
         if sweep_values is None:
@@ -982,6 +984,7 @@ def parse_ngspice_output(
             analysis,
             f"Le type d'analyse « {analysis.kind} » n'est pas encore pris en charge.",
             list(netlist_result.warnings),
+            params={"variant": "unsupported_analysis", "kind": analysis.kind},
         )
 
     try:
