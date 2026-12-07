@@ -38,6 +38,7 @@ from app.models.simulation import (
     Analysis,
     DcAnalysis,
     OpAnalysis,
+    SimulationProgress,
     SimulationResult,
     TranAnalysis,
 )
@@ -4207,3 +4208,310 @@ def test_run_ngspice_subprocess_adaptive_cancel_polling_backoff(
 
     assert (returncode, stdout_text, stderr_text, failure_kind) == (0, "ok", "", None)
     assert recorded_timeouts == pytest.approx([0.002, 0.004, 0.008, 0.016, 0.032, 0.05, 0.05])
+
+
+def test_build_progress_handles_all_analysis_types_and_bounds() -> None:
+    assert runner_module._build_progress(OpAnalysis(), 0.5) is None
+    assert runner_module._build_progress(TranAnalysis(stop_time=1e-3), math.nan) is None
+    assert runner_module._build_progress(TranAnalysis(stop_time=1e-3), math.inf) is None
+
+    tran = TranAnalysis(stop_time=2e-3)
+    assert runner_module._build_progress(tran, 0.0) == SimulationProgress(
+        fraction=0.0, value=0.0, target=2e-3, unit="s"
+    )
+    assert runner_module._build_progress(tran, 1e-3) == SimulationProgress(
+        fraction=0.5, value=1e-3, target=2e-3, unit="s"
+    )
+    assert runner_module._build_progress(tran, 3e-3) == SimulationProgress(
+        fraction=1.0, value=3e-3, target=2e-3, unit="s"
+    )
+    assert runner_module._build_progress(tran, -1e-4) == SimulationProgress(
+        fraction=0.0, value=-1e-4, target=2e-3, unit="s"
+    )
+
+    ac = AcAnalysis(
+        input_source_id="v1",
+        start_frequency=1.0,
+        stop_frequency=1e6,
+        points_per_decade=10,
+    )
+    assert runner_module._build_progress(ac, 0.0) is None
+    assert runner_module._build_progress(ac, -5.0) is None
+    mid_ac = runner_module._build_progress(ac, 1e3)
+    assert mid_ac is not None
+    assert mid_ac.fraction == pytest.approx(0.5)
+    assert mid_ac.value == 1e3
+    assert mid_ac.target == 1e6
+    assert mid_ac.unit == "Hz"
+
+    ac_equal = AcAnalysis(
+        input_source_id="v1",
+        start_frequency=100.0,
+        stop_frequency=100.0,
+        points_per_decade=10,
+    )
+    assert runner_module._build_progress(ac_equal, 100.0) == SimulationProgress(
+        fraction=1.0, value=100.0, target=100.0, unit="Hz"
+    )
+
+    dc_asc = DcAnalysis(source_id="v1", start=0.0, stop=10.0, step=0.1)
+    assert runner_module._build_progress(dc_asc, 2.5) == SimulationProgress(
+        fraction=0.25, value=2.5, target=10.0, unit="V"
+    )
+
+    dc_desc = DcAnalysis(source_id="i1", start=5.0, stop=-5.0, step=0.1)
+    assert runner_module._build_progress(dc_desc, 0.0, dc_unit="A") == SimulationProgress(
+        fraction=0.5, value=0.0, target=-5.0, unit="A"
+    )
+    assert runner_module._build_progress(dc_desc, 10.0, dc_unit="A") == SimulationProgress(
+        fraction=0.0, value=10.0, target=-5.0, unit="A"
+    )
+
+    dc_zero_span = DcAnalysis(source_id="v1", start=3.0, stop=3.0, step=0.1)
+    assert runner_module._build_progress(dc_zero_span, 3.0) == SimulationProgress(
+        fraction=1.0, value=3.0, target=3.0, unit="V"
+    )
+
+
+def test_extract_progress_values_splits_cr_lf_and_preserves_carry() -> None:
+    values, carry = runner_module._extract_progress_values(
+        "Note: start\rReference value :  1.25000e-03\rReference value : -2.5e+00\rRef",
+        "",
+    )
+    assert values == pytest.approx([1.25e-3, -2.5])
+    assert carry == "Ref"
+
+    values2, carry2 = runner_module._extract_progress_values(
+        "erence value :  5.00000e-03\nReference value : 1.0",
+        carry,
+        final=False,
+    )
+    assert values2 == pytest.approx([5e-3])
+    assert carry2 == "Reference value : 1.0"
+
+    values3, carry3 = runner_module._extract_progress_values("", carry2, final=True)
+    assert values3 == pytest.approx([1.0])
+    assert carry3 == ""
+
+
+def test_run_simulation_streams_live_progress_and_normalizes_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_exe = tmp_path / "ngspice_con.exe"
+    fake_exe.write_bytes(b"")
+
+    script = (
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "sys.stdout.buffer.write(b'Reference value :  2.50000e-04\\r')\n"
+        "sys.stdout.buffer.flush()\n"
+        "time.sleep(0.05)\n"
+        "sys.stdout.buffer.write(b'Reference value :  7.50000e-04\\r')\n"
+        "sys.stdout.buffer.flush()\n"
+        "sys.stderr.buffer.write(b'Warning: fake stderr\\r\\n')\n"
+        "sys.stderr.buffer.flush()\n"
+        "Path('output.raw').write_text(sys.argv[1], encoding='utf-8')\n"
+    )
+    tran_raw = (
+        "Title: * rc_tran\n"
+        "Date: Fri Nov 20 13:03:38  2026\n"
+        "Plotname: Transient Analysis\n"
+        "Flags: real\n"
+        "No. Variables: 2\n"
+        "No. Points: 2\n"
+        "Variables:\n"
+        "\t0\ttime\ttime\n"
+        "\t1\tv(out)\tvoltage\n"
+        "Values:\n"
+        "0\t\t0.0\n"
+        "\t0.0\n"
+        "1\t\t1e-3\n"
+        "\t5.0\n"
+    )
+
+    real_popen = subprocess.Popen
+
+    def _streaming_fake_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        return real_popen([sys.executable, "-c", script, tran_raw], **kwargs)
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", _streaming_fake_popen)
+
+    netlist = NetlistResult(
+        netlist=(
+            "* rc\nV1 in 0 PULSE(0 5 0 1n 1n 50u 100u)\n"
+            "R1 in out 1k\nC1 out 0 1u\n.tran 1u 1m\n.end\n"
+        ),
+        nets={"in": ["w1"], "out": ["w2"], "0": ["w3"]},
+        components={"V1": "c1", "R1": "c2", "C1": "c3"},
+    )
+    reported: list[SimulationProgress] = []
+    result = run_simulation(
+        netlist,
+        TranAnalysis(stop_time=1e-3),
+        ngspice_path=fake_exe,
+        on_progress=reported.append,
+    )
+
+    assert result.errors == []
+    assert [p.value for p in reported] == pytest.approx([2.5e-4, 7.5e-4])
+    assert [p.fraction for p in reported] == pytest.approx([0.25, 0.75])
+    assert all(p.unit == "s" and p.target == 1e-3 for p in reported)
+
+
+def test_run_simulation_streaming_cancel_and_timeout_terminate_cleanly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_exe = tmp_path / "ngspice_con.exe"
+    fake_exe.write_bytes(b"")
+
+    script = (
+        "import sys, time\n"
+        "sys.stdout.buffer.write(b'Reference value :  1.00000e-04\\r')\n"
+        "sys.stdout.buffer.flush()\n"
+        "time.sleep(10)\n"
+    )
+    real_popen = subprocess.Popen
+
+    def _sleeping_streaming_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[bytes]:
+        return real_popen([sys.executable, "-c", script], **kwargs)
+
+    monkeypatch.setattr(runner_module.subprocess, "Popen", _sleeping_streaming_popen)
+
+    netlist = NetlistResult(
+        netlist="* rc\nV1 in 0 DC 5\nR1 in out 1k\nC1 out 0 1u\n.tran 1u 1m\n.end\n",
+        nets={"in": ["w1"], "out": ["w2"], "0": ["w3"]},
+        components={"V1": "c1", "R1": "c2", "C1": "c3"},
+    )
+
+    cancel_event = threading.Event()
+    reported: list[SimulationProgress] = []
+
+    def _on_prog(p: SimulationProgress) -> None:
+        reported.append(p)
+        cancel_event.set()
+
+    cancelled = run_simulation(
+        netlist,
+        TranAnalysis(stop_time=1e-3),
+        ngspice_path=fake_exe,
+        cancel_event=cancel_event,
+        on_progress=_on_prog,
+    )
+    assert len(reported) == 1
+    assert cancelled.errors[0].code == "SIMULATION_FAILED"
+    assert "annulée" in cancelled.errors[0].message
+
+    timed_out = run_simulation(
+        netlist,
+        TranAnalysis(stop_time=1e-3),
+        ngspice_path=fake_exe,
+        timeout=0.05,
+        on_progress=lambda _: None,
+    )
+    assert timed_out.errors[0].code == "SIMULATION_TIMEOUT"
+
+
+def test_run_simulation_op_analysis_skips_streaming_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_exe = tmp_path / "ngspice_con.exe"
+    fake_exe.write_bytes(b"")
+    seen_progress_arg: list[object] = []
+
+    def _spy_run(cmd: list[str], **kwargs: Any) -> tuple[int, str, str, str | None]:
+        seen_progress_arg.append(kwargs.get("on_stdout_progress"))
+        (Path(kwargs["cwd"]) / "output.raw").write_text(_divider_raw(), encoding="utf-8")
+        return 0, "", "", None
+
+    monkeypatch.setattr(runner_module, "_run_ngspice_subprocess", _spy_run)
+    reported: list[SimulationProgress] = []
+    result = run_simulation(
+        _divider_netlist(),
+        OpAnalysis(),
+        ngspice_path=fake_exe,
+        on_progress=reported.append,
+    )
+    assert result.errors == []
+    assert seen_progress_arg == [None]
+    assert reported == []
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
+def test_ngspice_reports_live_progress_for_tran_dc_and_ac() -> None:
+    tran_netlist = NetlistResult(
+        netlist=(
+            "* long tran\n"
+            "V1 in 0 PULSE(0 5 0 1n 1n 50u 100u)\n"
+            "R1 in out 1k\n"
+            "C1 out 0 10n\n"
+            ".tran 1u 1.2\n"
+            ".end\n"
+        ),
+        nets={"in": ["w1"], "out": ["w2"], "0": ["w3"]},
+        components={"V1": "c1", "R1": "c2", "C1": "c3"},
+    )
+    tran_progress: list[SimulationProgress] = []
+    tran_res = run_simulation(
+        tran_netlist,
+        TranAnalysis(stop_time=1.2, max_step=1e-6),
+        on_progress=tran_progress.append,
+    )
+    assert tran_res.errors == []
+    assert len(tran_progress) >= 2
+    assert all(
+        p.unit == "s" and p.target == 1.2 and p.fraction is not None and 0.0 <= p.fraction <= 1.0
+        for p in tran_progress
+    )
+    assert [p.fraction for p in tran_progress] == sorted(p.fraction for p in tran_progress)
+
+    dc_netlist = NetlistResult(
+        netlist=(
+            "* long dc\n"
+            "V1 in 0 DC 0\n"
+            "R1 in d 1k\n"
+            "D1 d 0 DMOD\n"
+            ".model DMOD D(IS=1e-14 N=1)\n"
+            ".dc V1 0 10 0.00001\n"
+            ".end\n"
+        ),
+        nets={"in": ["w1"], "d": ["w2"], "0": ["w3"]},
+        components={"V1": "c1", "R1": "c2", "D1": "c3"},
+    )
+    dc_progress: list[SimulationProgress] = []
+    dc_res = run_simulation(
+        dc_netlist,
+        DcAnalysis(source_id="c1", start=0.0, stop=10.0, step=1e-5),
+        on_progress=dc_progress.append,
+    )
+    assert dc_res.errors == []
+    assert len(dc_progress) >= 1
+    assert all(
+        p.unit == "V" and p.target == 10.0 and p.fraction is not None and 0.0 <= p.fraction <= 1.0
+        for p in dc_progress
+    )
+
+    ac_netlist = NetlistResult(
+        netlist=(
+            "* long ac\nV1 in 0 DC 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n.ac dec 200000 1 1e6\n.end\n"
+        ),
+        nets={"in": ["w1"], "out": ["w2"], "0": ["w3"]},
+        components={"V1": "c1", "R1": "c2", "C1": "c3"},
+    )
+    ac_progress: list[SimulationProgress] = []
+    ac_res = run_simulation(
+        ac_netlist,
+        AcAnalysis(
+            input_source_id="c1",
+            start_frequency=1.0,
+            stop_frequency=1e6,
+            points_per_decade=200000,
+        ),
+        on_progress=ac_progress.append,
+    )
+    assert ac_res.errors == []
+    assert len(ac_progress) >= 1
+    assert all(
+        p.unit == "Hz" and p.target == 1e6 and p.fraction is not None and 0.0 <= p.fraction <= 1.0
+        for p in ac_progress
+    )
