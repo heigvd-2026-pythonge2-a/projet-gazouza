@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import dividerAnalysis from "../../../shared/fixtures/divider_op/analysis.json";
+import dividerResult from "../../../shared/fixtures/divider_op/result.json";
+import dividerSchematic from "../../../shared/fixtures/divider_op/schematic.json";
 import { useLocaleStore } from "../i18n";
 import { fixtureLibrary } from "../store/testFixtures";
 import {
@@ -9,6 +12,8 @@ import {
   getLibrary,
   SIMULATE_TIMEOUT_MS,
   simulate,
+  simulateStream,
+  type SimulationProgress,
   type SimulationRequest,
 } from "./client";
 import { demoUnavailable } from "./demoBackend";
@@ -159,6 +164,171 @@ describe("API client in English (#521)", () => {
     expect((await failure(getHealth())).message).toBe(
       "Unreadable response from the simulation server (GET /api/health).",
     );
+  });
+});
+
+const NativeReadableStream = new Response("").body!.constructor as typeof globalThis.ReadableStream;
+
+/** ReadableStream response built from text chunks (simulating NDJSON streaming). */
+function streamResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  const stream = new NativeReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "application/x-ndjson" },
+  });
+}
+
+describe("simulateStream (#242)", () => {
+  it("streams progress events split across chunks and resolves with the result", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const line1 = JSON.stringify({
+      type: "progress",
+      progress: { fraction: 0.25, value: 0.0025, target: 0.01, unit: "s" },
+    });
+    const line2 = JSON.stringify({
+      type: "progress",
+      progress: { fraction: 0.75, value: 0.0075, target: 0.01, unit: "s" },
+    });
+    const resultLine = JSON.stringify({
+      type: "result",
+      result: { analysis: "tran", traces: [] },
+    });
+    const cut = Math.floor(line2.length / 2);
+    stubFetch(async (url, init) => {
+      expect(url).toBe("/api/simulate/stream");
+      expect(init.method).toBe("POST");
+      expect(new Headers(init.headers).get("Content-Type")).toBe("application/json");
+      return streamResponse([
+        `${line1}\n${line2.slice(0, cut)}`,
+        `${line2.slice(cut)}\n\n${resultLine}\n`,
+      ]);
+    });
+
+    const seen: SimulationProgress[] = [];
+    const result = await simulateStream(request, { onProgress: (p) => seen.push(p) });
+
+    expect(seen).toEqual([
+      { fraction: 0.25, value: 0.0025, target: 0.01, unit: "s" },
+      { fraction: 0.75, value: 0.0075, target: 0.01, unit: "s" },
+    ]);
+    expect(result).toEqual({ analysis: "tran", traces: [] });
+    expect(timeout).toHaveBeenCalledWith(SIMULATE_TIMEOUT_MS);
+    timeout.mockRestore();
+  });
+
+  it("handles a stream with only a result line", async () => {
+    stubFetch(async () =>
+      streamResponse([JSON.stringify({ type: "result", result: { analysis: "op" } })]),
+    );
+    const onProgress = vi.fn();
+    await expect(simulateStream(request, { onProgress })).resolves.toEqual({ analysis: "op" });
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+
+  it("surfaces HTTP 422 and non-JSON HTTP errors", async () => {
+    stubFetch(async () =>
+      Response.json(
+        { detail: [{ type: "missing", loc: ["body", "analysis"], msg: "Field required" }] },
+        { status: 422 },
+      ),
+    );
+    const err422 = await failure(simulateStream(request));
+    expect(err422).toMatchObject({
+      kind: "http",
+      status: 422,
+      message: "analysis : Field required",
+    });
+
+    stubFetch(async () => new Response("Bad gateway", { status: 502 }));
+    const err502 = await failure(simulateStream(request));
+    expect(err502).toMatchObject({ kind: "http", status: 502 });
+  });
+
+  it("rejects invalid JSON, malformed events, missing result, and missing body", async () => {
+    stubFetch(async () => streamResponse(["{not json\n"]));
+    expect((await failure(simulateStream(request))).kind).toBe("invalid");
+
+    stubFetch(async () => streamResponse(["123\n"]));
+    expect((await failure(simulateStream(request))).kind).toBe("invalid");
+
+    stubFetch(async () => streamResponse([JSON.stringify({ type: "other" }) + "\n"]));
+    expect((await failure(simulateStream(request))).kind).toBe("invalid");
+
+    stubFetch(async () =>
+      streamResponse([JSON.stringify({ type: "progress", progress: { fraction: 0.5 } }) + "\n"]),
+    );
+    expect((await failure(simulateStream(request))).kind).toBe("invalid");
+
+    stubFetch(async () => ({ ok: true, status: 200, body: null }) as unknown as Response);
+    expect((await failure(simulateStream(request))).kind).toBe("invalid");
+  });
+
+  it("classifies mid-stream abort, timeout, and network failures", async () => {
+    const encoder = new TextEncoder();
+    const hangStream = (init: RequestInit) =>
+      new Response(
+        new NativeReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                JSON.stringify({ type: "progress", progress: { fraction: 0.1 } }) + "\n",
+              ),
+            );
+            init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+          },
+        }),
+      );
+
+    stubFetch(async (_url, init) => hangStream(init));
+    const abortCtrl = new AbortController();
+    const abortedCall = simulateStream(request, {
+      signal: abortCtrl.signal,
+      timeoutMs: 10_000,
+      onProgress: () => abortCtrl.abort(),
+    });
+    expect((await failure(abortedCall)).kind).toBe("aborted");
+
+    stubFetch(async (_url, init) => hangStream(init));
+    expect((await failure(simulateStream(request, { timeoutMs: 20 }))).kind).toBe("timeout");
+
+    stubFetch(
+      async () =>
+        new Response(
+          new NativeReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(new TypeError("network reset"));
+            },
+          }),
+        ),
+    );
+    expect((await failure(simulateStream(request))).kind).toBe("unreachable");
+  });
+
+  describe("in the online demo (mode demo)", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("returns fixture results without fetch and rejects modified circuits", async () => {
+      vi.stubEnv("MODE", "demo");
+      const fetchSpy = vi.fn();
+      vi.stubGlobal("fetch", fetchSpy);
+      const fixtureReq = {
+        schematic: dividerSchematic,
+        analysis: dividerAnalysis,
+      } as unknown as SimulationRequest;
+
+      await expect(simulateStream(fixtureReq)).resolves.toEqual(dividerResult);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      const err = await failure(simulateStream(request));
+      expect(err.kind).toBe("unreachable");
+      expect(err.message).toBe(demoUnavailable());
+    });
   });
 });
 

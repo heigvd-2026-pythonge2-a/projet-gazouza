@@ -1,7 +1,12 @@
 // What the editor sends to the backend to simulate (the contract's `SimulationRequest`), and what
 // it shows of the answer on the schematic.
 
-import type { Schematic, SimulationRequest, SimulationResult } from "../api/client";
+import type {
+  Schematic,
+  SimulationProgress,
+  SimulationRequest,
+  SimulationResult,
+} from "../api/client";
 import { numberLocale, t, useLocaleStore, type MessageKey } from "../i18n";
 import {
   normalizeContacts,
@@ -485,19 +490,10 @@ export function operatingPointTable(
 // --- Live progress of a running simulation (#242) -----------------------------------------------
 
 /**
- * Live progress of a running simulation (#242), shown next to the Stop button. Matches the
- * shape proposed in #548 so wiring the backend stream requires no store or UI change.
+ * Live progress of a running simulation (#242), shown next to the Stop button. Re-exported from
+ * the generated API contract (`SimulationProgress`).
  */
-export interface SimulationProgress {
-  /** Progress between 0 and 1, or null/undefined when the total is unknown. */
-  fraction?: number | null;
-  /** Current simulated axis value in SI units (e.g. time in s for `.tran`). */
-  value?: number | null;
-  /** Target axis value in SI units (e.g. `stop_time` in s for `.tran`). */
-  target?: number | null;
-  /** SI unit of `value` and `target` (e.g. "s", "Hz", "V", "A"). */
-  unit?: string | null;
-}
+export type { SimulationProgress };
 
 /** Ready-to-render representation of `SimulationProgress` (#242). */
 export interface FormattedSimulationProgress {

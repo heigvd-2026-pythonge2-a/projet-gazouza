@@ -6,10 +6,23 @@ import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { exportNetlist, resimulateOperatingPoint, runSimulation } from "./simulationActions";
 
+const NativeReadableStream = new Response("").body!.constructor as typeof globalThis.ReadableStream;
+
+/** Builds an NDJSON response like `POST /api/simulate/stream` emits. */
+function ndjsonResponse(events: unknown[]): Response {
+  return new Response(events.map((e) => JSON.stringify(e)).join("\n") + "\n", {
+    status: 200,
+    headers: { "Content-Type": "application/x-ndjson" },
+  });
+}
+
 /** Answers the backend routes like the real one would for the divider fixture. */
-function stubBackend(simulate: () => Response = () => Response.json(fixtureResult("divider_op"))) {
+function stubBackend(
+  simulate: () => Response = () =>
+    ndjsonResponse([{ type: "result", result: fixtureResult("divider_op") }]),
+) {
   const fetch = vi.fn(async (url: string, init?: RequestInit) =>
-    url === "/api/simulate" && init ? simulate() : Response.json(netlist),
+    url === "/api/simulate/stream" && init ? simulate() : Response.json(netlist),
   );
   vi.stubGlobal("fetch", fetch);
   return fetch;
@@ -42,7 +55,9 @@ describe("runSimulation (#100)", () => {
   });
 
   it("sends a transient analysis with its settings in seconds", async () => {
-    const fetch = stubBackend(() => Response.json(fixtureResult("rc_tran")));
+    const fetch = stubBackend(() =>
+      ndjsonResponse([{ type: "result", result: fixtureResult("rc_tran") }]),
+    );
     editorState().openDocument(fixtureDoc("rc_tran"));
     editorState().setAnalysis({ kind: "tran", stopTime: "5m", maxStep: "10u" });
     await runSimulation();
@@ -59,7 +74,7 @@ describe("runSimulation (#100)", () => {
       traces: [],
       errors: [{ code: "SINGULAR_MATRIX", message: "Flottant", targets: [{ net: "out" }] }],
     };
-    const fetch = stubBackend(() => Response.json(failed));
+    const fetch = stubBackend(() => ndjsonResponse([{ type: "result", result: failed }]));
     editorState().openDocument(fixtureDoc("divider_op"));
     await runSimulation();
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -110,8 +125,10 @@ describe("runSimulation (#100)", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string, init: RequestInit) =>
-        url === "/api/simulate"
-          ? Promise.resolve(Response.json(fixtureResult("divider_op")))
+        url === "/api/simulate/stream"
+          ? Promise.resolve(
+              ndjsonResponse([{ type: "result", result: fixtureResult("divider_op") }]),
+            )
           : new Promise((_, reject) =>
               init.signal?.addEventListener("abort", () =>
                 reject(new DOMException("", "AbortError")),
@@ -127,6 +144,82 @@ describe("runSimulation (#100)", () => {
     expect(editorState().simulating).toBe(false);
     expect(editorState().simulationError).toBeNull();
     expect(editorState().simulation).toBeNull();
+  });
+
+  it("streams live progress into the store and clears it on completion (#242)", async () => {
+    const encoder = new TextEncoder();
+    const seenProgress: Array<ReturnType<typeof editorState>["simulationProgress"]> = [];
+    const unsubscribe = useEditorStore.subscribe((s) => {
+      if (s.simulationProgress !== seenProgress.at(-1)) {
+        seenProgress.push(s.simulationProgress);
+      }
+    });
+    const stream = new NativeReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            JSON.stringify({
+              type: "progress",
+              progress: { fraction: 0.4, value: 0.004, target: 0.01, unit: "s" },
+            }) + "\n",
+          ),
+        );
+        await Promise.resolve();
+        controller.enqueue(
+          encoder.encode(
+            JSON.stringify({ type: "result", result: fixtureResult("rc_tran") }) + "\n",
+          ),
+        );
+        controller.close();
+      },
+    });
+    stubBackend(() => new Response(stream, { status: 200 }));
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    editorState().setAnalysis({ kind: "tran", stopTime: "10m" });
+    await runSimulation();
+    unsubscribe();
+
+    expect(seenProgress).toContainEqual({ fraction: 0.4, value: 0.004, target: 0.01, unit: "s" });
+    expect(editorState().simulating).toBe(false);
+    expect(editorState().simulationProgress).toBeNull();
+  });
+
+  it("clears simulationProgress when stopped mid-stream (#242)", async () => {
+    const encoder = new TextEncoder();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: RequestInit) => {
+        const stream = new NativeReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                JSON.stringify({
+                  type: "progress",
+                  progress: { fraction: 0.25, value: 0.0025, target: 0.01, unit: "s" },
+                }) + "\n",
+              ),
+            );
+            init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+          },
+        });
+        return Promise.resolve(new Response(stream, { status: 200 }));
+      }),
+    );
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    editorState().setAnalysis({ kind: "tran", stopTime: "10m" });
+    const first = runSimulation();
+    await vi.waitFor(() =>
+      expect(editorState().simulationProgress).toEqual({
+        fraction: 0.25,
+        value: 0.0025,
+        target: 0.01,
+        unit: "s",
+      }),
+    );
+    await runSimulation();
+    await first;
+    expect(editorState().simulating).toBe(false);
+    expect(editorState().simulationProgress).toBeNull();
   });
 });
 
@@ -190,7 +283,9 @@ describe("switches and push buttons on an operating point (#43)", () => {
   });
 
   it("runs the operating point again, only after one", async () => {
-    const fetch = stubBackend(() => Response.json(fixtureResult("rc_tran")));
+    const fetch = stubBackend(() =>
+      ndjsonResponse([{ type: "result", result: fixtureResult("rc_tran") }]),
+    );
     const id = withButton();
     editorState().setAnalysis({ kind: "tran", stopTime: "5m" });
     await runSimulation();
@@ -212,7 +307,7 @@ describe("switches and push buttons on an operating point (#43)", () => {
 
   it("stops a run still going and keeps showing the new one as running", async () => {
     let answer: (r: Response) => void = () => {};
-    stubBackend(() => Response.json(fixtureResult("divider_op")));
+    stubBackend(() => ndjsonResponse([{ type: "result", result: fixtureResult("divider_op") }]));
     const id = withButton();
     await runSimulation();
     const slow = vi.fn(
@@ -231,6 +326,6 @@ describe("switches and push buttons on an operating point (#43)", () => {
     resimulateOperatingPoint();
     await Promise.resolve();
     expect(editorState().simulating).toBe(true);
-    answer(Response.json(fixtureResult("divider_op")));
+    answer(ndjsonResponse([{ type: "result", result: fixtureResult("divider_op") }]));
   });
 });
