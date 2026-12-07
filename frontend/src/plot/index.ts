@@ -3,6 +3,7 @@
 export { BodeChart } from "./BodeChart";
 export { MultiTranChart } from "./MultiTranChart";
 export { PlotPanel } from "./PlotPanel";
+export { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
 export {
   CursorReadoutTable,
   PlotToolbar,
@@ -38,11 +39,14 @@ export {
   reconcileChartGroups,
   removeChartGroup,
   resolveCursorJump,
+  seriesHasGraduatedAxis,
   slicePlotDataForGroup,
   splitChartGroups,
+  ungraduatedSeries,
   withDifferentialProbes,
   type BodeGainUnit,
   type BodePlotData,
+  type ComputedTraceInput,
   type CrossingDirection,
   type CrossingEdge,
   type CrossingResult,
@@ -62,6 +66,18 @@ export {
 } from "./plotData";
 export { saveCsvFile } from "./csvExport";
 export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
+export {
+  applyTraceCompletion,
+  evaluateTraceExpression,
+  suggestTraceCompletions,
+  type EvaluatedExpression,
+  type ExprNode,
+  type ExprUnit,
+  type ExpressionContext,
+  type ExpressionParseResult,
+  type TraceCompletionItem,
+  type TraceSignal,
+} from "./traceExpressions";
 export { type CursorJumpControls } from "./useCursorNavigation";
 export { PlotExportButton } from "./PlotExportButton";
 export {

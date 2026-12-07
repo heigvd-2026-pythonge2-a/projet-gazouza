@@ -31,6 +31,7 @@ import {
   type PlotUnit,
   type TraceMeasurement,
   type TranPlotData,
+  ungraduatedSeries,
 } from "./plotData";
 import { PlotExportButton } from "./PlotExportButton";
 import type { ExportChartSpec } from "./imageExport";
@@ -843,6 +844,10 @@ export function TranChart({
       plotData.series.some((s) => s.unit === rightScale && visibleNames.has(s.name)),
     [plotData.series, visibleNames, rightScale],
   );
+  const ungraduated = useMemo(
+    () => ungraduatedSeries(plotData, visibleNames),
+    [plotData, visibleNames],
+  );
 
   // Keep latest interaction state in refs so uPlot hooks/listeners never go stale.
   const stateRef = useRef({
@@ -888,6 +893,9 @@ export function TranChart({
       };
       if (plotData.leftAxis) scales[plotData.leftAxis.scale] = { auto: true };
       if (plotData.rightAxis) scales[plotData.rightAxis.scale] = { auto: true };
+      for (const s of plotData.series) {
+        if (!scales[s.unit]) scales[s.unit] = { auto: true };
+      }
 
       const makeYAxis = (
         meta: NonNullable<TranPlotData["leftAxis"]>,
@@ -1341,6 +1349,26 @@ export function TranChart({
           />
         </div>
       </div>
+
+      {ungraduated.length > 0 && (
+        <div
+          role="status"
+          style={{
+            padding: "4px 8px",
+            borderRadius: 4,
+            borderWidth: 1,
+            borderStyle: "solid",
+            borderColor: UI.warning,
+            background: UI.warningBackground,
+            color: UI.warning,
+            fontSize: 12,
+          }}
+        >
+          <strong>Sans axe gradué :</strong>{" "}
+          {ungraduated.map((s) => (s.unit ? `${s.name} (${s.unit})` : s.name)).join(", ")} —
+          déplacez sur un autre graphique pour afficher son axe vertical.
+        </div>
+      )}
 
       {showReadout && showCursors && (
         <CursorReadoutTable xLabel={plotData.xLabel} xUnit={plotData.xUnit} readout={readout} />

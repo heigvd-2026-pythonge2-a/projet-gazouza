@@ -25,6 +25,8 @@ import { buildPlotData, colorForTrace } from "./plotData";
 interface MockOpts {
   scales?: { x?: { time?: boolean; distr?: number; log?: number } };
   axes?: Array<{
+    scale?: string;
+    label?: string;
     values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
   }>;
   series?: unknown[];
@@ -1082,6 +1084,35 @@ describe("PlotPanel", () => {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it("supports equations in .dc, hides the bar in .ac Bode, and resets when simulation becomes null (#170)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(dcResult));
+    const { rerender } = render(<PlotPanel />);
+
+    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(input, "V1 - v(n2)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("V1 - v(n2)")).toBeChecked();
+
+    // Switching to .ac renders BodeChart cleanly without the equation bar.
+    act(() => editorState().setSimulation(acResult));
+    rerender(<PlotPanel />);
+    expect(
+      screen.queryByRole("combobox", { name: "Ajouter une équation de trace" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(mockInstances.length).toBeGreaterThanOrEqual(2));
+
+    // Closing document (simulation = null) clears stored equations.
+    act(() => editorState().setSimulation(null));
+    rerender(<PlotPanel />);
+    act(() => editorState().setSimulation(dcResult));
+    rerender(<PlotPanel />);
+    const resetLegend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(resetLegend).queryByLabelText("V1 - v(n2)")).not.toBeInTheDocument();
   });
 
   it("exports all raw traces even when hidden and exports Re/Im in .ac (#487)", async () => {
