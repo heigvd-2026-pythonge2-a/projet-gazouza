@@ -264,7 +264,7 @@ export function TraceEquationBar({
                     <span style={{ fontWeight: active ? 600 : 400 }}>{item.label}</span>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                       {item.description && item.category !== "signal" && (
-                        <span style={{ color: UI.muted, fontSize: 11 }}>{item.description}</span>
+                        <span style={{ color: UI.muted, fontSize: 11 }}>{t(item.description)}</span>
                       )}
                       {item.badge && (
                         <span

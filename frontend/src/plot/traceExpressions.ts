@@ -1,6 +1,8 @@
 // Safe recursive-descent parser, evaluator, unit inference, and autocomplete for trace equations.
 // Designed without eval() or new Function(); AST nodes stay extensible for future operators like idt()/ddt().
 
+import { t, type MessageKey } from "../i18n";
+
 export type ExprUnit = "V" | "A" | "W" | "Ω" | "s" | "Hz" | "";
 
 export interface TraceSignal {
@@ -80,7 +82,7 @@ function unitForDimension(dim: Dimension | null): ExprUnit {
 }
 
 function formatDimensionLabel(dim: Dimension): string {
-  return unitForDimension(dim) || "autre unité";
+  return unitForDimension(dim) || t("plot.equation.unitOther");
 }
 
 function combineAdditiveDimension(
@@ -93,7 +95,10 @@ function combineAdditiveDimension(
   if (isDimensionless(b)) return a;
   if (isDimensionless(a)) return b;
   if (warnings) {
-    const msg = `Unités incompatibles (${formatDimensionLabel(a)} et ${formatDimensionLabel(b)}) : le résultat est affiché sans unité.`;
+    const msg = t("plot.equation.incompatibleUnits", {
+      a: formatDimensionLabel(a),
+      b: formatDimensionLabel(b),
+    });
     if (!warnings.includes(msg)) warnings.push(msg);
   }
   return null;
@@ -167,11 +172,11 @@ function parseSiMultiplier(suffix: string): number {
   if (suffix === "") return 1;
   if (suffix.toLowerCase() === "meg") return 1e6;
   if (suffix === "M") {
-    throw new ParseError("Suffixe « M » ambigu : écris « m » pour milli ou « Meg » pour méga.");
+    throw new ParseError(t("plot.equation.ambiguousMega"));
   }
   const direct = suffix.length === 1 ? SI_SUFFIXES[suffix] : undefined;
   if (direct !== undefined) return direct;
-  throw new ParseError(`Suffixe numérique inconnu : « ${suffix} »`);
+  throw new ParseError(t("plot.equation.unknownSuffix", { suffix }));
 }
 
 function readNumberToken(source: string, start: number): { token: Token; nextPos: number } {
@@ -228,9 +233,11 @@ function readNumberToken(source: string, start: number): { token: Token; nextPos
       expLookahead === i + 1 &&
       (i + 1 >= source.length || !isSuffixChar(source[i + 1]!))
     ) {
-      throw new ParseError(`Nombre invalide : « ${source.slice(start, i + 1)} »`);
+      throw new ParseError(t("plot.equation.invalidNumber", { text: source.slice(start, i + 1) }));
     } else if (expLookahead > i + 1) {
-      throw new ParseError(`Nombre invalide : « ${source.slice(start, expLookahead)} »`);
+      throw new ParseError(
+        t("plot.equation.invalidNumber", { text: source.slice(start, expLookahead) }),
+      );
     }
   }
 
@@ -242,12 +249,12 @@ function readNumberToken(source: string, start: number): { token: Token; nextPos
 
   const base = Number(numericText);
   if (!Number.isFinite(base)) {
-    throw new ParseError(`Nombre invalide : « ${source.slice(start, i)} »`);
+    throw new ParseError(t("plot.equation.invalidNumber", { text: source.slice(start, i) }));
   }
   const multiplier = parseSiMultiplier(suffix);
   const value = base * multiplier;
   if (!Number.isFinite(value)) {
-    throw new ParseError(`Nombre hors limites : « ${source.slice(start, i)} »`);
+    throw new ParseError(t("plot.equation.numberOutOfRange", { text: source.slice(start, i) }));
   }
 
   return {
@@ -299,7 +306,7 @@ function tokenizeExpression(source: string): Token[] {
       i++;
       continue;
     }
-    throw new ParseError(`Caractère inattendu : « ${ch} »`);
+    throw new ParseError(t("plot.equation.unexpectedChar", { char: ch }));
   }
 
   tokens.push({ type: "eof", raw: "", start: source.length, end: source.length });
@@ -337,18 +344,18 @@ class ExpressionParser {
 
   parse(): ExprNode {
     if (this.peek().type === "eof") {
-      throw new ParseError("Saisis une équation (ex. v(in) - v(out)).");
+      throw new ParseError(t("plot.equation.empty"));
     }
     const expr = this.parseAddSub();
     if (this.peek().type !== "eof") {
       const tok = this.peek();
       if (tok.type === "rparen") {
-        throw new ParseError("Parenthèse fermante inattendue.");
+        throw new ParseError(t("plot.equation.unexpectedCloseParen"));
       }
       if (tok.type === "comma") {
-        throw new ParseError("Virgule inattendue hors d'une fonction.");
+        throw new ParseError(t("plot.equation.unexpectedComma"));
       }
-      throw new ParseError(`Jeton inattendu : « ${tok.raw} »`);
+      throw new ParseError(t("plot.equation.unexpectedToken", { token: tok.raw }));
     }
     return expr;
   }
@@ -406,7 +413,7 @@ class ExpressionParser {
     const candidate = `${prefix}(${target})`;
     const exact = this.exactTraces.get(candidate) ?? this.lowerTraces.get(candidate.toLowerCase());
     if (!exact) {
-      throw new ParseError(`Signal inconnu : ${candidate}`);
+      throw new ParseError(t("plot.equation.unknownSignal", { name: candidate }));
     }
     return { rawCall: candidate, traceName: exact.name };
   }
@@ -418,7 +425,7 @@ class ExpressionParser {
     while (i < this.source.length) {
       const ch = this.source[i]!;
       if (ch === "(") {
-        throw new ParseError("Parenthèse fermante manquante.");
+        throw new ParseError(t("plot.equation.missingCloseParen"));
       }
       if (ch === ")") {
         closeIdx = i;
@@ -427,27 +434,27 @@ class ExpressionParser {
       i++;
     }
     if (closeIdx === -1) {
-      throw new ParseError("Parenthèse fermante manquante.");
+      throw new ParseError(t("plot.equation.missingCloseParen"));
     }
 
     const inner = this.source.slice(lparen.end, closeIdx);
     const parts = inner.split(",").map((p) => p.trim());
     if (parts.length === 1 && parts[0] === "") {
       throw new ParseError(
-        prefix === "v"
-          ? "La fonction v() attend un nom de nœud."
-          : "La fonction i() attend un nom de composant.",
+        prefix === "v" ? t("plot.equation.vNeedsNode") : t("plot.equation.iNeedsComponent"),
       );
     }
     if (prefix === "i" && parts.length !== 1) {
-      throw new ParseError("La fonction i() attend 1 seul argument.");
+      throw new ParseError(t("plot.equation.iOneArg"));
     }
     if (prefix === "v" && parts.length > 2) {
-      throw new ParseError("La fonction v() attend 1 ou 2 arguments.");
+      throw new ParseError(t("plot.equation.vOneOrTwoArgs"));
     }
     for (const part of parts) {
       if (!part || /\s/.test(part)) {
-        throw new ParseError(`Nom de signal invalide dans ${prefix}(${inner.trim()}).`);
+        throw new ParseError(
+          t("plot.equation.invalidSignalName", { call: `${prefix}(${inner.trim()})` }),
+        );
       }
     }
 
@@ -482,11 +489,11 @@ class ExpressionParser {
     if (tok.type === "lparen") {
       this.consume();
       if (this.peek().type === "rparen") {
-        throw new ParseError("Parenthèses vides.");
+        throw new ParseError(t("plot.equation.emptyParens"));
       }
       const expr = this.parseAddSub();
       if (this.peek().type !== "rparen") {
-        throw new ParseError("Parenthèse fermante manquante.");
+        throw new ParseError(t("plot.equation.missingCloseParen"));
       }
       this.consume();
       return expr;
@@ -502,7 +509,7 @@ class ExpressionParser {
           return this.parseSignalCall(lower, lparen);
         }
         if (!MATH_FUNCTIONS.has(lower)) {
-          throw new ParseError(`Fonction inconnue : ${tok.raw}`);
+          throw new ParseError(t("plot.equation.unknownFunction", { name: tok.raw }));
         }
         const args: ExprNode[] = [];
         if (this.peek().type !== "rparen") {
@@ -513,7 +520,7 @@ class ExpressionParser {
           }
         }
         if (this.peek().type !== "rparen") {
-          throw new ParseError("Parenthèse fermante manquante.");
+          throw new ParseError(t("plot.equation.missingCloseParen"));
         }
         this.consume();
         validateFunctionArity(lower, args.length);
@@ -530,7 +537,7 @@ class ExpressionParser {
         return { kind: "axis", name: this.ctx.axisName };
       }
       if (lower === "time" || lower === "frequency") {
-        throw new ParseError(`Variable d'axe non disponible pour cette analyse : ${lower}`);
+        throw new ParseError(t("plot.equation.axisUnavailable", { name: lower }));
       }
 
       const direct = this.exactTraces.get(tok.raw) ?? this.lowerTraces.get(lower);
@@ -538,27 +545,27 @@ class ExpressionParser {
         return { kind: "signal", rawCall: tok.raw, traceName: direct.name };
       }
       if (MATH_FUNCTIONS.has(lower)) {
-        throw new ParseError(`La fonction ${lower}() requiert des parenthèses.`);
+        throw new ParseError(t("plot.equation.functionNeedsParens", { name: lower }));
       }
-      throw new ParseError(`Identifiant inconnu : ${tok.raw}`);
+      throw new ParseError(t("plot.equation.unknownIdentifier", { name: tok.raw }));
     }
 
     if (tok.type === "eof") {
-      throw new ParseError("Expression incomplète.");
+      throw new ParseError(t("plot.equation.incomplete"));
     }
-    throw new ParseError(`Expression invalide près de « ${tok.raw} ».`);
+    throw new ParseError(t("plot.equation.invalidNear", { token: tok.raw }));
   }
 }
 
 function validateFunctionArity(fn: string, count: number): void {
   if (fn === "min" || fn === "max") {
     if (count < 2) {
-      throw new ParseError(`La fonction ${fn}() attend au moins 2 arguments.`);
+      throw new ParseError(t("plot.equation.atLeastTwoArgs", { name: fn }));
     }
     return;
   }
   if (count !== 1) {
-    throw new ParseError(`La fonction ${fn}() attend 1 argument.`);
+    throw new ParseError(t("plot.equation.oneArg", { name: fn }));
   }
 }
 
@@ -597,7 +604,7 @@ function evaluateNode(
     case "signal": {
       const trace = traceMap.get(node.traceName);
       if (!trace) {
-        throw new ParseError(`Signal inconnu : ${node.rawCall}`);
+        throw new ParseError(t("plot.equation.unknownSignal", { name: node.rawCall }));
       }
       const values: (number | null)[] = new Array(n);
       for (let i = 0; i < n; i++) {
@@ -771,7 +778,7 @@ function getUnaryMathFn(name: string): (x: number) => number {
     case "exp":
       return Math.exp;
     default:
-      throw new ParseError(`Fonction inconnue : ${name}`);
+      throw new ParseError(t("plot.equation.unknownFunction", { name }));
   }
 }
 
@@ -802,7 +809,7 @@ export function evaluateTraceExpression(
     if (err instanceof ParseError) {
       return { ok: false, error: err.message };
     }
-    return { ok: false, error: "Erreur d'évaluation de l'équation." };
+    return { ok: false, error: t("plot.equation.evalError") };
   }
 }
 
@@ -811,7 +818,8 @@ export interface TraceCompletionItem {
   label: string;
   category: "signal" | "axis" | "function" | "constant";
   badge: string;
-  description?: string;
+  /** Message key of the description, translated at render time. */
+  description?: MessageKey;
   replaceStart: number;
   replaceEnd: number;
   cursorOffset: number;
@@ -820,27 +828,27 @@ export interface TraceCompletionItem {
 const FUNCTION_COMPLETIONS: ReadonlyArray<{
   label: string;
   insertText: string;
-  description: string;
+  description: MessageKey;
 }> = [
-  { label: "abs(x)", insertText: "abs(", description: "Valeur absolue" },
-  { label: "sqrt(x)", insertText: "sqrt(", description: "Racine carrée" },
-  { label: "sin(x)", insertText: "sin(", description: "Sinus (radians)" },
-  { label: "cos(x)", insertText: "cos(", description: "Cosinus (radians)" },
-  { label: "tan(x)", insertText: "tan(", description: "Tangente (radians)" },
-  { label: "log(x)", insertText: "log(", description: "Logarithme népérien" },
-  { label: "log10(x)", insertText: "log10(", description: "Logarithme décimal" },
-  { label: "exp(x)", insertText: "exp(", description: "Exponentielle" },
-  { label: "min(a, b)", insertText: "min(", description: "Minimum" },
-  { label: "max(a, b)", insertText: "max(", description: "Maximum" },
+  { label: "abs(x)", insertText: "abs(", description: "plot.equation.suggest.abs" },
+  { label: "sqrt(x)", insertText: "sqrt(", description: "plot.equation.suggest.sqrt" },
+  { label: "sin(x)", insertText: "sin(", description: "plot.equation.suggest.sin" },
+  { label: "cos(x)", insertText: "cos(", description: "plot.equation.suggest.cos" },
+  { label: "tan(x)", insertText: "tan(", description: "plot.equation.suggest.tan" },
+  { label: "log(x)", insertText: "log(", description: "plot.equation.suggest.log" },
+  { label: "log10(x)", insertText: "log10(", description: "plot.equation.suggest.log10" },
+  { label: "exp(x)", insertText: "exp(", description: "plot.equation.suggest.exp" },
+  { label: "min(a, b)", insertText: "min(", description: "plot.equation.suggest.min" },
+  { label: "max(a, b)", insertText: "max(", description: "plot.equation.suggest.max" },
 ];
 
 const CONSTANT_COMPLETIONS: ReadonlyArray<{
   label: string;
   insertText: string;
-  description: string;
+  description: MessageKey;
 }> = [
-  { label: "pi", insertText: "pi", description: "π ≈ 3,14159" },
-  { label: "e", insertText: "e", description: "Constante d'Euler ≈ 2,71828" },
+  { label: "pi", insertText: "pi", description: "plot.equation.suggest.pi" },
+  { label: "e", insertText: "e", description: "plot.equation.suggest.e" },
 ];
 
 function extractCompletionQuery(
@@ -923,20 +931,24 @@ export function suggestTraceCompletions(
   const candidates: Candidate[] = [];
   let order = 0;
 
-  for (const t of traces) {
+  for (const trace of traces) {
     candidates.push({
-      insertText: t.name,
-      label: t.name,
-      matchName: t.name.toLowerCase(),
+      insertText: trace.name,
+      label: trace.name,
+      matchName: trace.name.toLowerCase(),
       category: "signal",
-      badge: t.unit,
-      description: t.kind === "voltage" ? "Tension" : "Courant",
+      badge: trace.unit,
+      description:
+        trace.kind === "voltage"
+          ? "plot.equation.suggest.voltage"
+          : "plot.equation.suggest.current",
       order: order++,
     });
   }
 
   if (axisName) {
-    const axisBadge = axisName === "time" ? "s" : axisName === "frequency" ? "Hz" : "axe";
+    const axisBadge =
+      axisName === "time" ? "s" : axisName === "frequency" ? "Hz" : t("plot.equation.axisBadge");
     candidates.push({
       insertText: axisName,
       label: axisName,
@@ -945,10 +957,10 @@ export function suggestTraceCompletions(
       badge: axisBadge,
       description:
         axisName === "time"
-          ? "Temps de simulation"
+          ? "plot.equation.suggest.time"
           : axisName === "frequency"
-            ? "Fréquence"
-            : "Source balayée",
+            ? "plot.equation.suggest.frequency"
+            : "plot.equation.suggest.sweep",
       order: order++,
     });
   }
