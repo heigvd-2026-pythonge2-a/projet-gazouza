@@ -1,7 +1,7 @@
 // Simulate button (#100) and netlist export (#114): send the schematic and the analysis set in the
 // toolbar to the backend. Errors are shown to the user in French.
 
-import { ApiError, generateNetlist, simulate, type SimulationRequest } from "../api/client";
+import { ApiError, generateNetlist, simulateStream, type SimulationRequest } from "../api/client";
 import { t, translateDiagnostic } from "../i18n";
 import {
   analysisSources,
@@ -54,7 +54,14 @@ export async function runSimulation(): Promise<void> {
   stop = controller;
   s.setSimulating(true);
   try {
-    const result = await simulate(built.request, { signal: controller.signal });
+    const result = await simulateStream(built.request, {
+      signal: controller.signal,
+      onProgress: (progress) => {
+        if (stop === controller && !controller.signal.aborted) {
+          useEditorStore.getState().setSimulationProgress(progress);
+        }
+      },
+    });
     let nets: Record<string, string[]> = {};
     const showValues = result.analysis === "op" && (result.errors ?? []).length === 0;
     // Voltages to probe: the probe finds the node of a wire through `nets` (#105).

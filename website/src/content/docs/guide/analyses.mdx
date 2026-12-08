@@ -32,7 +32,8 @@ de Bode du `.ac` et les courbes du `.dc` arrivent avec le visualiseur.
    - `.dc` : la **Source** balayée, ses valeurs de début et de fin, et le **Pas**.
 
    Un réglage invalide (fin plus petite que le début, pas nul…) est signalé avant le calcul.
-2. Clique sur **▶ Simuler**. Pendant le calcul, le bouton devient **■ Arrêter**.
+2. Clique sur **▶ Simuler**. Pendant le calcul, le bouton devient **■ Arrêter** ; pour une analyse
+   longue (`.tran`, `.ac`, `.dc`), une barre de progression s'affiche juste à côté.
 3. Le panneau **Résultats** affiche le résultat, ou les erreurs en français. Après un `.op`, les
    **tensions des nœuds** (en violet) et les **courants** des composants (en orange) s'affichent
    aussi sur le schéma ; une case du panneau les masque.
@@ -167,8 +168,9 @@ première qui reste.
 1. Psice **vérifie** le schéma et rassemble **toutes** les erreurs d'un coup (pas seulement la
    première).
 2. S'il n'y en a pas, il **génère la netlist** SPICE.
-3. Il lance **ngspice** en local. Une simulation peut durer aussi longtemps que tu veux : le
-   bouton **Stop** l'arrête aussitôt (ngspice est vraiment interrompu). Par sécurité, une
+3. Il lance **ngspice** en local. Une simulation peut durer aussi longtemps que tu veux : pour
+   les analyses `.tran`, `.ac` et `.dc`, l'avancement réel (pourcentage et valeur en cours)
+   s'affiche à côté du bouton **■ Arrêter**, qui l'interrompt aussitôt. Par sécurité, une
    simulation encore en cours après 1 heure est arrêtée (`SIMULATION_TIMEOUT`).
 4. Les résultats reviennent sous forme de **traces** (tensions de nœuds, courants de
    composants), prêtes à être affichées.
