@@ -319,12 +319,10 @@ describe("SettingsDialog (#520)", () => {
       const setAuto = vi
         .fn()
         .mockResolvedValue(assocStatus({ status: "none", auto_register: true }));
-      const register = vi
-        .fn()
-        .mockResolvedValue({
-          ...assocStatus({ status: "this_copy", auto_register: true }),
-          ok: true,
-        });
+      const register = vi.fn().mockResolvedValue({
+        ...assocStatus({ status: "this_copy", auto_register: true }),
+        ok: true,
+      });
       const unregister = vi
         .fn()
         .mockResolvedValue({ ...assocStatus({ status: "none", auto_register: true }), ok: true });
