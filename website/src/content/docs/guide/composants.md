@@ -167,7 +167,8 @@ au fil du temps : un montage clignotant clignote sur le schéma.
 | Ampli-op réel  | Générique (type 741 : gain 10⁵, 1 MHz) | Alimenté par `V+` et `V-`, la sortie sature avant les alimentations |
 
 :::caution[Alimenter l'ampli-op réel]
-Les broches `V+` et `V-` de l'ampli-op réel doivent être reliées à des sources de tension (par
+Sur le symbole, un **+** marque la broche `V+` (en haut) et un **−** la broche `V-` (en bas),
+comme dans LTspice. Elles doivent être reliées à des sources de tension (par
 exemple +15 V et -15 V). Si tu en oublies une, la simulation refuse de démarrer avec l'erreur
 [`PIN_NOT_CONNECTED`](/projet-gazouza/guide/erreurs/). Sa sortie sature environ 1,5 V avant les
 alimentations : entre -13,5 V et +13,5 V avec ±15 V.

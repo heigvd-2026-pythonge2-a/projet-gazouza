@@ -190,6 +190,37 @@ describe("semiconductor and op-amp symbols", () => {
       }
     },
   );
+
+  it("marks the supply pins of a real op-amp with + and - (#637)", () => {
+    setLibrary([...fixtureLibrary(), ...SEMICONDUCTORS]);
+    const def = getDef("opamp_real");
+    // Lines that lie inside a box, by orientation.
+    const inside = (box: { min: { x: number; y: number }; max: { x: number; y: number } }) =>
+      def.symbol.filter((s): s is Extract<typeof s, { kind: "line" }> => {
+        if (s.kind !== "line" || s.points.length !== 4) return false;
+        const [x1, y1, x2, y2] = s.points as [number, number, number, number];
+        return (
+          [x1, x2].every((x) => x >= box.min.x && x <= box.max.x) &&
+          [y1, y2].every((y) => y >= box.min.y && y <= box.max.y)
+        );
+      });
+    const strokes = (box: Parameters<typeof inside>[0]) =>
+      inside(box)
+        .map((s) => (s.points[1] === s.points[3] ? "-" : "|"))
+        .sort();
+    const [plus, minus] = def.keepClear ?? [];
+    // Each mark sits on its pin's side: V+ at the top, V- at the bottom.
+    const vPlus = def.pins.find((p) => p.name === "V+")!;
+    const vMinus = def.pins.find((p) => p.name === "V-")!;
+    expect(plus!.max.y).toBeLessThan(0);
+    expect(Math.sign(vPlus.y)).toBe(-1);
+    expect(minus!.min.y).toBeGreaterThan(0);
+    expect(Math.sign(vMinus.y)).toBe(1);
+    expect(strokes(plus!)).toEqual(["-", "|"]);
+    expect(strokes(minus!)).toEqual(["-"]);
+    // The ideal op-amp has no supply pins, and no marks.
+    expect(getDef("opamp").keepClear).toBeUndefined();
+  });
 });
 
 describe("label direction", () => {
