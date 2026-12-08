@@ -161,13 +161,16 @@ def estimate_rawfile_bytes(analysis: Analysis, num_vectors: int) -> int | None:
             points = _DEFAULT_TRAN_POINTS
         return _clamp_estimated_bytes(points * vectors * 8)
     if isinstance(analysis, AcAnalysis):
-        if analysis.stop_frequency <= analysis.start_frequency:
+        if analysis.start_frequency <= 0.0 or analysis.stop_frequency <= analysis.start_frequency:
             return None
         decades = math.log10(analysis.stop_frequency) - math.log10(analysis.start_frequency)
-        raw_points = decades * analysis.points_per_decade
-        if not math.isfinite(raw_points):
+        try:
+            raw_points = decades * analysis.points_per_decade
+            if not math.isfinite(raw_points):
+                return MAX_ESTIMATED_BYTES
+            points = math.ceil(raw_points) + 1
+        except OverflowError:
             return MAX_ESTIMATED_BYTES
-        points = math.ceil(raw_points) + 1
         return _clamp_estimated_bytes(points * vectors * 16)
     if isinstance(analysis, DcAnalysis):
         span = abs(analysis.stop - analysis.start)
@@ -188,20 +191,26 @@ def estimate_noise_rawfile_bytes(
     variation: str,
 ) -> int | None:
     """Estimate ngspice binary rawfile size in bytes for a ``.noise`` analysis."""
-    if stop_frequency <= start_frequency:
+    if start_frequency <= 0.0 or stop_frequency <= start_frequency or points_per_decade <= 0:
         return None
     if variation == "dec":
         decades = math.log10(stop_frequency) - math.log10(start_frequency)
-        raw_points = decades * points_per_decade
-        if not math.isfinite(raw_points):
+        try:
+            raw_points = decades * points_per_decade
+            if not math.isfinite(raw_points):
+                return MAX_ESTIMATED_BYTES
+            points = math.ceil(raw_points) + 1
+        except OverflowError:
             return MAX_ESTIMATED_BYTES
-        points = math.ceil(raw_points) + 1
     elif variation == "oct":
         octaves = math.log2(stop_frequency) - math.log2(start_frequency)
-        raw_points = octaves * points_per_decade
-        if not math.isfinite(raw_points):
+        try:
+            raw_points = octaves * points_per_decade
+            if not math.isfinite(raw_points):
+                return MAX_ESTIMATED_BYTES
+            points = math.ceil(raw_points) + 1
+        except OverflowError:
             return MAX_ESTIMATED_BYTES
-        points = math.ceil(raw_points) + 1
     elif variation == "lin":
         points = points_per_decade
     else:
@@ -328,15 +337,19 @@ def build_raw_too_large_diagnostic(
             )
         return Diagnostic(code="SIMULATION_FAILED", message=message, params=params)
 
+    fallback_params: dict[str, str | float | int] = {
+        "variant": "raw_too_large",
+        "bytes": raw_size,
+        "max_bytes": max_raw_bytes,
+    }
+    if step_count is not None and step_count > 1:
+        fallback_params["step_count"] = step_count
+
     return Diagnostic(
         code="SIMULATION_FAILED",
         message=(
-            "Le fichier de résultats ngspice dépasse la taille maximale autorisée "
+            f"Le fichier de résultats ngspice{sweep_suffix} dépasse la taille maximale autorisée "
             f"({raw_size} > {max_raw_bytes} octets)."
         ),
-        params={
-            "variant": "raw_too_large",
-            "bytes": raw_size,
-            "max_bytes": max_raw_bytes,
-        },
+        params=fallback_params,
     )

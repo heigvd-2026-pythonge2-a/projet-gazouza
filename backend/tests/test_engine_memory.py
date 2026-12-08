@@ -227,6 +227,18 @@ def test_estimate_rawfile_bytes_and_overflow_safety() -> None:
         3,
     )
     assert ac_extreme == 6001 * 3 * 16
+    assert (
+        estimate_rawfile_bytes(
+            AcAnalysis(
+                input_source_id="V1",
+                start_frequency=1.0,
+                stop_frequency=10.0,
+                points_per_decade=10**310,
+            ),
+            3,
+        )
+        == MAX_ESTIMATED_BYTES
+    )
 
     dc_est = estimate_rawfile_bytes(DcAnalysis(source_id="V1", start=0.0, stop=5.0, step=0.5), 3)
     assert dc_est == 11 * 3 * 8
@@ -241,7 +253,10 @@ def test_estimate_noise_and_temp_sweep_rawfile_bytes() -> None:
     assert estimate_noise_rawfile_bytes(1.0, 8.0, 10, "oct") == 31 * 3 * 8
     assert estimate_noise_rawfile_bytes(1.0, 100.0, 50, "lin") == 50 * 3 * 8
     assert estimate_noise_rawfile_bytes(100.0, 10.0, 10, "dec") is None
+    assert estimate_noise_rawfile_bytes(0.0, 10.0, 10, "dec") is None
     assert estimate_noise_rawfile_bytes(1e-300, 1e300, 10, "dec") == 6001 * 3 * 8
+    assert estimate_noise_rawfile_bytes(1.0, 10.0, 10**310, "dec") == MAX_ESTIMATED_BYTES
+    assert estimate_noise_rawfile_bytes(1.0, 8.0, 10**310, "oct") == MAX_ESTIMATED_BYTES
 
     assert estimate_temp_sweep_rawfile_bytes(0.0, 100.0, 10.0, 4) == 11 * 4 * 8
     assert estimate_temp_sweep_rawfile_bytes(-1e308, 1e308, 1.0, 4) == MAX_ESTIMATED_BYTES
@@ -287,19 +302,28 @@ def test_format_byte_size_and_diagnostics() -> None:
     diag_explicit = build_raw_too_large_diagnostic(250, 200, None)
     assert diag_explicit.params == {"variant": "raw_too_large", "bytes": 250, "max_bytes": 200}
 
+    diag_explicit_sweep = build_raw_too_large_diagnostic(250, 200, None, step_count=4)
+    assert diag_explicit_sweep.params == {
+        "variant": "raw_too_large",
+        "bytes": 250,
+        "max_bytes": 200,
+        "step_count": 4,
+    }
+    assert "pour les 4 étapes du balayage" in diag_explicit_sweep.message
+
 
 def test_estimate_saved_vector_count_matches_component_rules() -> None:
     nl = NetlistResult(
         netlist="* mixed\n",
         nets={"in": ["w1"], "out": ["w2"], "0": ["w3"]},
         components={
-            "V1": "V1",  # +1
-            "L1": "L1",  # +1
-            "S1": "S1",  # +1
-            "R1": "R1",  # +1
-            "Q1": "Q1",  # +3
-            "M1": "M1",  # +4
-            "U1": "XU1",  # +0
+            "V1": "c1",  # +1
+            "L1": "c2",  # +1
+            "S1": "c3",  # +1
+            "R1": "c4",  # +1
+            "Q1": "c5",  # +3
+            "M1": "c6",  # +4
+            "XU1": "c7",  # +0
         },
     )
     # 1 (axis) + 2 (non-0 nets) + (1+1+1+1+3+4+0) = 14

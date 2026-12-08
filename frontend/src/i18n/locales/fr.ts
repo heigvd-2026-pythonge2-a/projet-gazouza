@@ -259,7 +259,7 @@ export const fr = {
   "diag.SIMULATION_FAILED.noRawFileDetail":
     "La simulation ngspice s'est terminée sans produire de fichier de résultats : {summary}",
   "diag.SIMULATION_FAILED.rawTooLarge":
-    "Le fichier de résultats ngspice dépasse la taille maximale autorisée ({bytes} > {maxBytes} octets).",
+    "Le fichier de résultats ngspice{sweepSuffix} dépasse la taille maximale autorisée ({bytes} > {maxBytes} octets).",
   "diag.SIMULATION_FAILED.sweepSuffix": " pour les {stepCount} étapes du balayage",
   "diag.SIMULATION_FAILED.insufficientMemoryRam":
     "Mémoire insuffisante pour cette simulation{sweepSuffix} : résultats estimés à {estimatedSize} (environ {neededRam} de RAM nécessaires, {availableRam} disponibles). Réduis le nombre de points ou la durée de simulation.",

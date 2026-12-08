@@ -250,7 +250,7 @@ export const en: Record<MessageKey, string> = {
   "diag.SIMULATION_FAILED.noRawFileDetail":
     "The ngspice simulation finished without producing a result file: {summary}",
   "diag.SIMULATION_FAILED.rawTooLarge":
-    "The ngspice result file exceeds the maximum allowed size ({bytes} > {maxBytes} bytes).",
+    "The ngspice result file{sweepSuffix} exceeds the maximum allowed size ({bytes} > {maxBytes} bytes).",
   "diag.SIMULATION_FAILED.sweepSuffix": " for the {stepCount} sweep steps",
   "diag.SIMULATION_FAILED.insufficientMemoryRam":
     "Insufficient memory for this simulation{sweepSuffix}: results estimated at {estimatedSize} (about {neededRam} RAM required, {availableRam} available). Reduce the number of points or simulation duration.",

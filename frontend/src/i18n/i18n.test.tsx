@@ -588,10 +588,26 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
             reason: "ceiling",
           },
         },
-        "fr",
+        "en",
+      ),
+    ).toBe("The ngspice result file exceeds the application safety ceiling (200 MiB > 192 MiB).");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: {
+            variant: "raw_too_large",
+            bytes: 250,
+            max_bytes: 200,
+            step_count: 4,
+          },
+        },
+        "en",
       ),
     ).toBe(
-      "Le fichier de résultats ngspice dépasse le plafond de sécurité de l'application (200 Mio > 192 Mio).",
+      "The ngspice result file for the 4 sweep steps exceeds the maximum allowed size (250 > 200 bytes).",
     );
 
     expect(

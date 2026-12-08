@@ -203,7 +203,7 @@ def _non_vl_current_save_tokens(comp_lower: str) -> tuple[str, ...]:
 def _estimate_saved_vector_count(netlist_result: NetlistResult) -> int:
     """Estimate the number of vectors saved in the ngspice rawfile."""
     count = 1 + sum(1 for n in netlist_result.nets if n != "0")
-    for spice_name in netlist_result.components.values():
+    for spice_name in netlist_result.components:
         comp_lower = spice_name.strip().lower()
         if comp_lower.startswith(("v", "l", "s")):
             count += 1
