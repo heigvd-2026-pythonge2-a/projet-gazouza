@@ -21,7 +21,7 @@ import {
   toAnalysis,
   valueProblem,
 } from "../store";
-import { fixtureDoc, fixtureResult } from "../store/testFixtures";
+import { fixtureDoc, fixtureLibrary, fixtureResult } from "../store/testFixtures";
 import {
   COMPLETE_LOCALES,
   DEFAULT_LOCALE,
@@ -226,8 +226,34 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
     expect(translateCategory("unknown", "Custom")).toBe("Custom");
     expect(translateComponentLabel("custom_part", "Custom part")).toBe("Custom part");
     expect(translateParamLabel("resistor", "custom", "Custom param")).toBe("Custom param");
-    expect(translateOptionLabel("opamp_real", "model", "LM358", "LM358 (custom)")).toBe(
-      "LM358 (custom)",
+    expect(translateOptionLabel("opamp_real", "model", "MY_OPAMP", "MY_OPAMP (custom)")).toBe(
+      "MY_OPAMP (custom)",
+    );
+  });
+
+  it("translates every choice of the library fixture and keeps French equal to the backend (#597)", () => {
+    const missing = " missing";
+    const untranslated: string[] = [];
+    for (const component of fixtureLibrary()) {
+      for (const param of component.params ?? []) {
+        for (const option of param.options ?? []) {
+          const id = `${component.type}.${param.name}=${option.value}`;
+          expect(
+            translateOptionLabel(component.type, param.name, option.value, missing, "fr"),
+            id,
+          ).toBe(option.label);
+          if (
+            translateOptionLabel(component.type, param.name, option.value, missing, "en") ===
+            missing
+          ) {
+            untranslated.push(id);
+          }
+        }
+      }
+    }
+    expect(untranslated).toEqual([]);
+    expect(translateOptionLabel("opamp_real", "model", "UA741", "", "en")).toBe(
+      "UA741 (TI, bipolar, 1 MHz)",
     );
   });
 
