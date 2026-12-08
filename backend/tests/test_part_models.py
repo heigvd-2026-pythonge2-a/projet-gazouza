@@ -35,8 +35,11 @@ def model(component_type: str, name: str) -> str:
 def test_the_library_matches_the_generator() -> None:
     # The op-amp models are written by scripts/opamp_models.py: run it after a change.
     models = LIBRARY["opamp_real"].models
-    for value, _, text in OPAMP_MODELS.models():
+    choice = next(p for p in LIBRARY["opamp_real"].params if p.name == "model")
+    labels = {o.value: o.label for o in choice.options}
+    for value, label, text in OPAMP_MODELS.models():
         assert models[value] == text
+        assert labels[value] == label
 
 
 def test_every_generated_model_is_offered_with_its_source() -> None:
@@ -219,7 +222,9 @@ def test_lt1011_response_time() -> None:
 @ngspice
 def test_lt1018_schmitt_trigger() -> None:
     # TP5: non-inverting trigger on +-4 V, R2 = 47k: thresholds near +-2.5 V. The 75 uA
-    # pull-up sags when the feedback loads the high output, as on the real part.
+    # pull-up sags when the feedback loads the high output, as on the real part: just before
+    # the output falls, it carries about 75 uA through R1 + R2 and sits near 3.5 V, so the
+    # falling threshold (-out * R1 / R2) is closer to 0 than the rising one.
     netlist = (
         "* lt1018\nV1 vp 0 DC 4\nV2 vn 0 DC -4\nV3 in 0 PULSE(-4 4 0 0.5 0.5 0 1)\n"
         "R1 in n 29.4k\nR2 n out 47k\nX1 n 0 out vp vn LT1018\n"
@@ -231,6 +236,8 @@ def test_lt1018_schmitt_trigger() -> None:
     assert -4 < min(out) < -3.9
     rising = next(vin[i] for i in range(1, len(out)) if out[i] > 0 >= out[i - 1])
     assert rising == pytest.approx(2.5, abs=0.1)
+    falling = next(vin[i] for i in range(1, len(out)) if out[i] < 0 <= out[i - 1])
+    assert falling == pytest.approx(-2.2, abs=0.1)
 
 
 # --- Bipolar transistors --------------------------------------------------------------------

@@ -137,8 +137,9 @@ Comme en SPICE, un courant positif circule **dans la source** de la broche `+` v
 
 Ces composants n'ont pas de valeur à saisir : tu choisis leur **modèle** dans le panneau
 Propriétés. Chaque modèle est un jeu de paramètres SPICE (`.model` ou `.subckt`) stocké dans la
-bibliothèque et ajouté automatiquement à la netlist. Le premier modèle de chaque liste est
-générique ; les suivants sont des [composants réels](#modèles-de-composants-réels).
+bibliothèque et ajouté automatiquement à la netlist. Les premiers modèles de chaque liste
+sont génériques ; les suivants sont des [composants réels](#modèles-de-composants-réels),
+lorsqu'il y en a.
 
 ### Diodes
 

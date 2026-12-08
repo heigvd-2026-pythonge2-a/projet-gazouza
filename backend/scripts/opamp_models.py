@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 LIBRARY_FILE = (
-    Path(__file__).resolve().parents[1] / "app" / "netlist" / "library" / ("opamp_real.json")
+    Path(__file__).resolve().parents[1] / "app" / "netlist" / "library" / "opamp_real.json"
 )
 
 SMALL_OBJECT = re.compile(r'\{\n(\s*"(?:name|value)"[^{}\[\]]*?)\n\s*\}')
