@@ -1,6 +1,6 @@
 ---
 title: Circuits de référence
-description: Les fixtures partagées de Psice — quatre circuits qui figent le contrat d'API entre les modules.
+description: Les fixtures partagées de Psice — six circuits qui figent le contrat d'API entre les modules.
 ---
 
 Le dossier
@@ -8,14 +8,16 @@ Le dossier
 contient des circuits d'exemple qui **figent le contrat d'API**. Chaque module développe et teste
 sa partie contre ces fichiers, sans attendre les autres.
 
-## Les quatre circuits
+## Les six circuits
 
-| Dossier             | Circuit                                                    | Analyse | Ce qu'il montre                                        |
-| ------------------- | ---------------------------------------------------------- | ------- | ------------------------------------------------------ |
-| `divider_op`        | Diviseur 10 V, R1 = R2 = 1 kΩ                              | `.op`   | Étiquettes `in` / `out`, deux masses                   |
-| `rc_tran`           | Échelon 0 → 5 V sur un RC (1 kΩ, 1 µF, τ = 1 ms), sur 5 ms | `.tran` | Source `pulse`, `max_step`                             |
-| `lowpass_ac`        | Passe-bas RC (1 kΩ, 159,15 nF, f<sub>c</sub> = 1 kHz)      | `.ac`   | Source d'entrée désignée par l'analyse (`AC 1` ajouté) |
-| `loaded_divider_dc` | R1 = R2 = R3 = 1 kΩ, V1 balayée de 0 à 10 V                | `.dc`   | Jonction en « T », noms automatiques `n1`, `n2`        |
+| Dossier               | Circuit                                                          | Analyse | Ce qu'il montre                                                   |
+| --------------------- | ---------------------------------------------------------------- | ------- | ----------------------------------------------------------------- |
+| `divider_op`          | Diviseur 10 V, R1 = R2 = 1 kΩ                                    | `.op`   | Étiquettes `in` / `out`, deux masses                              |
+| `rc_tran`             | Échelon 0 → 5 V sur un RC (1 kΩ, 1 µF, τ = 1 ms), sur 5 ms       | `.tran` | Source `pulse`, `max_step`                                        |
+| `lowpass_ac`          | Passe-bas RC (1 kΩ, 159,15 nF, f<sub>c</sub> = 1 kHz)            | `.ac`   | Source d'entrée désignée par l'analyse (`AC 1` ajouté)            |
+| `loaded_divider_dc`   | R1 = R2 = R3 = 1 kΩ, V1 balayée de 0 à 10 V                      | `.dc`   | Jonction en « T », noms automatiques `n1`, `n2`                   |
+| `half_wave_rectifier` | Sinus 5 V / 50 Hz, diode de redressement, charge 1 kΩ, sur 40 ms | `.tran` | Diode et son `.model` écrit dans la netlist                       |
+| `shorted_resistor_op` | Diviseur 10 V et R3 dont un fil relie les deux pattes            | `.op`   | Avertissement `SHORTED_COMPONENT`, fil avec des points de passage |
 
 Les fichiers `result.json` sont les **vraies sorties** de ngspice-47.
 
@@ -29,6 +31,10 @@ Les fichiers `result.json` sont les **vraies sorties** de ngspice-47.
 | `netlist.json`   | `NetlistResult`    | Netlist (Damien)                | Moteur (Antoine), sondes (Noémi) |
 | `result.json`    | `SimulationResult` | Moteur (Antoine)                | Courbes et sondes (Noémi)        |
 | `circuit.asc`    | schéma LTspice     | Import (Damien)                 | Import `.asc` (Damien)           |
+
+Seuls les quatre premiers circuits ont un `circuit.asc` ; ce sont aussi ceux du bouton
+**Exemples** de l'éditeur. La [démo en ligne](/projet-gazouza/demarrer/essayer/) sait simuler les
+six, puisqu'elle répond avec leurs fichiers `result.json`.
 
 À la racine, `library.json` est la réponse exacte de `GET /api/library`, utilisée par les tests
 de l'éditeur à la place du backend.
@@ -55,5 +61,5 @@ un modèle Pydantic change, la CI oblige à mettre les fixtures à jour. Le test
 `test_asc_gives_the_reference_netlist` vérifie aussi que l'import de `circuit.asc` donne
 exactement la même analyse et la même netlist.
 
-Le pas à pas complet des quatre circuits est dans
+Le pas à pas complet des circuits est dans
 [`docs/exemples-netlist.md`](https://github.com/heigvd-2026-pythonge2-a/projet-gazouza/blob/main/docs/exemples-netlist.md).
