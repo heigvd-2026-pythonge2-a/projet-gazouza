@@ -162,6 +162,36 @@ describe("voltageArrows (#290)", () => {
     expect(voltageName("C", "E", 0)).toBe("V_CE");
   });
 
+  it("names a PMOS's voltages source first (V_SD, V_SG), like a PNP (#577)", () => {
+    let doc = addComponent(emptyDoc(), {
+      type: "pmos",
+      position: p(0, 0),
+      rotation: 0,
+      mirror: false,
+    }).doc;
+    const m = doc.components[0]!;
+    doc = {
+      ...doc,
+      wires: [
+        { id: "wd", from: { comp: m.id, pin: "D" }, to: away(pinPosition(m, "D")), points: [] },
+        { id: "wg", from: { comp: m.id, pin: "G" }, to: p(-5, 0), points: [] },
+        { id: "ws", from: { comp: m.id, pin: "S" }, to: away(pinPosition(m, "S")), points: [] },
+      ],
+    };
+    const nets = { d: ["wd"], g: ["wg"], s: ["ws"] };
+    const result = opResult({ d: 0, g: 0, s: 12 });
+    const arrows = voltageArrows(doc, result, nets, new Set([m.id]));
+    expect(arrows.map((a) => a.label.text)).toEqual(["V_SD = 12 V", "V_SG = 12 V"]);
+    const s = pinPosition(m, "S");
+    const d = pinPosition(m, "D");
+    expect(direction(arrows[0]!)).toEqual({ x: Math.sign(d.x - s.x), y: Math.sign(d.y - s.y) });
+    const rows = terminalVoltageRows(doc, result, nets);
+    expect(rows.map((r) => [r.label, r.value])).toEqual([
+      [`V_SD de ${m.name}`, "12 V"],
+      [`V_SG de ${m.name}`, "12 V"],
+    ]);
+  });
+
   it("gives the voltages across the transistors for the table", () => {
     const { doc, nets } = transistor();
     const rows = terminalVoltageRows(doc, opResult({ c: 5, b: 0.7, e: 0 }), nets);

@@ -9,10 +9,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from app.engines.memory import (
+    MAX_ESTIMATED_BYTES,
+    build_raw_too_large_diagnostic,
+    estimate_rawfile_bytes,
+    resolve_max_raw_bytes,
+)
 from app.engines.runner import (
     DEFAULT_TIMEOUT_SECONDS,
-    MAX_RAWFILE_BYTES,
     UnsafeNetlistError,
+    _estimate_saved_vector_count,
     _format_spice_number,
     _is_finite_number,
     _is_positive_finite,
@@ -481,7 +487,7 @@ def run_parameter_sweep(
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ngspice_path: Path | None = None,
     max_points: int | None = None,
-    max_raw_bytes: int = MAX_RAWFILE_BYTES,
+    max_raw_bytes: int | None = None,
     cancel_event: threading.Event | None = None,
     max_workers: int | None = None,
 ) -> StepSweepResult:
@@ -579,13 +585,22 @@ def run_parameter_sweep(
             params={"variant": "bad_max_points"},
         )
 
-    if not _is_positive_int(max_raw_bytes):
+    if max_raw_bytes is not None and not _is_positive_int(max_raw_bytes):
         return _sweep_error_result(
             config,
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
             params={"variant": "bad_max_raw_bytes"},
         )
+
+    step_count = max(1, len(config.values))
+    effective_total_raw_bytes: int | None = None
+    available_ram_bytes: int | None = None
+    if max_raw_bytes is None:
+        effective_total_raw_bytes, available_ram_bytes = resolve_max_raw_bytes(None)
+        per_step_max_raw_bytes = max(1, effective_total_raw_bytes // step_count)
+    else:
+        per_step_max_raw_bytes = max_raw_bytes
 
     if max_workers is not None and not _is_positive_int(max_workers):
         return _sweep_error_result(
@@ -622,8 +637,31 @@ def run_parameter_sweep(
                 params={"variant": "invalid_sweep_config", "detail": str(exc)},
             )
 
-    deadline = time.monotonic() + float(timeout)
     values_list = [float(v) for v in config.values]
+    if max_raw_bytes is None and effective_total_raw_bytes is not None:
+        step_est = estimate_rawfile_bytes(analysis, _estimate_saved_vector_count(netlist_result))
+        if step_est is not None:
+            total_est = min(MAX_ESTIMATED_BYTES, step_est * step_count)
+            if total_est > effective_total_raw_bytes:
+                return StepSweepResult(
+                    target_kind=config.target_kind,
+                    target=config.target,
+                    unit=config.unit,
+                    values=values_list,
+                    steps=[],
+                    errors=[
+                        build_raw_too_large_diagnostic(
+                            total_est,
+                            effective_total_raw_bytes,
+                            available_ram_bytes,
+                            estimated=True,
+                            step_count=step_count,
+                        )
+                    ],
+                    warnings=warnings,
+                )
+
+    deadline = time.monotonic() + float(timeout)
     cancelled = False
     timed_out = False
 
@@ -642,9 +680,33 @@ def run_parameter_sweep(
             timeout=remaining,
             ngspice_path=ngspice_path,
             max_points=max_points,
-            max_raw_bytes=max_raw_bytes,
+            max_raw_bytes=per_step_max_raw_bytes,
             cancel_event=cancel_event,
         )
+        if max_raw_bytes is None and effective_total_raw_bytes is not None and sim_result.errors:
+            updated_errors: list[Diagnostic] = []
+            replaced = False
+            for err in sim_result.errors:
+                if (
+                    err.code == "SIMULATION_FAILED"
+                    and err.params.get("variant") == "raw_too_large"
+                    and isinstance(err.params.get("bytes"), (int, float))
+                ):
+                    raw_size = int(err.params["bytes"])
+                    updated_errors.append(
+                        build_raw_too_large_diagnostic(
+                            min(MAX_ESTIMATED_BYTES, raw_size * step_count),
+                            effective_total_raw_bytes,
+                            available_ram_bytes,
+                            estimated=False,
+                            step_count=step_count,
+                        )
+                    )
+                    replaced = True
+                else:
+                    updated_errors.append(err)
+            if replaced:
+                sim_result = sim_result.model_copy(update={"errors": updated_errors})
         return StepRunResult(step_index=step_index, value=val, result=sim_result)
 
     steps: list[StepRunResult] = []

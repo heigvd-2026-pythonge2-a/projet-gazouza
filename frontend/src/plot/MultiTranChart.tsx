@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 
+import { useT } from "../i18n";
 import { COLORS, UI } from "../store";
 import {
   CrossCursorReadoutTable,
@@ -54,6 +55,7 @@ function ChartPaneHeader({
   onMoveTrace: (traceName: string, targetGroupId: number) => void;
   onRemoveChart: (groupId: number) => void;
 }) {
+  const t = useT();
   const assignedSet = useMemo(() => new Set(group.traceNames), [group.traceNames]);
 
   return (
@@ -70,10 +72,12 @@ function ChartPaneHeader({
         fontSize: 12,
       }}
     >
-      <span style={{ fontWeight: 600, color: COLORS.text }}>{`Graphique ${chartIndex + 1}`}</span>
+      <span style={{ fontWeight: 600, color: COLORS.text }}>
+        {t("plot.chart.title", { index: chartIndex + 1 })}
+      </span>
       <div
         role="group"
-        aria-label={`Courbes du graphique ${chartIndex + 1}`}
+        aria-label={t("plot.chart.tracesAria", { index: chartIndex + 1 })}
         style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 4 }}
       >
         {series.map((s) => {
@@ -88,8 +92,8 @@ function ChartPaneHeader({
               onClick={() => onMoveTrace(s.name, group.id)}
               title={
                 assigned
-                  ? `${s.name} est déjà affichée sur ce graphique`
-                  : `Déplacer ${s.name} vers le graphique ${chartIndex + 1}`
+                  ? t("plot.chart.alreadyOnChart", { name: s.name })
+                  : t("plot.chart.moveToChart", { name: s.name, index: chartIndex + 1 })
               }
               style={{
                 display: "inline-flex",
@@ -129,9 +133,9 @@ function ChartPaneHeader({
           type="button"
           style={{ ...PLOT_BTN, height: 22, fontSize: 11, marginLeft: "auto" }}
           onClick={() => onRemoveChart(group.id)}
-          title="Fermer ce graphique (ses courbes retournent sur le graphique 1)"
+          title={t("plot.chart.closeTitle")}
         >
-          Fermer ce graphique
+          {t("plot.chart.close")}
         </button>
       )}
     </div>
@@ -153,6 +157,7 @@ export function MultiTranChart({
   onExportRawCsv,
   rawExportHint,
 }: MultiTranChartProps) {
+  const t = useT();
   const cursors = usePlotCursors({ plotData, visibleNames });
   const [xRange, setXRange] = useState<XRange>({
     min: plotData.xMin,
@@ -173,7 +178,7 @@ export function MultiTranChart({
       return [
         {
           id: multiple ? `chart-${group.id}` : "main",
-          title: multiple ? `Graphique ${idx + 1}` : undefined,
+          title: multiple ? t("plot.chart.title", { index: idx + 1 }) : undefined,
           plotData: groupPlot,
           visibleNames,
           xRange,
@@ -184,6 +189,7 @@ export function MultiTranChart({
       ];
     });
   }, [
+    t,
     groups,
     groupPlots,
     visibleNames,
@@ -219,10 +225,10 @@ export function MultiTranChart({
   const canSplit = plotData.series.length >= 2;
   const splitTitle =
     distinctUnitCount === 2 && plotData.hasVoltage && plotData.hasCurrent
-      ? "Séparer les tensions (V) et les courants (A) sur deux graphiques"
+      ? t("plot.chart.splitByUnitTitle")
       : distinctUnitCount >= 2
-        ? "Séparer chaque grandeur sur son propre graphique"
-        : "Afficher chaque courbe sur un graphique séparé";
+        ? t("plot.chart.splitEachUnitTitle")
+        : t("plot.chart.splitEachTitle");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -250,13 +256,13 @@ export function MultiTranChart({
               type="button"
               style={PLOT_BTN}
               onClick={onAddChart}
-              title="Ajouter un graphique vide sous le précédent"
+              title={t("plot.chart.addTitle")}
             >
-              Ajouter un graphique
+              {t("plot.chart.add")}
             </button>
             {canSplit && (
               <button type="button" style={PLOT_BTN} onClick={onSplitCharts} title={splitTitle}>
-                Séparer par grandeur
+                {t("plot.chart.split")}
               </button>
             )}
           </div>
@@ -291,7 +297,7 @@ export function MultiTranChart({
               textAlign: "center",
             }}
           >
-            Aucune courbe sur ce graphique. Choisissez une grandeur ci-dessus pour l'y déplacer.
+            {t("plot.chart.empty")}
           </div>
         );
 
@@ -300,7 +306,7 @@ export function MultiTranChart({
           <div
             key={group.id}
             role={showHeader ? "region" : undefined}
-            aria-label={showHeader ? `Graphique ${idx + 1}` : undefined}
+            aria-label={showHeader ? t("plot.chart.title", { index: idx + 1 }) : undefined}
             style={showHeader ? { display: "flex", flexDirection: "column", gap: 4 } : undefined}
           >
             {showHeader && (

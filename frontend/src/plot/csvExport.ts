@@ -1,5 +1,7 @@
 // Save CSV and image plot exports using File System Access API (WebView2 / Chromium) or Blob download.
 
+import { t } from "../i18n";
+
 export interface PlotPickerType {
   description: string;
   accept: Record<string, string[]>;
@@ -61,6 +63,6 @@ export async function saveCsvFile(content: string | null, suggestedName: string)
   // Prepend UTF-8 BOM so Excel / Calc on Windows open accented French headers cleanly.
   const blob = new Blob([`\uFEFF${content}`], { type: "text/csv;charset=utf-8" });
   await savePlotBlob(suggestedName, blob, [
-    { description: "Fichier CSV", accept: { "text/csv": [".csv"] } },
+    { description: t("plot.csv.picker"), accept: { "text/csv": [".csv"] } },
   ]);
 }

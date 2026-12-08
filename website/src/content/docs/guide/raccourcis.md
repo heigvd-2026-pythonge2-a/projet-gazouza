@@ -85,6 +85,7 @@ afficher cette liste à tout moment.
 | <kbd>P</kbd>                                   | Sonder (après une simulation)                     |
 | Clic sur un fil (sonde)                        | Tracer la tension de son nœud                     |
 | Clic sur un composant (sonde)                  | Tracer le courant qui le traverse                 |
+| <kbd>Alt</kbd> + clic sur un composant (sonde) | Tracer la puissance dissipée (`v·i`, en W)        |
 | Nouveau clic (sonde)                           | Retirer la sonde                                  |
 | <kbd>Ctrl</kbd> + clic sur deux points (sonde) | Tracer leur différence (point `+` puis point `−`) |
 | <kbd>Échap</kbd> (sonde)                       | Arrêter de sonder                                 |

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { useLocaleStore } from "../i18n";
 import { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
 
 describe("formatSI", () => {
@@ -52,5 +53,15 @@ describe("formatAxisTick", () => {
     expect(formatAxisTick(undefined, "Hz")).toBe("");
     expect(formatAxisTick(Number.NaN, "Hz")).toBe("");
     expect(formatAxisTick(Number.POSITIVE_INFINITY, "Hz")).toBe("");
+  });
+});
+
+describe("formatSI locale switching (#521)", () => {
+  it("uses dot decimals in English (en-GB) instead of hardcoded fr-CH", () => {
+    useLocaleStore.getState().setLocale("en");
+    expect(formatSI(0.00125, "V")).toBe("1.25 mV");
+    expect(formatSI(1.5e-6, "s")).toBe("1.5 µs");
+    expect(formatSI(-3.01, "dB")).toBe("-3.01 dB");
+    expect(formatSignedSI(0.0025, "A")).toBe("+2.5 mA");
   });
 });

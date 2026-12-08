@@ -30,6 +30,9 @@ describe("demo backend", () => {
 
   it.each(fixtureNames())("gives back the result and the netlist of %s", (name) => {
     expect(simulate(requestOf(name))).toEqual(file(name, "result"));
+    expect(demoAnswer("POST", "/api/simulate/stream", requestOf(name))).toEqual(
+      file(name, "result"),
+    );
     expect(demoAnswer("POST", "/api/netlist", requestOf(name))).toEqual(file(name, "netlist"));
   });
 

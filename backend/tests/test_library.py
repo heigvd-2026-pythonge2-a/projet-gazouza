@@ -28,6 +28,7 @@ def test_library_has_the_basic_components() -> None:
         "npn",
         "pnp",
         "nmos",
+        "pmos",
         "ground",
         "label",
     }
@@ -50,6 +51,7 @@ def test_library_has_the_basic_components() -> None:
         ("npn", "Q", ["C", "B", "E"]),
         ("pnp", "Q", ["C", "B", "E"]),
         ("nmos", "M", ["D", "G", "S"]),
+        ("pmos", "M", ["D", "G", "S"]),
         ("ground", None, ["1"]),
         ("label", None, ["1"]),
     ],
@@ -215,7 +217,7 @@ def test_load_library_from_a_directory(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "component_type", ["diode", "zener", "led", "opamp", "opamp_real", "npn", "pnp", "nmos"]
+    "component_type", ["diode", "zener", "led", "opamp", "opamp_real", "npn", "pnp", "nmos", "pmos"]
 )
 def test_every_model_choice_has_its_model(component_type: str) -> None:
     # The inspector offers each option: each one must have its .model in the library.

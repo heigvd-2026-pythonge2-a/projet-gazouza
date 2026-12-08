@@ -12,6 +12,7 @@ import type uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import "./plot.css";
 
+import { useLocale, useT, type MessageKey } from "../i18n";
 import { useElementSize } from "../layout";
 import { COLORS, PALETTES, UI, useThemeStore } from "../store";
 import { saveCsvFile } from "./csvExport";
@@ -125,6 +126,7 @@ function CursorInputBox({
   onChange: (value: string) => void;
   onSubmit: (direction: CrossingDirection) => void;
 }) {
+  const t = useT();
   const label = which === "c1" ? "C1" : "C2";
   return (
     <input
@@ -138,8 +140,8 @@ function CursorInputBox({
         }
       }}
       placeholder={placeholder}
-      aria-label={`Position ou valeur pour ${label}`}
-      title={`Placer ${label} à une position ou un niveau (Entrée : suivant, Maj+Entrée : précédent)`}
+      aria-label={t("plot.cursor.inputAria", { cursor: label })}
+      title={t("plot.cursor.inputTitle", { cursor: label })}
       style={{
         ...PLOT_INPUT,
         width: 92,
@@ -166,22 +168,18 @@ const READOUT_TABLE_STYLE = {
   borderRadius: 6,
 };
 
-const CURSOR_MODE_OPTIONS: ReadonlyArray<{ id: CursorMode; label: string; title: string }> = [
-  {
-    id: "vertical",
-    label: "Vertical",
-    title: "Curseurs verticaux (mesure en X et valeurs des courbes)",
-  },
+const CURSOR_MODE_OPTIONS: ReadonlyArray<{
+  id: CursorMode;
+  label: MessageKey;
+  title: MessageKey;
+}> = [
+  { id: "vertical", label: "plot.cursorMode.vertical", title: "plot.cursorMode.verticalTitle" },
   {
     id: "horizontal",
-    label: "Horizontal",
-    title: "Curseurs horizontaux (mesure de niveaux en Y)",
+    label: "plot.cursorMode.horizontal",
+    title: "plot.cursorMode.horizontalTitle",
   },
-  {
-    id: "cross",
-    label: "Croix",
-    title: "Curseurs en croix (mesure libre en X et Y, et pente ΔY/ΔX)",
-  },
+  { id: "cross", label: "plot.cursorMode.cross", title: "plot.cursorMode.crossTitle" },
 ];
 
 function AxisSelector({
@@ -197,18 +195,19 @@ function AxisSelector({
   options: readonly PlotUnit[];
   onChange: (axis: PlotUnit) => void;
 }) {
+  const t = useT();
   return (
     <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: UI.muted }}>
-      <span>{`Axe ${cursorLabel} :`}</span>
+      <span>{t("plot.cursor.axisCaption", { cursor: cursorLabel })}</span>
       <select
-        aria-label={`Axe du curseur ${cursorLabel}`}
+        aria-label={t("plot.cursor.axisAria", { cursor: cursorLabel })}
         value={axis}
         onChange={(e) => onChange(e.target.value as PlotUnit)}
         style={{ ...PLOT_INPUT, borderColor: color }}
       >
         {options.map((unit) => (
           <option key={unit} value={unit}>
-            {unit || "Sans unité"}
+            {unit || t("plot.axis.none")}
           </option>
         ))}
       </select>
@@ -228,8 +227,8 @@ export function PlotToolbar({
   exportCsvDisabled = false,
   onExportRawCsv,
   exportRawCsvDisabled = false,
-  rawExportHint = "Toutes les traces de la simulation",
-  resetTitle = "Revenir à la vue complète",
+  rawExportHint,
+  resetTitle,
   extraControls,
   cursorJump,
   yAxisControls,
@@ -253,6 +252,7 @@ export function PlotToolbar({
   yAxisControls?: YAxisCursorControls;
   exportControls?: ReactNode;
 }) {
+  const t = useT();
   const effectiveCursorMode: CursorMode = cursorMode ?? "vertical";
   const c1Prefix = effectiveCursorMode === "horizontal" ? "H1" : "C1";
   const c2Prefix = effectiveCursorMode === "horizontal" ? "H2" : "C2";
@@ -263,7 +263,7 @@ export function PlotToolbar({
 
   const toggleButton = (
     <button type="button" style={PLOT_BTN} aria-pressed={showCursors} onClick={onToggleCursors}>
-      {showCursors ? "Masquer les curseurs" : "Afficher les curseurs"}
+      {showCursors ? t("plot.toolbar.hideCursors") : t("plot.toolbar.showCursors")}
     </button>
   );
 
@@ -316,9 +316,9 @@ export function PlotToolbar({
           type="button"
           style={mode === "zoom" ? PLOT_ACTIVE_BTN : PLOT_BTN}
           onClick={() => onModeChange("zoom")}
-          title="Glisser sur le graphe pour zoomer (ou glisser directement une ligne de curseur)"
+          title={t("plot.toolbar.zoomTitle")}
         >
-          Zoom (glisser)
+          {t("plot.toolbar.zoom")}
         </button>
         {showCursors && (
           <>
@@ -330,9 +330,9 @@ export function PlotToolbar({
                   : PLOT_BTN
               }
               onClick={() => onModeChange(mode === "c1" ? "zoom" : "c1")}
-              title={`Cliquer sur le graphe pour placer le curseur ${c1Prefix}`}
+              title={t("plot.toolbar.placeCursorTitle", { cursor: c1Prefix })}
             >
-              {`Placer ${c1Prefix}`}
+              {t("plot.toolbar.placeCursor", { cursor: c1Prefix })}
             </button>
             {effectiveCursorMode === "vertical" && cursorJump && (
               <CursorInputBox
@@ -361,9 +361,9 @@ export function PlotToolbar({
                   : PLOT_BTN
               }
               onClick={() => onModeChange(mode === "c2" ? "zoom" : "c2")}
-              title={`Cliquer sur le graphe pour placer le curseur ${c2Prefix}`}
+              title={t("plot.toolbar.placeCursorTitle", { cursor: c2Prefix })}
             >
-              {`Placer ${c2Prefix}`}
+              {t("plot.toolbar.placeCursor", { cursor: c2Prefix })}
             </button>
             {effectiveCursorMode === "vertical" && cursorJump && (
               <CursorInputBox
@@ -392,7 +392,7 @@ export function PlotToolbar({
                 >
                   <span>sur :</span>
                   <select
-                    aria-label="Trace de recherche"
+                    aria-label={t("plot.toolbar.searchTraceAria")}
                     value={cursorJump.selectedTrace}
                     onChange={(e) => cursorJump.onSelectTrace(e.target.value)}
                     style={PLOT_INPUT}
@@ -407,21 +407,26 @@ export function PlotToolbar({
               )}
             {effectiveCursorMode === "vertical" && cursorJump && (
               <select
-                aria-label="Sens du passage"
+                aria-label={t("plot.toolbar.edgeAria")}
                 value={cursorJump.edge}
                 onChange={(e) => cursorJump.onEdgeChange(e.target.value as CrossingEdge)}
-                title="Sens de franchissement du niveau cherché"
+                title={t("plot.toolbar.edgeTitle")}
                 style={PLOT_INPUT}
               >
-                <option value="both">Tout</option>
-                <option value="rising">Montant</option>
-                <option value="falling">Descendant</option>
+                <option value="both">{t("plot.toolbar.edge.both")}</option>
+                <option value="rising">{t("plot.toolbar.edge.rising")}</option>
+                <option value="falling">{t("plot.toolbar.edge.falling")}</option>
               </select>
             )}
           </>
         )}
-        <button type="button" style={PLOT_BTN} onClick={onResetZoom} title={resetTitle}>
-          Réinitialiser le zoom
+        <button
+          type="button"
+          style={PLOT_BTN}
+          onClick={onResetZoom}
+          title={resetTitle ?? t("plot.toolbar.resetZoomTitle")}
+        >
+          {t("plot.toolbar.resetZoom")}
         </button>
         {onExportCsv &&
           (onExportRawCsv ? (
@@ -442,15 +447,15 @@ export function PlotToolbar({
                 }}
                 title={
                   exportCsvDisabled
-                    ? "Affiche au moins une courbe pour exporter en CSV"
-                    : "Exporter les courbes affichées au format CSV"
+                    ? t("plot.toolbar.exportCsvDisabledTitle")
+                    : t("plot.toolbar.exportCsvTitle")
                 }
               >
-                Exporter CSV
+                {t("plot.toolbar.exportCsv")}
               </button>
               <button
                 type="button"
-                aria-label="Options d'export CSV"
+                aria-label={t("plot.csv.menuAria")}
                 aria-haspopup="menu"
                 aria-expanded={csvMenuOpen}
                 style={{
@@ -467,14 +472,14 @@ export function PlotToolbar({
                     setCsvMenuOpen(false);
                   }
                 }}
-                title="Choisir entre courbes affichées et toutes les valeurs brutes"
+                title={t("plot.csv.menuTitle")}
               >
                 ▾
               </button>
               {csvMenuOpen && (
                 <div
                   role="menu"
-                  aria-label="Options d'export CSV"
+                  aria-label={t("plot.csv.menuAria")}
                   onKeyDown={onCsvMenuKeyDown}
                   onBlur={(e) => {
                     if (!csvMenuRef.current?.contains(e.relatedTarget)) {
@@ -500,8 +505,8 @@ export function PlotToolbar({
                     buttonRef={(el) => {
                       csvMenuItemsRef.current[0] = el;
                     }}
-                    label="Courbes affichées"
-                    description="Traces cochées dans la légende"
+                    label={t("plot.csv.shown")}
+                    description={t("plot.csv.shownHelp")}
                     disabled={exportCsvDisabled}
                     onClick={() => {
                       setCsvMenuOpen(false);
@@ -512,8 +517,8 @@ export function PlotToolbar({
                     buttonRef={(el) => {
                       csvMenuItemsRef.current[1] = el;
                     }}
-                    label="Toutes les valeurs brutes"
-                    description={rawExportHint}
+                    label={t("plot.csv.raw")}
+                    description={rawExportHint ?? t("plot.csv.rawHint")}
                     disabled={exportRawCsvDisabled}
                     onClick={() => {
                       setCsvMenuOpen(false);
@@ -535,11 +540,11 @@ export function PlotToolbar({
               onClick={onExportCsv}
               title={
                 exportCsvDisabled
-                  ? "Affiche au moins une courbe pour exporter en CSV"
-                  : "Exporter les courbes affichées au format CSV"
+                  ? t("plot.toolbar.exportCsvDisabledTitle")
+                  : t("plot.toolbar.exportCsvTitle")
               }
             >
-              Exporter CSV
+              {t("plot.toolbar.exportCsv")}
             </button>
           ))}
         {extraControls}
@@ -555,7 +560,7 @@ export function PlotToolbar({
           {cursorMode && onCursorModeChange && (
             <div
               role="group"
-              aria-label="Type de curseurs"
+              aria-label={t("plot.cursorMode.aria")}
               style={{ display: "inline-flex", gap: 4 }}
             >
               {CURSOR_MODE_OPTIONS.map((opt) => (
@@ -565,9 +570,9 @@ export function PlotToolbar({
                   style={cursorMode === opt.id ? PLOT_ACTIVE_BTN : PLOT_BTN}
                   aria-pressed={cursorMode === opt.id}
                   onClick={() => onCursorModeChange(opt.id)}
-                  title={opt.title}
+                  title={t(opt.title)}
                 >
-                  {opt.label}
+                  {t(opt.label)}
                 </button>
               ))}
             </div>
@@ -605,15 +610,20 @@ export function CursorReadoutTable({
   xUnit: string;
   readout: CursorReadout;
 }) {
+  const t = useT();
   return (
     <div style={{ overflowX: "auto" }}>
-      <table aria-label="Mesures des curseurs" style={READOUT_TABLE_STYLE}>
+      <table aria-label={t("plot.table.cursorsAria")} style={READOUT_TABLE_STYLE}>
         <thead>
           <tr style={{ color: UI.muted }}>
-            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Signal</th>
-            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>Curseur 1</th>
-            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c2 }}>Curseur 2</th>
-            <th style={PLOT_TABLE_CELL}>Écart (Δ)</th>
+            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
+            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
+              {t("plot.table.cursor1")}
+            </th>
+            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c2 }}>
+              {t("plot.table.cursor2")}
+            </th>
+            <th style={PLOT_TABLE_CELL}>{t("plot.table.delta")}</th>
           </tr>
         </thead>
         <tbody>
@@ -656,19 +666,20 @@ export function CursorReadoutTable({
 
 /** Cursor readout table for horizontal cursors (`H1`, `H2`, and `ΔY`). */
 export function HorizontalCursorReadoutTable({ readout }: { readout: HorizontalCursorReadout }) {
+  const t = useT();
   return (
     <div style={{ overflowX: "auto" }}>
-      <table aria-label="Mesures des curseurs" style={READOUT_TABLE_STYLE}>
+      <table aria-label={t("plot.table.cursorsAria")} style={READOUT_TABLE_STYLE}>
         <thead>
           <tr style={{ color: UI.muted }}>
-            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Grandeur</th>
+            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.quantity")}</th>
             <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
               {`H1 (${readout.y1Unit})`}
             </th>
             <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c2 }}>
               {`H2 (${readout.y2Unit})`}
             </th>
-            <th style={PLOT_TABLE_CELL}>Écart (ΔY)</th>
+            <th style={PLOT_TABLE_CELL}>{t("plot.table.deltaY")}</th>
           </tr>
         </thead>
         <tbody>
@@ -676,7 +687,7 @@ export function HorizontalCursorReadoutTable({ readout }: { readout: HorizontalC
             <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
               {readout.deltaUnit
                 ? axisLabelForUnit(readout.deltaUnit)
-                : `Niveau (${readout.y1Unit} / ${readout.y2Unit})`}
+                : t("plot.table.level", { y1: readout.y1Unit, y2: readout.y2Unit })}
             </td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.y1, readout.y1Unit)}</td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.y2, readout.y2Unit)}</td>
@@ -702,15 +713,20 @@ export function CrossCursorReadoutTable({
   xUnit: string;
   readout: CrossCursorReadout;
 }) {
+  const t = useT();
   return (
     <div style={{ overflowX: "auto" }}>
-      <table aria-label="Mesures des curseurs" style={READOUT_TABLE_STYLE}>
+      <table aria-label={t("plot.table.cursorsAria")} style={READOUT_TABLE_STYLE}>
         <thead>
           <tr style={{ color: UI.muted }}>
-            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Grandeur</th>
-            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>Curseur 1</th>
-            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c2 }}>Curseur 2</th>
-            <th style={PLOT_TABLE_CELL}>Écart (Δ)</th>
+            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.quantity")}</th>
+            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
+              {t("plot.table.cursor1")}
+            </th>
+            <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c2 }}>
+              {t("plot.table.cursor2")}
+            </th>
+            <th style={PLOT_TABLE_CELL}>{t("plot.table.delta")}</th>
           </tr>
         </thead>
         <tbody>
@@ -727,7 +743,7 @@ export function CrossCursorReadoutTable({
             <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
               {readout.deltaYUnit
                 ? axisLabelForUnit(readout.deltaYUnit)
-                : `Niveau (${readout.y1Unit} / ${readout.y2Unit})`}
+                : t("plot.table.level", { y1: readout.y1Unit, y2: readout.y2Unit })}
             </td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.y1, readout.y1Unit)}</td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.y2, readout.y2Unit)}</td>
@@ -739,7 +755,7 @@ export function CrossCursorReadoutTable({
           </tr>
           <tr>
             <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
-              Pente (ΔY/ΔX)
+              {t("plot.table.slope")}
             </td>
             <td style={PLOT_TABLE_CELL}>—</td>
             <td style={PLOT_TABLE_CELL}>—</td>
@@ -764,6 +780,7 @@ export function MeasurementsTable({
   canUseCursors: boolean;
   onScopeChange: (scope: "all" | "cursors") => void;
 }) {
+  const t = useT();
   if (measurements.length === 0) return null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -776,15 +793,19 @@ export function MeasurementsTable({
           fontSize: 12,
         }}
       >
-        <span style={{ fontWeight: 600, color: UI.muted }}>Mesures</span>
-        <div role="group" aria-label="Plage de mesure" style={{ display: "inline-flex", gap: 4 }}>
+        <span style={{ fontWeight: 600, color: UI.muted }}>{t("plot.measurements.title")}</span>
+        <div
+          role="group"
+          aria-label={t("plot.measurements.scopeAria")}
+          style={{ display: "inline-flex", gap: 4 }}
+        >
           <button
             type="button"
             style={scope === "all" ? PLOT_ACTIVE_BTN : PLOT_BTN}
             aria-pressed={scope === "all"}
             onClick={() => onScopeChange("all")}
           >
-            Toute la courbe
+            {t("plot.measurements.all")}
           </button>
           <button
             type="button"
@@ -798,17 +819,17 @@ export function MeasurementsTable({
             onClick={() => onScopeChange("cursors")}
             title={
               canUseCursors
-                ? "Calculer les mesures entre les curseurs C1 et C2"
-                : "Affiche et sépare C1 et C2 pour mesurer entre les curseurs"
+                ? t("plot.measurements.betweenCursorsTitle")
+                : t("plot.measurements.betweenCursorsDisabledTitle")
             }
           >
-            Entre C1 et C2
+            {t("plot.measurements.betweenCursors")}
           </button>
         </div>
       </div>
       <div style={{ overflowX: "auto" }}>
         <table
-          aria-label="Mesures sur les courbes"
+          aria-label={t("plot.measurements.tableAria")}
           style={{
             width: "100%",
             borderCollapse: "collapse",
@@ -820,11 +841,11 @@ export function MeasurementsTable({
         >
           <thead>
             <tr style={{ color: UI.muted }}>
-              <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>Signal</th>
-              <th style={PLOT_TABLE_CELL}>Crête</th>
-              <th style={PLOT_TABLE_CELL}>Crête-à-crête</th>
-              <th style={PLOT_TABLE_CELL}>Moyenne</th>
-              {showRiseTime && <th style={PLOT_TABLE_CELL}>Montée (10–90 %)</th>}
+              <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
+              <th style={PLOT_TABLE_CELL}>{t("plot.measurements.peak")}</th>
+              <th style={PLOT_TABLE_CELL}>{t("plot.measurements.peakToPeak")}</th>
+              <th style={PLOT_TABLE_CELL}>{t("plot.measurements.mean")}</th>
+              {showRiseTime && <th style={PLOT_TABLE_CELL}>{t("plot.measurements.riseTime")}</th>}
             </tr>
           </thead>
           <tbody>
@@ -847,7 +868,10 @@ export function MeasurementsTable({
                   style={PLOT_TABLE_CELL}
                   title={
                     m.min !== null && m.max !== null
-                      ? `Min : ${formatSI(m.min, m.unit)} — Max : ${formatSI(m.max, m.unit)}`
+                      ? t("plot.measurements.minMaxTitle", {
+                          min: formatSI(m.min, m.unit),
+                          max: formatSI(m.max, m.unit),
+                        })
                       : undefined
                   }
                 >
@@ -1232,6 +1256,8 @@ export function TranChart({
   rawExportHint,
   controlledCursors,
 }: TranChartProps) {
+  const t = useT();
+  const locale = useLocale();
   const defaultHeight = clampChartHeight(height);
   // `height` is read as the initial height on mount only; prop updates are not
   // mirrored into state so a user-dragged height is preserved across re-renders.
@@ -1848,9 +1874,9 @@ export function TranChart({
       cancelled = true;
       teardown?.();
     };
-    // Rebuild uPlot only when dataset or theme changes so resizing and toggling traces preserve zoom.
+    // Rebuild uPlot only when dataset, theme, or locale changes so resizing and toggling traces preserve zoom.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plotData, theme]);
+  }, [plotData, theme, locale]);
 
   // Synchronize external X zoom (used to link Bode Gain and Phase charts).
   useEffect(() => {
@@ -2056,12 +2082,12 @@ export function TranChart({
         <div
           role="separator"
           aria-orientation="horizontal"
-          aria-label="Redimensionner la hauteur du graphique"
+          aria-label={t("plot.chart.resizeAria")}
           aria-valuemin={MIN_CHART_HEIGHT}
           aria-valuemax={MAX_CHART_HEIGHT}
           aria-valuenow={chartHeight}
           tabIndex={0}
-          title="Glisser pour ajuster la hauteur · Double-clic : hauteur par défaut"
+          title={t("plot.chart.resizeTitle")}
           onPointerDown={startResizeDrag}
           onDoubleClick={() => setChartHeight(defaultHeight)}
           onKeyDown={onHandleKeyDown}
@@ -2112,9 +2138,9 @@ export function TranChart({
             fontSize: 12,
           }}
         >
-          <strong>Sans axe gradué :</strong>{" "}
-          {ungraduated.map((s) => (s.unit ? `${s.name} (${s.unit})` : s.name)).join(", ")} —
-          déplacez sur un autre graphique pour afficher son axe vertical.
+          <strong>{t("plot.chart.ungraduatedCaption")}</strong>{" "}
+          {ungraduated.map((s) => (s.unit ? `${s.name} (${s.unit})` : s.name)).join(", ")} —{" "}
+          {t("plot.chart.ungraduatedHint")}
         </div>
       )}
 

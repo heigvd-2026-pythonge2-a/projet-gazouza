@@ -10,7 +10,6 @@ import pytest
 from pydantic import TypeAdapter
 
 from app.engines.parser import (
-    MAX_RESULT_POINTS,
     RawParseError,
     RawPlot,
     RawVariable,
@@ -575,7 +574,6 @@ Values:
 
 
 def test_parse_raw_ascii_enforces_max_points_immediately_after_header() -> None:
-    assert MAX_RESULT_POINTS == 200_000
 
     # Exact boundary (3 points with max_points=3) succeeds.
     plot = parse_raw_ascii(RC_TRAN_RAW, max_points=3)
@@ -616,7 +614,8 @@ def test_parse_raw_ascii_enforces_max_points_immediately_after_header() -> None:
 
 
 def test_parse_raw_ascii_and_output_allow_over_200k_points_by_default() -> None:
-    num_points = MAX_RESULT_POINTS + 5
+    points_cap = 200_000
+    num_points = points_cap + 5
     rows = "\n".join(f"{idx}\t{idx * 1e-6:.6e}\t5.0" for idx in range(num_points))
     raw_over_200k = (
         "Title: * high_density_tran\n"
@@ -651,8 +650,8 @@ def test_parse_raw_ascii_and_output_allow_over_200k_points_by_default() -> None:
 
     # Explicit max_points still enforces the cap when provided.
     with pytest.raises(RawParseError, match="exceeding maximum") as exc_info:
-        parse_raw_ascii(raw_over_200k, max_points=MAX_RESULT_POINTS)
-    assert f"{num_points} > {MAX_RESULT_POINTS}" in exc_info.value.user_message
+        parse_raw_ascii(raw_over_200k, max_points=points_cap)
+    assert f"{num_points} > {points_cap}" in exc_info.value.user_message
 
 
 def test_parse_raw_ascii_rejects_crafted_huge_points_without_max_points() -> None:

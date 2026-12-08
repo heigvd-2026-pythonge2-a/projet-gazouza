@@ -112,7 +112,9 @@ function example(body: unknown): Example | undefined {
 export function demoAnswer(method: string, path: string, body?: unknown): unknown {
   if (method === "GET" && path === "/api/health") return { status: "démo" };
   if (method === "GET" && path === "/api/library") return library;
-  if (method === "POST" && path === "/api/simulate") return example(body)?.result;
+  if (method === "POST" && (path === "/api/simulate" || path === "/api/simulate/stream")) {
+    return example(body)?.result;
+  }
   if (method === "POST" && path === "/api/netlist") return example(body)?.netlist;
   return undefined;
 }

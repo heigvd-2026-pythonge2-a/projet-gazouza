@@ -387,6 +387,7 @@ def test_run_noise_analysis_mocked_job_success_and_failure(
         ngspice_path: Path | None,
         max_raw_bytes: int,
         cancel_event: threading.Event | None,
+        available_ram_bytes: int | None = None,
     ) -> tuple[bytes | None, list[Diagnostic], str, str]:
         captured["prepared"] = prepared_netlist
         return raw_bytes, [], "", ""
