@@ -57,6 +57,11 @@ interface EditorPart {
    * label on their node points out of it when the direction is automatic (#295).
    */
   drivers?: readonly string[];
+  /**
+   * Parts of the drawing beside the body (a polarity mark next to a lead) that the component's
+   * own values must not cover, although they may touch the rest of its symbol (#631).
+   */
+  keepClear?: readonly Bounds[];
 }
 
 export interface ComponentDef extends EditorPart {
@@ -264,6 +269,7 @@ const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
       { kind: "line", points: [0.5, -1.5, 0.9, -1.5] },
       { kind: "line", points: [0.7, -1.7, 0.7, -1.3] },
     ],
+    keepClear: [{ min: { x: 0.45, y: -1.75 }, max: { x: 0.95, y: -1.25 } }],
   },
   {
     type: "current_source",
@@ -357,7 +363,7 @@ let library: ReadonlyMap<string, ComponentDef> = new Map();
 function rebuildLibrary(locale: Locale): void {
   const byType = new Map(rawComponents.map((c) => [c.type, c]));
   const defs = new Map<string, ComponentDef>();
-  for (const { type, category, symbol, drivers } of EDITOR_PARTS) {
+  for (const { type, category, symbol, drivers, keepClear } of EDITOR_PARTS) {
     const c = byType.get(type);
     if (!c) continue;
     defs.set(type, {
@@ -377,6 +383,7 @@ function rebuildLibrary(locale: Locale): void {
       category,
       symbol,
       ...(drivers ? { drivers } : {}),
+      ...(keepClear ? { keepClear } : {}),
     });
   }
   library = defs;
