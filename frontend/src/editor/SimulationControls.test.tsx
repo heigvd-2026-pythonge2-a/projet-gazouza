@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -126,14 +126,41 @@ describe("SimulationReport (#253)", () => {
     render(<SimulationReport />);
 
     expect(screen.queryByText(/n\d/)).toBeNull();
-    expect(screen.getByRole("columnheader", { name: /Potentiels des nœuds/ })).toBeInTheDocument();
-    const out = screen.getByRole("row", { name: "out 5 V" });
+    const nodes = screen.getByRole("region", { name: /Potentiels des nœuds/ });
+    const out = within(nodes).getByText("out").closest("li")!;
+    expect(out).toHaveTextContent("5 V");
     await user.hover(out);
     expect(editorState().reportHighlight).toEqual({ wire: "w2" });
-    await user.hover(screen.getByRole("row", { name: "V1 fournit 5 mA" }));
+    const source = screen.getByText("V1 fournit").closest("li")!;
+    await user.hover(source);
     expect(editorState().reportHighlight).toEqual({ component: "c1" });
-    await user.unhover(screen.getByRole("row", { name: "V1 fournit 5 mA" }));
+    await user.unhover(source);
     expect(editorState().reportHighlight).toBeNull();
+    // The keyboard highlights a line too.
+    act(() => out.focus());
+    expect(editorState().reportHighlight).toEqual({ wire: "w2" });
+    act(() => out.blur());
+    expect(editorState().reportHighlight).toBeNull();
+  });
+
+  it("lays the groups side by side and spreads their lines over the width (#586)", () => {
+    editorState().openDocument(fixtureDoc("divider_op"));
+    act(() => editorState().setSimulation(fixtureResult("divider_op"), netlist.nets));
+    render(<SimulationReport />);
+
+    const groups = screen.getAllByRole("region");
+    expect(groups.length).toBeGreaterThan(1);
+    // The groups wrap onto a new line when the panel is too narrow for them side by side.
+    expect(groups[0]!.parentElement).toHaveStyle({ display: "flex", flexWrap: "wrap" });
+    for (const group of groups) {
+      const lines = within(group).getAllByRole("listitem");
+      // A group grows with its number of lines, from a minimum width of one column.
+      expect(group.style.flex).toBe(`${lines.length} 1 200px`);
+      expect(within(group).getByRole("list")).toHaveStyle({
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
+      });
+    }
   });
 });
 

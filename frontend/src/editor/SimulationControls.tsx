@@ -2,7 +2,7 @@
 // the settings of the analysis (#339); and
 // the report of the last simulation shown in the results panel (errors, values).
 
-import { useEffect, useMemo, type CSSProperties } from "react";
+import { useEffect, useId, useMemo, type CSSProperties } from "react";
 
 import { translateDiagnostic, useLocale, useT } from "../i18n";
 import {
@@ -429,44 +429,76 @@ function DiagnosticItem({ message, mark }: { message: string; mark: DiagnosticMa
   );
 }
 
+/** Narrowest column of values of an operating point: label and value side by side (#586). */
+const OP_COLUMN_MIN_WIDTH = 200;
+/** Widest line of an operating point, so that a value never ends up far from its label. */
+const OP_LINE_MAX_WIDTH = 280;
+
 /**
  * Values of an operating point, by group (#292). Hovering a line, or focusing it with the
  * keyboard, highlights its node or component on the schematic.
+ *
+ * The groups sit side by side and wrap to the next line when the panel is narrow (#586). Each
+ * group grows in proportion to its number of lines, and its lines fill as many columns as its
+ * width allows: a long group spreads over the width of the panel instead of one long column.
  */
 function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
   const t = useT();
   const setReportHighlight = useEditorStore((s) => s.setReportHighlight);
+  const id = useId();
   return (
-    <table style={{ borderCollapse: "collapse" }}>
-      {groups.map((g) => (
-        <tbody key={g.title}>
-          <tr>
-            <th
-              colSpan={2}
-              scope="colgroup"
-              style={{ padding: "6px 0 2px", textAlign: "left", fontWeight: 600 }}
-            >
-              {g.title}
-            </th>
-          </tr>
-          {g.rows.map((r) => (
-            <tr
-              key={r.key}
-              tabIndex={r.highlight ? 0 : undefined}
-              title={r.highlight ? t("editor.sim.op.hoverHint") : undefined}
-              onMouseEnter={() => setReportHighlight(r.highlight)}
-              onMouseLeave={() => setReportHighlight(null)}
-              onFocus={() => setReportHighlight(r.highlight)}
-              onBlur={() => setReportHighlight(null)}
-              style={{ cursor: r.highlight ? "default" : undefined }}
-            >
-              <td style={{ padding: "1px 12px 1px 0" }}>{r.label}</td>
-              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{r.value}</td>
-            </tr>
-          ))}
-        </tbody>
+    <div style={{ display: "flex", flexWrap: "wrap", columnGap: 24, rowGap: 4 }}>
+      {groups.map((g, i) => (
+        <section
+          key={g.title}
+          aria-labelledby={`${id}-${i}`}
+          style={{ flex: `${g.rows.length} 1 ${OP_COLUMN_MIN_WIDTH}px`, minWidth: 0 }}
+        >
+          <h4
+            id={`${id}-${i}`}
+            style={{ margin: "6px 0 2px", fontSize: "inherit", fontWeight: 600 }}
+          >
+            {g.title}
+          </h4>
+          <ul
+            style={{
+              display: "grid",
+              gridTemplateColumns: `repeat(auto-fill, minmax(${OP_COLUMN_MIN_WIDTH}px, 1fr))`,
+              columnGap: 24,
+              margin: 0,
+              padding: 0,
+              listStyle: "none",
+            }}
+          >
+            {g.rows.map((r) => (
+              <li
+                key={r.key}
+                tabIndex={r.highlight ? 0 : undefined}
+                title={r.highlight ? t("editor.sim.op.hoverHint") : undefined}
+                onMouseEnter={() => setReportHighlight(r.highlight)}
+                onMouseLeave={() => setReportHighlight(null)}
+                onFocus={() => setReportHighlight(r.highlight)}
+                onBlur={() => setReportHighlight(null)}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  // On a wide panel the value stays close to its label.
+                  maxWidth: OP_LINE_MAX_WIDTH,
+                  padding: "1px 0",
+                  cursor: r.highlight ? "default" : undefined,
+                }}
+              >
+                <span>{r.label}</span>
+                <span style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                  {r.value}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
       ))}
-    </table>
+    </div>
   );
 }
 
