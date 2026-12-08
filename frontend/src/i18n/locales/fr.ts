@@ -260,6 +260,17 @@ export const fr = {
     "La simulation ngspice s'est terminée sans produire de fichier de résultats : {summary}",
   "diag.SIMULATION_FAILED.rawTooLarge":
     "Le fichier de résultats ngspice dépasse la taille maximale autorisée ({bytes} > {maxBytes} octets).",
+  "diag.SIMULATION_FAILED.sweepSuffix": " pour les {stepCount} étapes du balayage",
+  "diag.SIMULATION_FAILED.insufficientMemoryRam":
+    "Mémoire insuffisante pour cette simulation{sweepSuffix} : résultats estimés à {estimatedSize} (environ {neededRam} de RAM nécessaires, {availableRam} disponibles). Réduis le nombre de points ou la durée de simulation.",
+  "diag.SIMULATION_FAILED.insufficientMemoryCeiling":
+    "Résultats estimés trop volumineux{sweepSuffix} : {estimatedSize}, au-delà du plafond de sécurité de l'application ({maxSize}). Réduis le nombre de points ou la durée de simulation.",
+  "diag.SIMULATION_FAILED.insufficientMemoryLimit":
+    "Mémoire insuffisante pour cette simulation{sweepSuffix} : résultats estimés à {estimatedSize}, au-delà de la limite autorisée ({maxSize}). Réduis le nombre de points ou la durée de simulation.",
+  "diag.SIMULATION_FAILED.rawTooLargeRam":
+    "Le fichier de résultats ngspice{sweepSuffix} est trop volumineux pour la mémoire disponible ({size}, environ {neededRam} de RAM nécessaires pour {availableRam} disponibles ; limite : {maxSize}).",
+  "diag.SIMULATION_FAILED.rawTooLargeCeiling":
+    "Le fichier de résultats ngspice{sweepSuffix} dépasse le plafond de sécurité de l'application ({size} > {maxSize}).",
   "diag.SIMULATION_FAILED.rawInspectError":
     "Impossible d'inspecter le fichier de résultats produit par ngspice : {detail}.",
   "diag.SIMULATION_FAILED.rawReadError":

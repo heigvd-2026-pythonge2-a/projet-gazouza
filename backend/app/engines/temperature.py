@@ -6,7 +6,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.engines.memory import resolve_max_raw_bytes
+from app.engines.memory import (
+    build_raw_too_large_diagnostic,
+    estimate_temp_sweep_rawfile_bytes,
+    resolve_max_raw_bytes,
+)
 from app.engines.parser import (
     RawParseError,
     RawPlot,
@@ -24,6 +28,7 @@ from app.engines.runner import (
     _allocate_unique_name,
     _collect_existing_identifiers,
     _collect_save_tokens,
+    _estimate_saved_vector_count,
     _extract_error_summary,
     _format_save_lines,
     _format_spice_number,
@@ -396,7 +401,7 @@ def run_temperature_sweep(
             params={"variant": "bad_max_raw_bytes"},
         )
 
-    effective_max_raw_bytes, _available_ram_bytes = resolve_max_raw_bytes(max_raw_bytes)
+    effective_max_raw_bytes, available_ram_bytes = resolve_max_raw_bytes(max_raw_bytes)
 
     config_error = _validate_temp_sweep_config(config)
     if config_error is not None:
@@ -441,6 +446,27 @@ def run_temperature_sweep(
             params={"variant": "unsafe_netlist", "detail": exc.user_message},
         )
 
+    if max_raw_bytes is None:
+        estimated_bytes = estimate_temp_sweep_rawfile_bytes(
+            config.start_temp,
+            config.stop_temp,
+            config.step_temp,
+            _estimate_saved_vector_count(netlist_result),
+        )
+        if estimated_bytes is not None and estimated_bytes > effective_max_raw_bytes:
+            return SimulationResult(
+                analysis="dc",
+                errors=[
+                    build_raw_too_large_diagnostic(
+                        estimated_bytes,
+                        effective_max_raw_bytes,
+                        available_ram_bytes,
+                        estimated=True,
+                    )
+                ],
+                warnings=warnings,
+            )
+
     raw_bytes, job_errors, stdout_text, stderr_text = _run_raw_ngspice_job(
         prepared_netlist,
         netlist_result,
@@ -449,6 +475,7 @@ def run_temperature_sweep(
         max_raw_bytes=effective_max_raw_bytes,
         cancel_event=cancel_event,
         node_aliases=node_aliases or None,
+        available_ram_bytes=available_ram_bytes,
     )
     if job_errors or raw_bytes is None:
         return SimulationResult(

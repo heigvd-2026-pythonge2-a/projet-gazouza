@@ -520,6 +520,85 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
         {
           code: "SIMULATION_FAILED",
           message: "fr",
+          params: {
+            variant: "insufficient_memory",
+            estimated_bytes: 100 * 1024 * 1024,
+            max_bytes: 50 * 1024 * 1024,
+            needed_ram_bytes: 2000 * 1024 * 1024,
+            available_ram_bytes: 1000 * 1024 * 1024,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "Insufficient memory for this simulation: results estimated at 100 MiB (about 2 GiB RAM required, 1000 MiB available). Reduce the number of points or simulation duration.",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: {
+            variant: "insufficient_memory",
+            estimated_bytes: 256 * 1024 * 1024,
+            max_bytes: 192 * 1024 * 1024,
+            needed_ram_bytes: 5 * 1024 * 1024 * 1024,
+            available_ram_bytes: 32 * 1024 * 1024 * 1024,
+            reason: "ceiling",
+            step_count: 4,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "Estimated results too large for the 4 sweep steps: 256 MiB, exceeding the application safety ceiling (192 MiB). Reduce the number of points or simulation duration.",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: {
+            variant: "raw_too_large",
+            bytes: 150 * 1024 * 1024,
+            max_bytes: 100 * 1024 * 1024,
+            needed_ram_bytes: 3000 * 1024 * 1024,
+            available_ram_bytes: 2000 * 1024 * 1024,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "The ngspice result file is too large for available memory (150 MiB, about 2.9 GiB RAM required for 2 GiB available; limit: 100 MiB).",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: {
+            variant: "raw_too_large",
+            bytes: 200 * 1024 * 1024,
+            max_bytes: 192 * 1024 * 1024,
+            needed_ram_bytes: 4000 * 1024 * 1024,
+            available_ram_bytes: 32 * 1024 * 1024 * 1024,
+            reason: "ceiling",
+          },
+        },
+        "fr",
+      ),
+    ).toBe(
+      "Le fichier de résultats ngspice dépasse le plafond de sécurité de l'application (200 Mio > 192 Mio).",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
           params: { variant: "raw_inspect_error", detail: "EACCES" },
         },
         "en",

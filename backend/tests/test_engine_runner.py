@@ -2010,7 +2010,7 @@ def test_oversized_netlist_rejected_before_disk_write(monkeypatch: pytest.Monkey
 def test_oversized_rawfile_rejected_before_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert MAX_RAWFILE_BYTES == 200 * 1024 * 1024
+    assert MAX_RAWFILE_BYTES == 128 * 1024 * 1024
     fake_exe = tmp_path / "ngspice_con.exe"
     raw_bytes = _divider_raw().encode("utf-8")
     raw_size = len(raw_bytes)

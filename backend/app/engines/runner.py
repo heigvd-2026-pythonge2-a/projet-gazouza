@@ -200,6 +200,18 @@ def _non_vl_current_save_tokens(comp_lower: str) -> tuple[str, ...]:
     return ()
 
 
+def _estimate_saved_vector_count(netlist_result: NetlistResult) -> int:
+    """Estimate the number of vectors saved in the ngspice rawfile."""
+    count = 1 + sum(1 for n in netlist_result.nets if n != "0")
+    for spice_name in netlist_result.components.values():
+        comp_lower = spice_name.strip().lower()
+        if comp_lower.startswith(("v", "l", "s")):
+            count += 1
+        else:
+            count += len(_non_vl_current_save_tokens(comp_lower))
+    return max(2, count)
+
+
 def _collect_save_tokens(
     components: Mapping[str, str],
     existing_tokens: set[str],
@@ -1938,6 +1950,7 @@ def _run_raw_ngspice_job(
     node_aliases: Mapping[str, str] | None = None,
     num_threads: int = 1,
     on_stdout_progress: Callable[[float], None] | None = None,
+    available_ram_bytes: int | None = None,
 ) -> tuple[bytes | None, list[Diagnostic], str, str]:
     """Execute ngspice on a prepared netlist and return ``(raw_bytes, errors, stdout, stderr)``."""
     if ngspice_path is None:
@@ -2111,7 +2124,7 @@ def _run_raw_ngspice_job(
         if raw_size > max_raw_bytes:
             return (
                 None,
-                [build_raw_too_large_diagnostic(raw_size, max_raw_bytes)],
+                [build_raw_too_large_diagnostic(raw_size, max_raw_bytes, available_ram_bytes)],
                 stdout_text,
                 stderr_text,
             )
@@ -2216,26 +2229,6 @@ def run_simulation(
             warnings,
         )
 
-    effective_max_raw_bytes, available_ram_bytes = resolve_max_raw_bytes(max_raw_bytes)
-    num_vectors = max(
-        2,
-        sum(1 for n in netlist_result.nets if n != "0") + len(netlist_result.components) + 1,
-    )
-    estimated_bytes = estimate_rawfile_bytes(analysis, num_vectors)
-    if estimated_bytes is not None and estimated_bytes > effective_max_raw_bytes:
-        return SimulationResult(
-            analysis=analysis.kind,
-            errors=[
-                build_raw_too_large_diagnostic(
-                    estimated_bytes,
-                    effective_max_raw_bytes,
-                    available_ram_bytes,
-                    estimated=True,
-                )
-            ],
-            warnings=warnings,
-        )
-
     if cancel_event is not None and cancel_event.is_set():
         return _error_result(
             analysis,
@@ -2323,6 +2316,26 @@ def run_simulation(
             exc.user_message,
             warnings,
         )
+
+    effective_max_raw_bytes, available_ram_bytes = resolve_max_raw_bytes(max_raw_bytes)
+    if max_raw_bytes is None:
+        estimated_bytes = estimate_rawfile_bytes(
+            analysis,
+            _estimate_saved_vector_count(netlist_result),
+        )
+        if estimated_bytes is not None and estimated_bytes > effective_max_raw_bytes:
+            return SimulationResult(
+                analysis=analysis.kind,
+                errors=[
+                    build_raw_too_large_diagnostic(
+                        estimated_bytes,
+                        effective_max_raw_bytes,
+                        available_ram_bytes,
+                        estimated=True,
+                    )
+                ],
+                warnings=warnings,
+            )
 
     if ngspice_path is None:
         try:

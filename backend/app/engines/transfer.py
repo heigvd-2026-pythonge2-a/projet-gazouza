@@ -320,7 +320,7 @@ def run_transfer_function(
             params={"variant": "bad_max_raw_bytes"},
         )
 
-    effective_max_raw_bytes, _available_ram_bytes = resolve_max_raw_bytes(max_raw_bytes)
+    effective_max_raw_bytes, available_ram_bytes = resolve_max_raw_bytes(max_raw_bytes)
 
     if cancel_event is not None and cancel_event.is_set():
         return _tf_error_result(
@@ -364,6 +364,7 @@ def run_transfer_function(
         ngspice_path=ngspice_path,
         max_raw_bytes=effective_max_raw_bytes,
         cancel_event=cancel_event,
+        available_ram_bytes=available_ram_bytes,
     )
     if job_errors:
         return TransferFunctionResult(errors=job_errors, warnings=warnings)

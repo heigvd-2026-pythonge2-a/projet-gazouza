@@ -8,11 +8,14 @@ from app.engines.locator import (
 )
 from app.engines.memory import (
     DEFAULT_MAX_RAWFILE_BYTES,
+    MAX_ESTIMATED_BYTES,
     MAX_RAWFILE_CEILING_BYTES,
     MIN_RAWFILE_BYTES,
     RAM_TO_RAW_FACTOR,
     compute_max_raw_bytes,
+    estimate_noise_rawfile_bytes,
     estimate_rawfile_bytes,
+    estimate_temp_sweep_rawfile_bytes,
     get_available_ram_bytes,
 )
 from app.engines.noise import (
@@ -72,6 +75,7 @@ from app.engines.transfer import (
 __all__ = [
     "DEFAULT_MAX_RAWFILE_BYTES",
     "DEFAULT_TIMEOUT_SECONDS",
+    "MAX_ESTIMATED_BYTES",
     "MAX_NETLIST_BYTES",
     "MAX_RAWFILE_BYTES",
     "MAX_RAWFILE_CEILING_BYTES",
@@ -96,7 +100,9 @@ __all__ = [
     "apply_temperature_to_netlist",
     "clear_ngspice_cache",
     "compute_max_raw_bytes",
+    "estimate_noise_rawfile_bytes",
     "estimate_rawfile_bytes",
+    "estimate_temp_sweep_rawfile_bytes",
     "generate_decade_sweep",
     "generate_linear_sweep",
     "generate_octave_sweep",
