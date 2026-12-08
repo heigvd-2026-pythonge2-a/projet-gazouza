@@ -158,7 +158,7 @@ describe("SimulationReport (#253)", () => {
       expect(group.style.flex).toBe(`${lines.length} 1 200px`);
       expect(within(group).getByRole("list")).toHaveStyle({
         display: "grid",
-        gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))",
+        gridTemplateColumns: "repeat(auto-fill, minmax(min(200px, 100%), 280px))",
       });
     }
   });

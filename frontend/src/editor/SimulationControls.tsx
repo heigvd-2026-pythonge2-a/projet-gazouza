@@ -431,8 +431,13 @@ function DiagnosticItem({ message, mark }: { message: string; mark: DiagnosticMa
 
 /** Narrowest column of values of an operating point: label and value side by side (#586). */
 const OP_COLUMN_MIN_WIDTH = 200;
-/** Widest line of an operating point, so that a value never ends up far from its label. */
-const OP_LINE_MAX_WIDTH = 280;
+/** Widest column of an operating point, so that a value never ends up far from its label. */
+const OP_COLUMN_MAX_WIDTH = 280;
+/**
+ * Columns of a group: as many as fit, each 200 to 280 px wide, so that the gap between two
+ * columns stays the same. Below 200 px the single column takes the panel width (no overflow).
+ */
+const OP_GRID_COLUMNS = `repeat(auto-fill, minmax(min(${OP_COLUMN_MIN_WIDTH}px, 100%), ${OP_COLUMN_MAX_WIDTH}px))`;
 
 /**
  * Values of an operating point, by group (#292). Hovering a line, or focusing it with the
@@ -442,7 +447,7 @@ const OP_LINE_MAX_WIDTH = 280;
  * group grows in proportion to its number of lines, and its lines fill as many columns as its
  * width allows: a long group spreads over the width of the panel instead of one long column.
  */
-function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
+function OperatingPointGroups({ groups }: { groups: OperatingPointGroup[] }) {
   const t = useT();
   const setReportHighlight = useEditorStore((s) => s.setReportHighlight);
   const id = useId();
@@ -454,16 +459,16 @@ function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
           aria-labelledby={`${id}-${i}`}
           style={{ flex: `${g.rows.length} 1 ${OP_COLUMN_MIN_WIDTH}px`, minWidth: 0 }}
         >
-          <h4
+          <h3
             id={`${id}-${i}`}
             style={{ margin: "6px 0 2px", fontSize: "inherit", fontWeight: 600 }}
           >
             {g.title}
-          </h4>
+          </h3>
           <ul
             style={{
               display: "grid",
-              gridTemplateColumns: `repeat(auto-fill, minmax(${OP_COLUMN_MIN_WIDTH}px, 1fr))`,
+              gridTemplateColumns: OP_GRID_COLUMNS,
               columnGap: 24,
               margin: 0,
               padding: 0,
@@ -483,8 +488,6 @@ function OperatingPointTable({ groups }: { groups: OperatingPointGroup[] }) {
                   display: "flex",
                   justifyContent: "space-between",
                   gap: 12,
-                  // On a wide panel the value stays close to its label.
-                  maxWidth: OP_LINE_MAX_WIDTH,
                   padding: "1px 0",
                   cursor: r.highlight ? "default" : undefined,
                 }}
@@ -581,7 +584,7 @@ export function SimulationReport() {
             />
             {t("editor.sim.report.showValues")}
           </label>
-          <OperatingPointTable groups={table} />
+          <OperatingPointGroups groups={table} />
         </>
       )}
       {errors.length === 0 && result.analysis !== "op" && (
