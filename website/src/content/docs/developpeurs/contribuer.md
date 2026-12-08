@@ -21,14 +21,20 @@ Les règles complètes sont dans
 3. **Rester dans son module.** Si la tâche demande de toucher le module de quelqu'un d'autre,
    on en parle d'abord avec son propriétaire (voir [Architecture](/projet-gazouza/developpeurs/architecture/#qui-possède-quoi)).
 4. **Tester.** Tests, lint et formatage doivent passer pour la partie touchée.
-5. **Ouvrir une petite PR**, une par tâche, avec le modèle de PR rempli honnêtement, `Closes #N`
-   pour fermer l'issue, et la milestone de l'issue. L'issue passe alors en **In review**. Si on
-   abandonne la branche, on la remet en **Todo**.
-6. **Fusionner quand la CI est verte.** `main` n'accepte que des PR, et une PR ne peut être
+5. **Mettre la documentation à jour dans la même PR.** Si la tâche change ce que décrit une page
+   de ce site (un composant, un message d'erreur, un geste de l'éditeur, une route de l'API…),
+   la page change avec le code. La correspondance entre pages et sujets est dans `AGENTS.md`.
+6. **Ouvrir une petite PR**, une par tâche, avec le modèle de PR rempli honnêtement, `Closes #N`
+   pour fermer l'issue, et la milestone de l'issue. Le workflow `issue-status.yml` passe alors
+   l'issue en **In review** (en **In progress** si la PR repasse en brouillon, en **Todo** si elle
+   est fermée sans fusion). Il ne voit pas les issues seulement citées (`Refs #N`) : celles-là, on
+   les remet en **Todo** soi-même si personne ne continue. Si on abandonne la branche avant
+   d'ouvrir une PR, on remet aussi l'issue en **Todo**.
+7. **Fusionner quand la CI est verte.** `main` n'accepte que des PR, et une PR ne peut être
    fusionnée que si le check **CI OK** passe : il résume les tests du backend, du frontend et
    du site, selon ce que la PR touche. La relecture n'est pas obligatoire, mais GitHub demande
    celle du propriétaire du module (`.github/CODEOWNERS`) : demande-la pour tout ce qui sort de
-   ton module.
+   ton module. La fusion ferme l'issue (statut **Done**) et supprime la branche.
 
 ## Règles importantes
 
@@ -45,7 +51,7 @@ Les règles complètes sont dans
 
 | Sujet          | Règle                                                                                                                                                                                                                                                            |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Langue         | Code, identifiants, commentaires en **anglais** ; documentation et textes affichés en **français**                                                                                                                                                               |
+| Langue         | Code, identifiants, commentaires en **anglais** ; documentation en **français** ; textes affichés dans `frontend/src/i18n/locales/` (`fr.ts` et `en.ts`, les deux à remplir)                                                                                     |
 | Commits        | [Conventional Commits](https://www.conventionalcommits.org/) en anglais : `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`                                                                                                                               |
 | Formatage      | ruff (Python) et Prettier (TypeScript, site) : on lance l'outil, on ne discute pas le style                                                                                                                                                                      |
 | Fins de ligne  | LF partout, sauf `.ps1` / `.bat` (géré par `.gitattributes`)                                                                                                                                                                                                     |
