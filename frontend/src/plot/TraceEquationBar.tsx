@@ -155,7 +155,7 @@ export function TraceEquationBar({
         }}
       >
         <label htmlFor={inputId} style={{ color: UI.muted, fontWeight: 500 }}>
-          Équation :
+          {t("plot.equation.label")}
         </label>
         <div style={{ position: "relative", flex: "1 1 220px", minWidth: 160 }}>
           <input

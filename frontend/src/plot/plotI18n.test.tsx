@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ import { PLOT_EXPORT_BACKGROUND_KEY, PLOT_EXPORT_FORMAT_KEY } from "../store";
 import { fixtureDoc } from "../store/testFixtures";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { PlotPanel } from "./PlotPanel";
+import { computeFft } from "./fft";
 import { buildOpCsv, parseCursorInput, resolveCursorJump } from "./plotData";
 
 vi.mock("uplot", () => {
@@ -159,6 +160,36 @@ describe("Plot module in English (#521)", () => {
 
     await user.click(screen.getByRole("button", { name: "Linear (V/V)" }));
     expect(screen.getAllByPlaceholderText("1kHz or 0.7V/V")).toHaveLength(2);
+  });
+
+  it("translates the FFT view and the equation label", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(rcResult);
+    });
+
+    expect(await screen.findByText("Equation:")).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "FFT" });
+    expect(toggle).toHaveAttribute("title", "Show or hide the FFT spectrum of a time-domain trace");
+    await user.click(toggle);
+
+    const region = screen.getByRole("region", { name: "FFT spectrum" });
+    expect(within(region).getByText("Main peak:")).toBeInTheDocument();
+    expect(within(region).getByLabelText("FFT trace")).toBeInTheDocument();
+    expect(within(region).getByRole("group", { name: "FFT scale" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Linear" })).toBeInTheDocument();
+    expect(within(region).getByRole("group", { name: "FFT window" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Rectangular" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Reset zoom" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Close the FFT view" })).toBeInTheDocument();
+  });
+
+  it("returns translatable FFT error keys", () => {
+    expect(computeFft([0, 1], [0, 1]).error).toBe("plot.fft.errorTooFewPoints");
+    expect(computeFft([1, 1, 1, 1], [0, 1, 2, 3]).error).toBe("plot.fft.errorZeroDuration");
   });
 
   it("translates cursor parsing/jump errors and CSV header in plotData", () => {
