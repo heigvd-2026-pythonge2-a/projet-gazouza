@@ -9,6 +9,7 @@ import {
   RECOVERY_KEY,
   clearRecovery,
   endRecovery,
+  getRecoveryKey,
   keepRecoveryCopy,
   readRecovery,
   startRecovery,
@@ -173,5 +174,56 @@ describe("keepRecoveryCopy (#505)", () => {
     endRecovery();
     keepRecoveryCopy();
     expect(stored()).toBeNull();
+  });
+});
+
+describe("getRecoveryKey and secondary window isolation (#589)", () => {
+  const initialLocation = window.location.pathname + window.location.search + window.location.hash;
+
+  afterEach(() => {
+    window.history.replaceState(null, "", initialLocation);
+    window.localStorage.clear();
+  });
+
+  it("returns psice.recovery without ?window= and psice.recovery.<id> with ?window=<id>", () => {
+    window.history.replaceState(null, "", "/");
+    expect(getRecoveryKey()).toBe(RECOVERY_KEY);
+
+    window.history.replaceState(null, "", "/?foo=bar");
+    expect(getRecoveryKey()).toBe(RECOVERY_KEY);
+
+    window.history.replaceState(null, "", "/?window=abc123");
+    expect(getRecoveryKey()).toBe(`${RECOVERY_KEY}.abc123`);
+  });
+
+  it("does not overwrite or delete psice.recovery from a secondary window", () => {
+    const primaryPayload = copy(serializeDoc(fixtureDoc("divider_op")), "primary.psice");
+    window.localStorage.setItem(RECOVERY_KEY, primaryPayload);
+
+    window.history.replaceState(null, "", "/?window=abc123");
+
+    // syncRecovery writes under psice.recovery.abc123, leaving psice.recovery intact.
+    startRecovery();
+    dropComponent("resistor");
+    vi.runAllTimers();
+
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.abc123`)).not.toBeNull();
+    expect(window.localStorage.getItem(RECOVERY_KEY)).toBe(primaryPayload);
+
+    // readRecovery reads the secondary key, not psice.recovery.
+    expect(readRecovery()?.doc).toEqual(editorState().doc);
+    expect(readRecovery()?.fileName).not.toBe("primary.psice");
+
+    // clearRecovery deletes only psice.recovery.abc123.
+    clearRecovery();
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.abc123`)).toBeNull();
+    expect(readRecovery()).toBeNull();
+    expect(window.localStorage.getItem(RECOVERY_KEY)).toBe(primaryPayload);
+
+    // Corrupt secondary data removes only the secondary key, never psice.recovery.
+    window.localStorage.setItem(`${RECOVERY_KEY}.abc123`, "{corrupt");
+    expect(readRecovery()).toBeNull();
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.abc123`)).toBeNull();
+    expect(window.localStorage.getItem(RECOVERY_KEY)).toBe(primaryPayload);
   });
 });

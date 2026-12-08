@@ -14,10 +14,12 @@ import importlib
 import json
 import logging
 import os
+import secrets
 import socket
 import sys
 import threading
 import time
+import uuid
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -32,7 +34,7 @@ from starlette.datastructures import URLPath
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import HTMLResponse
+from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import BaseRoute, Match, Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -54,11 +56,18 @@ _LOCALHOST_URL_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1
 DEV_URL_ENV_VAR = "PSICE_DEV_URL"
 _STORAGE_APP_DIR_NAME = "Psice"
 _STORAGE_WEBVIEW_DIR_NAME = "webview"
+_DESKTOP_SETTINGS_FILENAME = "settings.json"
+_INSTANCE_INFO_FILENAME = "instance.json"
+_INTERNAL_OPEN_FILE_PATH = "/internal/open-file"
+_INSTANCE_TOKEN_HEADER = "X-Psice-Instance-Token"
+_INSTANCE_FORWARD_TIMEOUT_S = 1.5
+_AUTO_ASSOCIATE_KEY = "auto_associate_psice"
 WINDOW_TITLE = "Psice"
 UNSAVED_CHANGES_JS = "Boolean(window.psiceHasUnsavedChanges?.())"
 CLOSE_REQUEST_CHECK_JS = "typeof window.psiceRequestClose === 'function'"
 CLOSE_REQUEST_JS = "window.psiceRequestClose()"
 OPEN_FILE_CHECK_JS = "typeof window.psiceOpenFile === 'function'"
+PROMPT_EXTERNAL_OPEN_CHECK_JS = "typeof window.psicePromptExternalOpen === 'function'"
 UNSAVED_CHANGES_PROMPT = (
     "Le schéma contient des modifications non enregistrées. Fermer quand même ?"
 )
@@ -230,24 +239,22 @@ def resolve_default_port(host: str = LOCALHOST_HOST, preferred: int = DEFAULT_SE
     return port
 
 
-def resolve_storage_path() -> str | None:
-    """Return a writable per-user directory for persistent pywebview storage, or None."""
+def _resolve_app_data_dir() -> Path:
+    """Return the per-user application data directory for Psice."""
     if sys.platform == "win32":
         local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
         base = Path(local_app_data) if local_app_data else Path.home() / "AppData" / "Local"
-        candidate = base / _STORAGE_APP_DIR_NAME / _STORAGE_WEBVIEW_DIR_NAME
-    elif sys.platform == "darwin":
-        candidate = (
-            Path.home()
-            / "Library"
-            / "Application Support"
-            / _STORAGE_APP_DIR_NAME
-            / _STORAGE_WEBVIEW_DIR_NAME
-        )
-    else:
-        xdg_data_home = os.environ.get("XDG_DATA_HOME", "").strip()
-        base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
-        candidate = base / _STORAGE_APP_DIR_NAME.lower() / _STORAGE_WEBVIEW_DIR_NAME
+        return base / _STORAGE_APP_DIR_NAME
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / _STORAGE_APP_DIR_NAME
+    xdg_data_home = os.environ.get("XDG_DATA_HOME", "").strip()
+    base = Path(xdg_data_home) if xdg_data_home else Path.home() / ".local" / "share"
+    return base / _STORAGE_APP_DIR_NAME.lower()
+
+
+def resolve_storage_path() -> str | None:
+    """Return a writable per-user directory for persistent pywebview storage, or None."""
+    candidate = _resolve_app_data_dir() / _STORAGE_WEBVIEW_DIR_NAME
 
     try:
         candidate.mkdir(parents=True, exist_ok=True)
@@ -267,6 +274,57 @@ def resolve_storage_path() -> str | None:
         return None
 
     return str(candidate)
+
+
+def resolve_desktop_settings_path() -> Path:
+    """Return the path to the desktop launcher settings JSON file."""
+    return _resolve_app_data_dir() / _DESKTOP_SETTINGS_FILENAME
+
+
+def load_desktop_settings() -> dict[str, Any]:
+    """Load launcher desktop settings, returning defaults if missing or invalid."""
+    defaults: dict[str, Any] = {_AUTO_ASSOCIATE_KEY: True}
+    path = resolve_desktop_settings_path()
+    try:
+        raw = path.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError):
+        return defaults
+    if not isinstance(data, dict):
+        return defaults
+    merged = dict(defaults)
+    if isinstance(data.get(_AUTO_ASSOCIATE_KEY), bool):
+        merged[_AUTO_ASSOCIATE_KEY] = data[_AUTO_ASSOCIATE_KEY]
+    return merged
+
+
+def save_desktop_settings(settings: dict[str, Any]) -> bool:
+    """Persist launcher desktop settings to disk."""
+    path = resolve_desktop_settings_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    except OSError:
+        logger.warning("Failed to save desktop settings to %s.", path, exc_info=True)
+        return False
+    return True
+
+
+def is_auto_associate_enabled() -> bool:
+    """Return whether automatic .psice file association on startup is enabled."""
+    return bool(load_desktop_settings().get(_AUTO_ASSOCIATE_KEY, True))
+
+
+def set_auto_associate_enabled(enabled: bool) -> bool:
+    """Update and persist the automatic .psice file association preference."""
+    settings = load_desktop_settings()
+    settings[_AUTO_ASSOCIATE_KEY] = bool(enabled)
+    return save_desktop_settings(settings)
+
+
+def resolve_instance_file_path() -> Path:
+    """Return the path to the active single-instance lock/metadata JSON file."""
+    return _resolve_app_data_dir() / _INSTANCE_INFO_FILENAME
 
 
 def validate_dev_url(raw_url: str) -> str:
@@ -857,7 +915,12 @@ async def _fallback_endpoint(_request: Request) -> HTMLResponse:
     return HTMLResponse(content=build_fallback_html(), status_code=200)
 
 
-def create_launcher_app(frontend_dist: Path | None = None) -> Starlette:
+def create_launcher_app(
+    frontend_dist: Path | None = None,
+    *,
+    on_external_open: Callable[[str | None], None] | None = None,
+    instance_token: str | None = None,
+) -> Starlette:
     """Create the localhost-hardened ASGI application serving API and frontend assets."""
     if frontend_dist is not None:
         resolved_dist = frontend_dist if frontend_dist.is_dir() else None
@@ -865,6 +928,32 @@ def create_launcher_app(frontend_dist: Path | None = None) -> Starlette:
         resolved_dist = resolve_frontend_dist()
 
     routes: list[BaseRoute] = [_ApiAppRoute(backend_app)]
+    if on_external_open is not None and instance_token is not None:
+
+        async def _internal_open_file(request: Request) -> JSONResponse:
+            provided = request.headers.get(_INSTANCE_TOKEN_HEADER, "")
+            if not provided or not secrets.compare_digest(provided, instance_token):
+                return JSONResponse({"detail": "Forbidden"}, status_code=403)
+            try:
+                body = await request.json()
+            except ValueError:
+                return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+            if not isinstance(body, dict):
+                return JSONResponse({"detail": "Invalid payload"}, status_code=400)
+            file_path = body.get("path")
+            if file_path is not None and not isinstance(file_path, str):
+                return JSONResponse({"detail": "Invalid path"}, status_code=400)
+            on_external_open(file_path)
+            return JSONResponse({"accepted": True})
+
+        routes.append(
+            Route(
+                _INTERNAL_OPEN_FILE_PATH,
+                _internal_open_file,
+                methods=["POST"],
+                name="internal-open-file",
+            )
+        )
     if resolved_dist is not None:
         routes.append(
             Mount(
@@ -1199,7 +1288,12 @@ def on_window_closing(window: Any) -> bool:
             _closing_windows.discard(window_key)
 
 
-def _create_app_window(url: str | None, *, html_content: str | None = None) -> Any:
+def _create_app_window(
+    url: str | None,
+    *,
+    html_content: str | None = None,
+    js_api: Any = None,
+) -> Any:
     """Create the main Psice pywebview window and attach the close guard."""
     kwargs: dict[str, Any] = {
         "width": DEFAULT_WINDOW_WIDTH,
@@ -1209,6 +1303,8 @@ def _create_app_window(url: str | None, *, html_content: str | None = None) -> A
     }
     if html_content is not None:
         kwargs["html"] = html_content
+    if js_api is not None:
+        kwargs["js_api"] = js_api
     window = webview.create_window(WINDOW_TITLE, url, **kwargs)
     if window is None:
         raise RuntimeError("Failed to create the Psice desktop window.")
@@ -1495,6 +1591,57 @@ def _handle_launch_file(
     return False
 
 
+def _notify_shell_assoc_changed() -> None:
+    """Notify Windows Explorer that file associations have changed."""
+    try:
+        import ctypes
+
+        windll = getattr(ctypes, "windll", None)
+        if windll is not None:
+            windll.shell32.SHChangeNotify(_SHCNE_ASSOCCHANGED, _SHCNF_IDLIST, None, None)
+    except Exception:
+        logger.debug("Failed to notify Windows Explorer of file association change.", exc_info=True)
+
+
+def _delete_registry_tree(winreg_mod: Any, root_key: Any, subkey: str) -> None:
+    """Recursively delete a Windows registry subkey tree, ignoring missing keys."""
+    try:
+        key = winreg_mod.OpenKey(
+            root_key,
+            subkey,
+            0,
+            winreg_mod.KEY_READ | winreg_mod.KEY_WRITE,
+        )
+    except FileNotFoundError:
+        return
+
+    with key:
+        while True:
+            try:
+                child_name = winreg_mod.EnumKey(key, 0)
+            except OSError:
+                break
+            _delete_registry_tree(winreg_mod, root_key, rf"{subkey}\{child_name}")
+
+    try:
+        winreg_mod.DeleteKey(root_key, subkey)
+    except FileNotFoundError:
+        return
+
+
+def _extract_command_executable(command: str) -> str | None:
+    """Extract the executable path from a Windows shell open command string."""
+    stripped = command.strip()
+    if not stripped:
+        return None
+    if stripped.startswith('"'):
+        end_quote = stripped.find('"', 1)
+        if end_quote > 1:
+            return stripped[1:end_quote].strip() or None
+        return None
+    return stripped.split(None, 1)[0] or None
+
+
 def register_file_association() -> bool:
     """Register ``.psice`` in ``HKCU\\Software\\Classes`` for frozen Windows builds."""
     if sys.platform != "win32" or not getattr(sys, "frozen", False) or not sys.executable:
@@ -1529,16 +1676,396 @@ def register_file_association() -> bool:
         logger.warning("Failed to register .psice file association in HKCU.", exc_info=True)
         return False
 
-    try:
-        import ctypes
-
-        windll = getattr(ctypes, "windll", None)
-        if windll is not None:
-            windll.shell32.SHChangeNotify(_SHCNE_ASSOCCHANGED, _SHCNF_IDLIST, None, None)
-    except Exception:
-        logger.debug("Failed to notify Windows Explorer of file association change.", exc_info=True)
-
+    _notify_shell_assoc_changed()
     return True
+
+
+def unregister_file_association() -> bool:
+    """Remove Psice's ``.psice`` file association in ``HKCU\\Software\\Classes``."""
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return False
+
+    try:
+        import winreg
+    except ImportError:
+        logger.debug("winreg is unavailable; skipping .psice file association removal.")
+        return False
+
+    ext_subkey = rf"Software\Classes\{PSICE_FILE_EXTENSION}"
+    prog_id_subkey = rf"Software\Classes\{PSICE_PROG_ID}"
+
+    try:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, ext_subkey, 0, winreg.KEY_READ) as key:
+                ext_owner, _ = winreg.QueryValueEx(key, "")
+        except FileNotFoundError:
+            ext_owner = None
+
+        if ext_owner == PSICE_PROG_ID:
+            _delete_registry_tree(winreg, winreg.HKEY_CURRENT_USER, ext_subkey)
+
+        _delete_registry_tree(winreg, winreg.HKEY_CURRENT_USER, prog_id_subkey)
+    except Exception:
+        logger.warning("Failed to unregister .psice file association in HKCU.", exc_info=True)
+        return False
+
+    _notify_shell_assoc_changed()
+    return True
+
+
+def get_file_association_status() -> dict[str, Any]:
+    """Return the current ``.psice`` Windows file association state for this executable."""
+    auto_register = is_auto_associate_enabled()
+    if sys.platform != "win32" or not getattr(sys, "frozen", False) or not sys.executable:
+        return {
+            "supported": False,
+            "status": "none",
+            "registered_path": None,
+            "current_path": None,
+            "auto_register": auto_register,
+        }
+
+    current_path = str(Path(sys.executable).resolve())
+    try:
+        import winreg
+    except ImportError:
+        return {
+            "supported": False,
+            "status": "none",
+            "registered_path": None,
+            "current_path": current_path,
+            "auto_register": auto_register,
+        }
+
+    ext_subkey = rf"Software\Classes\{PSICE_FILE_EXTENSION}"
+    cmd_subkey = rf"Software\Classes\{PSICE_PROG_ID}\shell\open\command"
+    registered_path: str | None = None
+    status = "none"
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, ext_subkey, 0, winreg.KEY_READ) as key:
+            ext_owner, _ = winreg.QueryValueEx(key, "")
+        if ext_owner == PSICE_PROG_ID:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, cmd_subkey, 0, winreg.KEY_READ) as key:
+                command, _ = winreg.QueryValueEx(key, "")
+            if isinstance(command, str):
+                registered_path = _extract_command_executable(command)
+            if registered_path:
+                norm_reg = os.path.normcase(os.path.normpath(registered_path))
+                norm_cur = os.path.normcase(os.path.normpath(current_path))
+                status = "this_copy" if norm_reg == norm_cur else "other_copy"
+    except FileNotFoundError:
+        status = "none"
+        registered_path = None
+    except Exception:
+        logger.debug("Failed to read .psice file association from HKCU.", exc_info=True)
+        status = "none"
+        registered_path = None
+
+    return {
+        "supported": True,
+        "status": status,
+        "registered_path": registered_path,
+        "current_path": current_path,
+        "auto_register": auto_register,
+    }
+
+
+def _write_instance_file(port: int, token: str) -> Path | None:
+    """Write active single-instance metadata (PID, port, token) to disk."""
+    path = resolve_instance_file_path()
+    payload = {
+        "pid": os.getpid(),
+        "port": port,
+        "token": token,
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+    except OSError:
+        logger.debug("Failed to write single-instance metadata file %s.", path, exc_info=True)
+        return None
+    return path
+
+
+def _remove_instance_file(token: str) -> None:
+    """Remove the single-instance metadata file if it belongs to this process token."""
+    path = resolve_instance_file_path()
+    try:
+        raw = path.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError):
+        return
+    if isinstance(data, dict) and data.get("token") == token:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.debug("Failed to remove single-instance metadata file %s.", path, exc_info=True)
+
+
+def _try_forward_to_running_instance(open_file: Path | None) -> bool:
+    """Forward an external launch/open request to an already-running Psice instance."""
+    path = resolve_instance_file_path()
+    try:
+        raw = path.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(data, dict):
+        return False
+
+    port = data.get("port")
+    token = data.get("token")
+    if not isinstance(port, int) or isinstance(port, bool) or not (1 <= port <= 65535):
+        return False
+    if not isinstance(token, str) or not token:
+        return False
+
+    body = json.dumps({"path": str(open_file.resolve()) if open_file is not None else None}).encode(
+        "utf-8"
+    )
+    conn: http.client.HTTPConnection | None = None
+    try:
+        conn = http.client.HTTPConnection(
+            LOCALHOST_HOST,
+            port,
+            timeout=_INSTANCE_FORWARD_TIMEOUT_S,
+        )
+        conn.request(
+            "POST",
+            _INTERNAL_OPEN_FILE_PATH,
+            body=body,
+            headers={
+                "Content-Type": "application/json",
+                _INSTANCE_TOKEN_HEADER: token,
+            },
+        )
+        response = conn.getresponse()
+        raw_resp = response.read()
+        if response.status != 200:
+            return False
+        parsed = json.loads(raw_resp.decode("utf-8"))
+        return isinstance(parsed, dict) and parsed.get("accepted") is True
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+class _WindowManager:
+    """Coordinate multiple pywebview windows sharing a single backend server."""
+
+    def __init__(
+        self,
+        *,
+        closed_event: threading.Event,
+        splash_ready_or_closed: threading.Event,
+    ) -> None:
+        self._lock = threading.Lock()
+        self._windows: list[Any] = []
+        self._server: RunningServer | None = None
+        self._api: DesktopApi | None = None
+        self._closed_event = closed_event
+        self._splash_ready_or_closed = splash_ready_or_closed
+
+    def set_server(self, server: RunningServer) -> None:
+        """Bind the active RunningServer instance."""
+        with self._lock:
+            self._server = server
+
+    def set_api(self, api: "DesktopApi") -> None:
+        """Bind the shared DesktopApi instance for secondary windows."""
+        with self._lock:
+            self._api = api
+
+    def register_window(self, window: Any) -> None:
+        """Register an active pywebview window."""
+        with self._lock:
+            if window not in self._windows:
+                self._windows.append(window)
+
+    def unregister_window(self, window: Any) -> None:
+        """Remove a closed window and shut down the server when the last window closes."""
+        window_key = id(window)
+        with _closing_lock:
+            _closing_windows.discard(window_key)
+            _pending_async_close_windows.pop(window_key, None)
+            _bypass_close_guard_windows.discard(window_key)
+
+        with self._lock:
+            self._windows = [existing for existing in self._windows if existing is not window]
+            remaining = len(self._windows)
+            server = self._server
+
+        if remaining == 0:
+            self._closed_event.set()
+            self._splash_ready_or_closed.set()
+            if server is not None:
+                server.server.should_exit = True
+
+    def _active_window(self) -> Any | None:
+        with self._lock:
+            return self._windows[-1] if self._windows else None
+
+    @staticmethod
+    def bring_to_front(window: Any) -> None:
+        """Restore and raise an existing pywebview window to the foreground."""
+        try:
+            restore = getattr(window, "restore", None)
+            if callable(restore):
+                restore()
+        except Exception:
+            logger.debug("Failed to restore window.", exc_info=True)
+        try:
+            window.on_top = True
+            window.on_top = False
+        except Exception:
+            logger.debug("Failed to toggle window.on_top.", exc_info=True)
+
+    def handle_external_open(self, path_str: str | None) -> None:
+        """Bring the active window to front and prompt/open an externally launched file."""
+        window = self._active_window()
+        if window is None:
+            return
+
+        def _deliver() -> None:
+            self.bring_to_front(window)
+            if path_str is None:
+                return
+            file_path = Path(path_str)
+            payload, error = _read_launch_file(file_path)
+            if error is not None:
+                _display_notice_banner(
+                    window,
+                    error,
+                    element_id=_OPEN_FILE_ERROR_BANNER_ID,
+                    variant="error",
+                )
+                return
+            if payload is None:
+                return
+            file_name, file_text = payload
+            resolved_path = str(file_path.resolve())
+            try:
+                has_prompt = window.evaluate_js(PROMPT_EXTERNAL_OPEN_CHECK_JS) is True
+            except Exception:
+                has_prompt = False
+            if has_prompt:
+                js = (
+                    "void window.psicePromptExternalOpen("
+                    f"{json.dumps(file_name)}, {json.dumps(file_text)}, {json.dumps(resolved_path)}"
+                    ")"
+                )
+                try:
+                    window.evaluate_js(js)
+                    return
+                except Exception:
+                    logger.debug("psicePromptExternalOpen failed; falling back.", exc_info=True)
+            _deliver_launch_file(
+                window,
+                file_name,
+                file_text,
+                stop_event=self._closed_event,
+            )
+
+        threading.Thread(
+            target=_deliver,
+            name="psice-external-open",
+            daemon=True,
+        ).start()
+
+    def open_file_in_new_window(self, path_str: str) -> bool:
+        """Open a .psice file in a new pywebview window sharing the running server."""
+        with self._lock:
+            server = self._server
+            api = self._api
+        if server is None or self._closed_event.is_set():
+            return False
+
+        file_path = Path(path_str)
+        payload, error = _read_launch_file(file_path)
+        if error is not None:
+            active = self._active_window()
+            if active is not None:
+                _display_notice_banner(
+                    active,
+                    error,
+                    element_id=_OPEN_FILE_ERROR_BANNER_ID,
+                    variant="error",
+                )
+            return False
+        if payload is None:
+            return False
+
+        window_id = uuid.uuid4().hex[:12]
+        url = f"{server.url}?window={window_id}"
+        try:
+            new_window = _create_app_window(url, js_api=api)
+        except Exception:
+            logger.warning("Failed to create secondary window for %s.", path_str, exc_info=True)
+            return False
+
+        self.register_window(new_window)
+        window_closed = threading.Event()
+        file_handled = False
+
+        def _on_new_loaded() -> None:
+            nonlocal file_handled
+            if file_handled or window_closed.is_set() or self._closed_event.is_set():
+                return
+            file_handled = _handle_launch_file(
+                new_window,
+                payload,
+                None,
+                window_closed,
+            )
+
+        def _on_new_closed() -> None:
+            window_closed.set()
+            self.unregister_window(new_window)
+
+        new_window.events.loaded += _on_new_loaded
+        new_window.events.closed += _on_new_closed
+        return True
+
+
+class DesktopApi:
+    """pywebview JS API bridge exposed to the frontend as ``window.pywebview.api``."""
+
+    def __init__(self, window_manager: _WindowManager | None = None) -> None:
+        self._window_manager = window_manager
+
+    def get_file_association_status(self) -> dict[str, Any]:
+        """Return the current .psice file association status."""
+        return get_file_association_status()
+
+    def set_auto_associate_psice(self, enabled: bool) -> dict[str, Any]:
+        """Update the auto-associate preference and return the updated status."""
+        set_auto_associate_enabled(bool(enabled))
+        return get_file_association_status()
+
+    def register_file_association(self) -> dict[str, Any]:
+        """Register .psice association for this executable and return the updated status."""
+        ok = register_file_association()
+        status = get_file_association_status()
+        status["ok"] = ok
+        return status
+
+    def unregister_file_association(self) -> dict[str, Any]:
+        """Remove Psice's .psice file association and disable auto-association on startup."""
+        ok = unregister_file_association()
+        if ok:
+            set_auto_associate_enabled(False)
+        status = get_file_association_status()
+        status["ok"] = ok
+        return status
+
+    def open_file_in_new_window(self, path: str) -> bool:
+        """Open the given schematic file in a new Psice window."""
+        if self._window_manager is None or not path:
+            return False
+        return self._window_manager.open_file_in_new_window(path)
 
 
 def launch(
@@ -1569,7 +2096,11 @@ def launch(
             "(lancez `uv run uvicorn app.main:app --reload` sur le port 8000)."
         )
 
-    register_file_association()
+    if is_auto_associate_enabled():
+        register_file_association()
+
+    if resolved_dev_url is None and port is None and _try_forward_to_running_instance(open_file):
+        return
 
     launch_file_payload: tuple[str, str] | None = None
     launch_file_error: str | None = None
@@ -1580,7 +2111,8 @@ def launch(
 
     if resolved_dev_url is not None:
         storage_path = resolve_storage_path()
-        window = _create_app_window(resolved_dev_url)
+        desktop_api = DesktopApi()
+        window = _create_app_window(resolved_dev_url, js_api=desktop_api)
         if launch_file_payload is not None or launch_file_error is not None:
             dev_closed_event = threading.Event()
             dev_file_handled = False
@@ -1620,7 +2152,20 @@ def launch(
         return
 
     storage_path = resolve_storage_path()
-    app = create_launcher_app(frontend_dist=frontend_dist)
+    closed_event = threading.Event()
+    splash_ready_or_closed = threading.Event()
+    window_manager = _WindowManager(
+        closed_event=closed_event,
+        splash_ready_or_closed=splash_ready_or_closed,
+    )
+    desktop_api = DesktopApi(window_manager)
+    window_manager.set_api(desktop_api)
+    instance_token = secrets.token_hex(32)
+    app = create_launcher_app(
+        frontend_dist=frontend_dist,
+        on_external_open=window_manager.handle_external_open,
+        instance_token=instance_token,
+    )
     server_port = resolve_default_port() if port is None else port
     fallback_notice: str | None = None
     if port is None and server_port != DEFAULT_SERVER_PORT:
@@ -1629,14 +2174,14 @@ def launch(
             is_psice_running=_is_psice_health_ok(LOCALHOST_HOST, DEFAULT_SERVER_PORT),
         )
     server = RunningServer(app, host=LOCALHOST_HOST, port=server_port)
+    window_manager.set_server(server)
     try:
-        window = _create_app_window(None, html_content=build_splash_html())
+        window = _create_app_window(None, html_content=build_splash_html(), js_api=desktop_api)
     except Exception:
         server.stop()
         raise
 
-    closed_event = threading.Event()
-    splash_ready_or_closed = threading.Event()
+    window_manager.register_window(window)
     worker_started = threading.Event()
     worker_done = threading.Event()
     splash_loaded_at: float | None = None
@@ -1673,9 +2218,7 @@ def launch(
             )
 
     def _on_closed() -> None:
-        closed_event.set()
-        splash_ready_or_closed.set()
-        server.server.should_exit = True
+        window_manager.unregister_window(window)
 
     window.events.loaded += _on_loaded
     window.events.closed += _on_closed
@@ -1702,11 +2245,14 @@ def launch(
                     is_psice_running=is_psice_running,
                 )
                 server = RunningServer(app, host=LOCALHOST_HOST, port=None)
+                window_manager.set_server(server)
                 if closed_event.is_set():
                     server.stop()
                     return
                 server.start()
             _wait_for_health_endpoint(server.url, stop_event=closed_event)
+            if not closed_event.is_set():
+                _write_instance_file(server.port, instance_token)
             if not splash_ready_or_closed.wait(SPLASH_READY_TIMEOUT_S):
                 logger.warning(
                     "Splash screen did not emit 'loaded' within %.1fs; proceeding anyway.",
@@ -1746,6 +2292,7 @@ def launch(
     finally:
         closed_event.set()
         splash_ready_or_closed.set()
+        _remove_instance_file(instance_token)
         server.stop()
         if worker_started.is_set():
             worker_done.wait(timeout=SERVER_SHUTDOWN_TIMEOUT_S)

@@ -10,6 +10,14 @@ import { useEffect } from "react";
 
 import { isUnsaved, useEditorStore } from "../store";
 
+export interface FileAssociationStatus {
+  supported: boolean;
+  status: "this_copy" | "other_copy" | "none";
+  registered_path: string | null;
+  current_path: string | null;
+  auto_register: boolean;
+}
+
 declare global {
   interface Window {
     /** True if the schematic has changes that were not saved (read by the desktop launcher). */
@@ -28,6 +36,21 @@ declare global {
      * refused (the user was told why) or the user cancelled.
      */
     psiceOpenFile?: (name: string, text: string) => Promise<void>;
+    /**
+     * Prompts the user to choose between opening an external `.psice` file in the current window
+     * or in a new window (ExternalOpenDialog.tsx, #589). Called by the single-instance launcher.
+     */
+    psicePromptExternalOpen?: (name: string, text: string, path: string) => void;
+    /** Desktop launcher bridge exposed by pywebview. */
+    pywebview?: {
+      api?: {
+        get_file_association_status?: () => Promise<FileAssociationStatus>;
+        set_auto_associate_psice?: (enabled: boolean) => Promise<FileAssociationStatus>;
+        register_file_association?: () => Promise<FileAssociationStatus & { ok?: boolean }>;
+        unregister_file_association?: () => Promise<FileAssociationStatus & { ok?: boolean }>;
+        open_file_in_new_window?: (path: string) => Promise<boolean>;
+      };
+    };
   }
 }
 

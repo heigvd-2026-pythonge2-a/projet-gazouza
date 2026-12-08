@@ -2547,3 +2547,308 @@ def test_register_file_association_platforms_and_winreg(
 
     fake_winreg.CreateKeyEx = fail_create_key  # type: ignore[attr-defined]
     assert launcher.register_file_association() is False
+
+
+def _make_fake_winreg(
+    registry: dict[str, str],
+    notify_calls: list[tuple[int, int, object, object]] | None = None,
+) -> tuple[ModuleType, ModuleType]:
+    class _FakeRegKey:
+        def __init__(self, subkey: str) -> None:
+            self.subkey = subkey
+
+        def __enter__(self) -> "_FakeRegKey":
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+    def _open_key(_root: object, subkey: str, _res: int, _sam: int) -> _FakeRegKey:
+        prefix = f"{subkey}\\"
+        if subkey in registry or any(k.startswith(prefix) for k in registry):
+            return _FakeRegKey(subkey)
+        raise FileNotFoundError(subkey)
+
+    def _create_key(_root: object, subkey: str, _res: int, _sam: int) -> _FakeRegKey:
+        registry.setdefault(subkey, "")
+        return _FakeRegKey(subkey)
+
+    def _set_value(key: _FakeRegKey, _name: str, _res: int, _reg_type: int, value: str) -> None:
+        registry[key.subkey] = value
+
+    def _query_value(key: _FakeRegKey, _name: str) -> tuple[str, int]:
+        if key.subkey not in registry:
+            raise FileNotFoundError(key.subkey)
+        return (registry[key.subkey], 1)
+
+    def _enum_key(key: _FakeRegKey, index: int) -> str:
+        prefix = f"{key.subkey}\\"
+        children = sorted(
+            {
+                k[len(prefix) :].split("\\", 1)[0]
+                for k in registry
+                if k.startswith(prefix) and k[len(prefix) :]
+            }
+        )
+        if index >= len(children):
+            raise OSError("no more items")
+        return children[index]
+
+    def _delete_key(_root: object, subkey: str) -> None:
+        if subkey not in registry and not any(k.startswith(f"{subkey}\\") for k in registry):
+            raise FileNotFoundError(subkey)
+        registry.pop(subkey, None)
+
+    fake_winreg = ModuleType("winreg")
+    fake_winreg.HKEY_CURRENT_USER = object()  # type: ignore[attr-defined]
+    fake_winreg.KEY_SET_VALUE = 0x0002  # type: ignore[attr-defined]
+    fake_winreg.KEY_READ = 0x20019  # type: ignore[attr-defined]
+    fake_winreg.KEY_WRITE = 0x20006  # type: ignore[attr-defined]
+    fake_winreg.REG_SZ = 1  # type: ignore[attr-defined]
+    fake_winreg.OpenKey = _open_key  # type: ignore[attr-defined]
+    fake_winreg.CreateKeyEx = _create_key  # type: ignore[attr-defined]
+    fake_winreg.SetValueEx = _set_value  # type: ignore[attr-defined]
+    fake_winreg.QueryValueEx = _query_value  # type: ignore[attr-defined]
+    fake_winreg.EnumKey = _enum_key  # type: ignore[attr-defined]
+    fake_winreg.DeleteKey = _delete_key  # type: ignore[attr-defined]
+
+    fake_ctypes = ModuleType("ctypes")
+    fake_ctypes.windll = SimpleNamespace(  # type: ignore[attr-defined]
+        shell32=SimpleNamespace(
+            SHChangeNotify=lambda event_id, flags, item1, item2: (
+                notify_calls.append((event_id, flags, item1, item2))
+                if notify_calls is not None
+                else None
+            )
+        )
+    )
+    return fake_winreg, fake_ctypes
+
+
+def test_desktop_settings_persistence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert launcher.is_auto_associate_enabled() is True
+
+    settings_path = launcher.resolve_desktop_settings_path()
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    settings_path.write_text("{corrupt json", encoding="utf-8")
+    assert launcher.is_auto_associate_enabled() is True
+
+    assert launcher.set_auto_associate_enabled(False) is True
+    assert launcher.is_auto_associate_enabled() is False
+    assert launcher.load_desktop_settings()["auto_associate_psice"] is False
+
+    assert launcher.set_auto_associate_enabled(True) is True
+    assert launcher.is_auto_associate_enabled() is True
+
+
+def test_file_association_status_and_unregister(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    status = launcher.get_file_association_status()
+    assert status["supported"] is False
+    assert status["status"] == "none"
+    assert launcher.unregister_file_association() is False
+
+    fake_exe = _touch(tmp_path / "CopyA" / "Psice.exe")
+    other_exe = _touch(tmp_path / "CopyB" / "Psice.exe")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+    monkeypatch.setattr(launcher, "resolve_app_icon", lambda: None)
+
+    registry: dict[str, str] = {}
+    notify_calls: list[tuple[int, int, object, object]] = []
+    fake_winreg, fake_ctypes = _make_fake_winreg(registry, notify_calls)
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+
+    assert launcher.get_file_association_status()["status"] == "none"
+
+    assert launcher.register_file_association() is True
+    status = launcher.get_file_association_status()
+    assert status["supported"] is True
+    assert status["status"] == "this_copy"
+    assert status["registered_path"] == str(fake_exe.resolve())
+
+    # Simulate another copy owning Psice.Schema.
+    registry[r"Software\Classes\Psice.Schema\shell\open\command"] = f'"{other_exe}" "%1"'
+    status = launcher.get_file_association_status()
+    assert status["status"] == "other_copy"
+    assert status["registered_path"] == str(other_exe)
+
+    # Unregister removes both .psice (when owned by Psice.Schema) and Psice.Schema tree.
+    assert launcher.unregister_file_association() is True
+    assert r"Software\Classes\.psice" not in registry
+    assert not any(k.startswith(r"Software\Classes\Psice.Schema") for k in registry)
+    assert len(notify_calls) == 2
+
+    # If .psice is owned by another application, unregister must NOT delete .psice.
+    registry[r"Software\Classes\.psice"] = "OtherApp.Circuit"
+    registry[r"Software\Classes\Psice.Schema"] = "Schéma Psice"
+    registry[r"Software\Classes\Psice.Schema\shell\open\command"] = f'"{fake_exe}" "%1"'
+    assert launcher.unregister_file_association() is True
+    assert registry[r"Software\Classes\.psice"] == "OtherApp.Circuit"
+    assert not any(k.startswith(r"Software\Classes\Psice.Schema") for k in registry)
+
+
+def test_desktop_api_bridge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    fake_exe = _touch(tmp_path / "Psice" / "Psice.exe")
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+    monkeypatch.setattr(launcher, "resolve_app_icon", lambda: None)
+
+    registry: dict[str, str] = {}
+    fake_winreg, fake_ctypes = _make_fake_winreg(registry)
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+
+    opened_paths: list[str] = []
+    fake_manager = SimpleNamespace(
+        open_file_in_new_window=lambda path: opened_paths.append(path) or True
+    )
+    api = launcher.DesktopApi(fake_manager)  # type: ignore[arg-type]
+
+    reg_res = api.register_file_association()
+    assert reg_res["ok"] is True
+    assert reg_res["status"] == "this_copy"
+
+    unreg_res = api.unregister_file_association()
+    assert unreg_res["ok"] is True
+    assert unreg_res["status"] == "none"
+    assert unreg_res["auto_register"] is False
+
+    toggle_res = api.set_auto_associate_psice(True)
+    assert toggle_res["auto_register"] is True
+    assert api.open_file_in_new_window("C:/tmp/test.psice") is True
+    assert opened_paths == ["C:/tmp/test.psice"]
+
+
+def test_single_instance_ipc_forwarding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    received: list[str | None] = []
+    token = "secret-instance-token"
+
+    app = launcher.create_launcher_app(
+        frontend_dist=tmp_path / "missing",
+        on_external_open=received.append,
+        instance_token=token,
+    )
+    server = launcher.RunningServer(app, host=launcher.LOCALHOST_HOST, port=None)
+    server.start()
+    try:
+        # Missing/stale instance file returns False.
+        assert launcher._try_forward_to_running_instance(None) is False
+
+        # Wrong token is rejected with 403 -> returns False.
+        launcher._write_instance_file(server.port, "wrong-token")
+        assert launcher._try_forward_to_running_instance(None) is False
+
+        # Valid token forwards the file path and returns True.
+        launcher._write_instance_file(server.port, token)
+        sample_file = _touch(tmp_path / "circuit.psice", "{}")
+        assert launcher._try_forward_to_running_instance(sample_file) is True
+        assert received == [str(sample_file.resolve())]
+
+        # Removing with wrong token preserves file; right token removes it.
+        launcher._remove_instance_file("wrong-token")
+        assert launcher.resolve_instance_file_path().exists()
+        launcher._remove_instance_file(token)
+        assert not launcher.resolve_instance_file_path().exists()
+    finally:
+        server.stop()
+
+
+def test_window_manager_multi_window_lifecycle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed_event = threading.Event()
+    splash_event = threading.Event()
+    manager = launcher._WindowManager(
+        closed_event=closed_event,
+        splash_ready_or_closed=splash_event,
+    )
+    fake_server = SimpleNamespace(
+        url="http://127.0.0.1:47521",
+        server=SimpleNamespace(should_exit=False),
+    )
+    manager.set_server(fake_server)  # type: ignore[arg-type]
+    api = launcher.DesktopApi(manager)
+    manager.set_api(api)
+
+    class _FakeEventList:
+        def __init__(self) -> None:
+            self.handlers: list[object] = []
+
+        def __iadd__(self, fn: object) -> "_FakeEventList":
+            self.handlers.append(fn)
+            return self
+
+    def _make_window() -> object:
+        return SimpleNamespace(
+            events=SimpleNamespace(
+                loaded=_FakeEventList(),
+                closed=_FakeEventList(),
+                closing=_FakeEventList(),
+            ),
+            on_top=False,
+            restore=lambda: None,
+            evaluate_js=lambda _js: True,
+        )
+
+    win1 = _make_window()
+    created_windows: list[tuple[str | None, dict[str, object]]] = []
+
+    def _fake_create_window(title: str, url: str | None, **kwargs: object) -> object:
+        w = _make_window()
+        created_windows.append((url, kwargs))
+        return w
+
+    monkeypatch.setattr(launcher.webview, "create_window", _fake_create_window)
+
+    manager.register_window(win1)
+    sample = _touch(tmp_path / "demo.psice", '{"schemaVersion": 2}')
+    assert manager.open_file_in_new_window(str(sample)) is True
+    assert len(created_windows) == 1
+    assert created_windows[0][0] is not None
+    assert created_windows[0][0].startswith("http://127.0.0.1:47521?window=")
+    assert created_windows[0][1]["js_api"] is api
+
+    # Closing first window keeps server alive.
+    manager.unregister_window(win1)
+    assert closed_event.is_set() is False
+    assert fake_server.server.should_exit is False
+
+    # Closing second (last) window shuts down server.
+    win2 = manager._active_window()
+    assert win2 is not None
+    manager.unregister_window(win2)
+    assert closed_event.is_set() is True
+    assert fake_server.server.should_exit is True
+
+
+def test_launch_respects_auto_associate_and_single_instance_forward(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    launcher.set_auto_associate_enabled(False)
+
+    reg_calls: list[bool] = []
+    monkeypatch.setattr(
+        launcher,
+        "register_file_association",
+        lambda: reg_calls.append(True) or True,
+    )
+    monkeypatch.setattr(launcher, "_try_forward_to_running_instance", lambda _p: True)
+
+    sample = _touch(tmp_path / "already_open.psice", "{}")
+    launcher.launch(open_file=sample)
+    assert reg_calls == []
