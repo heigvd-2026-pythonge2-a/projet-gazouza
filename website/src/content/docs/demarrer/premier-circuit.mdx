@@ -19,15 +19,9 @@ constante de temps τ = R·C = 1 ms.
             ⏚
 ```
 
-<Aside type="caution" title="Fonctionnalités en cours">
-	Le dessin, les valeurs et l'enregistrement fonctionnent déjà. Le bouton **Simuler** et le panneau
-	des **courbes** sont en cours de développement (jalons S3-5 et S6-8) : les parties 3 et 4
-	décrivent le fonctionnement prévu.
-</Aside>
-
 <Aside type="tip" title="Pressé ?">
 	Le bouton **Exemples** de la barre d'outils (l'icône du livre ouvert) ouvre ce circuit tout
-	dessiné, avec son analyse déjà réglée : **Circuit RC sur une impulsion**. Il propose aussi un
+	dessiné, avec son analyse déjà réglée : **Circuit RC sur une impulsion (.tran)**. Il propose aussi un
 	diviseur de tension, un filtre passe-bas et un diviseur chargé, un par analyse.
 </Aside>
 
@@ -82,22 +76,33 @@ Enregistre ton schéma avec <kbd>Ctrl+S</kbd> : il est sauvé dans un fichier `.
 
 <Steps>
 
-1. Choisis l'analyse **Temporelle (.tran)** et une durée de `5m` (5 ms, soit 5 τ).
+1. Dans le menu **Analyse** de la barre d'outils, choisis **Transitoire (.tran)**, puis tape
+   une **Durée** de `5m` (5 ms, soit 5 τ) sur la ligne en dessous.
 
-2. Clique sur **Simuler**. Psice vérifie le schéma, génère la netlist et lance ngspice en local.
+2. Clique sur **▶ Simuler**. Psice vérifie le schéma, génère la netlist et lance ngspice en local.
    Si quelque chose ne va pas (masse oubliée, broche en l'air…), un message en français
    t'indique quoi corriger et désigne l'élément concerné : voir
    [Messages d'erreur](/projet-gazouza/guide/erreurs/).
+
+3. Le panneau **Résultats** s'ouvre sous le schéma avec les courbes de la simulation.
 
 </Steps>
 
 ## 4. Lire les résultats
 
-- **Clique sur le fil `out`** : sa tension s'affiche dans le panneau des résultats. Tu vois la
-  tension monter vers 5 V en suivant une exponentielle.
-- **Place un curseur à t = 1 ms** après le front : la tension vaut environ **3,16 V**, soit
-  63 % de 5 V. C'est la définition de τ.
-- **Clique sur la résistance** : tu obtiens le courant de charge, qui part de 5 mA et décroît.
+- **Prends la sonde** : appuie sur <kbd>P</kbd> (ou le bouton **Sonder** de la barre d'outils).
+- **Clique sur le fil `out`** : le graphique n'affiche plus que sa tension, `v(out)`. Tu la vois
+  monter vers 5 V en suivant une exponentielle.
+- **Place un curseur à t = 1 ms** : tape `1ms` dans le champ à côté de **Placer C1**, puis
+  <kbd>Entrée</kbd>. La tension vaut environ **3,16 V**, soit 63 % de 5 V. C'est la définition
+  de τ.
+- **Clique sur la résistance** : tu obtiens le courant de charge, `i(R1)`, qui part de 5 mA et
+  décroît.
+- **Lis les mesures** sous le graphique : le **temps de montée** (10 % → 90 %) de `v(out)` vaut
+  un peu plus de 2 ms, proche de la valeur théorique 2,2 τ.
+
+Tout ce que permettent le graphique et la sonde est décrit dans
+[Courbes et sondes](/projet-gazouza/guide/courbes-et-sondes/).
 
 ## Pour aller plus loin
 

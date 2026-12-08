@@ -3,11 +3,6 @@ title: Courbes et sondes
 description: Le visualiseur de courbes de Psice, la sonde interactive, les curseurs et les mesures.
 ---
 
-:::caution[En cours de développement]
-Le panneau des résultats est en cours de développement (jalons S6-8 et S9-10). Cette page décrit
-le fonctionnement prévu par le cahier des charges ; elle sera complétée au fur et à mesure.
-:::
-
 Après une simulation, le panneau **Résultats** affiche les courbes. Il se place sous le schéma
 (par défaut) ou à droite, et peut passer en plein écran.
 
