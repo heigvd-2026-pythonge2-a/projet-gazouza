@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { addComponent, emptyDoc, pinPosition, samePoint, type GridPoint } from "./document";
+import { getDef } from "./library";
 import { obstacles, routeAround } from "./routing";
 
 const key = (p: GridPoint) => `${p.x},${p.y}`;
@@ -79,6 +80,40 @@ describe("routeAround", () => {
     const route = routeAround(doc, a, { x: 10, y: 0 }, { throughPins: true });
     const crossed = pointsOf([a, ...route]).filter((p) => pins.some((q) => samePoint(p, q)));
     expect(crossed).toEqual([]);
+  });
+
+  it.each(["push_button", "switch", "npn", "pnp", "nmos", "pmos"])(
+    "leaves a %s pin straight to the left, even when its lead bends (#592)",
+    (type) => {
+      const doc = addComponent(emptyDoc(), {
+        type,
+        position: { x: 0, y: 0 },
+        rotation: 0,
+        mirror: false,
+      }).doc;
+      const c = doc.components[0]!;
+      // Only the pins above and below the body: the others leave sideways anyway.
+      for (const pin of getDef(type).pins.filter((p) => p.y !== 0)) {
+        const a = pinPosition(c, pin.name);
+        for (const steps of [1, 2, 4]) {
+          const b = { x: a.x - steps, y: a.y };
+          expect(routeAround(doc, a, b)).toEqual([b]);
+        }
+      }
+    },
+  );
+
+  it("blocks the grid points of a bent lead, between its pin and its bend (#592)", () => {
+    // The drain of a MOSFET bends at y = -0.7 before reaching its pin at (1, -2).
+    const doc = addComponent(emptyDoc(), {
+      type: "nmos",
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      mirror: false,
+    }).doc;
+    const blocked = obstacles(doc);
+    expect(blocked.has("1,-2")).toBe(true);
+    expect(blocked.has("1,-1")).toBe(true);
   });
 
   it("caches the obstacles per document", () => {
