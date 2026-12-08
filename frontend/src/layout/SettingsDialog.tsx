@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { type FileAssociationStatus } from "../desktopBridge";
 import { LOCALES, useLocaleStore, useT, type MessageKey } from "../i18n";
 import {
   COLORS,
@@ -30,9 +31,9 @@ export interface SettingsDialogProps {
   onClose: () => void;
 }
 
-type SectionId = "display" | "layout" | "export" | "language";
+type SectionId = "display" | "layout" | "export" | "language" | "files";
 
-const SECTIONS: readonly { id: SectionId; labelKey: MessageKey }[] = [
+const BASE_SECTIONS: readonly { id: SectionId; labelKey: MessageKey }[] = [
   { id: "display", labelKey: "settings.tab.display" },
   { id: "layout", labelKey: "settings.tab.layout" },
   { id: "export", labelKey: "settings.tab.export" },
@@ -171,6 +172,31 @@ export function SettingsDialog({
   const resetLocale = useLocaleStore((s) => s.resetLocale);
   const t = useT();
 
+  const [assocStatus, setAssocStatus] = useState<FileAssociationStatus | null>(null);
+  const [assocBusy, setAssocBusy] = useState(false);
+  const [assocError, setAssocError] = useState(false);
+
+  const sections =
+    assocStatus?.supported === true
+      ? [...BASE_SECTIONS, { id: "files" as const, labelKey: "settings.tab.files" as const }]
+      : BASE_SECTIONS;
+
+  useEffect(() => {
+    const getStatus = window.pywebview?.api?.get_file_association_status;
+    if (typeof getStatus !== "function") return;
+    let cancelled = false;
+    void getStatus()
+      .then((status) => {
+        if (!cancelled) setAssocStatus(status);
+      })
+      .catch(() => {
+        // Bridge unavailable or failed: keep the Files tab hidden.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     tabRefs.current[0]?.focus();
@@ -194,14 +220,14 @@ export function SettingsDialog({
 
   const onTabKeyDown = (e: ReactKey<HTMLButtonElement>, index: number) => {
     let next = -1;
-    if (e.key === "ArrowDown" || e.key === "ArrowRight") next = (index + 1) % SECTIONS.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") next = (index + 1) % sections.length;
     else if (e.key === "ArrowUp" || e.key === "ArrowLeft")
-      next = (index - 1 + SECTIONS.length) % SECTIONS.length;
+      next = (index - 1 + sections.length) % sections.length;
     else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = SECTIONS.length - 1;
+    else if (e.key === "End") next = sections.length - 1;
     if (next < 0) return;
     e.preventDefault();
-    const target = SECTIONS[next];
+    const target = sections[next];
     if (!target) return;
     setSection(target.id);
     tabRefs.current[next]?.focus();
@@ -233,6 +259,29 @@ export function SettingsDialog({
     onResetLayout();
     resetExport();
     resetLocale();
+  };
+
+  const runAssocAction = async (
+    call: (() => Promise<FileAssociationStatus & { ok?: boolean }>) | undefined,
+  ) => {
+    if (typeof call !== "function") return;
+    setAssocError(false);
+    setAssocBusy(true);
+    try {
+      const res = await call();
+      if (res && typeof res.supported === "boolean") setAssocStatus(res);
+      if (res?.ok === false) setAssocError(true);
+    } catch {
+      setAssocError(true);
+    } finally {
+      setAssocBusy(false);
+    }
+  };
+
+  const handleAutoRegisterChange = (enabled: boolean) => {
+    const setAuto = window.pywebview?.api?.set_auto_associate_psice;
+    if (typeof setAuto !== "function") return;
+    void runAssocAction(() => setAuto(enabled));
   };
 
   return createPortal(
@@ -325,7 +374,7 @@ export function SettingsDialog({
               borderRight: `1px solid ${UI.border}`,
             }}
           >
-            {SECTIONS.map((item, i) => {
+            {sections.map((item, i) => {
               const selected = section === item.id;
               return (
                 <button
@@ -568,6 +617,80 @@ export function SettingsDialog({
                     {t("settings.resetSection")}
                   </button>
                 </div>
+              </>
+            )}
+
+            {section === "files" && assocStatus && (
+              <>
+                <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: COLORS.text }}>
+                  {t("settings.files.title")}
+                </h3>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span style={{ fontWeight: 500, color: UI.label }}>
+                    {t("settings.files.statusLabel")}
+                  </span>
+                  <span>
+                    {assocStatus.status === "this_copy"
+                      ? t("settings.files.statusThisCopy")
+                      : assocStatus.status === "other_copy"
+                        ? t("settings.files.statusOtherCopy", {
+                            path: assocStatus.registered_path ?? "",
+                          })
+                        : t("settings.files.statusNone")}
+                  </span>
+                </div>
+                <label style={CHOICE_LABEL}>
+                  <input
+                    type="checkbox"
+                    checked={assocStatus.auto_register}
+                    disabled={assocBusy}
+                    onChange={(e) => void handleAutoRegisterChange(e.target.checked)}
+                    style={{ margin: "3px 0 0" }}
+                  />
+                  <span>{t("settings.files.autoRegister")}</span>
+                </label>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {assocStatus.status !== "this_copy" && (
+                    <button
+                      type="button"
+                      style={MAIN_BUTTON}
+                      disabled={assocBusy}
+                      onClick={() =>
+                        void runAssocAction(window.pywebview?.api?.register_file_association)
+                      }
+                    >
+                      {t("settings.files.associate")}
+                    </button>
+                  )}
+                  {assocStatus.status !== "none" && (
+                    <button
+                      type="button"
+                      style={BUTTON}
+                      disabled={assocBusy}
+                      onClick={() =>
+                        void runAssocAction(window.pywebview?.api?.unregister_file_association)
+                      }
+                    >
+                      {t("settings.files.unregister")}
+                    </button>
+                  )}
+                </div>
+                {assocError && (
+                  <p
+                    role="alert"
+                    style={{
+                      margin: 0,
+                      padding: "8px 10px",
+                      borderRadius: 5,
+                      background: UI.errorBackground,
+                      color: UI.error,
+                      fontSize: 12,
+                    }}
+                  >
+                    {t("settings.files.error")}
+                  </p>
+                )}
+                <p style={{ ...HELP_TEXT, margin: 0 }}>{t("settings.files.userChoiceNote")}</p>
               </>
             )}
           </div>

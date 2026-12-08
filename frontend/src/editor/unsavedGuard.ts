@@ -28,6 +28,11 @@ declare global {
      * refused (the user was told why) or the user cancelled.
      */
     psiceOpenFile?: (name: string, text: string) => Promise<void>;
+    /**
+     * Prompts the user to choose between opening an external `.psice` file in the current window
+     * or in a new window (ExternalOpenDialog.tsx, #589). Called by the single-instance launcher.
+     */
+    psicePromptExternalOpen?: (name: string, text: string, path: string) => void;
   }
 }
 

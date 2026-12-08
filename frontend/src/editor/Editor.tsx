@@ -57,6 +57,7 @@ import {
 } from "../store";
 import { AnimationControls } from "./AnimationControls";
 import { CloseDialog } from "./CloseDialog";
+import { ExternalOpenDialog } from "./ExternalOpenDialog";
 import { ComponentSymbol } from "./ComponentSymbol";
 import { ContextMenu } from "./ContextMenu";
 import { componentMenu } from "./componentMenu";
@@ -1301,6 +1302,7 @@ export function SchematicCanvas() {
         </div>
       )}
       <CloseDialog />
+      <ExternalOpenDialog />
       <RecoveryPrompt />
     </div>
   );

@@ -13,6 +13,15 @@ import { currentFileName } from "./fileActions";
 export const RECOVERY_KEY = "psice.recovery";
 
 /**
+ * Returns the localStorage recovery key for the current window (#589): secondary windows carry a
+ * `?window=<id>` query parameter so their autosave does not collide with the primary window.
+ */
+export function getRecoveryKey(): string {
+  const windowId = new URLSearchParams(window.location.search).get("window");
+  return windowId ? `${RECOVERY_KEY}.${windowId}` : RECOVERY_KEY;
+}
+
+/**
  * Delay between the last change and the copy: one copy for a burst of changes (typing a value,
  * arrow keys held down), never one per mouse move (a drag changes the schematic once, at the end).
  */
@@ -51,7 +60,7 @@ function storage(): Storage | null {
 /** Removes the copy, if any. */
 export function clearRecovery() {
   try {
-    storage()?.removeItem(RECOVERY_KEY);
+    storage()?.removeItem(getRecoveryKey());
   } catch {
     // Storage blocked: there is no copy to remove either.
   }
@@ -65,7 +74,7 @@ export function clearRecovery() {
 export function readRecovery(): RecoveredCopy | null {
   let text: string | null;
   try {
-    text = storage()?.getItem(RECOVERY_KEY) ?? null;
+    text = storage()?.getItem(getRecoveryKey()) ?? null;
   } catch {
     return null;
   }
@@ -107,7 +116,7 @@ function syncRecovery() {
     content: serializeDoc(state.doc),
   };
   try {
-    storage()?.setItem(RECOVERY_KEY, JSON.stringify(copy));
+    storage()?.setItem(getRecoveryKey(), JSON.stringify(copy));
   } catch {
     // Storage full or blocked: no copy, the app works as before.
   }

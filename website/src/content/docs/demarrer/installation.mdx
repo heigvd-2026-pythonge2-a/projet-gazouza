@@ -36,8 +36,27 @@ d'administrateur). Tu peux ensuite **double-cliquer sur un fichier `.psice`** da
 Windows pour l'ouvrir directement dans l'application (Windows peut te demander une confirmation la
 première fois).
 
+Si Psice est déjà ouvert, le double-clic met la fenêtre existante au premier plan et affiche une
+boîte de dialogue avec trois choix :
+
+- **Ouvrir ici** : remplace le schéma actuel (en proposant d'enregistrer les modifications non
+  sauvegardées) ;
+- **Nouvelle fenêtre** : ouvre le fichier dans une seconde fenêtre qui partage le même serveur ;
+- **Annuler** : garde le schéma actuel sans ouvrir le fichier.
+
 Si tu déplaces le dossier de Psice vers un autre emplacement, lance `Psice.exe` une fois pour mettre
 à jour le chemin automatiquement.
+
+Tu peux gérer l'association des fichiers `.psice` depuis **Paramètres → Fichiers** (<kbd>Ctrl+,</kbd>) :
+activer ou désactiver l'association automatique au démarrage, associer `.psice` à la copie en cours
+d'exécution, ou supprimer l'association.
+
+:::note
+Si tu as déjà choisi Psice via **Ouvrir avec → Toujours utiliser cette application** dans Windows,
+ce choix est enregistré par Windows dans `UserChoice`, que l'application ne peut pas modifier. Dans
+ce cas, Windows peut continuer à proposer Psice même après la suppression de l'association depuis
+Psice.
+:::
 
 ## Avertissement Windows SmartScreen
 
@@ -61,5 +80,8 @@ d'erreur parle de `Python.Runtime`. Les versions suivantes corrigent ce problèm
 
 ## Désinstaller
 
-Il suffit de supprimer le dossier de Psice. Tes schémas, enregistrés
-où tu l'as choisi (fichiers `.psice`, ou `.psice.json` pour les plus anciens), ne sont pas touchés.
+Avant de supprimer le dossier de Psice, tu peux retirer l'association des fichiers `.psice` dans
+**Paramètres → Fichiers** (<kbd>Ctrl+,</kbd>).
+
+Il suffit ensuite de supprimer le dossier de Psice. Tes schémas, enregistrés où tu l'as choisi
+(fichiers `.psice`, ou `.psice.json` pour les plus anciens), ne sont pas touchés.
