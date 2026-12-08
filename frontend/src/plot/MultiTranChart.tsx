@@ -158,16 +158,24 @@ export function MultiTranChart({
   rawExportHint,
 }: MultiTranChartProps) {
   const t = useT();
-  const cursors = usePlotCursors({ plotData, visibleNames });
+  const groupPlots = useMemo(
+    () => groups.map((g) => slicePlotDataForGroup(plotData, g.traceNames, visibleNames)),
+    [plotData, groups, visibleNames],
+  );
+  const cursorPlotData = useMemo(
+    () =>
+      slicePlotDataForGroup(
+        plotData,
+        plotData.series.map((s) => s.name),
+        visibleNames,
+      ) ?? plotData,
+    [plotData, visibleNames],
+  );
+  const cursors = usePlotCursors({ plotData: cursorPlotData, visibleNames });
   const [xRange, setXRange] = useState<XRange>({
     min: plotData.xMin,
     max: plotData.xMax,
   });
-
-  const groupPlots = useMemo(
-    () => groups.map((g) => slicePlotDataForGroup(plotData, g.traceNames)),
-    [plotData, groups],
-  );
 
   // One image panel per non-empty chart, with the shared X range and cursors.
   const getExportCharts = useCallback((): readonly ExportChartSpec[] => {
