@@ -15,7 +15,9 @@ Après une simulation, le panneau **Résultats** affiche les courbes. Il se plac
 deux graphes du Bode avec le tableau des curseurs, tous les graphes d'un `.tran`, ou les
 quelques lignes d'un `.op`. Il ne dépasse jamais la place que le schéma doit garder : si tout ne
 tient pas, il défile. Tu peux toujours le redimensionner à la main avec le séparateur ; ta
-hauteur reste jusqu'à la simulation suivante.
+hauteur reste jusqu'à la simulation suivante. Le panneau garde aussi sa taille s'il est caché à
+la fin de la simulation (schéma en plein écran), ou si tu le fermes ou le déplaces avant qu'il
+ait fini de s'ajuster.
 
 ## La sonde interactive
 

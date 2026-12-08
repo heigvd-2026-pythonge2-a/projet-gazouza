@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import App from "./App";
 import { SHOW_INSPECTOR_EVENT } from "./editor";
-import { DEFAULT_LAYOUT, MIN_RESULTS_HEIGHT } from "./layout";
+import { DEFAULT_LAYOUT, MIN_RESULTS_HEIGHT, type Layout } from "./layout";
 import { LAYOUT_STORAGE_KEY } from "./layout/storage";
 import { COLLAPSED_GROUPS_KEY, useThemeStore } from "./store";
 import { fixtureDoc, fixtureResult } from "./store/testFixtures";
@@ -32,6 +32,39 @@ afterEach(() => {
 });
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+/** jsdom has no layout: the tests fire the resize observers themselves (#587). */
+function fakeResizeObservers() {
+  const callbacks = new Set<ResizeObserverCallback>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      private readonly cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe() {
+        callbacks.add(this.cb);
+      }
+      unobserve() {}
+      disconnect() {
+        callbacks.delete(this.cb);
+      }
+    },
+  );
+  return { fire: () => act(() => [...callbacks].forEach((cb) => cb([], {} as ResizeObserver))) };
+}
+
+/** Gives the column of the results 1000 px, and their content the height `height()`. */
+function measureResults(height: () => number) {
+  const section = document.querySelector('section[aria-label="Résultats"]')!;
+  Object.defineProperty(section.parentElement, "clientHeight", { value: 1000 });
+  const content = section.firstElementChild as HTMLElement;
+  content.getBoundingClientRect = () => ({ height: height() }) as DOMRect;
+}
+
+const storedLayout = (): Partial<Layout> =>
+  JSON.parse(window.localStorage.getItem(LAYOUT_STORAGE_KEY) ?? "{}");
 
 describe("App", () => {
   it("has no header bar above the toolbar (#209)", () => {
@@ -193,34 +226,12 @@ describe("App", () => {
   });
 
   it("fits the results to their content at the end of each simulation only (#587)", () => {
-    // jsdom has no layout: the test gives the sizes and fires the resize observers itself.
-    const callbacks = new Set<(entries: ResizeObserverEntry[]) => void>();
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        private readonly cb: (entries: ResizeObserverEntry[]) => void;
-        constructor(cb: (entries: ResizeObserverEntry[]) => void) {
-          this.cb = cb;
-        }
-        observe() {
-          callbacks.add(this.cb);
-        }
-        unobserve() {}
-        disconnect() {
-          callbacks.delete(this.cb);
-        }
-      },
-    );
-    const fire = () => act(() => [...callbacks].forEach((cb) => cb([])));
-    const storedFraction = () =>
-      JSON.parse(window.localStorage.getItem(LAYOUT_STORAGE_KEY) ?? "{}").resultsFraction;
+    const { fire } = fakeResizeObservers();
+    const storedFraction = () => storedLayout().resultsFraction;
 
     render(<App />);
-    const section = document.querySelector('section[aria-label="Résultats"]')!;
-    const content = section.firstElementChild as HTMLElement;
-    Object.defineProperty(section.parentElement, "clientHeight", { value: 1000 });
     let contentHeight = 414;
-    content.getBoundingClientRect = () => ({ height: contentHeight }) as DOMRect;
+    measureResults(() => contentHeight);
 
     // No simulation yet: the stored size stays.
     fire();
@@ -249,6 +260,38 @@ describe("App", () => {
     contentHeight = 414;
     fire();
     expect(storedFraction()).toBeCloseTo(MIN_RESULTS_HEIGHT / 1000);
+  });
+
+  it("leaves the size of results hidden or moved before the fit is done (#587)", () => {
+    const { fire } = fakeResizeObservers();
+    render(<App />);
+    measureResults(() => 414);
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    const simulate = () => act(() => editorState().setSimulation(fixtureResult("divider_op")));
+
+    // The schematic is full screen at the end of the simulation: shown again, the results
+    // keep their size.
+    fireEvent.click(button("Afficher le schéma en plein écran"));
+    simulate();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fire();
+    expect(storedLayout().resultsFraction).toBe(DEFAULT_LAYOUT.resultsFraction);
+
+    // Closed before their first measure (a window in the background), then opened again: same.
+    simulate();
+    fireEvent.click(button("Résultats"));
+    fireEvent.click(button("Résultats"));
+    fire();
+    expect(storedLayout().resultsFraction).toBe(DEFAULT_LAYOUT.resultsFraction);
+
+    // Moved to the right while the curves still draw: the fit ends there.
+    simulate();
+    fire();
+    expect(storedLayout().resultsFraction).toBeCloseTo(0.43);
+    fireEvent.click(button("Résultats : en bas"));
+    measureResults(() => 414);
+    fire();
+    expect(storedLayout().inspectorFraction).toBe(DEFAULT_LAYOUT.inspectorFraction);
   });
 
   it("starts from the layout saved last time", () => {

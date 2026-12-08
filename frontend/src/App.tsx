@@ -131,42 +131,9 @@ export default function App() {
   // At the end of each simulation, the results panel takes the height its content needs (#587).
   const resultsContentRef = useRef<HTMLDivElement>(null);
   const [fitRequest, setFitRequest] = useState(0);
+  /** The last fit request already used: each one fits the panel once, at most. */
+  const fitUsedRef = useRef(0);
   const stopFitRef = useRef(() => {});
-  useEffect(() => {
-    const content = resultsContentRef.current;
-    if (fitRequest === 0 || !content) return;
-    let timer: number | undefined;
-    const stop = () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-    };
-    const fit = () => {
-      const height = content.getBoundingClientRect().height;
-      if (height <= 0) return; // Hidden: measured again once shown.
-      // The time starts at the first measure, not at the end of the simulation: a window
-      // in the background draws nothing until it comes back.
-      timer ??= window.setTimeout(stop, FIT_RESULTS_MS);
-      const needed = Math.ceil(height) + 2 * RESULTS_PADDING;
-      setLayout((l) => {
-        if (l.resultsPosition === "bottom") {
-          const fraction = fitResultsFraction(needed, centerRef.current?.clientHeight ?? 0);
-          return fraction === null || fraction === l.resultsFraction
-            ? l
-            : { ...l, resultsFraction: fraction };
-        }
-        // On the right, the results share the column with the properties, if shown.
-        if (!l.inspectorVisible) return l;
-        const fraction = fitInspectorFraction(needed, sideRef.current?.clientHeight ?? 0);
-        return fraction === null || fraction === l.inspectorFraction
-          ? l
-          : { ...l, inspectorFraction: fraction };
-      });
-    };
-    const observer = new ResizeObserver(fit);
-    observer.observe(content);
-    stopFitRef.current = stop;
-    return stop;
-  }, [fitRequest, centerRef, sideRef]);
 
   const resetLayout = useCallback(() => {
     setLayout(DEFAULT_LAYOUT);
@@ -202,6 +169,47 @@ export default function App() {
   const resultsShown = maximized === "results" || (normal && layout.resultsVisible);
   const inspectorShown = normal && layout.inspectorVisible;
   const sideShown = right ? resultsShown || inspectorShown : inspectorShown;
+
+  // Fits the results panel to its content (#587). Hiding the results or moving them ends the
+  // fit for good: the request is used, so showing them again keeps the size they had.
+  useEffect(() => {
+    if (fitRequest === fitUsedRef.current) return;
+    fitUsedRef.current = fitRequest;
+    const content = resultsContentRef.current;
+    // Hidden at the end of the simulation (schematic full screen): their size stays.
+    if (!resultsShown || !content) return;
+    let timer: number | undefined;
+    const stop = () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+    const fit = () => {
+      const height = content.getBoundingClientRect().height;
+      if (height <= 0) return; // Not laid out yet: measured again once it is.
+      // The time starts at the first measure, not at the end of the simulation: a window
+      // in the background draws nothing until it comes back.
+      timer ??= window.setTimeout(stop, FIT_RESULTS_MS);
+      const needed = Math.ceil(height) + 2 * RESULTS_PADDING;
+      setLayout((l) => {
+        if (l.resultsPosition === "bottom") {
+          const fraction = fitResultsFraction(needed, centerRef.current?.clientHeight ?? 0);
+          return fraction === null || fraction === l.resultsFraction
+            ? l
+            : { ...l, resultsFraction: fraction };
+        }
+        // On the right, the results share the column with the properties, if shown.
+        if (!l.inspectorVisible) return l;
+        const fraction = fitInspectorFraction(needed, sideRef.current?.clientHeight ?? 0);
+        return fraction === null || fraction === l.inspectorFraction
+          ? l
+          : { ...l, inspectorFraction: fraction };
+      });
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(content);
+    stopFitRef.current = stop;
+    return stop;
+  }, [fitRequest, resultsShown, right, centerRef, sideRef]);
 
   // The editor asks for the properties panel (double-click on a component, "Propriétés…"): show
   // it, leaving full screen for as long as the user edits there.
