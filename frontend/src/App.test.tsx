@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import App from "./App";
 import { SHOW_INSPECTOR_EVENT } from "./editor";
+import { DEFAULT_LAYOUT, MIN_RESULTS_HEIGHT } from "./layout";
 import { LAYOUT_STORAGE_KEY } from "./layout/storage";
 import { COLLAPSED_GROUPS_KEY, useThemeStore } from "./store";
 import { fixtureDoc, fixtureResult } from "./store/testFixtures";
@@ -189,6 +190,65 @@ describe("App", () => {
 
     await user.click(button("Réinitialiser la disposition"));
     expect(button("Résultats : en bas")).toBeInTheDocument();
+  });
+
+  it("fits the results to their content at the end of each simulation only (#587)", () => {
+    // jsdom has no layout: the test gives the sizes and fires the resize observers itself.
+    const callbacks = new Set<(entries: ResizeObserverEntry[]) => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        private readonly cb: (entries: ResizeObserverEntry[]) => void;
+        constructor(cb: (entries: ResizeObserverEntry[]) => void) {
+          this.cb = cb;
+        }
+        observe() {
+          callbacks.add(this.cb);
+        }
+        unobserve() {}
+        disconnect() {
+          callbacks.delete(this.cb);
+        }
+      },
+    );
+    const fire = () => act(() => [...callbacks].forEach((cb) => cb([])));
+    const storedFraction = () =>
+      JSON.parse(window.localStorage.getItem(LAYOUT_STORAGE_KEY) ?? "{}").resultsFraction;
+
+    render(<App />);
+    const section = document.querySelector('section[aria-label="Résultats"]')!;
+    const content = section.firstElementChild as HTMLElement;
+    Object.defineProperty(section.parentElement, "clientHeight", { value: 1000 });
+    let contentHeight = 414;
+    content.getBoundingClientRect = () => ({ height: contentHeight }) as DOMRect;
+
+    // No simulation yet: the stored size stays.
+    fire();
+    expect(storedFraction()).toBe(DEFAULT_LAYOUT.resultsFraction);
+
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    act(() => {
+      editorState().openDocument(fixtureDoc("divider_op"));
+      editorState().setSimulation(fixtureResult("divider_op"));
+    });
+    // A window in the background draws nothing for a while: the fit waits for the first measure.
+    act(() => void vi.advanceTimersByTime(5000));
+    fire();
+    // 414 px of content plus 8 px of padding above and under it.
+    expect(storedFraction()).toBeCloseTo(0.43);
+
+    // A shorter result shrinks the panel, never under its smallest height.
+    contentHeight = 20;
+    act(() => editorState().setSimulation(fixtureResult("divider_op")));
+    fire();
+    expect(storedFraction()).toBeCloseTo(MIN_RESULTS_HEIGHT / 1000);
+
+    // Once the content has settled, a later change of its height leaves the panel alone.
+    act(() => void vi.advanceTimersByTime(2000));
+    contentHeight = 414;
+    fire();
+    expect(storedFraction()).toBeCloseTo(MIN_RESULTS_HEIGHT / 1000);
   });
 
   it("starts from the layout saved last time", () => {
