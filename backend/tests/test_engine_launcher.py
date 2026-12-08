@@ -2725,9 +2725,14 @@ def test_desktop_api_bridge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     assert unreg_res["auto_register"] is False
 
     toggle_res = api.set_auto_associate_psice(True)
+    assert toggle_res["ok"] is True
     assert toggle_res["auto_register"] is True
     assert api.open_file_in_new_window("C:/tmp/test.psice") is True
     assert opened_paths == ["C:/tmp/test.psice"]
+
+    monkeypatch.setattr(launcher, "set_auto_associate_enabled", lambda _enabled: False)
+    failed_toggle = api.set_auto_associate_psice(False)
+    assert failed_toggle["ok"] is False
 
 
 def test_single_instance_ipc_forwarding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -2769,11 +2774,14 @@ def test_window_manager_multi_window_lifecycle(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     closed_event = threading.Event()
     splash_event = threading.Event()
+    instance_token = "multi-win-token"
     manager = launcher._WindowManager(
         closed_event=closed_event,
         splash_ready_or_closed=splash_event,
+        instance_token=instance_token,
     )
     fake_server = SimpleNamespace(
         url="http://127.0.0.1:47521",
@@ -2782,20 +2790,30 @@ def test_window_manager_multi_window_lifecycle(
     manager.set_server(fake_server)  # type: ignore[arg-type]
     api = launcher.DesktopApi(manager)
     manager.set_api(api)
+    launcher._write_instance_file(47521, instance_token)
 
     class _FakeEventList:
-        def __init__(self) -> None:
-            self.handlers: list[object] = []
+        def __init__(self, *, preset: bool = False) -> None:
+            self.handlers: list[Callable[[], None]] = []
+            self._set = preset
 
-        def __iadd__(self, fn: object) -> "_FakeEventList":
+        def __iadd__(self, fn: Callable[[], None]) -> "_FakeEventList":
             self.handlers.append(fn)
             return self
 
-    def _make_window() -> object:
+        def is_set(self) -> bool:
+            return self._set
+
+        def fire(self) -> None:
+            self._set = True
+            for fn in list(self.handlers):
+                fn()
+
+    def _make_window(*, loaded_preset: bool = False, closed_preset: bool = False) -> object:
         return SimpleNamespace(
             events=SimpleNamespace(
-                loaded=_FakeEventList(),
-                closed=_FakeEventList(),
+                loaded=_FakeEventList(preset=loaded_preset),
+                closed=_FakeEventList(preset=closed_preset),
                 closing=_FakeEventList(),
             ),
             on_top=False,
@@ -2804,34 +2822,204 @@ def test_window_manager_multi_window_lifecycle(
         )
 
     win1 = _make_window()
-    created_windows: list[tuple[str | None, dict[str, object]]] = []
+    created_windows: list[tuple[str | None, dict[str, object], object]] = []
+    preset_loaded_flags: list[bool] = [False, True]
 
     def _fake_create_window(title: str, url: str | None, **kwargs: object) -> object:
-        w = _make_window()
-        created_windows.append((url, kwargs))
+        loaded_preset = preset_loaded_flags.pop(0) if preset_loaded_flags else False
+        w = _make_window(loaded_preset=loaded_preset)
+        created_windows.append((url, kwargs, w))
         return w
 
     monkeypatch.setattr(launcher.webview, "create_window", _fake_create_window)
 
     manager.register_window(win1)
     sample = _touch(tmp_path / "demo.psice", '{"schemaVersion": 2}')
-    assert manager.open_file_in_new_window(str(sample)) is True
+
+    # Unapproved path is rejected (Point 6).
+    assert manager.open_file_in_new_window(str(sample)) is False
+    assert created_windows == []
+
+    # Authorize sample via relayed external open, then open it in a new window.
+    resolved_sample = str(sample.resolve())
+    with manager._lock:
+        manager._allowed_external_files[resolved_sample] = ("demo.psice", '{"schemaVersion": 2}')
+    assert manager.open_file_in_new_window(resolved_sample) is True
     assert len(created_windows) == 1
     assert created_windows[0][0] is not None
     assert created_windows[0][0].startswith("http://127.0.0.1:47521?window=")
     assert created_windows[0][1]["js_api"] is api
 
-    # Closing first window keeps server alive.
+    # Already-set loaded event still triggers _handle_launch_file (Point 1).
+    delivered_preset: list[tuple[object, object]] = []
+    monkeypatch.setattr(
+        launcher,
+        "_handle_launch_file",
+        lambda w, payload, err, _stop: delivered_preset.append((w, payload)) or True,
+    )
+    sample2 = _touch(tmp_path / "fast.psice", '{"schemaVersion": 2}')
+    with manager._lock:
+        manager._allowed_external_files[str(sample2.resolve())] = (
+            "fast.psice",
+            '{"schemaVersion": 2}',
+        )
+    assert manager.open_file_in_new_window(str(sample2.resolve())) is True
+    assert len(delivered_preset) == 1
+    assert delivered_preset[0][0] is created_windows[1][2]
+    assert delivered_preset[0][1] == ("fast.psice", '{"schemaVersion": 2}')
+
+    # Closing first and second windows keeps server alive and instance.json present.
     manager.unregister_window(win1)
+    manager.unregister_window(created_windows[0][2])
     assert closed_event.is_set() is False
     assert fake_server.server.should_exit is False
+    assert launcher.resolve_instance_file_path().exists()
 
-    # Closing second (last) window shuts down server.
-    win2 = manager._active_window()
-    assert win2 is not None
-    manager.unregister_window(win2)
+    # Closing last window shuts down server and removes instance.json immediately (Point 3).
+    win_last = manager._active_window()
+    assert win_last is not None
+    manager.unregister_window(win_last)
     assert closed_event.is_set() is True
     assert fake_server.server.should_exit is True
+    assert not launcher.resolve_instance_file_path().exists()
+
+
+def test_bring_to_front_restores_only_when_minimized(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _window_with_state(state: str) -> tuple[object, list[bool]]:
+        restored: list[bool] = []
+        win = SimpleNamespace(
+            native=SimpleNamespace(WindowState=state),
+            on_top=False,
+            restore=lambda: restored.append(True),
+        )
+        return win, restored
+
+    win_max, restored_max = _window_with_state("Maximized")
+    launcher._WindowManager.bring_to_front(win_max)
+    assert restored_max == []
+
+    win_norm, restored_norm = _window_with_state("Normal")
+    launcher._WindowManager.bring_to_front(win_norm)
+    assert restored_norm == []
+
+    win_min, restored_min = _window_with_state("Minimized")
+    launcher._WindowManager.bring_to_front(win_min)
+    assert restored_min == [True]
+
+    # Fallback to Win32 IsIconic when WindowState is absent.
+    monkeypatch.setattr(sys, "platform", "win32")
+    fake_ctypes = ModuleType("ctypes")
+    fake_ctypes.windll = SimpleNamespace(  # type: ignore[attr-defined]
+        user32=SimpleNamespace(IsIconic=lambda hwnd: 1 if hwnd == 42 else 0)
+    )
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+
+    restored_iconic: list[bool] = []
+    win_iconic = SimpleNamespace(
+        native=SimpleNamespace(Handle=42),
+        on_top=False,
+        restore=lambda: restored_iconic.append(True),
+    )
+    launcher._WindowManager.bring_to_front(win_iconic)
+    assert restored_iconic == [True]
+
+
+def test_handle_external_open_and_shutdown_race(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    closed_event = threading.Event()
+    splash_event = threading.Event()
+    manager = launcher._WindowManager(
+        closed_event=closed_event,
+        splash_ready_or_closed=splash_event,
+    )
+
+    # 1. No active window -> returns False and _internal_open_file returns 503.
+    assert manager.handle_external_open(None) is False
+    token = "race-token"
+    app = launcher.create_launcher_app(
+        frontend_dist=tmp_path / "missing",
+        on_external_open=manager.handle_external_open,
+        instance_token=token,
+    )
+    server = launcher.RunningServer(app, host=launcher.LOCALHOST_HOST, port=None)
+    server.start()
+    try:
+        launcher._write_instance_file(server.port, token)
+        assert launcher._try_forward_to_running_instance(None) is False
+    finally:
+        server.stop()
+
+    # 2. path_str=None brings window to front without calling evaluate_js for prompt.
+    front_calls: list[object] = []
+    monkeypatch.setattr(manager, "bring_to_front", front_calls.append)
+    win = SimpleNamespace(evaluate_js=lambda _js: True, on_top=False)
+    manager.register_window(win)
+    assert manager.handle_external_open(None) is True
+    deadline = time.monotonic() + 1.0
+    while not front_calls and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert front_calls == [win]
+
+    # 3. Polls until psicePromptExternalOpen becomes available, then invokes it.
+    prompt_done = threading.Event()
+    checks = 0
+    scripts: list[str] = []
+
+    def _eval_prompt_ready_later(js: str) -> object:
+        nonlocal checks
+        scripts.append(js)
+        if js == launcher.PROMPT_EXTERNAL_OPEN_CHECK_JS:
+            checks += 1
+            return checks >= 2
+        if js.startswith("void window.psicePromptExternalOpen("):
+            prompt_done.set()
+        return False
+
+    win.evaluate_js = _eval_prompt_ready_later
+    sample = _touch(tmp_path / "ext.psice", '{"schemaVersion": 2}')
+    assert manager.handle_external_open(str(sample)) is True
+    assert prompt_done.wait(2.0)
+    assert any("window.psicePromptExternalOpen(" in s for s in scripts)
+
+    # 4. Falls back to _deliver_launch_file when only psiceOpenFile is registered.
+    open_done = threading.Event()
+    fallback_scripts: list[str] = []
+
+    def _eval_only_open_file(js: str) -> object:
+        fallback_scripts.append(js)
+        if js == launcher.OPEN_FILE_CHECK_JS:
+            return True
+        if js.startswith("void window.psiceOpenFile("):
+            open_done.set()
+        return False
+
+    win.evaluate_js = _eval_only_open_file
+    assert manager.handle_external_open(str(sample)) is True
+    assert open_done.wait(2.0)
+    assert any("window.psiceOpenFile(" in s for s in fallback_scripts)
+
+
+def test_launch_forwards_before_register_file_association(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    launcher.set_auto_associate_enabled(True)
+
+    reg_calls: list[bool] = []
+    monkeypatch.setattr(
+        launcher,
+        "register_file_association",
+        lambda: reg_calls.append(True) or True,
+    )
+    monkeypatch.setattr(launcher, "_try_forward_to_running_instance", lambda _p: True)
+
+    sample = _touch(tmp_path / "forwarded.psice", "{}")
+    launcher.launch(open_file=sample)
+    assert reg_calls == []
 
 
 def test_launch_respects_auto_associate_and_single_instance_forward(

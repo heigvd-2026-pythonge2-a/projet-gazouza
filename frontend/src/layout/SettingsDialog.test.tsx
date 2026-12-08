@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { FileAssociationStatus } from "../editor/unsavedGuard";
+import type { FileAssociationStatus } from "../desktopBridge";
 
 import { LOCALE_STORAGE_KEY, useLocaleStore } from "../i18n";
 import {
@@ -234,7 +234,7 @@ describe("SettingsDialog (#520)", () => {
     outside.remove();
   });
 
-  describe("file association tab (#589)", () => {
+  describe("file association tab (#593)", () => {
     const assocStatus = (
       overrides: Partial<FileAssociationStatus> = {},
     ): FileAssociationStatus => ({
@@ -357,6 +357,63 @@ describe("SettingsDialog (#520)", () => {
       expect(unregister).toHaveBeenCalledOnce();
       expect(
         await within(dialog).findByText("Aucune association enregistrée pour les fichiers .psice."),
+      ).toBeInTheDocument();
+    });
+
+    it("shows an error alert when set_auto_associate_psice, register or unregister fails", async () => {
+      const user = userEvent.setup();
+      const getStatus = vi
+        .fn()
+        .mockResolvedValue(assocStatus({ status: "other_copy", auto_register: false }));
+      const setAuto = vi
+        .fn()
+        .mockResolvedValue({
+          ...assocStatus({ status: "other_copy", auto_register: false }),
+          ok: false,
+        });
+      const register = vi
+        .fn()
+        .mockResolvedValue({
+          ...assocStatus({ status: "other_copy", auto_register: false }),
+          ok: false,
+        });
+      const unregister = vi.fn().mockRejectedValue(new Error("registry failed"));
+
+      window.pywebview = {
+        api: {
+          get_file_association_status: getStatus,
+          set_auto_associate_psice: setAuto,
+          register_file_association: register,
+          unregister_file_association: unregister,
+        },
+      };
+
+      const { dialog } = setup();
+      await user.click(await within(dialog).findByRole("tab", { name: "Fichiers" }));
+
+      const autoCheckbox = within(dialog).getByRole("checkbox", {
+        name: "Associer automatiquement les fichiers .psice au démarrage",
+      });
+      await user.click(autoCheckbox);
+      expect(
+        await within(dialog).findByText(
+          "Impossible de mettre à jour l'association des fichiers .psice.",
+        ),
+      ).toBeInTheDocument();
+      expect(autoCheckbox).not.toBeChecked();
+
+      await user.click(within(dialog).getByRole("button", { name: "Associer à cette copie" }));
+      expect(
+        await within(dialog).findByText(
+          "Impossible de mettre à jour l'association des fichiers .psice.",
+        ),
+      ).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole("button", { name: "Supprimer l'association" }));
+      expect(
+        await within(dialog).findByText(
+          "Impossible de mettre à jour l'association des fichiers .psice.",
+        ),
       ).toBeInTheDocument();
     });
   });

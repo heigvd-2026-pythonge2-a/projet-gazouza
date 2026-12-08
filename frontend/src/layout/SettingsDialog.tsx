@@ -9,7 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { type FileAssociationStatus } from "../editor/unsavedGuard";
+import { type FileAssociationStatus } from "../desktopBridge";
 import { LOCALES, useLocaleStore, useT, type MessageKey } from "../i18n";
 import {
   COLORS,
@@ -278,19 +278,10 @@ export function SettingsDialog({
     }
   };
 
-  const handleAutoRegisterChange = async (enabled: boolean) => {
+  const handleAutoRegisterChange = (enabled: boolean) => {
     const setAuto = window.pywebview?.api?.set_auto_associate_psice;
     if (typeof setAuto !== "function") return;
-    setAssocError(false);
-    setAssocBusy(true);
-    try {
-      const res = await setAuto(enabled);
-      if (res && typeof res.supported === "boolean") setAssocStatus(res);
-    } catch {
-      setAssocError(true);
-    } finally {
-      setAssocBusy(false);
-    }
+    void runAssocAction(() => setAuto(enabled));
   };
 
   return createPortal(

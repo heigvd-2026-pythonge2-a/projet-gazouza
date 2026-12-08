@@ -918,7 +918,7 @@ async def _fallback_endpoint(_request: Request) -> HTMLResponse:
 def create_launcher_app(
     frontend_dist: Path | None = None,
     *,
-    on_external_open: Callable[[str | None], None] | None = None,
+    on_external_open: Callable[[str | None], bool | None] | None = None,
     instance_token: str | None = None,
 ) -> Starlette:
     """Create the localhost-hardened ASGI application serving API and frontend assets."""
@@ -943,7 +943,9 @@ def create_launcher_app(
             file_path = body.get("path")
             if file_path is not None and not isinstance(file_path, str):
                 return JSONResponse({"detail": "Invalid path"}, status_code=400)
-            on_external_open(file_path)
+            accepted = on_external_open(file_path)
+            if accepted is False:
+                return JSONResponse({"accepted": False}, status_code=503)
             return JSONResponse({"accepted": True})
 
         routes.append(
@@ -1516,6 +1518,34 @@ def _wait_for_open_file_handler(
     return False
 
 
+def _wait_for_external_open_handler(
+    window: Any,
+    *,
+    stop_event: threading.Event,
+    timeout: float = OPEN_FILE_READY_TIMEOUT_S,
+    poll_interval: float = OPEN_FILE_POLL_INTERVAL_S,
+) -> str | None:
+    """Poll until ``window.psicePromptExternalOpen`` or ``window.psiceOpenFile`` is ready."""
+    deadline = time.monotonic() + timeout
+    while not stop_event.is_set():
+        try:
+            if window.evaluate_js(PROMPT_EXTERNAL_OPEN_CHECK_JS) is True:
+                return "prompt"
+        except Exception:
+            logger.debug(
+                "Waiting for window.psicePromptExternalOpen failed; retrying.", exc_info=True
+            )
+        try:
+            if window.evaluate_js(OPEN_FILE_CHECK_JS) is True:
+                return "open"
+        except Exception:
+            logger.debug("Waiting for window.psiceOpenFile failed; retrying.", exc_info=True)
+        if time.monotonic() >= deadline:
+            return None
+        stop_event.wait(poll_interval)
+    return None
+
+
 def _deliver_launch_file(
     window: Any,
     name: str,
@@ -1853,6 +1883,38 @@ def _try_forward_to_running_instance(open_file: Path | None) -> bool:
             conn.close()
 
 
+def _is_event_set(event: Any) -> bool:
+    """Return True when a pywebview event-like object reports that it is already set."""
+    is_set = getattr(event, "is_set", None)
+    return callable(is_set) and is_set() is True
+
+
+def _is_window_minimized(window: Any) -> bool:
+    """Return True when the underlying native window is currently minimized."""
+    native = getattr(window, "native", None)
+    if native is not None:
+        window_state = getattr(native, "WindowState", None)
+        if window_state is not None:
+            return str(window_state) == "Minimized"
+        if sys.platform == "win32":
+            handle = getattr(native, "Handle", None)
+            if handle is not None:
+                try:
+                    import ctypes
+
+                    to_int64 = getattr(handle, "ToInt64", None)
+                    hwnd = int(to_int64()) if callable(to_int64) else int(handle)
+                    windll = getattr(ctypes, "windll", None)
+                    if windll is not None:
+                        return bool(windll.user32.IsIconic(hwnd))
+                except Exception:
+                    logger.debug("Failed to query IsIconic on window handle.", exc_info=True)
+    minimized = getattr(window, "minimized", None)
+    if isinstance(minimized, bool):
+        return minimized
+    return False
+
+
 class _WindowManager:
     """Coordinate multiple pywebview windows sharing a single backend server."""
 
@@ -1861,6 +1923,7 @@ class _WindowManager:
         *,
         closed_event: threading.Event,
         splash_ready_or_closed: threading.Event,
+        instance_token: str | None = None,
     ) -> None:
         self._lock = threading.Lock()
         self._windows: list[Any] = []
@@ -1868,6 +1931,8 @@ class _WindowManager:
         self._api: DesktopApi | None = None
         self._closed_event = closed_event
         self._splash_ready_or_closed = splash_ready_or_closed
+        self._instance_token = instance_token
+        self._allowed_external_files: dict[str, tuple[str, str]] = {}
 
     def set_server(self, server: RunningServer) -> None:
         """Bind the active RunningServer instance."""
@@ -1897,10 +1962,13 @@ class _WindowManager:
             self._windows = [existing for existing in self._windows if existing is not window]
             remaining = len(self._windows)
             server = self._server
+            instance_token = self._instance_token
 
         if remaining == 0:
             self._closed_event.set()
             self._splash_ready_or_closed.set()
+            if instance_token is not None:
+                _remove_instance_file(instance_token)
             if server is not None:
                 server.server.should_exit = True
 
@@ -1910,24 +1978,26 @@ class _WindowManager:
 
     @staticmethod
     def bring_to_front(window: Any) -> None:
-        """Restore and raise an existing pywebview window to the foreground."""
-        try:
-            restore = getattr(window, "restore", None)
-            if callable(restore):
-                restore()
-        except Exception:
-            logger.debug("Failed to restore window.", exc_info=True)
+        """Restore if minimized and raise an existing pywebview window to the foreground."""
+        if _is_window_minimized(window):
+            try:
+                restore = getattr(window, "restore", None)
+                if callable(restore):
+                    restore()
+            except Exception:
+                logger.debug("Failed to restore window.", exc_info=True)
         try:
             window.on_top = True
             window.on_top = False
         except Exception:
             logger.debug("Failed to toggle window.on_top.", exc_info=True)
 
-    def handle_external_open(self, path_str: str | None) -> None:
+    def handle_external_open(self, path_str: str | None) -> bool:
         """Bring the active window to front and prompt/open an externally launched file."""
-        window = self._active_window()
-        if window is None:
-            return
+        with self._lock:
+            if self._closed_event.is_set() or not self._windows:
+                return False
+            window = self._windows[-1]
 
         def _deliver() -> None:
             self.bring_to_front(window)
@@ -1947,11 +2017,16 @@ class _WindowManager:
                 return
             file_name, file_text = payload
             resolved_path = str(file_path.resolve())
-            try:
-                has_prompt = window.evaluate_js(PROMPT_EXTERNAL_OPEN_CHECK_JS) is True
-            except Exception:
-                has_prompt = False
-            if has_prompt:
+            with self._lock:
+                self._allowed_external_files[resolved_path] = payload
+                while len(self._allowed_external_files) > 32:
+                    self._allowed_external_files.pop(next(iter(self._allowed_external_files)))
+
+            handler_kind = _wait_for_external_open_handler(
+                window,
+                stop_event=self._closed_event,
+            )
+            if handler_kind == "prompt":
                 js = (
                     "void window.psicePromptExternalOpen("
                     f"{json.dumps(file_name)}, {json.dumps(file_text)}, {json.dumps(resolved_path)}"
@@ -1962,40 +2037,52 @@ class _WindowManager:
                     return
                 except Exception:
                     logger.debug("psicePromptExternalOpen failed; falling back.", exc_info=True)
-            _deliver_launch_file(
-                window,
-                file_name,
-                file_text,
-                stop_event=self._closed_event,
-            )
+                _deliver_launch_file(
+                    window,
+                    file_name,
+                    file_text,
+                    stop_event=self._closed_event,
+                )
+            elif handler_kind == "open":
+                _deliver_launch_file(
+                    window,
+                    file_name,
+                    file_text,
+                    stop_event=self._closed_event,
+                )
+            elif not self._closed_event.is_set():
+                logger.warning("Timed out waiting for editor handlers to open %s.", file_name)
+                _display_notice_banner(
+                    window,
+                    f"Impossible d'ouvrir « {file_name} » : l'éditeur n'est pas prêt.",
+                    element_id=_OPEN_FILE_ERROR_BANNER_ID,
+                    variant="error",
+                )
 
         threading.Thread(
             target=_deliver,
             name="psice-external-open",
             daemon=True,
         ).start()
+        return True
 
     def open_file_in_new_window(self, path_str: str) -> bool:
-        """Open a .psice file in a new pywebview window sharing the running server."""
+        """Open a relayed .psice file in a new pywebview window sharing the running server."""
         with self._lock:
             server = self._server
             api = self._api
-        if server is None or self._closed_event.is_set():
-            return False
+            if server is None or self._closed_event.is_set():
+                return False
+            payload = self._allowed_external_files.pop(path_str, None)
+            if payload is None:
+                try:
+                    resolved = str(Path(path_str).resolve())
+                except OSError:
+                    resolved = path_str
+                payload = self._allowed_external_files.pop(resolved, None)
 
-        file_path = Path(path_str)
-        payload, error = _read_launch_file(file_path)
-        if error is not None:
-            active = self._active_window()
-            if active is not None:
-                _display_notice_banner(
-                    active,
-                    error,
-                    element_id=_OPEN_FILE_ERROR_BANNER_ID,
-                    variant="error",
-                )
-            return False
         if payload is None:
+            logger.warning("Rejected unapproved path for new window: %s.", path_str)
             return False
 
         window_id = uuid.uuid4().hex[:12]
@@ -2008,13 +2095,17 @@ class _WindowManager:
 
         self.register_window(new_window)
         window_closed = threading.Event()
+        handler_lock = threading.Lock()
         file_handled = False
+        closed_handled = False
 
         def _on_new_loaded() -> None:
             nonlocal file_handled
-            if file_handled or window_closed.is_set() or self._closed_event.is_set():
-                return
-            file_handled = _handle_launch_file(
+            with handler_lock:
+                if file_handled or window_closed.is_set() or self._closed_event.is_set():
+                    return
+                file_handled = True
+            _handle_launch_file(
                 new_window,
                 payload,
                 None,
@@ -2022,11 +2113,20 @@ class _WindowManager:
             )
 
         def _on_new_closed() -> None:
-            window_closed.set()
+            nonlocal closed_handled
+            with handler_lock:
+                if closed_handled:
+                    return
+                closed_handled = True
+                window_closed.set()
             self.unregister_window(new_window)
 
         new_window.events.loaded += _on_new_loaded
         new_window.events.closed += _on_new_closed
+        if _is_event_set(new_window.events.closed):
+            _on_new_closed()
+        elif _is_event_set(new_window.events.loaded):
+            _on_new_loaded()
         return True
 
 
@@ -2042,8 +2142,10 @@ class DesktopApi:
 
     def set_auto_associate_psice(self, enabled: bool) -> dict[str, Any]:
         """Update the auto-associate preference and return the updated status."""
-        set_auto_associate_enabled(bool(enabled))
-        return get_file_association_status()
+        ok = set_auto_associate_enabled(bool(enabled))
+        status = get_file_association_status()
+        status["ok"] = ok
+        return status
 
     def register_file_association(self) -> dict[str, Any]:
         """Register .psice association for this executable and return the updated status."""
@@ -2096,11 +2198,11 @@ def launch(
             "(lancez `uv run uvicorn app.main:app --reload` sur le port 8000)."
         )
 
-    if is_auto_associate_enabled():
-        register_file_association()
-
     if resolved_dev_url is None and port is None and _try_forward_to_running_instance(open_file):
         return
+
+    if is_auto_associate_enabled():
+        register_file_association()
 
     launch_file_payload: tuple[str, str] | None = None
     launch_file_error: str | None = None
@@ -2154,13 +2256,14 @@ def launch(
     storage_path = resolve_storage_path()
     closed_event = threading.Event()
     splash_ready_or_closed = threading.Event()
+    instance_token = secrets.token_hex(32)
     window_manager = _WindowManager(
         closed_event=closed_event,
         splash_ready_or_closed=splash_ready_or_closed,
+        instance_token=instance_token,
     )
     desktop_api = DesktopApi(window_manager)
     window_manager.set_api(desktop_api)
-    instance_token = secrets.token_hex(32)
     app = create_launcher_app(
         frontend_dist=frontend_dist,
         on_external_open=window_manager.handle_external_open,
@@ -2251,8 +2354,6 @@ def launch(
                     return
                 server.start()
             _wait_for_health_endpoint(server.url, stop_event=closed_event)
-            if not closed_event.is_set():
-                _write_instance_file(server.port, instance_token)
             if not splash_ready_or_closed.wait(SPLASH_READY_TIMEOUT_S):
                 logger.warning(
                     "Splash screen did not emit 'loaded' within %.1fs; proceeding anyway.",
@@ -2265,6 +2366,7 @@ def launch(
             if not closed_event.is_set():
                 app_url_requested = True
                 window.load_url(server.url)
+                _write_instance_file(server.port, instance_token)
         except Exception as exc:
             if closed_event.is_set():
                 return
