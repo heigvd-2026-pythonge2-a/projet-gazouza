@@ -5,12 +5,12 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.engines.memory import resolve_max_raw_bytes
 from app.engines.parser import RawParseError, RawPlot, parse_raw_all, resolve_source_name
 from app.engines.runner import (
     _ANALYSIS_DIRECTIVES,
     DEFAULT_TIMEOUT_SECONDS,
     MAX_NETLIST_BYTES,
-    MAX_RAWFILE_BYTES,
     UnsafeNetlistError,
     _extract_error_summary,
     _is_positive_finite,
@@ -287,7 +287,7 @@ def run_transfer_function(
     *,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ngspice_path: Path | None = None,
-    max_raw_bytes: int = MAX_RAWFILE_BYTES,
+    max_raw_bytes: int | None = None,
     cancel_event: threading.Event | None = None,
 ) -> TransferFunctionResult:
     """Run a DC small-signal transfer function (``.tf``) simulation using ngspice."""
@@ -313,12 +313,14 @@ def run_transfer_function(
             params={"variant": "bad_timeout"},
         )
 
-    if not _is_positive_int(max_raw_bytes):
+    if max_raw_bytes is not None and not _is_positive_int(max_raw_bytes):
         return _tf_error_result(
             "La taille maximale du fichier de résultats doit être strictement positive.",
             warnings,
             params={"variant": "bad_max_raw_bytes"},
         )
+
+    effective_max_raw_bytes, available_ram_bytes = resolve_max_raw_bytes(max_raw_bytes)
 
     if cancel_event is not None and cancel_event.is_set():
         return _tf_error_result(
@@ -360,8 +362,9 @@ def run_transfer_function(
         netlist_result,
         timeout=timeout,
         ngspice_path=ngspice_path,
-        max_raw_bytes=max_raw_bytes,
+        max_raw_bytes=effective_max_raw_bytes,
         cancel_event=cancel_event,
+        available_ram_bytes=available_ram_bytes,
     )
     if job_errors:
         return TransferFunctionResult(errors=job_errors, warnings=warnings)
