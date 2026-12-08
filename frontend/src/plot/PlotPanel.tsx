@@ -4,6 +4,7 @@ import type { SimulationResult } from "../api/client";
 import { translateDiagnostic, useLocale, useT } from "../i18n";
 import { COLORS, UI, probeName, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
+import { FftChart } from "./FftChart";
 import { MultiTranChart } from "./MultiTranChart";
 import { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
 import { saveCsvFile } from "./csvExport";
@@ -31,7 +32,7 @@ import {
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
-import { PLOT_BTN } from "./plotStyles";
+import { PLOT_ACTIVE_BTN, PLOT_BTN } from "./plotStyles";
 import { formatSI } from "./siFormat";
 import { evaluateTraceExpression, type ExpressionContext } from "./traceExpressions";
 
@@ -508,6 +509,21 @@ function CurveSection({
     return names;
   }, [plotData, chartGroups, visibleNames]);
 
+  const [showFft, setShowFft] = useState(false);
+  const [fftTraceName, setFftTraceName] = useState("");
+  const rawTraces = useMemo(() => result.traces ?? [], [result.traces]);
+  const canShowFft = result.analysis === "tran" && rawTraces.length > 0;
+  const defaultFftTraceName = useMemo(() => {
+    if (!canShowFft) return "";
+    const rawNames = new Set(rawTraces.map((t) => t.name));
+    const firstVisible = series.find((s) => visibleNames.has(s.name) && rawNames.has(s.name));
+    return firstVisible?.name ?? rawTraces[0]?.name ?? "";
+  }, [canShowFft, rawTraces, series, visibleNames]);
+  const effectiveFftTraceName =
+    fftTraceName && rawTraces.some((t) => t.name === fftTraceName)
+      ? fftTraceName
+      : defaultFftTraceName;
+
   return (
     <>
       <TraceLegend
@@ -528,6 +544,19 @@ function CurveSection({
           onAddEquation={onAddEquation}
           onRemoveEquation={onRemoveEquationById}
         />
+      )}
+      {canShowFft && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <button
+            type="button"
+            style={showFft ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={showFft}
+            onClick={() => setShowFft((prev) => !prev)}
+            title="Afficher ou masquer le spectre FFT d'une courbe temporelle"
+          >
+            FFT
+          </button>
+        </div>
       )}
       {bodeData ? (
         <BodeChart
@@ -553,6 +582,14 @@ function CurveSection({
           rawExportHint={rawExportHint}
         />
       ) : null}
+      {canShowFft && showFft && (
+        <FftChart
+          result={result}
+          selectedTraceName={effectiveFftTraceName}
+          onSelectTrace={setFftTraceName}
+          onClose={() => setShowFft(false)}
+        />
+      )}
     </>
   );
 }

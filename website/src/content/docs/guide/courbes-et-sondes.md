@@ -227,4 +227,17 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.
 
-En bonus, une **FFT** pourra afficher le spectre d'une courbe temporelle.
+## Spectre FFT
+
+En analyse transitoire (**`.tran`**), le bouton **FFT** affiche le spectre fréquentiel d'une courbe
+temporelle sous le graphique principal :
+
+- **Rééchantillonnage automatique** : les pas de temps variables de ngspice sont rééchantillonnés
+  linéairement sur une grille uniforme avant le calcul de la transformée de Fourier rapide.
+- **Choix de la trace** : le menu **Trace** permet de passer d'un signal temporel à un autre.
+- **Échelle et fenêtrage** : bascule entre l'amplitude **Linéaire** et **dB**, ainsi qu'entre la
+  fenêtre de **Hann** (par défaut, qui limite les fuites spectrales) et la fenêtre
+  **Rectangulaire**.
+- **Pic principal et zoom** : la fréquence dominante (hors composante continue) et son amplitude
+  sont indiquées au-dessus du spectre ; le zoom à la souris, à la molette et le double-clic
+  fonctionnent comme sur les autres courbes.

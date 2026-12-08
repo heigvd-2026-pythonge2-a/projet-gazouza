@@ -1,0 +1,438 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type uPlot from "uplot";
+import "uplot/dist/uPlot.min.css";
+import "./plot.css";
+
+import type { SimulationResult } from "../api/client";
+import { useElementSize } from "../layout";
+import { COLORS, PALETTES, UI, useThemeStore } from "../store";
+import { DEFAULT_FFT_DB_FLOOR, computeFft, type FftWindow } from "./fft";
+import { TRACE_COLORS, computeZoomBounds } from "./plotData";
+import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT } from "./plotStyles";
+import { formatAxisTick, formatSI } from "./siFormat";
+
+export type FftScale = "linear" | "db";
+
+export interface FftChartProps {
+  result: SimulationResult;
+  selectedTraceName: string;
+  onSelectTrace: (name: string) => void;
+  onClose?: () => void;
+  height?: number;
+}
+
+/**
+ * Interactive single-sided FFT spectrum viewer powered by uPlot for `.tran` traces.
+ * Supports trace selection, linear/dB amplitude scaling, Hann/rectangular windowing,
+ * dominant peak readout, and mouse/wheel zoom.
+ */
+export function FftChart({
+  result,
+  selectedTraceName,
+  onSelectTrace,
+  onClose,
+  height = 220,
+}: FftChartProps) {
+  const [scale, setScale] = useState<FftScale>("linear");
+  const [windowKind, setWindowKind] = useState<FftWindow>("hann");
+
+  const heightRef = useRef(height);
+  useEffect(() => {
+    heightRef.current = height;
+  }, [height]);
+
+  const [boxRef, boxSize] = useElementSize<HTMLDivElement>();
+  const chartHostRef = useRef<HTMLDivElement>(null);
+  const uplotRef = useRef<uPlot | null>(null);
+  const lastSizeRef = useRef<{ width: number; height: number } | null>(null);
+  const theme = useThemeStore((s) => s.theme);
+
+  const traces = useMemo(() => result.traces ?? [], [result.traces]);
+  const selectedIndex = useMemo(() => {
+    const idx = traces.findIndex((t) => t.name === selectedTraceName);
+    return idx >= 0 ? idx : traces.length > 0 ? 0 : -1;
+  }, [traces, selectedTraceName]);
+  const selectedTrace = selectedIndex >= 0 ? traces[selectedIndex] : undefined;
+  const activeTraceName = selectedTrace?.name ?? "";
+  const traceUnit = selectedTrace?.unit ?? "";
+  const traceColor =
+    selectedIndex >= 0
+      ? (TRACE_COLORS[selectedIndex % TRACE_COLORS.length] ?? TRACE_COLORS[0])
+      : TRACE_COLORS[0];
+
+  const fft = useMemo(() => {
+    if (!selectedTrace) return null;
+    return computeFft(result.axis?.values ?? [], selectedTrace.values, {
+      window: windowKind,
+    });
+  }, [result.axis, selectedTrace, windowKind]);
+
+  const yValues = useMemo(
+    () => (fft && !fft.error ? (scale === "db" ? fft.magnitudesDb : fft.magnitudes) : []),
+    [fft, scale],
+  );
+
+  const yUnit = scale === "db" ? "dB" : traceUnit;
+  const yLabel =
+    scale === "db" ? "Amplitude (dB)" : traceUnit ? `Amplitude (${traceUnit})` : "Amplitude";
+
+  const fMin = fft && fft.frequencies.length > 0 ? (fft.frequencies[0] ?? 0) : 0;
+  const fMax =
+    fft && fft.frequencies.length > 0 ? (fft.frequencies[fft.frequencies.length - 1] ?? 1) : 1;
+
+  const boundsRef = useRef({ fMin, fMax });
+  useEffect(() => {
+    boundsRef.current = { fMin, fMax };
+  }, [fMin, fMax]);
+
+  useEffect(() => {
+    const host = chartHostRef.current;
+    if (!host || !fft || fft.error || fft.frequencies.length === 0) return;
+
+    let cancelled = false;
+    let teardown: (() => void) | undefined;
+
+    import("uplot").then(({ default: UPlot }) => {
+      if (cancelled) return;
+
+      const palette = PALETTES[theme];
+      const width = Math.max(260, Math.floor(boxSize.width || host.clientWidth || 480));
+      const initialHeight = heightRef.current;
+
+      const opts: uPlot.Options = {
+        width,
+        height: initialHeight,
+        legend: { show: false },
+        padding: [10, 12, 0, 4],
+        cursor: {
+          x: true,
+          y: false,
+          drag: { setScale: true, x: true, y: false, dist: 6 },
+        },
+        scales: {
+          x: { time: false },
+          y: { auto: true },
+        },
+        // uPlot Axis.Side values (avoid ambient const enum under verbatimModuleSyntax): 2=Bottom, 3=Left.
+        axes: [
+          {
+            scale: "x",
+            side: 2,
+            label: "Fréquence (Hz)",
+            labelSize: 18,
+            size: 28,
+            font: "11px system-ui, sans-serif",
+            labelFont: "600 11px system-ui, sans-serif",
+            stroke: palette.text,
+            grid: { stroke: palette.border, width: 1 },
+            ticks: { stroke: palette.inputBorder, width: 1 },
+            values: (_u, splits) => splits.map((v) => formatAxisTick(v, "Hz")),
+          },
+          {
+            scale: "y",
+            side: 3,
+            label: yLabel,
+            labelSize: 18,
+            size: 62,
+            font: "11px system-ui, sans-serif",
+            labelFont: "600 11px system-ui, sans-serif",
+            stroke: palette.text,
+            grid: { stroke: palette.border, width: 1 },
+            ticks: { stroke: palette.inputBorder, width: 1 },
+            values: (_u, splits) => splits.map((v) => formatAxisTick(v, yUnit)),
+          },
+        ],
+        series: [
+          {},
+          {
+            label: activeTraceName,
+            scale: "y",
+            stroke: traceColor,
+            width: 2,
+            points: { show: false },
+          },
+        ],
+      };
+
+      const data: uPlot.AlignedData = [fft.frequencies, yValues];
+      const instance = new UPlot(opts, data, host);
+      uplotRef.current = instance;
+      lastSizeRef.current = { width, height: initialHeight };
+
+      const over = instance.over;
+
+      const onWheel = (e: WheelEvent) => {
+        e.preventDefault();
+        const curMin = instance.scales.x?.min;
+        const curMax = instance.scales.x?.max;
+        if (curMin === undefined || curMax === undefined) return;
+        const rect = over.getBoundingClientRect();
+        const leftCss = Math.min(Math.max(0, e.clientX - rect.left), rect.width);
+        const anchorX = instance.posToVal(leftCss, "x");
+        const factor = e.deltaY < 0 ? 0.8 : 1.25;
+        const next = computeZoomBounds(
+          curMin,
+          curMax,
+          boundsRef.current.fMin,
+          boundsRef.current.fMax,
+          anchorX,
+          factor,
+          false,
+        );
+        instance.setScale("x", next);
+      };
+
+      const onDblClick = () => {
+        instance.setScale("x", {
+          min: boundsRef.current.fMin,
+          max: boundsRef.current.fMax,
+        });
+      };
+
+      over.addEventListener("wheel", onWheel, { passive: false });
+      over.addEventListener("dblclick", onDblClick);
+
+      teardown = () => {
+        over.removeEventListener("wheel", onWheel);
+        over.removeEventListener("dblclick", onDblClick);
+        instance.destroy();
+        uplotRef.current = null;
+        lastSizeRef.current = null;
+      };
+    });
+
+    return () => {
+      cancelled = true;
+      teardown?.();
+    };
+    // Rebuild uPlot when spectrum data, scale, trace styling, or theme changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fft, yValues, yLabel, yUnit, activeTraceName, traceColor, theme]);
+
+  // Resize existing uPlot instance smoothly without losing zoom state.
+  useEffect(() => {
+    const instance = uplotRef.current;
+    if (!instance) return;
+    const width = Math.max(
+      260,
+      Math.floor(boxSize.width || chartHostRef.current?.clientWidth || 480),
+    );
+    if (
+      lastSizeRef.current &&
+      lastSizeRef.current.width === width &&
+      lastSizeRef.current.height === height
+    ) {
+      return;
+    }
+    lastSizeRef.current = { width, height };
+    instance.setSize({ width, height });
+  }, [boxSize.width, height]);
+
+  const resetZoom = () => {
+    uplotRef.current?.setScale("x", { min: fMin, max: fMax });
+  };
+
+  const peakSummary = useMemo(() => {
+    if (!fft || fft.error) return null;
+    if (fft.peakFreqHz === null || fft.peakMagnitude === null) {
+      return "— (signal continu)";
+    }
+    const freqText = formatSI(fft.peakFreqHz, "Hz");
+    if (scale === "db") {
+      const peakDb = 20 * Math.log10(Math.max(fft.peakMagnitude, DEFAULT_FFT_DB_FLOOR));
+      return `${freqText} (${formatSI(peakDb, "dB")})`;
+    }
+    return `${freqText} (${formatSI(fft.peakMagnitude, traceUnit)})`;
+  }, [fft, scale, traceUnit]);
+
+  return (
+    <section
+      aria-label="Spectre FFT"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+        padding: 10,
+        borderRadius: 6,
+        borderWidth: 1,
+        borderStyle: "solid",
+        borderColor: UI.border,
+        background: UI.panel,
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 6,
+          fontSize: 12,
+        }}
+      >
+        <span style={{ fontWeight: 600, color: COLORS.text }}>FFT</span>
+
+        {traces.length > 0 && (
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              color: UI.muted,
+            }}
+          >
+            <span>Trace :</span>
+            <select
+              aria-label="Trace FFT"
+              value={activeTraceName}
+              onChange={(e) => onSelectTrace(e.target.value)}
+              style={PLOT_INPUT}
+            >
+              {traces.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <div role="group" aria-label="Échelle FFT" style={{ display: "inline-flex", gap: 4 }}>
+          <button
+            type="button"
+            style={scale === "linear" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={scale === "linear"}
+            onClick={() => setScale("linear")}
+            title="Afficher l'amplitude en échelle linéaire"
+          >
+            Linéaire
+          </button>
+          <button
+            type="button"
+            style={scale === "db" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={scale === "db"}
+            onClick={() => setScale("db")}
+            title="Afficher l'amplitude en décibels (20·log10)"
+          >
+            dB
+          </button>
+        </div>
+
+        <div role="group" aria-label="Fenêtre FFT" style={{ display: "inline-flex", gap: 4 }}>
+          <button
+            type="button"
+            style={windowKind === "hann" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={windowKind === "hann"}
+            onClick={() => setWindowKind("hann")}
+            title="Fenêtre de Hann (réduit les fuites spectrales)"
+          >
+            Hann
+          </button>
+          <button
+            type="button"
+            style={windowKind === "rect" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={windowKind === "rect"}
+            onClick={() => setWindowKind("rect")}
+            title="Fenêtre rectangulaire (aucune pondération)"
+          >
+            Rectangulaire
+          </button>
+        </div>
+
+        <button
+          type="button"
+          style={PLOT_BTN}
+          onClick={resetZoom}
+          disabled={!fft || Boolean(fft.error)}
+          title="Revenir à toute la plage de fréquences"
+        >
+          Réinitialiser le zoom
+        </button>
+
+        {onClose && (
+          <button
+            type="button"
+            style={{ ...PLOT_BTN, marginLeft: "auto" }}
+            onClick={onClose}
+            aria-label="Fermer la vue FFT"
+            title="Fermer la vue FFT"
+          >
+            Fermer
+          </button>
+        )}
+      </div>
+
+      {!selectedTrace ? (
+        <div
+          role="status"
+          style={{
+            padding: "8px 10px",
+            borderRadius: 4,
+            borderWidth: 1,
+            borderStyle: "solid",
+            borderColor: UI.border,
+            background: UI.surface,
+            color: UI.muted,
+            fontSize: 12,
+          }}
+        >
+          Aucune trace temporelle disponible pour la FFT.
+        </div>
+      ) : fft?.error ? (
+        <div
+          role="alert"
+          style={{
+            padding: "8px 10px",
+            borderRadius: 4,
+            borderWidth: 1,
+            borderStyle: "solid",
+            borderColor: UI.error,
+            background: UI.errorBackground,
+            color: UI.error,
+            fontSize: 12,
+          }}
+        >
+          {fft.error}
+        </div>
+      ) : (
+        <>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              fontSize: 12,
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            <span style={{ color: COLORS.text }}>
+              <strong>Pic principal :</strong> {peakSummary}
+            </span>
+            {fft && (
+              <span style={{ color: UI.muted }}>
+                N = {fft.sampleCount} · fs = {formatSI(fft.sampleRateHz, "Hz")}
+              </span>
+            )}
+          </div>
+
+          <div
+            ref={boxRef}
+            style={{
+              width: "100%",
+              minHeight: height,
+              borderWidth: 1,
+              borderStyle: "solid",
+              borderColor: UI.border,
+              borderRadius: 6,
+              background: UI.surface,
+              overflow: "hidden",
+            }}
+          >
+            <div ref={chartHostRef} />
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
