@@ -4,6 +4,7 @@ import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import {
   applyTraceCompletion,
   evaluateTraceExpression,
+  isTimeAxisContext,
   suggestTraceCompletions,
   type ExpressionContext,
   type TraceSignal,
@@ -577,9 +578,15 @@ describe("suggestTraceCompletions", () => {
     expect(ddtItems[0]?.insertText).toBe("ddt(");
     expect(ddtItems[0]?.description).toContain("Dérivée");
 
-    // In .dc, idt/ddt are hidden from autocomplete suggestions.
-    expect(suggestTraceCompletions("id", 2, SAMPLE_TRACES, "V1")).toEqual([]);
-    expect(suggestTraceCompletions("dd", 2, SAMPLE_TRACES, "V1")).toEqual([]);
+    // In .dc, idt/ddt are hidden from autocomplete suggestions — including if a DC source is named "time".
+    expect(suggestTraceCompletions("id", 2, SAMPLE_TRACES, "V1", "V")).toEqual([]);
+    expect(suggestTraceCompletions("dd", 2, SAMPLE_TRACES, "V1", "V")).toEqual([]);
+    expect(suggestTraceCompletions("id", 2, SAMPLE_TRACES, "time", "V")).toEqual([]);
+    expect(suggestTraceCompletions("dd", 2, SAMPLE_TRACES, "time", "V")).toEqual([]);
+
+    expect(isTimeAxisContext("time", "s")).toBe(true);
+    expect(isTimeAxisContext("time", "V")).toBe(false);
+    expect(isTimeAxisContext("V1", "s")).toBe(false);
   });
 
   it("does not pop up after a completed closing paren or numeric SI suffix", () => {

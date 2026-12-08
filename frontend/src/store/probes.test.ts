@@ -9,11 +9,15 @@ import {
   keptProbes,
   pairProbe,
   type Probe,
+  type PowerProbe,
+  powerExpression,
+  powerProbeFor,
   probeFor,
   probeMarks,
   probeName,
   probePreview,
   probeTraces,
+  togglePowerProbe,
   toggleProbe,
 } from "./probes";
 import { fixtureDoc, fixtureResult } from "./testFixtures";
@@ -398,5 +402,297 @@ describe("differential probes in the store (#167)", () => {
     editorState().probeAt({ component: "c3" });
     expect(editorState().tool).toEqual({ kind: "probe" });
     expect(editorState().probes.map(probeName)).toEqual(["v(in) - v(out)", "i(C1)"]);
+  });
+});
+
+describe("powerProbeFor and powerExpression (#535)", () => {
+  it("computes power terms and expressions for 2-pin components (two nodes, ground pin 2, ground pin 1)", () => {
+    const r1 = powerProbeFor(simulation(), { component: "c2" });
+    if ("error" in r1) throw new Error(r1.error);
+    expect(r1.probe).toEqual({
+      trace: "p(R1)",
+      kind: "power",
+      at: { component: "c2" },
+      componentName: "R1",
+      terms: [
+        { voltage: "v(in)", current: "i(R1)", sign: 1 },
+        { voltage: "v(out)", current: "i(R1)", sign: -1 },
+      ],
+    });
+    expect(powerExpression(r1.probe)).toBe("(v(in) - v(out)) * i(R1)");
+
+    const c1 = powerProbeFor(simulation(), { component: "c3" });
+    if ("error" in c1) throw new Error(c1.error);
+    expect(c1.probe.terms).toEqual([{ voltage: "v(out)", current: "i(C1)", sign: 1 }]);
+    expect(powerExpression(c1.probe)).toBe("v(out) * i(C1)");
+
+    // Flip C1's connections so pin 1 is on ground and pin 2 is on out: absorbed power is -v(out) * i(C1).
+    const base = simulation();
+    const flippedDoc = {
+      ...base.doc,
+      wires: base.doc.wires.map((w) =>
+        w.id === "w2"
+          ? { ...w, to: { comp: "c3", pin: "2" } }
+          : w.id === "w4"
+            ? { ...w, from: { comp: "c3", pin: "1" } }
+            : w,
+      ),
+    };
+    const flipped = powerProbeFor({ ...base, doc: flippedDoc }, { component: "c3" });
+    if ("error" in flipped) throw new Error(flipped.error);
+    expect(flipped.probe.terms).toEqual([{ voltage: "v(out)", current: "i(C1)", sign: -1 }]);
+    expect(powerExpression(flipped.probe)).toBe("-v(out) * i(C1)");
+  });
+
+  it("sums pin voltage * pin current for multi-pin transistors and drops ground pins", () => {
+    const doc = {
+      version: 2 as const,
+      components: [
+        {
+          id: "q1",
+          type: "npn",
+          name: "Q1",
+          position: { x: 4, y: 0 },
+          rotation: 0 as const,
+          mirror: false,
+          params: {},
+        },
+        {
+          id: "g1",
+          type: "ground",
+          position: { x: 4, y: 4 },
+          rotation: 0 as const,
+          mirror: false,
+          params: {},
+        },
+      ],
+      junctions: [],
+      texts: [],
+      wires: [
+        { id: "wc", from: { comp: "q1", pin: "C" }, to: { x: 4, y: -4 }, points: [] },
+        { id: "wb", from: { comp: "q1", pin: "B" }, to: { x: 0, y: 0 }, points: [] },
+        { id: "we", from: { comp: "q1", pin: "E" }, to: { comp: "g1", pin: "1" }, points: [] },
+      ],
+    };
+    const sim = {
+      doc,
+      nets: { vc: ["wc"], vb: ["wb"], "0": ["we"] },
+      result: {
+        analysis: "tran" as const,
+        axis: { name: "time", unit: "s", values: [0, 1e-3] },
+        traces: [
+          {
+            name: "v(vc)",
+            kind: "voltage" as const,
+            unit: "V" as const,
+            net: "vc",
+            component_id: null,
+            pin: null,
+            values: [5, 5],
+            imag: null,
+          },
+          {
+            name: "v(vb)",
+            kind: "voltage" as const,
+            unit: "V" as const,
+            net: "vb",
+            component_id: null,
+            pin: null,
+            values: [0.7, 0.7],
+            imag: null,
+          },
+          {
+            name: "i(Q1:C)",
+            kind: "current" as const,
+            unit: "A" as const,
+            net: null,
+            component_id: "q1",
+            pin: "C",
+            values: [1e-2, 1e-2],
+            imag: null,
+          },
+          {
+            name: "i(Q1:B)",
+            kind: "current" as const,
+            unit: "A" as const,
+            net: null,
+            component_id: "q1",
+            pin: "B",
+            values: [1e-4, 1e-4],
+            imag: null,
+          },
+          {
+            name: "i(Q1:E)",
+            kind: "current" as const,
+            unit: "A" as const,
+            net: null,
+            component_id: "q1",
+            pin: "E",
+            values: [-1.01e-2, -1.01e-2],
+            imag: null,
+          },
+        ],
+        errors: [],
+        warnings: [],
+      },
+    };
+    const found = powerProbeFor(sim, { component: "q1" });
+    if ("error" in found) throw new Error(found.error);
+    expect(found.probe.terms).toEqual([
+      { voltage: "v(vc)", current: "i(Q1:C)", sign: 1 },
+      { voltage: "v(vb)", current: "i(Q1:B)", sign: 1 },
+    ]);
+    expect(powerExpression(found.probe)).toBe("v(vc) * i(Q1:C) + v(vb) * i(Q1:B)");
+  });
+
+  it("allows .dc and rejects .ac, .op, wires, labels, grounds, missing traces, and all-ground parts", () => {
+    const base = simulation();
+    expect(powerProbeFor(null, { component: "c2" })).toEqual({
+      error: t("store.probe.noSimulation"),
+    });
+    expect(powerProbeFor(base, { wire: "w1" })).toEqual({ error: t("store.probe.powerComponent") });
+    expect(powerProbeFor(base, { component: "c4" })).toEqual({
+      error: t("store.probe.powerComponent"),
+    });
+    expect(powerProbeFor(base, { component: "c7" })).toEqual({
+      error: t("store.probe.powerComponent"),
+    });
+    expect(powerProbeFor(base, { component: "c99" })).toEqual({ error: t("store.probe.newItem") });
+
+    const dc = { ...base, result: { ...base.result, analysis: "dc" as const } };
+    expect(powerProbeFor(dc, { component: "c2" })).not.toHaveProperty("error");
+
+    const ac = { ...base, result: { ...base.result, analysis: "ac" as const } };
+    expect(powerProbeFor(ac, { component: "c2" })).toEqual({
+      error: t("store.probe.powerAnalysis"),
+    });
+
+    const op = { ...base, result: { ...base.result, analysis: "op" as const } };
+    expect(powerProbeFor(op, { component: "c2" })).toEqual({
+      error: t("store.probe.powerAnalysis"),
+    });
+
+    // Op-amp or component without current trace: t("store.probe.noTrace").
+    const noCurrent = {
+      ...base,
+      result: {
+        ...base.result,
+        traces: (base.result.traces ?? []).filter((t) => t.name !== "i(R1)"),
+      },
+    };
+    expect(powerProbeFor(noCurrent, { component: "c2" })).toEqual({
+      error: t("store.probe.noTrace"),
+    });
+
+    // Component with both pins on ground: 0 W.
+    const shortedDoc = {
+      ...base.doc,
+      wires: base.doc.wires.map((w) =>
+        w.id === "w1"
+          ? { ...w, from: { comp: "c4", pin: "1" } }
+          : w.id === "w2"
+            ? { ...w, to: { comp: "c5", pin: "1" } }
+            : w,
+      ),
+    };
+    expect(powerProbeFor({ ...base, doc: shortedDoc }, { component: "c2" })).toEqual({
+      error: t("store.probe.powerGround"),
+    });
+  });
+});
+
+describe("togglePowerProbe, probePreview, probeMarks, and keptProbes for power (#535)", () => {
+  beforeEach(resetEditorStore);
+
+  it("toggles p(R1) independently from v(in) and i(R1)", () => {
+    const sim = simulation();
+    const withV = toggleProbe([], sim, { wire: "w1" });
+    if ("error" in withV) throw new Error(withV.error);
+    const withI = toggleProbe(withV.probes, sim, { component: "c2" });
+    if ("error" in withI) throw new Error(withI.error);
+    const withP = togglePowerProbe(withI.probes, sim, { component: "c2" });
+    if ("error" in withP) throw new Error(withP.error);
+    expect(withP.probes.map(probeName)).toEqual(["v(in)", "i(R1)", "p(R1)"]);
+
+    // Plain click on R1 removes i(R1) without touching p(R1); plain click on w1 removes v(in).
+    const withoutI = toggleProbe(withP.probes, sim, { component: "c2" });
+    if ("error" in withoutI) throw new Error(withoutI.error);
+    expect(withoutI.probes.map(probeName)).toEqual(["v(in)", "p(R1)"]);
+
+    // Alt + click on R1 removes p(R1).
+    const withoutP = togglePowerProbe(withoutI.probes, sim, { component: "c2" });
+    if ("error" in withoutP) throw new Error(withoutP.error);
+    expect(withoutP.probes.map(probeName)).toEqual(["v(in)"]);
+  });
+
+  it("computes probeTraces, probePreview, probeMarks, and keptProbes for a power probe", () => {
+    const sim = simulation();
+    const found = powerProbeFor(sim, { component: "c2" });
+    if ("error" in found) throw new Error(found.error);
+    const power: PowerProbe = found.probe;
+
+    expect(probeTraces(power)).toEqual(["v(in)", "i(R1)", "v(out)"]);
+    expect(probePreview([], sim, { component: "c2" }, null, true)).toEqual({
+      text: "Alt + clic : puissance dans R1 — p(R1)",
+      kind: "add",
+    });
+    expect(probePreview([power], sim, { component: "c2" }, null, true)).toEqual({
+      text: "Alt + clic : retirer p(R1)",
+      kind: "remove",
+    });
+    expect(probePreview([], sim, { wire: "w1" }, null, true)).toEqual({
+      text: t("store.probe.powerComponent"),
+      kind: "error",
+    });
+
+    const r1 = sim.doc.components.find((c) => c.id === "c2")!;
+    const current: Probe = { trace: "i(R1)", kind: "current", at: { component: "c2" } };
+    const gonePower: PowerProbe = { ...power, at: { component: "c99" } };
+    expect(probeMarks(sim.doc, [current, power, gonePower])).toEqual([
+      {
+        name: "i(R1)",
+        kind: "current",
+        sign: null,
+        at: pinPosition(r1, getDef(r1.type).pins[0]!.name),
+      },
+      {
+        name: "p(R1)",
+        kind: "power",
+        sign: null,
+        at: r1.position,
+      },
+    ]);
+
+    expect(keptProbes([power], sim.result)).toEqual([power]);
+    expect(keptProbes([power], { ...sim.result, analysis: "ac" })).toEqual([]);
+    const missingVOut = {
+      ...sim.result,
+      traces: (sim.result.traces ?? []).filter((t) => t.name !== "v(out)"),
+    };
+    expect(keptProbes([power], missingVOut)).toEqual([]);
+  });
+
+  it("toggles power probes in the store, clears pending +, and reports errors in notice", () => {
+    useEditorStore.setState({ doc: fixtureDoc("rc_tran") });
+    editorState().setSimulation(fixtureResult("rc_tran"), NETS);
+    editorState().startProbe();
+
+    // Place a pending '+' differential point, then Alt+click R1: clears '+' and adds p(R1).
+    editorState().probeAt({ wire: "w1" }, true);
+    expect(editorState().tool).toMatchObject({ kind: "probe", plus: { trace: "v(in)" } });
+    editorState().probeAt({ component: "c2" }, "power");
+    expect(editorState().tool).toEqual({ kind: "probe" });
+    expect(editorState().notice).toBeNull();
+    expect(editorState().probes.map(probeName)).toEqual(["p(R1)"]);
+
+    // Alt+click a wire reports t("store.probe.powerComponent") in notice.
+    editorState().probeAt({ wire: "w1" }, "power");
+    expect(editorState().notice).toBe(t("store.probe.powerComponent"));
+    expect(editorState().probes.map(probeName)).toEqual(["p(R1)"]);
+
+    // Alt+click R1 again removes p(R1).
+    editorState().probeAt({ component: "c2" }, "power");
+    expect(editorState().notice).toBeNull();
+    expect(editorState().probes).toEqual([]);
   });
 });

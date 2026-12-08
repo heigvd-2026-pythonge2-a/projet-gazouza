@@ -580,12 +580,13 @@ function validateFunctionArity(fn: string, count: number): void {
   }
 }
 
-function isTimeAxisContext(ctx: ExpressionContext): boolean {
-  return ctx.axisName.toLowerCase() === "time" && ctx.axisUnit.toLowerCase() === "s";
+/** Return true when the simulation axis represents transient time (`time` in seconds `s`). */
+export function isTimeAxisContext(axisName: string, axisUnit: string): boolean {
+  return axisName.toLowerCase() === "time" && axisUnit.toLowerCase() === "s";
 }
 
 function assertTimeAnalysisForCalculus(fn: "idt" | "ddt", ctx: ExpressionContext): void {
-  if (!isTimeAxisContext(ctx)) {
+  if (!isTimeAxisContext(ctx.axisName, ctx.axisUnit)) {
     throw new ParseError(`La fonction ${fn}() n'est disponible qu'en analyse transitoire (.tran).`);
   }
   if (ctx.axisValues.length < 2) {
@@ -616,7 +617,9 @@ function dxTolerance(a: number, b: number): number {
 
 /**
  * Cumulative trapezoidal integral over a potentially non-uniform time axis, starting from `ic`.
- * Preserves `null` gaps without turning subsequent valid points into `NaN`.
+ * Missing (`null` or non-finite) samples stay `null` in the output, and each gap is bridged
+ * linearly by a single trapezoid between the last valid point and the next valid point (unlike
+ * `ddt()`, which computes local differences at each valid point without accumulating across gaps).
  */
 function computeTrapezoidalIntegral(
   axisValues: readonly number[],
@@ -1126,6 +1129,7 @@ export function suggestTraceCompletions(
   cursorPos: number,
   traces: readonly Pick<TraceSignal, "name" | "kind" | "unit">[],
   axisName = "time",
+  axisUnit = axisName.toLowerCase() === "time" ? "s" : "",
 ): TraceCompletionItem[] {
   const cursor = Math.min(Math.max(0, cursorPos), input.length);
   const extracted = extractCompletionQuery(input, cursor);
@@ -1153,25 +1157,26 @@ export function suggestTraceCompletions(
     });
   }
 
+  const isTimeAxis = isTimeAxisContext(axisName, axisUnit);
+
   if (axisName) {
-    const axisBadge = axisName === "time" ? "s" : axisName === "frequency" ? "Hz" : "axe";
+    const axisBadge =
+      axisUnit || (axisName === "time" ? "s" : axisName === "frequency" ? "Hz" : "axe");
     candidates.push({
       insertText: axisName,
       label: axisName,
       matchName: axisName.toLowerCase(),
       category: "axis",
       badge: axisBadge,
-      description:
-        axisName === "time"
-          ? "Temps de simulation"
-          : axisName === "frequency"
-            ? "Fréquence"
-            : "Source balayée",
+      description: isTimeAxis
+        ? "Temps de simulation"
+        : axisName === "frequency"
+          ? "Fréquence"
+          : "Source balayée",
       order: order++,
     });
   }
 
-  const isTimeAxis = axisName.toLowerCase() === "time";
   for (const fn of FUNCTION_COMPLETIONS) {
     if (fn.tranOnly && !isTimeAxis) continue;
     candidates.push({

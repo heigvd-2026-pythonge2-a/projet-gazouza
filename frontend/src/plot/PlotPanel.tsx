@@ -526,6 +526,7 @@ function CurveSection({
         <TraceEquationBar
           traces={exprContext.traces}
           axisName={exprContext.axisName}
+          axisUnit={exprContext.axisUnit}
           brokenEquations={brokenEquations}
           equationWarnings={equationWarnings}
           onAddEquation={onAddEquation}

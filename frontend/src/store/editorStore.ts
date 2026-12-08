@@ -5,7 +5,15 @@ import { create } from "zustand";
 
 import type { SimulationResult } from "../api/client";
 import { t } from "../i18n";
-import { keptProbes, pairProbe, toggleProbe, type Probe, type ProbeTarget } from "./probes";
+import {
+  keptProbes,
+  pairProbe,
+  togglePowerProbe,
+  toggleProbe,
+  type Probe,
+  type ProbeTarget,
+  type SignalProbe,
+} from "./probes";
 import {
   addComponent,
   addText,
@@ -62,6 +70,7 @@ import {
   withoutShownPointsWarning,
   type AnalysisSettings,
   type OperatingPointRow,
+  type SimulationProgress,
 } from "./simulation";
 
 /** Grid units a component placed on top of another one is shifted by, until it is free. */
@@ -82,7 +91,7 @@ export type Tool =
    * Click on a wire or a component to probe its voltage or its current (#105). `plus`: the first
    * point of a differential probe, placed with Ctrl + click, waiting for the second one (#167).
    */
-  | { kind: "probe"; plus?: Probe };
+  | { kind: "probe"; plus?: SignalProbe };
 
 /** Content of a free text just placed, selected in the properties panel to be typed over. */
 export const NEW_TEXT = "Texte";
@@ -167,6 +176,8 @@ interface EditorState {
   analysis: AnalysisSettings;
   /** A simulation is running (the Simulate button then stops it). */
   simulating: boolean;
+  /** Live progress reported by the backend while a simulation runs (#242), or null. */
+  simulationProgress: SimulationProgress | null;
   /** Why the last simulation could not run (backend unreachable, invalid settings...), in French. */
   simulationError: string | null;
   /** Show the operating point values (.op) on the schematic. */
@@ -221,10 +232,12 @@ interface EditorState {
   /**
    * Click with the probe tool on a wire or a component: adds the probe of its voltage or current,
    * or removes it if it is already there. When there is nothing to probe (no simulation, the
-   * ground...), says why in `notice`. With `differential` (Ctrl held, #167), the first click
-   * places the `+` point and the second one adds the difference of the two (see `pairProbe`).
+   * ground...), says why in `notice`. With `differential` (`true` or `"differential"`, Ctrl held,
+   * #167), the first click places the `+` point and the second one adds the difference of the two
+   * (see `pairProbe`). With `"power"` (Alt held, #535), toggles the instantaneous power `p(comp)`
+   * on a component.
    */
-  probeAt: (target: ProbeTarget, differential?: boolean) => void;
+  probeAt: (target: ProbeTarget, mode?: boolean | "differential" | "power") => void;
   /** Removes every probe. */
   clearProbes: () => void;
   /**
@@ -313,6 +326,8 @@ interface EditorState {
   setAnalysis: (patch: Partial<AnalysisSettings>) => void;
   /** Records that a simulation started (`true`), or ended with this error (or none). */
   setSimulating: (running: boolean, error?: string | null) => void;
+  /** Updates live simulation progress while `simulating` is true (#242). */
+  setSimulationProgress: (progress: SimulationProgress | null) => void;
   setShowValues: (show: boolean) => void;
   setReportHighlight: (highlight: OperatingPointRow["highlight"]) => void;
   setAnimation: (patch: Partial<CurrentAnimation>) => void;
@@ -448,6 +463,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   animation: { on: false, electrons: false, playing: true, speed: 1 },
   analysis: DEFAULT_ANALYSIS,
   simulating: false,
+  simulationProgress: null,
   simulationError: null,
   notice: null,
   showValues: true,
@@ -538,10 +554,16 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   startProbe: () =>
     set({ tool: { kind: "probe" }, selection: [], wirePart: null, segments: [], draft: null }),
 
-  probeAt: (target, differential = false) =>
+  probeAt: (target, mode = false) =>
     set((s) => {
       if (s.tool.kind !== "probe") return {};
-      if (differential) {
+      if (mode === "power") {
+        const next = togglePowerProbe(s.probes, s.simulation, target);
+        return "error" in next
+          ? { tool: { kind: "probe" }, notice: next.error }
+          : { probes: next.probes, tool: { kind: "probe" }, notice: null };
+      }
+      if (mode === true || mode === "differential") {
         const next = pairProbe(s.probes, s.simulation, target, s.tool.plus ?? null);
         if ("error" in next) return { notice: next.error };
         return {
@@ -719,7 +741,14 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setAnalysis: (patch) => set((s) => ({ analysis: { ...s.analysis, ...patch } })),
 
   setSimulating: (running, error = null) =>
-    set({ simulating: running, simulationError: running ? null : error }),
+    set({
+      simulating: running,
+      simulationError: running ? null : error,
+      simulationProgress: null,
+    }),
+
+  setSimulationProgress: (progress) =>
+    set((s) => (s.simulating ? { simulationProgress: progress } : {})),
 
   setShowValues: (show) => set({ showValues: show }),
 

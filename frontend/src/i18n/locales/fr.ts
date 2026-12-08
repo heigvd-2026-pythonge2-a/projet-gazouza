@@ -266,6 +266,67 @@ export const fr = {
     "Impossible de lire les résultats produits par ngspice : {detail}.",
   "diag.MODEL_FILE_INVALID":
     "Ce fichier de modèles est refusé, rien n'a été ajouté. Raison (pour la personne qui a écrit le fichier) : {reason}",
+  "diag.IMPORT.paramUnresolved":
+    "Le paramètre « {param} » n'a pas pu être calculé : les valeurs qui l'utilisent restent à corriger.",
+  "diag.IMPORT.paramsReplaced":
+    "Psice n'a pas de .param : les paramètres ({values}) sont remplacés par leur valeur dans les composants et les analyses.",
+  "diag.IMPORT.renamedTaken":
+    "{name} est renommé {newName} : un autre composant porte déjà ce nom dans la netlist.",
+  "diag.IMPORT.renamedPrefix":
+    "{name} est renommé {newName} : en SPICE, le nom de ce composant doit commencer par {prefix}.",
+  "diag.IMPORT.nodeRenamed":
+    "Le nœud « {node} » est renommé « {newName} » (lettres, chiffres et _ seulement).",
+  "diag.IMPORT.labelOnGround.one":
+    "Étiquette {names} reliée à la masse : LTspice appelle ce nœud 0, elle devient une masse.",
+  "diag.IMPORT.labelOnGround.many":
+    "Étiquettes {names} reliées à la masse : LTspice appelle ce nœud 0, elles deviennent des masses.",
+  "diag.IMPORT.labelsMerged":
+    "Les étiquettes {names} sont sur le même nœud : LTspice n'en fait qu'un, Psice garde le nom « {kept} ».",
+  "diag.IMPORT.inductorRser":
+    "{name} : la résistance série « {token} » est remplacée par 1 mΩ, celle que Psice met dans toutes les bobines (comme LTspice par défaut).",
+  "diag.IMPORT.spiceLineIgnored": "{name} : les paramètres LTspice « {spiceLine} » sont ignorés.",
+  "diag.IMPORT.opampGeneric":
+    "{name} : l'ampli-op LTspice « {symbol} » est remplacé par le modèle générique Psice {model}.",
+  "diag.IMPORT.noValue": "{name} n'a pas de valeur : valeur par défaut utilisée.",
+  "diag.IMPORT.cyclesIgnored": "{name} : le nombre de cycles de {waveform} est ignoré.",
+  "diag.IMPORT.modelGeneric":
+    "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle générique Psice {model}.",
+  "diag.IMPORT.modelReplaced":
+    "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice {model}.",
+  "diag.IMPORT.noModel": "(aucun)",
+  "diag.IMPORT.opampPinout.one":
+    "{name} : la broche {pins} n'est reliée à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
+  "diag.IMPORT.opampPinout.many":
+    "{name} : les broches {pins} ne sont reliées à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
+  "diag.IMPORT.directiveIgnored": "La directive « {directive} » est ignorée.",
+  "diag.IMPORT.directiveUnreadable": "La directive « {directive} » n'a pas pu être lue.",
+  "diag.IMPORT.severalAnalyses": "Plusieurs analyses : seule la première est gardée.",
+  "diag.IMPORT.dcLinearOnly":
+    "Analyse .dc : seul le balayage linéaire est pris en charge (pas « dec » ni « oct »).",
+  "diag.IMPORT.dcTemperature":
+    "Analyse .dc : le balayage en température n'est pas pris en charge, Psice balaie une source.",
+  "diag.IMPORT.dcFirstSweep":
+    "Analyse .dc : seul le premier balayage ({source}) est gardé, Psice ne balaie qu'une source à la fois.",
+  "diag.IMPORT.acSweepUnsupported":
+    "Seules les analyses .ac « dec », « oct » et « lin » sont prises en charge.",
+  "diag.IMPORT.acBadRange":
+    "Analyse .ac : il faut au moins 1 point et 0 < fréquence de départ < fréquence de fin.",
+  "diag.IMPORT.acPerDecade":
+    "Analyse .ac « {sweep} {points} » : Psice compte les points par décade, elle devient {perDecade} points par décade.",
+  "diag.IMPORT.acNoSource": "Analyse .ac : aucune source n'a d'amplitude « AC ».",
+  "diag.IMPORT.acManySources":
+    "Analyse .ac : plusieurs sources ont une amplitude « AC » ({sources}) ; Psice n'en utilise qu'une : {input} sert d'entrée.",
+  "diag.IMPORT.unknownSymbol":
+    "Le symbole « {symbol} » ({name}) n'est pas pris en charge par Psice.",
+  "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
+  "diag.IMPORT.unsupportedWaveform":
+    "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE et SIN).",
+  "diag.IMPORT.tooLarge": "Le fichier est trop volumineux pour un schéma LTspice.",
+  "diag.IMPORT.badCoordinates": "Ligne {line} : coordonnées invalides.",
+  "diag.IMPORT.notAsc": "Ce fichier n'est pas un schéma LTspice (.asc) : « Version » attendu.",
+  "diag.IMPORT.incompleteWire": "Ligne {line} : fil incomplet.",
+  "diag.IMPORT.incompleteFlag": "Ligne {line} : étiquette incomplète.",
+  "diag.IMPORT.incompleteSymbol": "Ligne {line} : symbole incomplet.",
 
   "store.name.required": "Le nom est obligatoire.",
   "store.name.prefix": "Le nom doit commencer par « {prefix} ».",
@@ -351,6 +412,13 @@ export const fr = {
   "store.probe.preview.voltage": "Tension — {trace}",
   "store.probe.preview.currentComp": "Courant dans {name} — {trace}",
   "store.probe.preview.current": "Courant — {trace}",
+  "store.probe.powerAnalysis":
+    "La sonde de puissance n'est possible qu'en transitoire et en balayage DC.",
+  "store.probe.powerComponent": "Alt + clic sur un composant pour mesurer sa puissance.",
+  "store.probe.powerGround":
+    "Toutes les broches de ce composant sont à la masse : sa puissance vaut toujours 0 W.",
+  "store.probe.preview.power": "Alt + clic : puissance dans {name} — {trace}",
+  "store.probe.preview.powerRemove": "Alt + clic : retirer {name}",
 
   "store.sim.tranStopInvalid":
     "Durée de la simulation invalide : par exemple 10m (10 millisecondes).",
@@ -361,6 +429,7 @@ export const fr = {
   "store.sim.fewerPoints.tran": "réduis le nombre de points ou la durée",
   "store.sim.fewerPoints.ac": "réduis les points par décade ou la plage de fréquences",
   "store.sim.fewerPoints.dc": "augmente le pas du balayage",
+  "store.sim.progressPercent": "{percent} %",
   "store.sim.slowWarning":
     "Au moins {points} points : la simulation peut être longue (Stop l'arrête). Pour aller plus vite, {advice}.",
   "store.sim.acNeedSource":
@@ -450,7 +519,7 @@ export const fr = {
   "editor.status.hint.text":
     "Clic : poser un texte, à écrire dans les propriétés · Échap : arrêter",
   "editor.status.hint.probe":
-    "Clic sur un fil : sa tension · Clic sur un composant : son courant · Nouveau clic : retirer · Échap : arrêter",
+    "Clic sur un fil : sa tension · Clic sur un composant : son courant · Alt + clic : sa puissance · Nouveau clic : retirer · Échap : arrêter",
   "editor.status.shortcutsDialog": "Raccourcis",
   "editor.status.selection.bend": "Sélection : coude de fil",
   "editor.status.selection.segment": "Sélection : tronçon de fil",
@@ -566,6 +635,8 @@ export const fr = {
   "editor.shortcuts.probe.wire": "Tracer la tension de son nœud",
   "editor.shortcuts.probe.comp.keys": "Clic sur un composant (sonde)",
   "editor.shortcuts.probe.comp": "Tracer le courant qui le traverse",
+  "editor.shortcuts.probe.power.keys": "Alt + clic sur un composant (sonde)",
+  "editor.shortcuts.probe.power": "Tracer la puissance dissipée (v·i, en W)",
   "editor.shortcuts.probe.remove.keys": "Nouveau clic (sonde)",
   "editor.shortcuts.probe.remove": "Retirer la sonde",
   "editor.shortcuts.probe.stop.keys": "Échap (sonde)",
@@ -657,7 +728,7 @@ export const fr = {
   "editor.toolbar.exportNetlist": "Exporter la netlist SPICE (.cir), avec l'analyse choisie",
   "editor.toolbar.text": "Ajouter un texte sur le schéma (T)",
   "editor.toolbar.probe":
-    "Sonder : clic sur un fil pour sa tension, sur un composant pour son courant (P)",
+    "Sonder : clic sur un fil pour sa tension, sur un composant pour son courant, Alt + clic pour sa puissance (P)",
   "editor.toolbar.undo": "Annuler (Ctrl+Z)",
   "editor.toolbar.redo": "Rétablir (Ctrl+Y)",
   "editor.toolbar.delete": "Supprimer (Suppr)",
@@ -682,6 +753,8 @@ export const fr = {
   "editor.sim.stop": "■ Arrêter",
   "editor.sim.stopTitle": "Arrêter la simulation en cours",
   "editor.sim.settings.aria": "Réglages de l'analyse",
+  "editor.sim.progress.aria": "Progression de la simulation",
+  "editor.sim.progress.title": "Progression de la simulation : {progress}",
   "editor.sim.op.hint": "Point de fonctionnement : tensions et courants continus, sans réglage.",
   "editor.sim.tran.stopCaption": "Durée",
   "editor.sim.tran.stopLabel": "Durée de la simulation (s)",
@@ -824,6 +897,13 @@ export const fr = {
   "editor.canvas.fitTitle": "Ajuster la vue au circuit (touche F)",
   "editor.canvas.fitLabel": "Ajuster",
   "editor.canvas.dropHint": "Déposer pour ouvrir le schéma",
+  "api.aborted": "Requête annulée.",
+  "api.timeout": "Le serveur de simulation n'a pas répondu à temps ({seconds} s).",
+  "api.unreachable": "Le serveur de simulation est injoignable.",
+  "api.httpError": "Le serveur de simulation a renvoyé une erreur (HTTP {status}).",
+  "api.invalid": "Réponse illisible du serveur de simulation ({request}).",
+  "api.demoUnavailable":
+    "La démo en ligne ne simule que les circuits d'exemple, tels quels : installez Psice pour simuler les vôtres.",
 } as const;
 
 export type MessageKey = keyof typeof fr;
