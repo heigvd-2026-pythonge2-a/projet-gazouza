@@ -1,5 +1,7 @@
 // Pure TypeScript radix-2 Cooley-Tukey FFT for time-domain simulation traces.
 
+import type { MessageKey } from "../i18n";
+
 export type FftWindow = "hann" | "rect";
 
 export interface FftOptions {
@@ -26,8 +28,8 @@ export interface FftResult {
   sampleCount: number;
   /** Uniform resampling rate in Hz (`0` on error). */
   sampleRateHz: number;
-  /** French error message when the spectrum cannot be computed, otherwise `null`. */
-  error: string | null;
+  /** Message key of the reason the spectrum cannot be computed, otherwise `null`. */
+  error: MessageKey | null;
 }
 
 const MIN_FFT_SIZE = 64;
@@ -36,7 +38,7 @@ const MAX_ALLOWED_POINTS = 2 ** 20;
 export const DEFAULT_FFT_DB_FLOOR = 1e-12;
 const PEAK_REL_EPSILON = 1e-9;
 
-function emptyResult(error: string): FftResult {
+function emptyResult(error: MessageKey): FftResult {
   return {
     frequencies: [],
     magnitudes: [],
@@ -184,7 +186,7 @@ export function computeFft(
   }
 
   if (cleanX.length < 4) {
-    return emptyResult("Au moins 4 points temporels sont nécessaires pour calculer la FFT.");
+    return emptyResult("plot.fft.errorTooFewPoints");
   }
 
   let xs = cleanX;
@@ -199,9 +201,7 @@ export function computeFft(
   const tEnd = xs[xs.length - 1]!;
   const duration = tEnd - tStart;
   if (!Number.isFinite(duration) || duration <= 0) {
-    return emptyResult(
-      "La durée de simulation doit être strictement positive pour calculer la FFT.",
-    );
+    return emptyResult("plot.fft.errorZeroDuration");
   }
 
   const rawMax =

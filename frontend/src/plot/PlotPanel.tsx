@@ -552,7 +552,7 @@ function CurveSection({
             style={showFft ? PLOT_ACTIVE_BTN : PLOT_BTN}
             aria-pressed={showFft}
             onClick={() => setShowFft((prev) => !prev)}
-            title="Afficher ou masquer le spectre FFT d'une courbe temporelle"
+            title={t("plot.fft.toggleTitle")}
           >
             FFT
           </button>

@@ -4,6 +4,7 @@ import "uplot/dist/uPlot.min.css";
 import "./plot.css";
 
 import type { SimulationResult } from "../api/client";
+import { useT } from "../i18n";
 import { useElementSize } from "../layout";
 import { COLORS, PALETTES, UI, useThemeStore } from "../store";
 import { DEFAULT_FFT_DB_FLOOR, computeFft, type FftWindow } from "./fft";
@@ -33,6 +34,7 @@ export function FftChart({
   onClose,
   height = 220,
 }: FftChartProps) {
+  const t = useT();
   const [scale, setScale] = useState<FftScale>("linear");
   const [windowKind, setWindowKind] = useState<FftWindow>("hann");
 
@@ -74,7 +76,12 @@ export function FftChart({
 
   const yUnit = scale === "db" ? "dB" : traceUnit;
   const yLabel =
-    scale === "db" ? "Amplitude (dB)" : traceUnit ? `Amplitude (${traceUnit})` : "Amplitude";
+    scale === "db"
+      ? t("plot.fft.amplitudeUnit", { unit: "dB" })
+      : traceUnit
+        ? t("plot.fft.amplitudeUnit", { unit: traceUnit })
+        : t("plot.fft.amplitude");
+  const xLabel = t("plot.fft.frequencyAxis");
 
   const fMin = fft && fft.frequencies.length > 0 ? (fft.frequencies[0] ?? 0) : 0;
   const fMax =
@@ -118,7 +125,7 @@ export function FftChart({
           {
             scale: "x",
             side: 2,
-            label: "Fréquence (Hz)",
+            label: xLabel,
             labelSize: 18,
             size: 28,
             font: "11px system-ui, sans-serif",
@@ -207,7 +214,7 @@ export function FftChart({
     };
     // Rebuild uPlot when spectrum data, scale, trace styling, or theme changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fft, yValues, yLabel, yUnit, activeTraceName, traceColor, theme]);
+  }, [fft, yValues, xLabel, yLabel, yUnit, activeTraceName, traceColor, theme]);
 
   // Resize existing uPlot instance smoothly without losing zoom state.
   useEffect(() => {
@@ -235,7 +242,7 @@ export function FftChart({
   const peakSummary = useMemo(() => {
     if (!fft || fft.error) return null;
     if (fft.peakFreqHz === null || fft.peakMagnitude === null) {
-      return "— (signal continu)";
+      return t("plot.fft.peakDc");
     }
     const freqText = formatSI(fft.peakFreqHz, "Hz");
     if (scale === "db") {
@@ -243,11 +250,11 @@ export function FftChart({
       return `${freqText} (${formatSI(peakDb, "dB")})`;
     }
     return `${freqText} (${formatSI(fft.peakMagnitude, traceUnit)})`;
-  }, [fft, scale, traceUnit]);
+  }, [fft, scale, traceUnit, t]);
 
   return (
     <section
-      aria-label="Spectre FFT"
+      aria-label={t("plot.fft.regionAria")}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -280,9 +287,9 @@ export function FftChart({
               color: UI.muted,
             }}
           >
-            <span>Trace :</span>
+            <span>{t("plot.fft.traceLabel")}</span>
             <select
-              aria-label="Trace FFT"
+              aria-label={t("plot.fft.traceAria")}
               value={activeTraceName}
               onChange={(e) => onSelectTrace(e.target.value)}
               style={PLOT_INPUT}
@@ -296,34 +303,42 @@ export function FftChart({
           </label>
         )}
 
-        <div role="group" aria-label="Échelle FFT" style={{ display: "inline-flex", gap: 4 }}>
+        <div
+          role="group"
+          aria-label={t("plot.fft.scaleAria")}
+          style={{ display: "inline-flex", gap: 4 }}
+        >
           <button
             type="button"
             style={scale === "linear" ? PLOT_ACTIVE_BTN : PLOT_BTN}
             aria-pressed={scale === "linear"}
             onClick={() => setScale("linear")}
-            title="Afficher l'amplitude en échelle linéaire"
+            title={t("plot.fft.linearTitle")}
           >
-            Linéaire
+            {t("plot.fft.linear")}
           </button>
           <button
             type="button"
             style={scale === "db" ? PLOT_ACTIVE_BTN : PLOT_BTN}
             aria-pressed={scale === "db"}
             onClick={() => setScale("db")}
-            title="Afficher l'amplitude en décibels (20·log10)"
+            title={t("plot.fft.dbTitle")}
           >
             dB
           </button>
         </div>
 
-        <div role="group" aria-label="Fenêtre FFT" style={{ display: "inline-flex", gap: 4 }}>
+        <div
+          role="group"
+          aria-label={t("plot.fft.windowAria")}
+          style={{ display: "inline-flex", gap: 4 }}
+        >
           <button
             type="button"
             style={windowKind === "hann" ? PLOT_ACTIVE_BTN : PLOT_BTN}
             aria-pressed={windowKind === "hann"}
             onClick={() => setWindowKind("hann")}
-            title="Fenêtre de Hann (réduit les fuites spectrales)"
+            title={t("plot.fft.hannTitle")}
           >
             Hann
           </button>
@@ -332,9 +347,9 @@ export function FftChart({
             style={windowKind === "rect" ? PLOT_ACTIVE_BTN : PLOT_BTN}
             aria-pressed={windowKind === "rect"}
             onClick={() => setWindowKind("rect")}
-            title="Fenêtre rectangulaire (aucune pondération)"
+            title={t("plot.fft.rectTitle")}
           >
-            Rectangulaire
+            {t("plot.fft.rect")}
           </button>
         </div>
 
@@ -343,9 +358,9 @@ export function FftChart({
           style={PLOT_BTN}
           onClick={resetZoom}
           disabled={!fft || Boolean(fft.error)}
-          title="Revenir à toute la plage de fréquences"
+          title={t("plot.fft.resetZoomTitle")}
         >
-          Réinitialiser le zoom
+          {t("plot.fft.resetZoom")}
         </button>
 
         {onClose && (
@@ -353,10 +368,10 @@ export function FftChart({
             type="button"
             style={{ ...PLOT_BTN, marginLeft: "auto" }}
             onClick={onClose}
-            aria-label="Fermer la vue FFT"
-            title="Fermer la vue FFT"
+            aria-label={t("plot.fft.close")}
+            title={t("plot.fft.close")}
           >
-            Fermer
+            {t("plot.fft.closeShort")}
           </button>
         )}
       </div>
@@ -375,7 +390,7 @@ export function FftChart({
             fontSize: 12,
           }}
         >
-          Aucune trace temporelle disponible pour la FFT.
+          {t("plot.fft.noTrace")}
         </div>
       ) : fft?.error ? (
         <div
@@ -391,7 +406,7 @@ export function FftChart({
             fontSize: 12,
           }}
         >
-          {fft.error}
+          {t(fft.error)}
         </div>
       ) : (
         <>
@@ -407,7 +422,7 @@ export function FftChart({
             }}
           >
             <span style={{ color: COLORS.text }}>
-              <strong>Pic principal :</strong> {peakSummary}
+              <strong>{t("plot.fft.peak")}</strong> {peakSummary}
             </span>
             {fft && (
               <span style={{ color: UI.muted }}>
