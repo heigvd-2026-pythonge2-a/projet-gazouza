@@ -6,6 +6,27 @@ on ne passe pas à la suivante tant que ses tests ne sont pas verts.
 > Document de suivi, partagé avec l'équipe pour qu'elle voie l'ordre de mon travail et les
 > décisions qui me bloquent (voir « Décisions à prendre en équipe » en bas).
 
+## État au 8 décembre 2026
+
+Les phases 0 à 7 sont terminées : la netlist, les quatre analyses, l'API, les diodes, amplis-op
+et transistors (MOSFET canal P en plus), l'export de la netlist et l'import `.asc` fonctionnent
+dans l'application. Il reste la phase 8 (finition, rapport et démo, issues #117 et #118). Toutes
+les décisions d'équipe sont prises (tableau en bas).
+
+Le travail a débordé du plan, par exemple :
+
+- avertissements `SHORTED_COMPONENT`, `LED_OVERCURRENT`, `LED_REVERSE_VOLTAGE`,
+  `TRAN_STEP_TOO_LARGE` et « beaucoup de points » ;
+- fichiers de modèles depuis une fiche technique (`POST /api/models`) et modèles réels des
+  composants des labos ;
+- traduction des diagnostics (`Diagnostic.params`) ;
+- serveur MCP (`app/mcp/`) et route en streaming `POST /api/simulate/stream`.
+
+Quelques noms de fichiers ont changé en route : les nœuds sont dans `netlist/connectivity.py`
+(pas `nodes.py`/`connections.py`), et la ligne d'analyse est écrite dans `netlist/generate.py`
+et `writer.py` (pas `analysis.py`). Les cases des étapes ci-dessous n'ont pas été cochées une à
+une : l'état de chaque phase est dans la colonne « État » de la vue d'ensemble.
+
 ---
 
 ## Comment lire ce plan
@@ -52,17 +73,17 @@ uv run ruff check --fix . ; uv run ruff format .
 
 ## Vue d'ensemble
 
-| Phase | Semaines | Étapes | Heures | Dépend de |
-| --- | --- | --- | --- | --- |
-| 0. Installation | S1 | 0 | ~1 h | — |
-| 1. Proposition du format | S1–2 | 1 | ~2 h | — |
-| 2. Cœur de la netlist | S1–2 | 2 à 7 | ~12 h | rien (indépendant du format des fils) |
-| 3. Contrat et connexions | S2–3 | 8 à 10 | ~8 h | accord de Noé et Antoine |
-| 4. API | S3–5 | 11 à 13 | ~10 h | étape 10 |
-| 5. Analyses et sources | S3–5 | 14 à 15 | ~7 h | étape 13 |
-| 6. Composants avancés | S6–8 | 16 à 18 | ~25 h | étape 15 |
-| 7. Export et import `.asc` | S9–10 | 19 à 20 | ~15 h | étape 18 |
-| 8. Finition | S11–12 | 21 à 22 | ~10 h | tout |
+| Phase | Semaines | Étapes | Heures | Dépend de | État |
+| --- | --- | --- | --- | --- | --- |
+| 0. Installation | S1 | 0 | ~1 h | — | Fait |
+| 1. Proposition du format | S1–2 | 1 | ~2 h | — | Fait |
+| 2. Cœur de la netlist | S1–2 | 2 à 7 | ~12 h | rien (indépendant du format des fils) | Fait |
+| 3. Contrat et connexions | S2–3 | 8 à 10 | ~8 h | accord de Noé et Antoine | Fait |
+| 4. API | S3–5 | 11 à 13 | ~10 h | étape 10 | Fait |
+| 5. Analyses et sources | S3–5 | 14 à 15 | ~7 h | étape 13 | Fait |
+| 6. Composants avancés | S6–8 | 16 à 18 | ~25 h | étape 15 | Fait |
+| 7. Export et import `.asc` | S9–10 | 19 à 20 | ~15 h | étape 18 | Fait |
+| 8. Finition | S11–12 | 21 à 22 | ~10 h | tout | En cours |
 
 ---
 
@@ -591,16 +612,16 @@ uv run pytest --cov=app --cov-report=term-missing
 | Question | Avec qui | Bloque l'étape |
 | --- | --- | --- |
 | ~~Fils explicites ou géométriques ?~~ **Explicites, validé par Noé** | Noé | 8, 10 |
-| Format des erreurs (`code`, `targets`) : validé par Noé, reste les codes ngspice | Antoine | 8 |
+| ~~Format des erreurs~~ **`code`, `message`, `targets`, puis `params` pour la traduction** | Antoine | 8 |
 | ~~Qui ajoute l'analyse à la netlist ?~~ **La route reçoit `{ schematic, analysis }`** | Noé | 10, 11 |
 | ~~Forme de la ligne `.tran`~~ **`.tran {max_step} {stop} 0 {max_step}`, ou `.tran {stop/1000} {stop}`** | Antoine | 6 |
 | ~~Codes d'erreur ngspice~~ **`SINGULAR_MATRIX`, `VOLTAGE_SOURCE_LOOP`, `NO_CONVERGENCE`, `SIMULATION_TIMEOUT`, `SIMULATION_FAILED` + cible `{net}`** | Antoine | 8 |
 | ~~En-tête de la netlist~~ **`* {title}` ; `netlist.cir` des fixtures mis à jour à la migration** | Noé | 9, 10 |
-| Format exact du champ `symbol` (dessin des symboles) | Noé (il propose) | 3 |
-| Accès de Noémi au dépôt (elle n'apparaît pas dans les reviewers) | Antoine | — |
-| Courant dans R/C : `.save @r1[i]` ou source 0 V en série ? | Antoine | 13 |
-| Inverser le signe du courant des sources à l'affichage ? | Noémi | 13 |
-| Garder l'import `.asc` ou le retirer du cahier des charges ? | Toute l'équipe | 20 |
+| ~~Format exact du champ `symbol`~~ **Pas de champ : les symboles sont dessinés par l'éditeur** | Noé | 3 |
+| ~~Accès de Noémi au dépôt~~ **Réglé (`.github/CODEOWNERS`)** | Antoine | — |
+| ~~Courant dans R/C~~ **`.save @r1[i]` ; source 0 V seulement pour les interrupteurs** | Antoine | 13 |
+| ~~Signe du courant des sources~~ **Pas de signe affiché : « V1 fournit 5 mA » et une flèche** | Noémi | 13 |
+| ~~Garder l'import `.asc` ?~~ **Gardé, et fait** | Toute l'équipe | 20 |
 
 ---
 
