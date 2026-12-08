@@ -5,6 +5,10 @@
 // change. It goes once the schematic is saved, replaced by another one or the window closes
 // normally: a copy found at startup means the app did not close properly, and the user is asked
 // whether to restore it (RecoveryPrompt.tsx).
+//
+// Each secondary window of the desktop app (#589) keeps its copy under its own key, named after
+// the random id the launcher gives it. That id is never reused, so the primary window picks up the
+// copies left by secondary windows when the app starts (#602).
 
 import { isUnsaved, parseDoc, serializeDoc, useEditorStore, type EditorDoc } from "../store";
 import { currentFileName } from "./fileActions";
@@ -44,6 +48,8 @@ interface StoredCopy {
 
 /** A copy found at startup. */
 export interface RecoveredCopy {
+  /** localStorage key the copy was read from. */
+  key: string;
   doc: EditorDoc;
   fileName: string | null;
   savedAt: Date | null;
@@ -66,15 +72,11 @@ export function clearRecovery() {
   }
 }
 
-/**
- * The copy left by a session that did not close properly, or null. A copy that cannot be read (an
- * older format, broken JSON, a component the library does not know) is removed without a word.
- * Needs the component library (read by `parseDoc`).
- */
-export function readRecovery(): RecoveredCopy | null {
+/** Reads the copy stored under `key`; one that cannot be read is removed without a word. */
+function readCopy(key: string): RecoveredCopy | null {
   let text: string | null;
   try {
-    text = storage()?.getItem(getRecoveryKey()) ?? null;
+    text = storage()?.getItem(key) ?? null;
   } catch {
     return null;
   }
@@ -91,13 +93,79 @@ export function readRecovery(): RecoveredCopy | null {
     }
     const savedAt = typeof stored.savedAt === "string" ? new Date(stored.savedAt) : null;
     return {
+      key,
       doc: parseDoc(stored.content),
       fileName: typeof stored.fileName === "string" ? stored.fileName : null,
       savedAt: savedAt && !Number.isNaN(savedAt.getTime()) ? savedAt : null,
     };
   } catch {
-    clearRecovery();
+    try {
+      storage()?.removeItem(key);
+    } catch {
+      // Storage blocked: nothing to remove.
+    }
     return null;
+  }
+}
+
+/**
+ * The copy left by a session of this window that did not close properly, or null. A copy that
+ * cannot be read (an older format, broken JSON, a component the library does not know) is removed
+ * without a word. Needs the component library (read by `parseDoc`).
+ */
+export function readRecovery(): RecoveredCopy | null {
+  return readCopy(getRecoveryKey());
+}
+
+/** True if this page was reloaded rather than opened (the other windows may still be open). */
+function isReload(): boolean {
+  try {
+    const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+    return entry?.type === "reload";
+  } catch {
+    return false;
+  }
+}
+
+/** Keys of the copies left by secondary windows (`psice.recovery.<id>`). */
+function secondaryKeys(): string[] {
+  const store = storage();
+  if (!store) return [];
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key?.startsWith(`${RECOVERY_KEY}.`)) keys.push(key);
+    }
+  } catch {
+    return [];
+  }
+  return keys;
+}
+
+/**
+ * All the copies to offer at startup: this window's copy first, then, in the primary window of a
+ * fresh start, the copies left by secondary windows (#602), the most recent first. A fresh start
+ * of the primary window means no secondary window is open (the launcher opens them later), so
+ * every one of their copies was left by a crash. Not on a reload: secondary windows may be open.
+ */
+export function readRecoveries(): RecoveredCopy[] {
+  const own = readRecovery();
+  const copies = own ? [own] : [];
+  if (getRecoveryKey() !== RECOVERY_KEY || isReload()) return copies;
+  const others = secondaryKeys()
+    .map(readCopy)
+    .filter((copy): copy is RecoveredCopy => copy !== null)
+    .sort((a, b) => (b.savedAt?.getTime() ?? 0) - (a.savedAt?.getTime() ?? 0));
+  return [...copies, ...others];
+}
+
+/** Removes a copy found at startup (ignored, or restored into another window's copy). */
+export function discardCopy(copy: RecoveredCopy) {
+  try {
+    storage()?.removeItem(copy.key);
+  } catch {
+    // Storage blocked: there is no copy to remove either.
   }
 }
 

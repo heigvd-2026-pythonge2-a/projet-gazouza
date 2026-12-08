@@ -8,9 +8,11 @@ import {
   RECOVERY_DELAY_MS,
   RECOVERY_KEY,
   clearRecovery,
+  discardCopy,
   endRecovery,
   getRecoveryKey,
   keepRecoveryCopy,
+  readRecoveries,
   readRecovery,
   startRecovery,
 } from "./recovery";
@@ -102,6 +104,7 @@ describe("readRecovery", () => {
     const doc = fixtureDoc("divider_op");
     window.localStorage.setItem(RECOVERY_KEY, copy(serializeDoc(doc)));
     expect(readRecovery()).toEqual({
+      key: RECOVERY_KEY,
       doc,
       fileName: "pont.psice.json",
       savedAt: new Date("2026-11-26T13:05:00.000Z"),
@@ -225,5 +228,64 @@ describe("getRecoveryKey and secondary window isolation (#589)", () => {
     expect(readRecovery()).toBeNull();
     expect(window.localStorage.getItem(`${RECOVERY_KEY}.abc123`)).toBeNull();
     expect(window.localStorage.getItem(RECOVERY_KEY)).toBe(primaryPayload);
+  });
+});
+
+describe("readRecoveries: copies left by secondary windows (#602)", () => {
+  const initialLocation = window.location.pathname + window.location.search + window.location.hash;
+  const at = (doc: string, savedAt: string, fileName: string | null) =>
+    JSON.stringify({ format: "psice-recovery", version: 1, fileName, savedAt, content: doc });
+
+  afterEach(() => {
+    window.history.replaceState(null, "", initialLocation);
+    window.localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("offers the primary copy first, then the secondary ones, most recent first", () => {
+    window.history.replaceState(null, "", "/");
+    const rc = serializeDoc(fixtureDoc("rc_tran"));
+    window.localStorage.setItem(`${RECOVERY_KEY}.old`, at(rc, "2026-11-26T10:00:00.000Z", "a"));
+    window.localStorage.setItem(`${RECOVERY_KEY}.new`, at(rc, "2026-11-26T12:00:00.000Z", "b"));
+    window.localStorage.setItem(`${RECOVERY_KEY}.bad`, "{corrupt");
+    window.localStorage.setItem(RECOVERY_KEY, copy(serializeDoc(fixtureDoc("divider_op"))));
+    window.localStorage.setItem("psice.theme", "dark");
+
+    const found = readRecoveries();
+    expect(found.map((c) => c.key)).toEqual([
+      RECOVERY_KEY,
+      `${RECOVERY_KEY}.new`,
+      `${RECOVERY_KEY}.old`,
+    ]);
+    expect(found[1]?.doc).toEqual(fixtureDoc("rc_tran"));
+    expect(found[1]?.fileName).toBe("b");
+    // An unreadable copy is removed, other keys are left alone.
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.bad`)).toBeNull();
+    expect(window.localStorage.getItem("psice.theme")).toBe("dark");
+
+    discardCopy(found[2]!);
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.old`)).toBeNull();
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.new`)).not.toBeNull();
+  });
+
+  it("leaves the other windows' copies alone in a secondary window or on a reload", () => {
+    const rc = serializeDoc(fixtureDoc("rc_tran"));
+    window.localStorage.setItem(`${RECOVERY_KEY}.other`, at(rc, "2026-11-26T12:00:00.000Z", null));
+
+    window.history.replaceState(null, "", "/?window=mine");
+    expect(readRecoveries()).toEqual([]);
+
+    window.history.replaceState(null, "", "/");
+    // jsdom has no navigation entries: pretend the page was reloaded.
+    Object.defineProperty(performance, "getEntriesByType", {
+      configurable: true,
+      value: () => [{ type: "reload" }],
+    });
+    try {
+      expect(readRecoveries()).toEqual([]);
+    } finally {
+      delete (performance as { getEntriesByType?: unknown }).getEntriesByType;
+    }
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.other`)).not.toBeNull();
   });
 });
