@@ -104,16 +104,17 @@ describe("routeAround", () => {
   );
 
   it("blocks the grid points of a bent lead, between its pin and its bend (#592)", () => {
-    // The drain of a MOSFET bends at y = -0.7 before reaching its pin at (1, -2).
+    // The top lead of a switch bends at y = -0.8 before reaching its pin at (0, -2). Unlike a
+    // transistor, no envelope covers (0, -1): only the lead, walked from its pin, blocks it.
     const doc = addComponent(emptyDoc(), {
-      type: "nmos",
+      type: "switch",
       position: { x: 0, y: 0 },
       rotation: 0,
       mirror: false,
     }).doc;
     const blocked = obstacles(doc);
-    expect(blocked.has("1,-2")).toBe(true);
-    expect(blocked.has("1,-1")).toBe(true);
+    expect(blocked.has("0,-2")).toBe(true);
+    expect(blocked.has("0,-1")).toBe(true);
   });
 
   it("caches the obstacles per document", () => {
