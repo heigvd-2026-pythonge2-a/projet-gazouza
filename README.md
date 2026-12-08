@@ -25,31 +25,43 @@ et ngspice comme moteur de simulation.
 
 Projet de groupe de 2ᵉ année — HEIG-VD.
 
+- **Télécharger** : [`Psice.zip`](https://github.com/heigvd-2026-pythonge2-a/projet-gazouza/releases/latest/download/Psice.zip)
+  (dernière [release](https://github.com/heigvd-2026-pythonge2-a/projet-gazouza/releases)),
+  à extraire puis lancer `Psice.exe`, sans installation.
+- **Documentation et démo en ligne** : [le site de Psice](https://heigvd-2026-pythonge2-a.github.io/projet-gazouza/).
+
 ---
 
 ## Objectifs
 
 - Dessiner un schéma électronique dans un éditeur graphique (composants, fils, masse).
-- Simuler le circuit avec **ngspice** : point de fonctionnement (.op) et temporel (.tran) en priorité MVP (analyses AC et balayage DC prévues en phase « Important »).
+- Simuler le circuit avec **ngspice** sans taper de directive : point de fonctionnement (`.op`),
+  temporelle (`.tran`), fréquentielle (`.ac`, Bode) et balayage DC (`.dc`).
 - Afficher les résultats avec une **sonde interactive** : cliquer sur un fil affiche sa tension,
   cliquer sur un composant affiche son courant.
 - Livrer une **application Windows** lançable d'un double-clic, sans installation.
 
-### Fonctionnalités prévues
+### Fonctionnalités
 
-| Priorité | Fonctionnalité |
-|---|---|
-| MVP | Éditeur de schéma : placement, rotation, fils, grille, zoom |
-| MVP | Composants de base : R, C, L, sources de tension et de courant (DC, PULSE, SIN), masse |
-| MVP | Génération de netlist SPICE et simulation via ngspice |
-| MVP | Visualiseur de courbes avec sonde interactive |
-| MVP | Sauvegarde et ouverture des schémas |
-| Important | Diodes, amplis-op, transistors (BJT, MOSFET), modèles `.model` / `.subckt` |
-| Important | Analyses AC (diagramme de Bode) et DC, balayage de paramètres |
-| Important | Animation du courant sur le schéma, annuler / rétablir, copier-coller |
-| Important | Import des schémas LTspice (.asc) (restreint aux composants supportés du périmètre) |
-| Important | Mesures sur les courbes (crête, moyenne, temps de montée) et export (PNG, CSV, netlist) |
-| Bonus | FFT d'une courbe temporelle |
+| Priorité | Fonctionnalité | État |
+|---|---|---|
+| MVP | Éditeur de schéma : placement, rotation, fils, grille, zoom | Fait |
+| MVP | Composants de base : R, C, L, sources de tension et de courant (DC, PULSE, SIN), masse | Fait |
+| MVP | Génération de netlist SPICE et simulation via ngspice | Fait |
+| MVP | Visualiseur de courbes avec sonde interactive | Fait |
+| MVP | Sauvegarde et ouverture des schémas (fichiers `.psice`) | Fait |
+| Important | Diodes, amplis-op, transistors (BJT, MOSFET), modèles `.model` / `.subckt` | Fait |
+| Important | Analyses AC (diagramme de Bode) et DC | Fait |
+| Important | Balayage de paramètres (`.step`) | Moteur seulement (#572), pas dans l'interface |
+| Important | Animation du courant sur le schéma, annuler / rétablir, copier-coller | Fait |
+| Important | Import des schémas LTspice (.asc) (restreint aux composants supportés du périmètre) | Fait |
+| Important | Mesures sur les courbes (crête, moyenne, temps de montée) et export (PNG, CSV, netlist) | Fait |
+| Bonus | FFT d'une courbe temporelle | Fait |
+
+En plus du cahier des charges : sonde de puissance et différence de deux points, équations de
+courbes, modèles réels des composants des labos, interrupteurs, textes libres, interface en
+français ou en anglais, et un serveur MCP pour les assistants IA. Le détail est dans le
+[guide d'utilisation](https://heigvd-2026-pythonge2-a.github.io/projet-gazouza/guide/editeur/).
 
 ---
 
@@ -57,18 +69,20 @@ Projet de groupe de 2ᵉ année — HEIG-VD.
 
 ```
 ┌──────────────────────────── Fenêtre pywebview ─────────────────────────────┐
-│  Frontend React + TypeScript                                               │
+│  Frontend React + TypeScript (textes en français et en anglais)            │
 │  ┌──────────────────────┐   ┌────────────────────────┐                     │
 │  │ Éditeur de schéma    │   │ Courbes + sondes       │                     │
-│  │ (Konva / SVG)        │   │ (uPlot)                │                     │
+│  │ (Konva)              │   │ (uPlot)                │                     │
 │  └──────────┬───────────┘   └───────────▲────────────┘                     │
 └─────────────┼───────────────────────────┼──────────────────────────────────┘
-              │  schéma (JSON)            │  résultats (JSON)
+              │  schéma (JSON)            │  progression, puis résultats (JSON)
               ▼                           │
 ┌─────────────────────────── Backend Python (FastAPI) ───────────────────────┐
-│  netlist/     schéma JSON → netlist SPICE                                  │
+│  api/         routes HTTP                                                  │
+│  netlist/     schéma JSON → netlist SPICE, bibliothèque de composants      │
 │  importers/   import .asc LTspice                                          │
-│  engines/     ngspice                                                      │
+│  engines/     ngspice (processus séparé), lanceur de l'application         │
+│  mcp/         serveur MCP pour les assistants IA                           │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -78,15 +92,20 @@ Projet de groupe de 2ᵉ année — HEIG-VD.
   (`openapi-typescript`), pour que les deux côtés restent synchronisés.
 - Tout tourne **en local** : aucun hébergement nécessaire.
 
+Le détail (trajet d'une simulation, principes) est sur la page
+[Architecture](https://heigvd-2026-pythonge2-a.github.io/projet-gazouza/developpeurs/architecture/)
+du site.
+
 ### Stack technique
 
 | Partie | Technologies |
 |---|---|
-| Frontend | React, TypeScript, Vite, Konva (ou SVG), uPlot, Zustand (géré avec **pnpm**) |
-| Backend | Python 3, FastAPI, Pydantic, NumPy / SciPy (géré avec **uv**) |
-| Simulation | ngspice (binaires Windows inclus dans le projet) |
+| Frontend | React, TypeScript, Vite, Konva, uPlot, Zustand (géré avec **pnpm**) |
+| Backend | Python 3.12+, FastAPI, Pydantic (géré avec **uv**) |
+| Simulation | ngspice 47 (binaires Windows inclus dans le projet) |
 | Application | pywebview (fenêtre native), PyInstaller (packaging) |
-| Qualité | pytest, vitest, ESLint, GitHub Actions |
+| Qualité | pytest, vitest, ruff, ESLint, Prettier, GitHub Actions |
+| Site web | Astro + Starlight, publié sur GitHub Pages |
 
 ---
 
@@ -96,13 +115,16 @@ Projet de groupe de 2ᵉ année — HEIG-VD.
 projet-gazouza/
 ├── backend/
 │   ├── app/
-│   │   ├── api/             routes FastAPI
+│   │   ├── main.py          application FastAPI, routes de simulation
+│   │   ├── api/             autres routes (bibliothèque, import, fichiers de modèles)
 │   │   ├── models/          modèles Pydantic (contrat d'API)
-│   │   ├── netlist/         génération de netlist SPICE
+│   │   ├── netlist/         génération de netlist SPICE, bibliothèque de composants
 │   │   ├── importers/       import .asc LTspice
-│   │   └── engines/         intégration ngspice
-│   │       └── launcher.py  démarre le serveur et ouvre la fenêtre
+│   │   ├── engines/         intégration ngspice
+│   │   │   └── launcher.py  démarre le serveur et ouvre la fenêtre
+│   │   └── mcp/             serveur MCP pour les assistants IA
 │   ├── vendor/ngspice/      binaires ngspice Windows
+│   ├── scripts/             export du contrat (openapi.json) et de la bibliothèque
 │   ├── tests/
 │   ├── pyproject.toml
 │   └── uv.lock
@@ -111,6 +133,8 @@ projet-gazouza/
 │   │   ├── editor/          éditeur de schéma
 │   │   ├── plot/            courbes et sondes
 │   │   ├── store/           état de l'application, annuler/rétablir
+│   │   ├── layout/          disposition des panneaux, fenêtre Paramètres
+│   │   ├── i18n/            traductions (fr, en)
 │   │   └── api/             client vers le backend
 │   ├── package.json
 │   └── pnpm-lock.yaml
@@ -118,6 +142,8 @@ projet-gazouza/
 │   ├── openapi.json         contrat d'API exporté (généré)
 │   └── fixtures/            circuits de référence partagés front/back
 ├── website/                 site web et documentation (Astro Starlight)
+├── docs/                    documents de conception (format de schéma, exemples, logo)
+├── assets/                  sources du logo, icônes, fichiers Windows du build
 ├── AGENTS.md                instructions pour les assistants IA (+ CLAUDE.md)
 ├── build.ps1                build complet → application Windows
 └── README.md
@@ -165,6 +191,10 @@ cd ../backend
 uv run python -m app.engines.launcher
 ```
 
+Le serveur MCP, qui donne aux assistants IA des outils pour lire et simuler des schémas Psice
+(voir la page [Serveur MCP](https://heigvd-2026-pythonge2-a.github.io/projet-gazouza/developpeurs/serveur-mcp/)),
+se lance avec `uv run python -m app.mcp` dans `backend/`.
+
 Pour utiliser la fenêtre bureau avec le serveur de développement Vite (rechargement à chaud), démarrer d'abord les deux serveurs ci-dessus (`uv run uvicorn app.main:app --reload` sur le port `8000` et `pnpm dev` sur le port `5173`), puis lancer dans un troisième terminal :
 
 ```powershell
@@ -185,11 +215,15 @@ uv run pre-commit install
 
 ```powershell
 cd backend
-uv run pytest                     # tests + fixtures du contrat
+uv run pytest                                      # tests + fixtures du contrat (80 % de couverture)
+uv run ruff check --fix . ; uv run ruff format .   # lint + formatage
 cd ../frontend
 pnpm test                         # tests unitaires (vitest)
 pnpm test:coverage                # tests + taux de couverture
-pnpm lint ; pnpm build            # lint + vérification de types
+pnpm lint ; pnpm format           # lint + formatage
+pnpm build                        # vérification de types + build
+cd ../website
+pnpm format ; pnpm build          # formatage + build du site
 ```
 
 ### Modifier le contrat d'API
@@ -219,8 +253,9 @@ Le script :
 2. copie le résultat dans le backend ;
 3. lance PyInstaller avec ngspice et le front inclus (`uv run pyinstaller ...`).
 
-Résultat : `dist/Psice/Psice.exe`, à distribuer sous forme de dossier zippé.
-Aucune installation n'est nécessaire sur la machine cible.
+Résultat : `dist/Psice/Psice.exe` et l'archive `dist/Psice.zip`. Aucune installation n'est
+nécessaire sur la machine cible. Avec `-Verify`, le script extrait aussi le zip et lance
+`Psice.exe --self-check` depuis le dossier extrait.
 
 Le workflow [`release.yml`](.github/workflows/release.yml) fait le même build sur GitHub : lancé à
 la main pour tester, ou sur un tag `vX.Y.Z` pour publier `Psice.zip` dans une
@@ -251,13 +286,13 @@ la main pour tester, ou sur un tag `vX.Y.Z` pour publier `Psice.zip` dans une
 
 ### Jalons
 
-| Semaines | Objectif |
-|---|---|
-| S1–2 | Repo, CI, contrat d'API, ngspice validé sur toutes les machines, prototype netlist → courbe |
-| S3–5 | Éditeur basique de bout en bout : dessiner un circuit RC et le simuler |
-| S6–8 | Analyses AC et DC, sonde interactive, diodes, amplis-op et transistors, sauvegarde |
-| S9–10 | Import `.asc`, annuler/rétablir, mesures et export |
-| S11–12 | Tests, stabilisation, build final, rapport et démo |
+| Semaines | Objectif | État |
+|---|---|---|
+| S1–2 | Repo, CI, contrat d'API, ngspice validé sur toutes les machines, prototype netlist → courbe | Terminé |
+| S3–5 | Éditeur basique de bout en bout : dessiner un circuit RC et le simuler | Terminé |
+| S6–8 | Analyses AC et DC, sonde interactive, diodes, amplis-op et transistors, sauvegarde | Terminé |
+| S9–10 | Import `.asc`, annuler/rétablir, mesures et export | Terminé |
+| S11–12 | Tests, stabilisation, build final, rapport et démo | En cours |
 
 Chaque jalon est une [milestone GitHub](../../milestones) (`S1-2 : Fondations`,
 `S3-5 : Éditeur de bout en bout`, `S6-8 : Analyses et sauvegarde`,
