@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from "react";
 
+import { useT } from "../i18n";
 import { COLORS, UI } from "../store";
 import { PLOT_BTN } from "./plotStyles";
 import {
@@ -52,6 +53,7 @@ export function TraceEquationBar({
   onAddEquation,
   onRemoveEquation,
 }: TraceEquationBarProps) {
+  const t = useT();
   const inputId = useId();
   const listboxId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -155,7 +157,7 @@ export function TraceEquationBar({
         }}
       >
         <label htmlFor={inputId} style={{ color: UI.muted, fontWeight: 500 }}>
-          Équation :
+          {t("plot.equation.label")}
         </label>
         <div style={{ position: "relative", flex: "1 1 220px", minWidth: 160 }}>
           <input
@@ -163,7 +165,7 @@ export function TraceEquationBar({
             id={inputId}
             type="text"
             role="combobox"
-            aria-label="Ajouter une équation de trace"
+            aria-label={t("plot.equation.addAria")}
             aria-expanded={isOpen}
             aria-autocomplete="list"
             aria-controls={isOpen ? listboxId : undefined}
@@ -215,7 +217,7 @@ export function TraceEquationBar({
             <ul
               id={listboxId}
               role="listbox"
-              aria-label="Suggestions d'équation"
+              aria-label={t("plot.equation.suggestionsAria")}
               style={{
                 position: "absolute",
                 top: "calc(100% + 2px)",
@@ -264,7 +266,7 @@ export function TraceEquationBar({
                     <span style={{ fontWeight: active ? 600 : 400 }}>{item.label}</span>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                       {item.description && item.category !== "signal" && (
-                        <span style={{ color: UI.muted, fontSize: 11 }}>{item.description}</span>
+                        <span style={{ color: UI.muted, fontSize: 11 }}>{t(item.description)}</span>
                       )}
                       {item.badge && (
                         <span
@@ -337,8 +339,8 @@ export function TraceEquationBar({
           </span>
           <button
             type="button"
-            aria-label={`Supprimer l'équation ${eq.expression}`}
-            title="Supprimer cette équation"
+            aria-label={t("plot.equation.removeAria", { name: eq.expression })}
+            title={t("plot.equation.removeTitle")}
             onClick={() => onRemoveEquation(eq.id)}
             style={{
               ...PLOT_BTN,

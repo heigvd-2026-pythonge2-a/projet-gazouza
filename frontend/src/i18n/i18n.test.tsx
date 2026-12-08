@@ -21,7 +21,7 @@ import {
   toAnalysis,
   valueProblem,
 } from "../store";
-import { fixtureDoc, fixtureResult } from "../store/testFixtures";
+import { fixtureDoc, fixtureLibrary, fixtureResult } from "../store/testFixtures";
 import {
   COMPLETE_LOCALES,
   DEFAULT_LOCALE,
@@ -193,10 +193,18 @@ describe("i18n translation, fallback and plurals (#521)", () => {
 describe("i18n library, diagnostics and store messages (#521)", () => {
   it("translates component library definitions, categories and keeps custom fallbacks", () => {
     expect(getDef("resistor").label).toBe("Résistance");
+    expect(getDef("pmos").label).toBe("MOSFET canal P");
+    expect(getDef("pmos").params.find((p) => p.name === "model")?.options[0]?.label).toBe(
+      "Usage général (type BS250, seuil -2 V)",
+    );
     expect(paletteGroups().map((g) => g.label)).toContain("Passifs");
 
     useLocaleStore.getState().setLocale("en");
     expect(getDef("resistor").label).toBe("Resistor");
+    expect(getDef("pmos").label).toBe("P-channel MOSFET");
+    expect(getDef("pmos").params.find((p) => p.name === "model")?.options[0]?.label).toBe(
+      "General purpose (BS250-like, -2 V threshold)",
+    );
     expect(getDef("resistor").params[0]?.label).toBe("Resistance");
     expect(getDef("voltage_source").params.find((p) => p.name === "dc")?.label).toBe("DC voltage");
     expect(getDef("current_source").params.find((p) => p.name === "dc")?.label).toBe("DC current");
@@ -218,8 +226,34 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
     expect(translateCategory("unknown", "Custom")).toBe("Custom");
     expect(translateComponentLabel("custom_part", "Custom part")).toBe("Custom part");
     expect(translateParamLabel("resistor", "custom", "Custom param")).toBe("Custom param");
-    expect(translateOptionLabel("opamp_real", "model", "LM358", "LM358 (custom)")).toBe(
-      "LM358 (custom)",
+    expect(translateOptionLabel("opamp_real", "model", "MY_OPAMP", "MY_OPAMP (custom)")).toBe(
+      "MY_OPAMP (custom)",
+    );
+  });
+
+  it("translates every choice of the library fixture and keeps French equal to the backend (#597)", () => {
+    const missing = " missing";
+    const untranslated: string[] = [];
+    for (const component of fixtureLibrary()) {
+      for (const param of component.params ?? []) {
+        for (const option of param.options ?? []) {
+          const id = `${component.type}.${param.name}=${option.value}`;
+          expect(
+            translateOptionLabel(component.type, param.name, option.value, missing, "fr"),
+            id,
+          ).toBe(option.label);
+          if (
+            translateOptionLabel(component.type, param.name, option.value, missing, "en") ===
+            missing
+          ) {
+            untranslated.push(id);
+          }
+        }
+      }
+    }
+    expect(untranslated).toEqual([]);
+    expect(translateOptionLabel("opamp_real", "model", "UA741", "", "en")).toBe(
+      "UA741 (TI, bipolar, 1 MHz)",
     );
   });
 
@@ -514,6 +548,101 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
         "en",
       ),
     ).toBe("The ngspice result file exceeds the maximum allowed size (2048 > 1024 bytes).");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: {
+            variant: "insufficient_memory",
+            estimated_bytes: 100 * 1024 * 1024,
+            max_bytes: 50 * 1024 * 1024,
+            needed_ram_bytes: 2000 * 1024 * 1024,
+            available_ram_bytes: 1000 * 1024 * 1024,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "Insufficient memory for this simulation: results estimated at 100 MiB (about 2 GiB RAM required, 1000 MiB available). Reduce the number of points or simulation duration.",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: {
+            variant: "insufficient_memory",
+            estimated_bytes: 256 * 1024 * 1024,
+            max_bytes: 192 * 1024 * 1024,
+            needed_ram_bytes: 5 * 1024 * 1024 * 1024,
+            available_ram_bytes: 32 * 1024 * 1024 * 1024,
+            reason: "ceiling",
+            step_count: 4,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "Estimated results too large for the 4 sweep steps: 256 MiB, exceeding the application safety ceiling (192 MiB). Reduce the number of points or simulation duration.",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: {
+            variant: "raw_too_large",
+            bytes: 150 * 1024 * 1024,
+            max_bytes: 100 * 1024 * 1024,
+            needed_ram_bytes: 3000 * 1024 * 1024,
+            available_ram_bytes: 2000 * 1024 * 1024,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "The ngspice result file is too large for available memory (150 MiB, about 2.9 GiB RAM required for 2 GiB available; limit: 100 MiB).",
+    );
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: {
+            variant: "raw_too_large",
+            bytes: 200 * 1024 * 1024,
+            max_bytes: 192 * 1024 * 1024,
+            needed_ram_bytes: 4000 * 1024 * 1024,
+            available_ram_bytes: 32 * 1024 * 1024 * 1024,
+            reason: "ceiling",
+          },
+        },
+        "en",
+      ),
+    ).toBe("The ngspice result file exceeds the application safety ceiling (200 MiB > 192 MiB).");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fr",
+          params: {
+            variant: "raw_too_large",
+            bytes: 250,
+            max_bytes: 200,
+            step_count: 4,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "The ngspice result file for the 4 sweep steps exceeds the maximum allowed size (250 > 200 bytes).",
+    );
 
     expect(
       translateDiagnostic(

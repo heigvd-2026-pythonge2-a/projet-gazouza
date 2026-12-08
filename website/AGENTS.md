@@ -14,6 +14,10 @@ Toutes les commandes sont à lancer avec **pnpm** depuis `website/`.
   qu'Astro et casserait leurs listes ou leurs paragraphes. Les blocs de code ne sont pas touchés.
 - La page « Essayer en ligne » affiche l'app construite dans `public/demo/` (ignoré par git) par
   `pnpm build:demo` dans `frontend/` : lance-le avant `pnpm dev` pour voir la démo en local.
+- `.\scripts\capture-app.ps1` refait les captures de l'accueil (`src/assets/psice-app-*.png`)
+  depuis la démo, quand l'interface change.
+- La frise des jalons (accueil et feuille de route) est dans `src/components/Roadmap.astro` :
+  mets à jour le statut de chaque jalon quand il se termine.
 
 Les pages de documentation sont rédigées en français dans `src/content/docs/` (Markdown / MDX).
 Le déploiement est assuré automatiquement par [`.github/workflows/pages.yml`](../.github/workflows/pages.yml).

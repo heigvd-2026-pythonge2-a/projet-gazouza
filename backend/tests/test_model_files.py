@@ -68,7 +68,7 @@ def options(library: dict, component_type: str) -> list[str]:
 
 def test_a_subckt_becomes_a_choice_of_the_real_opamp() -> None:
     library = add(model_file("opamp_real", model("OA_TEST", OPAMP_TEXT, "Test (gain 10⁴)")))
-    assert options(library, "opamp_real") == ["OA_GENERIC", "OA_TEST"]
+    assert options(library, "opamp_real") == [*options(BUNDLED, "opamp_real"), "OA_TEST"]
     assert library["opamp_real"].models["OA_TEST"] == OPAMP_TEXT
     choice = next(p for p in library["opamp_real"].params if p.name == "model")
     assert choice.options[-1].label == "Test (gain 10⁴)"
@@ -76,8 +76,10 @@ def test_a_subckt_becomes_a_choice_of_the_real_opamp() -> None:
 
 
 def test_the_bundled_library_is_not_changed() -> None:
+    before = options(BUNDLED, "npn")
     add(model_file("npn", model("Q_TEST", NPN_TEXT)))
-    assert options(BUNDLED, "npn") == ["Q_NPN_GP"]
+    assert options(BUNDLED, "npn") == before
+    assert "Q_TEST" not in before
 
 
 @pytest.mark.parametrize(
@@ -88,6 +90,7 @@ def test_the_bundled_library_is_not_changed() -> None:
         ("led", ".model D_TEST D(Is=1e-20 N=1.8 Rs=5)"),  # list labelled "Couleur"
         ("pnp", ".model D_TEST PNP(Bf=250)"),
         ("nmos", ".model D_TEST NMOS(Vto=1.6 Kp=0.1)"),
+        ("pmos", ".model D_TEST PMOS(Vto=-1.6 Kp=0.05)"),
         ("opamp", ".subckt D_TEST inp inn out\nE1 out 0 inp inn 1e5\n.ends"),
     ],
 )
@@ -100,7 +103,7 @@ def test_every_type_with_a_model_list_accepts_models(component_type: str, text: 
 def test_one_file_can_add_several_models() -> None:
     second = NPN_TEXT.replace("Q_TEST", "Q_TEST2")
     library = add(model_file("npn", model("Q_TEST", NPN_TEXT), model("Q_TEST2", second)))
-    assert options(library, "npn") == ["Q_NPN_GP", "Q_TEST", "Q_TEST2"]
+    assert options(library, "npn") == [*options(BUNDLED, "npn"), "Q_TEST", "Q_TEST2"]
 
 
 def test_the_chosen_model_is_written_in_the_netlist() -> None:
@@ -260,8 +263,8 @@ def test_a_broken_user_file_is_left_out(tmp_path: Path) -> None:
     write(tmp_path, "notes.txt", "not a model file")
     problems = load_model_files(library, tmp_path, strict=False)
     assert [p.split(":")[0] for p in problems] == ["b_half.json", "c_broken.json"]
-    assert options(library, "npn") == ["Q_NPN_GP", "Q_TEST"]
-    assert options(library, "pnp") == ["Q_PNP_GP"]
+    assert options(library, "npn") == [*options(BUNDLED, "npn"), "Q_TEST"]
+    assert options(library, "pnp") == options(BUNDLED, "pnp")
 
 
 def test_two_user_files_cannot_use_one_name(tmp_path: Path) -> None:
@@ -283,7 +286,7 @@ def test_a_refused_file_keeps_none_of_its_names(tmp_path: Path) -> None:
     write(tmp_path, "b.json", model_file("npn", model("Q_TEST", NPN_TEXT)))
     problems = load_model_files(library, tmp_path, strict=False)
     assert [p.split(":")[0] for p in problems] == ["a_half.json"]
-    assert options(library, "npn") == ["Q_NPN_GP", "Q_TEST"]
+    assert options(library, "npn") == [*options(BUNDLED, "npn"), "Q_TEST"]
 
 
 def test_no_user_folder_is_fine(tmp_path: Path) -> None:

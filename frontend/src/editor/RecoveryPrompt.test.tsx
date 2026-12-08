@@ -73,4 +73,38 @@ describe("RecoveryPrompt", () => {
     act(() => editorState().newDocument());
     expect(stored()).toBe(before);
   });
+
+  it("offers the secondary windows' copies after this one, keeping the rest once one is restored (#602)", async () => {
+    const other = (id: string, fileName: string, savedAt: string) =>
+      window.localStorage.setItem(
+        `${RECOVERY_KEY}.${id}`,
+        JSON.stringify({
+          format: "psice-recovery",
+          version: 1,
+          fileName,
+          savedAt,
+          content: serializeDoc(fixtureDoc("rc_tran")),
+        }),
+      );
+    leaveCopy("pont.psice");
+    other("a", "filtre.psice", "2026-11-26T12:00:00.000Z");
+    other("b", "ampli.psice", "2026-11-26T11:00:00.000Z");
+    const user = userEvent.setup();
+    render(<RecoveryPrompt />);
+
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(/« pont\.psice ».*retrouvés : 2/);
+    await user.click(screen.getByRole("button", { name: "Ignorer" }));
+    expect(stored()).toBeNull();
+
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(/« filtre\.psice ».*retrouvés : 1/);
+    await user.click(screen.getByRole("button", { name: "Restaurer" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(editorState().doc).toEqual(fixtureDoc("rc_tran"));
+    expect(currentFileName()).toBe("filtre.psice");
+    // Now this window's copy; the one not answered waits for the next start.
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.a`)).toBeNull();
+    expect(stored()).not.toBeNull();
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.b`)).not.toBeNull();
+    window.localStorage.removeItem(`${RECOVERY_KEY}.b`);
+  });
 });

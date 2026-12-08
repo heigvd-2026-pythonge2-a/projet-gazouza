@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { PlotPanel } from "./plot";
 import {
@@ -26,6 +26,8 @@ import {
   Splitter,
   clampPaletteWidth,
   clampSideWidth,
+  fitInspectorFraction,
+  fitResultsFraction,
   foldOnRelease,
   inspectorHeight,
   isSettingsShortcut,
@@ -68,6 +70,15 @@ const TOOL_BUTTON: CSSProperties = {
   fontSize: 12,
   cursor: "pointer",
 };
+
+/** Space above and under the results, counted in the height they need (#587). */
+const RESULTS_PADDING = 8;
+
+/**
+ * How long, from its first measure after a simulation, the results panel follows the height of
+ * its content (#587): the curves draw a moment later. Dragging the splitter stops it at once.
+ */
+const FIT_RESULTS_MS = 1500;
 
 /** How long the full screen waits, once the properties panel lost the focus, to come back (#95). */
 const FULL_SCREEN_RETURN_MS = 3000;
@@ -117,6 +128,13 @@ export default function App() {
   const t = useT();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  // At the end of each simulation, the results panel takes the height its content needs (#587).
+  const resultsContentRef = useRef<HTMLDivElement>(null);
+  const [fitRequest, setFitRequest] = useState(0);
+  /** The last fit request already used: each one fits the panel once, at most. */
+  const fitUsedRef = useRef(0);
+  const stopFitRef = useRef(() => {});
+
   const resetLayout = useCallback(() => {
     setLayout(DEFAULT_LAYOUT);
     setReturnPending(false);
@@ -151,6 +169,47 @@ export default function App() {
   const resultsShown = maximized === "results" || (normal && layout.resultsVisible);
   const inspectorShown = normal && layout.inspectorVisible;
   const sideShown = right ? resultsShown || inspectorShown : inspectorShown;
+
+  // Fits the results panel to its content (#587). Hiding the results or moving them ends the
+  // fit for good: the request is used, so showing them again keeps the size they had.
+  useEffect(() => {
+    if (fitRequest === fitUsedRef.current) return;
+    fitUsedRef.current = fitRequest;
+    const content = resultsContentRef.current;
+    // Hidden at the end of the simulation (schematic full screen): their size stays.
+    if (!resultsShown || !content) return;
+    let timer: number | undefined;
+    const stop = () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+    const fit = () => {
+      const height = content.getBoundingClientRect().height;
+      if (height <= 0) return; // Not laid out yet: measured again once it is.
+      // The time starts at the first measure, not at the end of the simulation: a window
+      // in the background draws nothing until it comes back.
+      timer ??= window.setTimeout(stop, FIT_RESULTS_MS);
+      const needed = Math.ceil(height) + 2 * RESULTS_PADDING;
+      setLayout((l) => {
+        if (l.resultsPosition === "bottom") {
+          const fraction = fitResultsFraction(needed, centerRef.current?.clientHeight ?? 0);
+          return fraction === null || fraction === l.resultsFraction
+            ? l
+            : { ...l, resultsFraction: fraction };
+        }
+        // On the right, the results share the column with the properties, if shown.
+        if (!l.inspectorVisible) return l;
+        const fraction = fitInspectorFraction(needed, sideRef.current?.clientHeight ?? 0);
+        return fraction === null || fraction === l.inspectorFraction
+          ? l
+          : { ...l, inspectorFraction: fraction };
+      });
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(content);
+    stopFitRef.current = stop;
+    return stop;
+  }, [fitRequest, resultsShown, right, centerRef, sideRef]);
 
   // The editor asks for the properties panel (double-click on a component, "Propriétés…"): show
   // it, leaving full screen for as long as the user edits there.
@@ -202,6 +261,7 @@ export default function App() {
         if (ended || fresh) {
           setLayout((l) => (l.resultsVisible === ended ? l : { ...l, resultsVisible: ended }));
         }
+        if (ended) setFitRequest((n) => n + 1);
       }),
     [],
   );
@@ -220,28 +280,36 @@ export default function App() {
   const resultsPanel = (style: CSSProperties) => (
     <section
       aria-label={t("app.panel.results")}
-      style={{ ...style, boxSizing: "border-box", padding: "8px 10px", overflow: "auto" }}
+      style={{
+        ...style,
+        boxSizing: "border-box",
+        padding: `${RESULTS_PADDING}px 10px`,
+        overflow: "auto",
+      }}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <b>{t("app.panel.results")}</b>
-        <div style={{ display: "flex", gap: 4 }}>
-          <MaximizeButton
-            panel={t("app.panelName.results")}
-            maximized={maximized === "results"}
-            onClick={() => toggle("results")}
-          />
-          <CloseButton
-            label={t("app.results.close")}
-            onClick={() => {
-              setFullScreen(null);
-              update({ resultsVisible: false });
-            }}
-          />
+      {/* Its natural height is what the results need (#587). */}
+      <div ref={resultsContentRef}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <b>{t("app.panel.results")}</b>
+          <div style={{ display: "flex", gap: 4 }}>
+            <MaximizeButton
+              panel={t("app.panelName.results")}
+              maximized={maximized === "results"}
+              onClick={() => toggle("results")}
+            />
+            <CloseButton
+              label={t("app.results.close")}
+              onClick={() => {
+                setFullScreen(null);
+                update({ resultsVisible: false });
+              }}
+            />
+          </div>
         </div>
+        <PanelErrorBoundary panel={t("app.panelName.results")}>
+          {showPlot ? <PlotPanel /> : <SimulationReport />}
+        </PanelErrorBoundary>
       </div>
-      <PanelErrorBoundary panel={t("app.panelName.results")}>
-        {showPlot ? <PlotPanel /> : <SimulationReport />}
-      </PanelErrorBoundary>
     </section>
   );
 
@@ -393,6 +461,7 @@ export default function App() {
               value={results}
               direction={-1}
               onChange={(h) => {
+                stopFitRef.current();
                 if (center.height <= 0) return;
                 setFolding(foldOnRelease(h, MIN_RESULTS_HEIGHT) ? "results" : null);
                 const clamped = resultsHeight(h / center.height, center.height);
@@ -467,6 +536,7 @@ export default function App() {
               value={inspector}
               direction={-1}
               onChange={(h) => {
+                stopFitRef.current();
                 if (side.height <= 0) return;
                 const fold = foldOnRelease(h, MIN_INSPECTOR_HEIGHT, maxInspector);
                 setFolding(fold === "panel" ? "inspector" : fold === "other" ? "results" : null);

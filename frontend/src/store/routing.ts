@@ -31,30 +31,48 @@ function pinPoints(doc: EditorDoc): Set<string> {
  * Box of what a wire must go around: the symbol without its leads (the straight lines that join
  * a pin to the body). A lead only blocks the grid points on its own line, so a wire can leave a
  * pin sideways right away, even next to a wide body such as the circle of a source (#88).
+ *
+ * A lead may also be the end segment of a polyline that bends before reaching its pin (the
+ * collector of a transistor, the top lead of a switch): that segment is a lead, the rest of the
+ * polyline stays in the body (#592).
  */
 function bodyAndLeads(c: PlacedComponent): { body: GridPoint[]; leads: GridPoint[][] } {
   const def = getDef(c.type);
   // On a diagonal the leads do not follow the grid: only the body box and the pins block.
   const diagonal = isDiagonalRotation(c.rotation);
   const isPin = (x: number, y: number) => def.pins.some((pin) => pin.x === x && pin.y === y);
+  /** True if the segment from (x1, y1) to (x2, y2) is straight and its first end is a pin. */
+  const leadFromPin = (x1: number, y1: number, x2: number, y2: number) =>
+    (x1 === x2 || y1 === y2) && isPin(x1, y1);
   const leads: GridPoint[][] = [];
   const body: SymbolShape[] = [];
+  // A lead is walked from its first point in whole grid steps: start it at the pin, which is on
+  // the grid, not at the other end, which may not be.
+  const addLead = (x1: number, y1: number, x2: number, y2: number) => {
+    if (!diagonal) leads.push([toWorld({ x: x1, y: y1 }, c), toWorld({ x: x2, y: y2 }, c)]);
+  };
   for (const shape of def.symbol) {
-    const [x1, y1, x2, y2] = shape.kind === "line" ? shape.points : [];
-    const isLead =
-      shape.kind === "line" &&
-      shape.points.length === 4 &&
-      (x1 === x2 || y1 === y2) &&
-      (isPin(x1 as number, y1 as number) || isPin(x2 as number, y2 as number));
-    if (isLead && diagonal) continue;
-    if (isLead) {
-      leads.push([
-        toWorld({ x: x1 as number, y: y1 as number }, c),
-        toWorld({ x: x2 as number, y: y2 as number }, c),
-      ]);
-    } else {
+    if (shape.kind !== "line" || shape.points.length < 4) {
       body.push(shape);
+      continue;
     }
+    let pts = shape.points;
+    const [x1, y1, x2, y2] = pts as [number, number, number, number];
+    if (leadFromPin(x1, y1, x2, y2)) {
+      addLead(x1, y1, x2, y2);
+      pts = pts.slice(2);
+    } else if (pts.length === 4 && leadFromPin(x2, y2, x1, y1)) {
+      addLead(x2, y2, x1, y1);
+      pts = [];
+    }
+    if (pts.length >= 6) {
+      const [xa, ya, xb, yb] = pts.slice(-4) as [number, number, number, number];
+      if (leadFromPin(xb, yb, xa, ya)) {
+        addLead(xb, yb, xa, ya);
+        pts = pts.slice(0, -2);
+      }
+    }
+    if (pts.length >= 4) body.push(pts === shape.points ? shape : { ...shape, points: pts });
   }
   if (body.length === 0) return { body: [], leads };
   const b = turnedRect(symbolBounds({ ...def, pins: [], symbol: body }), c);

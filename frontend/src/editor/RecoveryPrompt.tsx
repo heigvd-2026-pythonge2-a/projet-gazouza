@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useNumberLocale, useT } from "../i18n";
 import { useEditorStore } from "../store";
 import { adoptFileName } from "./fileActions";
-import { clearRecovery, readRecovery, startRecovery } from "./recovery";
+import { discardCopy, getRecoveryKey, readRecoveries, startRecovery } from "./recovery";
 import { COLORS, UI } from "./theme";
 
 const BUTTON = {
@@ -28,14 +28,17 @@ const MAIN_BUTTON = {
 } as const;
 
 /**
- * Asks whether to restore the copy found at startup, then keeps the copy of the schematic up to
- * date while the editor is shown. Restored, the schematic is marked as modified.
+ * Asks whether to restore the copies found at startup, one after the other, then keeps the copy of
+ * the schematic up to date while the editor is shown. Restored, the schematic is marked as
+ * modified. Once one is restored, the others (left by secondary windows, #602) are kept for the
+ * next start: restoring them now would replace it.
  */
 export function RecoveryPrompt() {
   const t = useT();
   const numLocale = useNumberLocale();
-  // Read once: the library is loaded (the editor shows after it), so the copy can be parsed.
-  const [found, setFound] = useState(readRecovery);
+  // Read once: the library is loaded (the editor shows after it), so the copies can be parsed.
+  const [queue, setQueue] = useState(readRecoveries);
+  const found = queue[0] ?? null;
 
   // The copies start once the question is answered, so the copy found is not replaced meanwhile.
   useEffect(() => (found ? undefined : startRecovery()), [found]);
@@ -55,12 +58,15 @@ export function RecoveryPrompt() {
     // Never saved as it is: marked as modified (#274).
     useEditorStore.getState().openDocument(found.doc, true);
     adoptFileName(found.fileName);
-    setFound(null);
+    // Another window's copy: from now on, it is this window's copy (written by startRecovery).
+    if (found.key !== getRecoveryKey()) discardCopy(found);
+    setQueue([]);
   };
   const ignore = () => {
-    clearRecovery();
-    setFound(null);
+    discardCopy(found);
+    setQueue((q) => q.slice(1));
   };
+  const others = queue.length - 1;
 
   return (
     <div
@@ -107,6 +113,7 @@ export function RecoveryPrompt() {
                 })
               : "",
           })}
+          {others > 0 && <> {t("editor.recovery.others", { count: others })}</>}
         </p>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
           <button type="button" style={BUTTON} onClick={ignore}>

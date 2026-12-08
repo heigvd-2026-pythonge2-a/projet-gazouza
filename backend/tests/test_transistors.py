@@ -1,4 +1,4 @@
-"""Transistors (#108): NPN, PNP and N-channel MOSFET with their .model in the netlist."""
+"""Transistors (#108, #577): NPN, PNP, N- and P-channel MOSFET with their .model in the netlist."""
 
 import pytest
 
@@ -109,6 +109,28 @@ def nmos_switch(gate_volts: str) -> Schematic:
     return Schematic.model_validate({"components": components, "wires": wires})
 
 
+def pmos_switch(gate_volts: str) -> Schematic:
+    """P-MOSFET high-side switch: source at 12 V, 1k load from the drain to ground."""
+    components = [
+        dc("v", "V1", "12"),
+        dc("vg", "V2", gate_volts),
+        part("rl", "resistor", "R1", resistance="1k"),
+        part("m", "pmos", "M1", model="M_PMOS_GP"),
+        part("g", "ground"),
+        label("ld", "d"),
+    ]
+    wires = [
+        wire("w1", "v.-", "g.1"),
+        wire("w2", "v.+", "m.S"),
+        wire("w3", "vg.+", "m.G"),
+        wire("w4", "vg.-", "g.1"),
+        wire("w5", "m.D", "rl.1"),
+        wire("w6", "rl.2", "g.1"),
+        wire("w7", "m.D", "ld.1"),
+    ]
+    return Schematic.model_validate({"components": components, "wires": wires})
+
+
 # --- Netlist -----------------------------------------------------------------------------
 
 
@@ -130,6 +152,13 @@ def test_nmos_netlist_ties_the_body_to_the_source() -> None:
     netlist = generate_netlist(nmos_switch("5"), OpAnalysis()).netlist
     assert "M1 d n2 0 0 M_NMOS_GP\n" in netlist
     assert netlist.count(".model M_NMOS_GP NMOS(") == 1
+
+
+def test_pmos_netlist_ties_the_body_to_the_source() -> None:
+    # Same as the N channel: the body goes to the source, here the 12 V supply.
+    netlist = generate_netlist(pmos_switch("0"), OpAnalysis()).netlist
+    assert "M1 d n2 n1 n1 M_PMOS_GP\n" in netlist
+    assert netlist.count(".model M_PMOS_GP PMOS(") == 1
 
 
 # --- With the real ngspice ------------------------------------------------------------------
@@ -192,3 +221,12 @@ def test_pnp_switch(base: str, low: float, high: float) -> None:
 def test_nmos_switch(gate: str, low: float, high: float) -> None:
     # Under the 2 V threshold the MOSFET blocks (12 V on the drain), above it conducts.
     assert low < voltage(nmos_switch(gate), "d") < high
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+@pytest.mark.parametrize(("gate", "low", "high"), [("0", 11.5, 12.0), ("11", -0.01, 0.01)])
+def test_pmos_switch(gate: str, low: float, high: float) -> None:
+    # Gate 12 V under the source (V_GS = -12 V, past the -2 V threshold): the MOSFET conducts
+    # and the load gets ~12 V. Gate at 11 V (V_GS = -1 V): it blocks.
+    assert low < voltage(pmos_switch(gate), "d") < high

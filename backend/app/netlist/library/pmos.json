@@ -1,0 +1,23 @@
+{
+  "type": "pmos",
+  "label": "MOSFET canal P",
+  "prefix": "M",
+  "pins": [
+    { "name": "D", "x": 1, "y": 2 },
+    { "name": "G", "x": -2, "y": 0 },
+    { "name": "S", "x": 1, "y": -2 }
+  ],
+  "params": [
+    {
+      "name": "model",
+      "label": "Modèle",
+      "default": "M_PMOS_GP",
+      "kind": "choice",
+      "options": [{ "value": "M_PMOS_GP", "label": "Usage général (type BS250, seuil -2 V)" }]
+    }
+  ],
+  "spice": "{name} {pin:D} {pin:G} {pin:S} {pin:S} {model}",
+  "models": {
+    "M_PMOS_GP": ".model M_PMOS_GP PMOS(Level=1 Vto=-2 Kp=0.05 Lambda=0.01 Rd=2 Rs=1 Cgso=60p Cgdo=15p Cbd=30p)"
+  }
+}

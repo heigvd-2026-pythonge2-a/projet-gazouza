@@ -3,13 +3,16 @@ title: Courbes et sondes
 description: Le visualiseur de courbes de Psice, la sonde interactive, les curseurs et les mesures.
 ---
 
-:::caution[En cours de développement]
-Le panneau des résultats est en cours de développement (jalons S6-8 et S9-10). Cette page décrit
-le fonctionnement prévu par le cahier des charges ; elle sera complétée au fur et à mesure.
-:::
-
 Après une simulation, le panneau **Résultats** affiche les courbes. Il se place sous le schéma
 (par défaut) ou à droite, et peut passer en plein écran.
+
+À la fin de chaque simulation, le panneau prend la hauteur qu'il faut pour tout montrer : les
+deux graphes du Bode avec le tableau des curseurs, tous les graphes d'un `.tran`, ou les
+quelques lignes d'un `.op`. Il ne dépasse jamais la place que le schéma doit garder : si tout ne
+tient pas, il défile. Tu peux toujours le redimensionner à la main avec le séparateur ; ta
+hauteur reste jusqu'à la simulation suivante. Le panneau garde aussi sa taille s'il est caché à
+la fin de la simulation (schéma en plein écran), ou si tu le fermes ou le déplaces avant qu'il
+ait fini de s'ajuster.
 
 ## La sonde interactive
 
@@ -235,4 +238,17 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.
 
-En bonus, une **FFT** pourra afficher le spectre d'une courbe temporelle.
+## Spectre FFT
+
+En analyse transitoire (**`.tran`**), le bouton **FFT** affiche le spectre fréquentiel d'une courbe
+temporelle sous le graphique principal :
+
+- **Rééchantillonnage automatique** : les pas de temps variables de ngspice sont rééchantillonnés
+  linéairement sur une grille uniforme avant le calcul de la transformée de Fourier rapide.
+- **Choix de la trace** : le menu **Trace** permet de passer d'un signal temporel à un autre.
+- **Échelle et fenêtrage** : bascule entre l'amplitude **Linéaire** et **dB**, ainsi qu'entre la
+  fenêtre de **Hann** (par défaut, qui limite les fuites spectrales) et la fenêtre
+  **Rectangulaire**.
+- **Pic principal et zoom** : la fréquence dominante (hors composante continue) et son amplitude
+  sont indiquées au-dessus du spectre ; le zoom à la souris, à la molette et le double-clic
+  fonctionnent comme sur les autres courbes.

@@ -40,7 +40,7 @@ describe("setLibrary", () => {
       ["passive", ["resistor", "capacitor", "inductor"]],
       ["source", ["voltage_source", "current_source"]],
       ["connection", ["ground", "label", "switch", "push_button"]],
-      ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos"]],
+      ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
     ]);
   });
@@ -126,6 +126,16 @@ const SEMICONDUCTORS: LibraryComponent[] = [
     ],
   },
   {
+    type: "pmos",
+    label: "PMOS",
+    prefix: "M",
+    pins: [
+      { name: "D", x: 1, y: 2 },
+      { name: "G", x: -2, y: 0 },
+      { name: "S", x: 1, y: -2 },
+    ],
+  },
+  {
     type: "opamp",
     label: "Ampli-op",
     prefix: "X",
@@ -157,7 +167,7 @@ describe("semiconductor and op-amp symbols", () => {
       ["passive", ["resistor", "capacitor", "inductor"]],
       ["source", ["voltage_source", "current_source"]],
       ["connection", ["ground", "label", "switch", "push_button"]],
-      ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos"]],
+      ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
     ]);
   });
@@ -339,25 +349,45 @@ describe("emitter arrows of the bipolar transistors (#337)", () => {
   });
 });
 
-describe("the MOSFET symbol (#338)", () => {
-  it("keeps its gate and its channel inside the envelope", () => {
-    const shapes = getDef("nmos").symbol;
-    const envelope = shapes.find((s) => s.kind === "circle")!;
-    if (envelope.kind !== "circle") throw new Error("no envelope");
-    // The vertical lines inside the circle: the gate (x = -0.7) and the channel (x = -0.4).
-    const vertical = shapes.filter(
-      (s) => s.kind === "line" && s.points.length === 4 && s.points[0] === s.points[2],
-    );
-    expect(vertical.length).toBeGreaterThanOrEqual(4);
-    for (const line of vertical) {
-      if (line.kind !== "line") continue;
-      const [x1, y1, x2, y2] = line.points as number[];
-      for (const [x, y] of [
-        [x1!, y1!],
-        [x2!, y2!],
-      ]) {
-        expect(Math.hypot(x! - envelope.x, y! - envelope.y)).toBeLessThan(envelope.radius);
+describe("the MOSFET symbol (#338, #577)", () => {
+  it.each(["nmos", "pmos"] as const)(
+    "%s keeps its gate and its channel inside the envelope",
+    (type) => {
+      const shapes = getDef(type).symbol;
+      const envelope = shapes.find((s) => s.kind === "circle")!;
+      if (envelope.kind !== "circle") throw new Error("no envelope");
+      // The vertical lines inside the circle: the gate (x = -0.7) and the channel (x = -0.4).
+      const vertical = shapes.filter(
+        (s) => s.kind === "line" && s.points.length === 4 && s.points[0] === s.points[2],
+      );
+      expect(vertical.length).toBeGreaterThanOrEqual(4);
+      for (const line of vertical) {
+        if (line.kind !== "line") continue;
+        const [x1, y1, x2, y2] = line.points as number[];
+        for (const [x, y] of [
+          [x1!, y1!],
+          [x2!, y2!],
+        ]) {
+          expect(Math.hypot(x! - envelope.x, y! - envelope.y)).toBeLessThan(envelope.radius);
+        }
       }
-    }
+    },
+  );
+
+  it("ties bulk to source and points into NMOS and out of PMOS", () => {
+    const bulkAndArrow = (type: "nmos" | "pmos") => {
+      const shapes = getDef(type).symbol;
+      const bulk = shapes[shapes.length - 2]!;
+      const arrow = shapes[shapes.length - 1]!;
+      if (bulk.kind !== "line" || arrow.kind !== "line") throw new Error("expected lines");
+      const [wx1, , tx, , wx2] = arrow.points as number[];
+      return { bulkEndY: bulk.points.at(-1)!, tipX: tx!, wingX: (wx1! + wx2!) / 2 };
+    };
+    const nmos = bulkAndArrow("nmos");
+    const pmos = bulkAndArrow("pmos");
+    expect(nmos.bulkEndY).toBeGreaterThan(0);
+    expect(nmos.tipX).toBeLessThan(nmos.wingX);
+    expect(pmos.bulkEndY).toBeLessThan(0);
+    expect(pmos.tipX).toBeGreaterThan(pmos.wingX);
   });
 });

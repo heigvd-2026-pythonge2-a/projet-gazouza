@@ -1,6 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { FileAssociationStatus } from "../desktopBridge";
 
 import { LOCALE_STORAGE_KEY, useLocaleStore } from "../i18n";
 import {
@@ -21,6 +23,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  delete window.pywebview;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -229,5 +232,185 @@ describe("SettingsDialog (#520)", () => {
 
     unmount();
     outside.remove();
+  });
+
+  describe("file association tab (#593)", () => {
+    const assocStatus = (
+      overrides: Partial<FileAssociationStatus> = {},
+    ): FileAssociationStatus => ({
+      supported: true,
+      status: "none",
+      registered_path: null,
+      current_path: "C:\\Psice\\Psice.exe",
+      auto_register: false,
+      ...overrides,
+    });
+
+    it("hides the Fichiers tab when window.pywebview is absent", () => {
+      const { dialog } = setup();
+      expect(within(dialog).queryByRole("tab", { name: "Fichiers" })).not.toBeInTheDocument();
+    });
+
+    it("hides the Fichiers tab when get_file_association_status returns supported: false", async () => {
+      const getStatus = vi.fn().mockResolvedValue(assocStatus({ supported: false }));
+      window.pywebview = { api: { get_file_association_status: getStatus } };
+
+      const { dialog } = setup();
+      await waitFor(() => expect(getStatus).toHaveBeenCalledOnce());
+      expect(within(dialog).queryByRole("tab", { name: "Fichiers" })).not.toBeInTheDocument();
+    });
+
+    it("renders status variants (this_copy, other_copy, none) and the UserChoice note", async () => {
+      const user = userEvent.setup();
+      const getStatus = vi.fn().mockResolvedValue(assocStatus({ status: "this_copy" }));
+      window.pywebview = { api: { get_file_association_status: getStatus } };
+
+      const first = setup();
+      await user.click(await within(first.dialog).findByRole("tab", { name: "Fichiers" }));
+      expect(
+        within(first.dialog).getByText("Les fichiers .psice s'ouvrent avec cette copie de Psice."),
+      ).toBeInTheDocument();
+      expect(
+        within(first.dialog).queryByRole("button", { name: "Associer à cette copie" }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(first.dialog).getByRole("button", { name: "Supprimer l'association" }),
+      ).toBeInTheDocument();
+      expect(within(first.dialog).getByText(/UserChoice/)).toBeInTheDocument();
+      first.unmount();
+
+      getStatus.mockResolvedValueOnce(
+        assocStatus({ status: "other_copy", registered_path: "D:\\Other\\Psice.exe" }),
+      );
+      const second = setup();
+      await user.click(await within(second.dialog).findByRole("tab", { name: "Fichiers" }));
+      expect(
+        within(second.dialog).getByText(
+          "Les fichiers .psice sont associés à une autre copie (D:\\Other\\Psice.exe).",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(second.dialog).getByRole("button", { name: "Associer à cette copie" }),
+      ).toBeInTheDocument();
+      expect(
+        within(second.dialog).getByRole("button", { name: "Supprimer l'association" }),
+      ).toBeInTheDocument();
+      second.unmount();
+
+      getStatus.mockResolvedValueOnce(assocStatus({ status: "none" }));
+      const third = setup();
+      await user.click(await within(third.dialog).findByRole("tab", { name: "Fichiers" }));
+      expect(
+        within(third.dialog).getByText("Aucune association enregistrée pour les fichiers .psice."),
+      ).toBeInTheDocument();
+      expect(
+        within(third.dialog).getByRole("button", { name: "Associer à cette copie" }),
+      ).toBeInTheDocument();
+      expect(
+        within(third.dialog).queryByRole("button", { name: "Supprimer l'association" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("toggles auto_register and runs register/unregister actions", async () => {
+      const user = userEvent.setup();
+      const getStatus = vi
+        .fn()
+        .mockResolvedValue(assocStatus({ status: "none", auto_register: false }));
+      const setAuto = vi
+        .fn()
+        .mockResolvedValue(assocStatus({ status: "none", auto_register: true }));
+      const register = vi.fn().mockResolvedValue({
+        ...assocStatus({ status: "this_copy", auto_register: true }),
+        ok: true,
+      });
+      const unregister = vi
+        .fn()
+        .mockResolvedValue({ ...assocStatus({ status: "none", auto_register: true }), ok: true });
+
+      window.pywebview = {
+        api: {
+          get_file_association_status: getStatus,
+          set_auto_associate_psice: setAuto,
+          register_file_association: register,
+          unregister_file_association: unregister,
+        },
+      };
+
+      const { dialog } = setup();
+      await user.click(await within(dialog).findByRole("tab", { name: "Fichiers" }));
+
+      const autoCheckbox = within(dialog).getByRole("checkbox", {
+        name: "Associer automatiquement les fichiers .psice au démarrage",
+      });
+      expect(autoCheckbox).not.toBeChecked();
+      await user.click(autoCheckbox);
+      expect(setAuto).toHaveBeenCalledWith(true);
+      await waitFor(() => expect(autoCheckbox).toBeChecked());
+
+      await user.click(within(dialog).getByRole("button", { name: "Associer à cette copie" }));
+      expect(register).toHaveBeenCalledOnce();
+      expect(
+        await within(dialog).findByText("Les fichiers .psice s'ouvrent avec cette copie de Psice."),
+      ).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole("button", { name: "Supprimer l'association" }));
+      expect(unregister).toHaveBeenCalledOnce();
+      expect(
+        await within(dialog).findByText("Aucune association enregistrée pour les fichiers .psice."),
+      ).toBeInTheDocument();
+    });
+
+    it("shows an error alert when set_auto_associate_psice, register or unregister fails", async () => {
+      const user = userEvent.setup();
+      const getStatus = vi
+        .fn()
+        .mockResolvedValue(assocStatus({ status: "other_copy", auto_register: false }));
+      const setAuto = vi.fn().mockResolvedValue({
+        ...assocStatus({ status: "other_copy", auto_register: false }),
+        ok: false,
+      });
+      const register = vi.fn().mockResolvedValue({
+        ...assocStatus({ status: "other_copy", auto_register: false }),
+        ok: false,
+      });
+      const unregister = vi.fn().mockRejectedValue(new Error("registry failed"));
+
+      window.pywebview = {
+        api: {
+          get_file_association_status: getStatus,
+          set_auto_associate_psice: setAuto,
+          register_file_association: register,
+          unregister_file_association: unregister,
+        },
+      };
+
+      const { dialog } = setup();
+      await user.click(await within(dialog).findByRole("tab", { name: "Fichiers" }));
+
+      const autoCheckbox = within(dialog).getByRole("checkbox", {
+        name: "Associer automatiquement les fichiers .psice au démarrage",
+      });
+      await user.click(autoCheckbox);
+      expect(
+        await within(dialog).findByText(
+          "Impossible de mettre à jour l'association des fichiers .psice.",
+        ),
+      ).toBeInTheDocument();
+      expect(autoCheckbox).not.toBeChecked();
+
+      await user.click(within(dialog).getByRole("button", { name: "Associer à cette copie" }));
+      expect(
+        await within(dialog).findByText(
+          "Impossible de mettre à jour l'association des fichiers .psice.",
+        ),
+      ).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole("button", { name: "Supprimer l'association" }));
+      expect(
+        await within(dialog).findByText(
+          "Impossible de mettre à jour l'association des fichiers .psice.",
+        ),
+      ).toBeInTheDocument();
+    });
   });
 });

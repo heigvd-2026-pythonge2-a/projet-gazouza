@@ -372,7 +372,7 @@ describe("SchematicCanvas tools", () => {
     });
     const { stage } = renderCanvas();
     // c7, the label "out".
-    fire(componentNode(stage, { x: 8, y: -3 }), "mousedown", 8, -3);
+    fire(componentNode(stage, { x: 9, y: -2 }), "mousedown", 9, -2);
     expect(editorState().probes.map(probeName)).toEqual(["v(out)"]);
     expect(texts(stage)).toContain("v(out)");
   });

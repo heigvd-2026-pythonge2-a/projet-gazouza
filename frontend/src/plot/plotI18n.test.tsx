@@ -1,0 +1,234 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
+import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
+import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
+import type { SimulationResult } from "../api/client";
+import { useLocaleStore } from "../i18n";
+import { PLOT_EXPORT_BACKGROUND_KEY, PLOT_EXPORT_FORMAT_KEY } from "../store";
+import { fixtureDoc } from "../store/testFixtures";
+import { editorState, resetEditorStore } from "../test/editorStore";
+import { PlotPanel } from "./PlotPanel";
+import { computeFft } from "./fft";
+import { axisLabelForUnit, buildOpCsv, parseCursorInput, resolveCursorJump } from "./plotData";
+
+vi.mock("uplot", () => {
+  class MockUPlot {
+    opts: { axes?: unknown[]; hooks?: { setScale?: Array<(u: unknown, key: string) => void> } };
+    over = document.createElement("div");
+    ctx: Record<string, unknown> = {};
+    bbox = { left: 0, top: 0, width: 400, height: 240 };
+    axes = [{ show: true }, { show: true }, { show: true }];
+    scales: Record<string, { min: number; max: number }> = { x: { min: 0, max: 1 } };
+    setScale = vi.fn();
+    setSeries = vi.fn();
+    setSize = vi.fn();
+    redraw = vi.fn();
+    destroy = vi.fn();
+
+    constructor(
+      opts: { axes?: unknown[]; hooks?: { setScale?: Array<(u: unknown, key: string) => void> } },
+      _data: unknown,
+      host: HTMLElement,
+    ) {
+      this.opts = opts;
+      host.appendChild(this.over);
+    }
+
+    posToVal() {
+      return 0;
+    }
+
+    valToPos() {
+      return 0;
+    }
+  }
+  return { default: MockUPlot };
+});
+
+const rcResult = rcTranResult as SimulationResult;
+const opResult = dividerOpResult as SimulationResult;
+const acResult = acResultJson as SimulationResult;
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  window.localStorage.removeItem(PLOT_EXPORT_FORMAT_KEY);
+  window.localStorage.removeItem(PLOT_EXPORT_BACKGROUND_KEY);
+  resetEditorStore();
+  useLocaleStore.getState().setLocale("en");
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("Plot module in English (#521)", () => {
+  it("translates PlotPanel empty, stale, and diagnostic states", () => {
+    render(<PlotPanel />);
+    expect(screen.getByText("Curves will appear here after a simulation.")).toBeInTheDocument();
+
+    act(() => {
+      editorState().openDocument(fixtureDoc("divider_op"));
+      editorState().setSimulation({
+        analysis: "op",
+        errors: [{ code: "NO_GROUND", message: "Le circuit n'a pas de masse." }],
+        warnings: [],
+        traces: [],
+      });
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Error: The circuit has no ground.");
+
+    act(() => {
+      editorState().dropComponent("resistor", { x: 10, y: 10 });
+    });
+    expect(
+      screen.getByText("The schematic has changed since this simulation."),
+    ).toBeInTheDocument();
+  });
+
+  it("translates PlotPanel operating point section and empty message", () => {
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().openDocument(fixtureDoc("divider_op"));
+      editorState().setSimulation({ analysis: "op", errors: [], warnings: [], traces: [] });
+    });
+    expect(screen.getByText("No operating point computed.")).toBeInTheDocument();
+
+    act(() => {
+      editorState().setSimulation(opResult);
+    });
+    expect(screen.getByRole("table", { name: "Operating point" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Quantity" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Value" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export CSV" })).toBeInTheDocument();
+  });
+
+  it("translates TranChart, MultiTranChart, measurements, and export popover", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(rcResult);
+    });
+
+    expect(await screen.findByRole("group", { name: "Displayed traces" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zoom (drag)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Place C1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Place C2" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset zoom" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Hide cursors" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Cursor measurements" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Cursor 1" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Delta (Δ)" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Waveform measurements" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Full curve" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Between C1 and C2" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add chart" }));
+    expect(screen.getByRole("region", { name: "Chart 1" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Chart 2" })).toBeInTheDocument();
+    expect(
+      screen.getByText("No trace on this chart. Pick a quantity above to move it here."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close this chart" }));
+
+    await user.click(screen.getByRole("button", { name: "Export image" }));
+    const dialog = screen.getByRole("dialog", { name: "Export plots as image" });
+    expect(dialog).toHaveTextContent("White background");
+    expect(dialog).toHaveTextContent("Transparent");
+    expect(screen.getByRole("button", { name: "Export…" })).toBeInTheDocument();
+  });
+
+  it("translates BodeChart gain unit controls and readout rows", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().openDocument(fixtureDoc("lowpass_ac"));
+      editorState().setSimulation(acResult);
+    });
+
+    expect(await screen.findByRole("group", { name: "Gain unit" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Linear (V/V)" })).toBeInTheDocument();
+    expect(screen.getAllByRole("cell", { name: "Gain" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("cell", { name: "Phase" }).length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole("button", { name: "Linear (V/V)" }));
+    expect(screen.getAllByPlaceholderText("1kHz or 0.7V/V")).toHaveLength(2);
+  });
+
+  it("translates the FFT view and the equation label", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(rcResult);
+    });
+
+    expect(await screen.findByText("Equation:")).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "FFT" });
+    expect(toggle).toHaveAttribute("title", "Show or hide the FFT spectrum of a time-domain trace");
+    await user.click(toggle);
+
+    const region = screen.getByRole("region", { name: "FFT spectrum" });
+    expect(within(region).getByText("Main peak:")).toBeInTheDocument();
+    expect(within(region).getByLabelText("FFT trace")).toBeInTheDocument();
+    expect(within(region).getByRole("group", { name: "FFT scale" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Linear" })).toBeInTheDocument();
+    expect(within(region).getByRole("group", { name: "FFT window" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Rectangular" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Reset zoom" })).toBeInTheDocument();
+    expect(within(region).getByRole("button", { name: "Close the FFT view" })).toBeInTheDocument();
+  });
+
+  it("returns translatable FFT error keys", () => {
+    expect(computeFft([0, 1], [0, 1]).error).toBe("plot.fft.errorTooFewPoints");
+    expect(computeFft([1, 1, 1, 1], [0, 1, 2, 3]).error).toBe("plot.fft.errorZeroDuration");
+  });
+
+  it("translates cursor parsing/jump errors and CSV header in plotData", () => {
+    expect(parseCursorInput("", "s")).toEqual({
+      error: "Enter a position or value (e.g. 5ms or 5V).",
+    });
+    expect(parseCursorInput("1kdB", "Hz")).toEqual({
+      error: 'Invalid value: "1kdB" (no prefix allowed before dB).',
+    });
+    expect(parseCursorInput("5A", "Hz")).toEqual({
+      error: 'Unit "A" does not match this chart.',
+    });
+
+    expect(
+      resolveCursorJump({
+        rawInput: "10V",
+        xUnit: "s",
+        xMin: 0,
+        xMax: 1e-3,
+        fromX: 0,
+        direction: "next",
+        edge: "rising",
+        targetSeries: [
+          { name: "v(out)", unit: "V", xValues: [0, 1e-3], yValues: [0, 5], xLog: false },
+        ],
+        preferredTraceName: "v(out)",
+      }),
+    ).toEqual({
+      error: "10 V is never reached on v(out) (rising edge)",
+    });
+
+    const csv = buildOpCsv(opResult);
+    expect(csv?.split("\n")[0]).toBe("Quantity,Value,Unit");
+
+    expect(axisLabelForUnit("V/s")).toBe("Slope (V/s)");
+    expect(axisLabelForUnit("A/s")).toBe("Slope (A/s)");
+    expect(axisLabelForUnit("W/s")).toBe("Slope (W/s)");
+    expect(axisLabelForUnit("V·s")).toBe("Flux (V·s)");
+    expect(axisLabelForUnit("A·s")).toBe("Charge (A·s)");
+    expect(axisLabelForUnit("J")).toBe("Energy (J)");
+  });
+});

@@ -2,6 +2,7 @@
 // Always renders with the light palette so exported images remain readable when printed or placed
 // in reports, regardless of the active application theme.
 
+import { t } from "../i18n";
 import { PALETTES, type ExportImageFormat, type PlotImageBackground } from "../store";
 import { savePlotBlob, type PlotPickerType } from "./csvExport";
 import {
@@ -54,10 +55,10 @@ const LEGEND_ROW_HEIGHT = 20;
 const X_AXIS_HEIGHT = 44;
 const READOUT_LINE_HEIGHT = 16;
 
-const IMAGE_TYPES: Record<PlotImageFormat, PlotPickerType[]> = {
-  png: [{ description: "Image PNG", accept: { "image/png": [".png"] } }],
-  svg: [{ description: "Image SVG", accept: { "image/svg+xml": [".svg"] } }],
-};
+const imageTypes = (format: PlotImageFormat): PlotPickerType[] =>
+  format === "png"
+    ? [{ description: t("plot.export.picker.png"), accept: { "image/png": [".png"] } }]
+    : [{ description: t("plot.export.picker.svg"), accept: { "image/svg+xml": [".svg"] } }];
 
 interface Point2D {
   x: number;
@@ -1134,6 +1135,6 @@ export async function exportPlotImage(
   if (!blob) {
     return null;
   }
-  await savePlotBlob(filename, blob, IMAGE_TYPES[format]);
+  await savePlotBlob(filename, blob, imageTypes(format));
   return blob;
 }

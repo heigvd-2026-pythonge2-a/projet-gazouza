@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
+import { t } from "../i18n";
 import {
   applyTraceCompletion,
   evaluateTraceExpression,
@@ -571,12 +572,12 @@ describe("suggestTraceCompletions", () => {
     const idtItems = suggestTraceCompletions("id", 2, SAMPLE_TRACES, "time");
     expect(idtItems[0]?.label).toBe("idt(x[, ic])");
     expect(idtItems[0]?.insertText).toBe("idt(");
-    expect(idtItems[0]?.description).toContain("Intégrale");
+    expect(t(idtItems[0]!.description!)).toContain("Intégrale");
 
     const ddtItems = suggestTraceCompletions("dd", 2, SAMPLE_TRACES, "time");
     expect(ddtItems[0]?.label).toBe("ddt(x)");
     expect(ddtItems[0]?.insertText).toBe("ddt(");
-    expect(ddtItems[0]?.description).toContain("Dérivée");
+    expect(t(ddtItems[0]!.description!)).toContain("Dérivée");
 
     // In .dc, idt/ddt are hidden from autocomplete suggestions — including if a DC source is named "time".
     expect(suggestTraceCompletions("id", 2, SAMPLE_TRACES, "V1", "V")).toEqual([]);

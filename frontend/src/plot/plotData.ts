@@ -3,6 +3,7 @@
 import type uPlot from "uplot";
 
 import type { SimulationResult } from "../api/client";
+import { t } from "../i18n";
 import { parseSpiceNumber, probeName, type Probe } from "../store";
 import { formatSI, formatSignedSI } from "./siFormat";
 
@@ -189,44 +190,45 @@ export function colorForTrace(
 }
 
 function axisLabelFor(name: string, unit: string): string {
-  const label = name === "time" ? "Temps" : name === "frequency" ? "Fréquence" : name;
+  const label =
+    name === "time" ? t("plot.axis.time") : name === "frequency" ? t("plot.axis.frequency") : name;
   return unit ? `${label} (${unit})` : label;
 }
 
 export function axisLabelForUnit(unit: PlotUnit): string {
   switch (unit) {
     case "V":
-      return "Tension (V)";
+      return t("plot.axis.voltage");
     case "A":
-      return "Courant (A)";
+      return t("plot.axis.current");
     case "W":
-      return "Puissance (W)";
+      return t("plot.axis.power");
     case "Ω":
-      return "Résistance (Ω)";
+      return t("plot.axis.resistance");
     case "s":
-      return "Temps (s)";
+      return t("plot.axis.timeSeconds");
     case "Hz":
-      return "Fréquence (Hz)";
+      return t("plot.axis.frequencyHz");
     case "V/s":
-      return "Pente (V/s)";
+      return t("plot.axis.slopeVs");
     case "A/s":
-      return "Pente (A/s)";
+      return t("plot.axis.slopeAs");
     case "W/s":
-      return "Pente (W/s)";
+      return t("plot.axis.slopeWs");
     case "V·s":
-      return "Flux (V·s)";
+      return t("plot.axis.flux");
     case "A·s":
-      return "Charge (A·s)";
+      return t("plot.axis.charge");
     case "J":
-      return "Énergie (J)";
+      return t("plot.axis.energy");
     case "dB":
-      return "Gain (dB)";
+      return t("plot.axis.gainDb");
     case "V/V":
-      return "Gain (V/V)";
+      return t("plot.axis.gainLinear");
     case "°":
-      return "Phase (°)";
+      return t("plot.axis.phase");
     case "":
-      return "Sans unité";
+      return t("plot.axis.none");
     default:
       return unit;
   }
@@ -248,8 +250,12 @@ function buildAxesForSeries(series: readonly Pick<PlotSeriesMeta, "unit">[]): {
     else if (!extraUnits.includes(s.unit)) extraUnits.push(s.unit);
   }
 
-  let leftAxis: PlotAxisMeta | null = hasVoltage ? { scale: "V", label: "Tension (V)" } : null;
-  let rightAxis: PlotAxisMeta | null = hasCurrent ? { scale: "A", label: "Courant (A)" } : null;
+  let leftAxis: PlotAxisMeta | null = hasVoltage
+    ? { scale: "V", label: t("plot.axis.voltage") }
+    : null;
+  let rightAxis: PlotAxisMeta | null = hasCurrent
+    ? { scale: "A", label: t("plot.axis.current") }
+    : null;
   for (const extra of extraUnits) {
     if (!leftAxis) {
       leftAxis = { scale: extra, label: axisLabelForUnit(extra) };
@@ -421,7 +427,7 @@ export function buildBodePlotData(
   const xLabel = axisLabelFor(result.axis.name, result.axis.unit);
 
   const yUnit: PlotUnit = gainUnit === "linear" ? "V/V" : "dB";
-  const yAxisLabel = gainUnit === "linear" ? "Gain (V/V)" : "Gain (dB)";
+  const yAxisLabel = gainUnit === "linear" ? t("plot.axis.gainLinear") : t("plot.axis.gainDb");
 
   const gainArrays: (number | null)[][] = [];
   const phaseArrays: (number | null)[][] = [];
@@ -500,7 +506,7 @@ export function buildBodePlotData(
       xUnit: result.axis.unit,
       xLog: true,
       xValues,
-      leftAxis: { scale: "°", label: "Phase (°)" },
+      leftAxis: { scale: "°", label: t("plot.axis.phase") },
       rightAxis: null,
       series: phaseSeries,
       data: [xValues, ...phaseArrays],
@@ -649,7 +655,7 @@ export function parseCursorInput(
 ): CursorInputResult {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { error: "Saisis une position ou une valeur (ex. 5ms ou 5V)." };
+    return { error: t("plot.cursor.emptyInput") };
   }
 
   const xUnit = typeof expected === "string" ? expected : expected.xUnit;
@@ -666,16 +672,16 @@ export function parseCursorInput(
     const unitRaw = (match[3] ?? match[4])!;
     const unit = canonicalUnit(unitRaw);
     if (!unit) {
-      return { error: `Valeur invalide : « ${trimmed} ».` };
+      return { error: t("plot.cursor.invalidValue", { value: trimmed }) };
     }
     if (prefix && NO_SI_PREFIX_UNITS.has(unit)) {
-      return { error: `Valeur invalide : « ${trimmed} » (pas de préfixe devant ${unit}).` };
+      return { error: t("plot.cursor.noPrefixAllowed", { value: trimmed, unit }) };
     }
     // Before an explicit unit (e.g. "5MHz", "2MV"), uppercase "M" means mega (1e6), while "m" stays milli (1e-3).
     const spicePrefix = prefix === "M" ? "meg" : prefix;
     const value = parseSpiceNumber(`${num}${spicePrefix}`);
     if (value === null) {
-      return { error: `Valeur invalide : « ${trimmed} ».` };
+      return { error: t("plot.cursor.invalidValue", { value: trimmed }) };
     }
 
     if (unit.toLowerCase() === xUnit.toLowerCase()) {
@@ -684,12 +690,12 @@ export function parseCursorInput(
     if (yUnits.includes(unit as PlotUnit)) {
       return { kind: "y", value, unit: unit as PlotUnit };
     }
-    return { error: `L'unité « ${unit} » ne correspond pas à ce graphique.` };
+    return { error: t("plot.cursor.wrongUnit", { unit }) };
   }
 
   const value = parseSpiceNumber(normalized);
   if (value === null) {
-    return { error: `Valeur invalide : « ${trimmed} ».` };
+    return { error: t("plot.cursor.invalidValue", { value: trimmed }) };
   }
   return { kind: "x", value };
 }
@@ -865,12 +871,18 @@ export function resolveCursorJump(params: {
   if (parsed.kind === "x") {
     if (parsed.value < xMin) {
       return {
-        error: `${formatSI(parsed.value, xUnit)} est avant le début de la simulation (${formatSI(xMin, xUnit)})`,
+        error: t("plot.cursor.beforeStart", {
+          value: formatSI(parsed.value, xUnit),
+          min: formatSI(xMin, xUnit),
+        }),
       };
     }
     if (parsed.value > xMax) {
       return {
-        error: `${formatSI(parsed.value, xUnit)} est après la fin de la simulation (${formatSI(xMax, xUnit)})`,
+        error: t("plot.cursor.afterEnd", {
+          value: formatSI(parsed.value, xUnit),
+          max: formatSI(xMax, xUnit),
+        }),
       };
     }
     return { x: parsed.value };
@@ -880,7 +892,7 @@ export function resolveCursorJump(params: {
     targetSeries.find((s) => s.name === preferredTraceName && s.unit === parsed.unit) ??
     targetSeries.find((s) => s.unit === parsed.unit);
   if (!chosen) {
-    return { error: `Aucune trace visible en ${parsed.unit}.` };
+    return { error: t("plot.cursor.noVisibleTrace", { unit: parsed.unit }) };
   }
 
   const crossing = findCrossing(
@@ -896,9 +908,17 @@ export function resolveCursorJump(params: {
     return { x: crossing.x, matchedTraceName: chosen.name };
   }
   const edgeNote =
-    edge === "rising" ? " (front montant)" : edge === "falling" ? " (front descendant)" : "";
+    edge === "rising"
+      ? t("plot.cursor.edge.risingNote")
+      : edge === "falling"
+        ? t("plot.cursor.edge.fallingNote")
+        : "";
   return {
-    error: `${formatSI(parsed.value, parsed.unit)} n'est jamais atteint sur ${chosen.name}${edgeNote}`,
+    error: t("plot.cursor.neverReached", {
+      value: formatSI(parsed.value, parsed.unit),
+      trace: chosen.name,
+      edge: edgeNote,
+    }),
   };
 }
 
@@ -1891,7 +1911,7 @@ export function buildBodeCsv(bode: BodePlotData, visibleNames: ReadonlySet<strin
 export function buildOpCsv(result: SimulationResult): string | null {
   const traces = result.traces ?? [];
   if (traces.length === 0) return null;
-  const header = "Grandeur,Valeur,Unité";
+  const header = t("plot.csv.opHeader");
   const rows = traces.map((t) =>
     [csvCell(t.name), formatCsvNumber(t.values[0]), csvCell(t.unit)].join(","),
   );

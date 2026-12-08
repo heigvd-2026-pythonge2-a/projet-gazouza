@@ -7,6 +7,10 @@ export type Schematic = components["schemas"]["Schematic"];
 export type NetlistResult = components["schemas"]["NetlistResult"];
 export type SimulationRequest = components["schemas"]["SimulationRequest"];
 export type SimulationResult = components["schemas"]["SimulationResult"];
+export type SimulationProgress = components["schemas"]["SimulationProgress"];
+export type SimulationProgressEvent = components["schemas"]["SimulationProgressEvent"];
+export type SimulationResultEvent = components["schemas"]["SimulationResultEvent"];
+export type SimulationEvent = SimulationProgressEvent | SimulationResultEvent;
 export type LibraryComponent = components["schemas"]["LibraryComponent"];
 export type AscImportRequest = components["schemas"]["AscImportRequest"];
 export type ImportResult = components["schemas"]["ImportResult"];
@@ -62,6 +66,11 @@ export interface RequestOptions {
   timeoutMs?: number;
 }
 
+export interface SimulateStreamOptions extends RequestOptions {
+  /** Called with each live progress update while ngspice is running (#242). */
+  onProgress?: (progress: SimulationProgress) => void;
+}
+
 /** Readable text for FastAPI's `detail`: a message, or a list of validation errors. */
 export function describeDetail(detail: unknown): string | null {
   if (typeof detail === "string") return detail;
@@ -75,21 +84,33 @@ export function describeDetail(detail: unknown): string | null {
   return lines.length > 0 ? lines.join("\n") : null;
 }
 
-async function request<T>(
+async function demoRequest<T>(method: string, path: string, body: unknown): Promise<T> {
+  const { demoAnswer, demoUnavailable } = await import("./demoBackend");
+  const answer = demoAnswer(method, path, body);
+  if (answer === undefined) throw new ApiError("unreachable", demoUnavailable());
+  return answer as T;
+}
+
+function classifyFetchError(
+  error: unknown,
+  signal: AbortSignal | undefined,
+  timeout: AbortSignal,
+  timeoutMs: number,
+): ApiError {
+  if (signal?.aborted) return new ApiError("aborted", t("api.aborted"), { cause: error });
+  if (timeout.aborted) {
+    return new ApiError("timeout", t("api.timeout", { seconds: Math.ceil(timeoutMs / 1000) }), {
+      cause: error,
+    });
+  }
+  return new ApiError("unreachable", t("api.unreachable"), { cause: error });
+}
+
+async function send(
   path: string,
   init: RequestInit = {},
   { signal, timeoutMs = DEFAULT_TIMEOUT_MS }: RequestOptions = {},
-): Promise<T> {
-  const what = `${init.method ?? "GET"} ${path}`;
-  // Online demo on the website: no backend, answers come from the fixtures. Vite replaces
-  // MODE at build time, so this branch and its import are left out of the app's build.
-  if (import.meta.env.MODE === "demo") {
-    const { demoAnswer, demoUnavailable } = await import("./demoBackend");
-    const body: unknown = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
-    const answer = demoAnswer(init.method ?? "GET", path, body);
-    if (answer === undefined) throw new ApiError("unreachable", demoUnavailable());
-    return answer as T;
-  }
+): Promise<{ response: Response; timeout: AbortSignal }> {
   const timeout = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
@@ -99,15 +120,7 @@ async function request<T>(
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
   } catch (error: unknown) {
-    if (signal?.aborted) throw new ApiError("aborted", t("api.aborted"), { cause: error });
-    if (timeout.aborted) {
-      throw new ApiError("timeout", t("api.timeout", { seconds: Math.ceil(timeoutMs / 1000) }), {
-        cause: error,
-      });
-    }
-    throw new ApiError("unreachable", t("api.unreachable"), {
-      cause: error,
-    });
+    throw classifyFetchError(error, signal, timeout, timeoutMs);
   }
 
   if (!response.ok) {
@@ -123,6 +136,22 @@ async function request<T>(
       detail,
     });
   }
+  return { response, timeout };
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  options: RequestOptions = {},
+): Promise<T> {
+  const what = `${init.method ?? "GET"} ${path}`;
+  // Online demo on the website: no backend, answers come from the fixtures. Vite replaces
+  // MODE at build time, so this branch and its import are left out of the app's build.
+  if (import.meta.env.MODE === "demo") {
+    const body: unknown = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+    return demoRequest<T>(init.method ?? "GET", path, body);
+  }
+  const { response } = await send(path, init, options);
   try {
     return (await response.json()) as T;
   } catch (error: unknown) {
@@ -130,6 +159,26 @@ async function request<T>(
       cause: error,
     });
   }
+}
+
+function parseStreamEvent(line: string, what: string): SimulationEvent {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch (error: unknown) {
+    throw new ApiError("invalid", t("api.invalid", { request: what }), { cause: error });
+  }
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new ApiError("invalid", t("api.invalid", { request: what }));
+  }
+  const event = parsed as { type?: unknown; progress?: unknown; result?: unknown };
+  if (event.type === "progress" && typeof event.progress === "object" && event.progress !== null) {
+    return { type: "progress", progress: event.progress as SimulationProgress };
+  }
+  if (event.type === "result" && typeof event.result === "object" && event.result !== null) {
+    return { type: "result", result: event.result as SimulationResult };
+  }
+  throw new ApiError("invalid", t("api.invalid", { request: what }));
 }
 
 export const getHealth = (options?: RequestOptions) =>
@@ -148,6 +197,67 @@ export const simulate = (body: SimulationRequest, options?: RequestOptions) =>
     { method: "POST", body: JSON.stringify(body) },
     { timeoutMs: SIMULATE_TIMEOUT_MS, ...options },
   );
+
+/**
+ * Same as `simulate`, over `POST /api/simulate/stream` (NDJSON): calls `onProgress` as ngspice
+ * reports live progress before returning the final `SimulationResult` (#242).
+ */
+export async function simulateStream(
+  body: SimulationRequest,
+  { onProgress, signal, timeoutMs = SIMULATE_TIMEOUT_MS }: SimulateStreamOptions = {},
+): Promise<SimulationResult> {
+  const path = "/api/simulate/stream";
+  const what = `POST ${path}`;
+  if (import.meta.env.MODE === "demo") {
+    return demoRequest<SimulationResult>("POST", path, body);
+  }
+  const { response, timeout } = await send(
+    path,
+    { method: "POST", body: JSON.stringify(body) },
+    { signal, timeoutMs },
+  );
+  if (!response.body) {
+    throw new ApiError("invalid", t("api.invalid", { request: what }));
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result: SimulationResult | null = null;
+  let finished = false;
+  const consumeLine = (raw: string) => {
+    const line = raw.trim();
+    if (!line) return;
+    const event = parseStreamEvent(line, what);
+    if (event.type === "progress") {
+      onProgress?.(event.progress);
+    } else {
+      result = event.result;
+    }
+  };
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) consumeLine(line);
+    }
+    buffer += decoder.decode();
+    consumeLine(buffer);
+    finished = true;
+  } catch (error: unknown) {
+    if (error instanceof ApiError) throw error;
+    throw classifyFetchError(error, signal, timeout, timeoutMs);
+  } finally {
+    if (!finished) void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  if (result === null) {
+    throw new ApiError("invalid", t("api.invalid", { request: what }));
+  }
+  return result;
+}
 
 /** An LTspice schematic (`.asc` text) translated into a Psice schematic (#224). */
 export const importAsc = (body: AscImportRequest, options?: RequestOptions) =>

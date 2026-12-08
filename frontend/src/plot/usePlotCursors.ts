@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
+import { useT } from "../i18n";
+
 import {
   computeAxisDataBounds,
   computeCrossCursorReadout,
@@ -116,6 +118,7 @@ export function usePlotCursors(params: {
   visibleNames: ReadonlySet<string>;
   enabled?: boolean;
 }): PlotCursorState {
+  const t = useT();
   const { plotData, visibleNames, enabled = true } = params;
 
   const defaultX = useMemo(
@@ -212,7 +215,11 @@ export function usePlotCursors(params: {
   }, [enabled, plotData.leftAxis, plotData.rightAxis]);
 
   const placeholder =
-    plotData.xUnit === "s" ? "5ms ou 5V" : plotData.xUnit === "A" ? "5mA ou 2,5V" : "2,5V ou 5mA";
+    plotData.xUnit === "s"
+      ? t("plot.cursor.placeholder.time")
+      : plotData.xUnit === "A"
+        ? t("plot.cursor.placeholder.current")
+        : t("plot.cursor.placeholder.voltage");
 
   const cursorNav = useCursorNavigation({
     xUnit: plotData.xUnit,
