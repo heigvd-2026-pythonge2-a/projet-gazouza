@@ -19,10 +19,13 @@ l'essentiel. Ce qui compte en cours, c'est de **comprendre le comportement des c
   nœud.
 - **Simuler** sans connaître SPICE : l'analyse se choisit dans une fenêtre guidée, la netlist est
   générée automatiquement.
-- **Mesurer** d'un clic : la tension d'un fil, le courant d'un composant, des curseurs sur les
-  courbes.
-- **Comprendre ses erreurs** : les messages sont en français et le schéma surligne l'élément
-  fautif.
+- **Mesurer** d'un clic : la tension d'un fil, le courant ou la puissance d'un composant, des
+  curseurs et des mesures (crête, moyenne, temps de montée) sur les courbes.
+- **Comprendre ses erreurs** : les messages sont rédigés pour des débutants, en français ou en
+  anglais, et le schéma surligne l'élément fautif.
+- **Reprendre ses circuits LTspice** : les fichiers `.asc` du cours s'importent dans l'éditeur.
+- **Exporter** le schéma en image (PNG ou SVG), les courbes en image ou en CSV, et la netlist
+  SPICE.
 
 ## Objectifs mesurables
 

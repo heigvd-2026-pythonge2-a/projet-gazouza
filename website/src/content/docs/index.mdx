@@ -41,10 +41,10 @@ import Team from '../../components/Team.astro';
 
 <AppShowcase />
 
-<Aside type="caution" title="Psice est en cours de développement">
-	L'éditeur de schéma et la simulation (point de fonctionnement et analyse temporelle) fonctionnent
-	déjà, comme sur la capture ci-dessus. Les courbes, la sonde et l'import `.asc` depuis
-	l'interface arrivent dans les prochains jalons. Voir la
+<Aside type="note" title="Psice est dans sa dernière ligne droite">
+	Toutes les exigences du cahier des charges fonctionnent : éditeur, quatre analyses, courbes,
+	sonde, mesures, import `.asc`, export et annuler / rétablir. Le dernier jalon est consacré à
+	la stabilisation et à la livraison. Voir la
 	[feuille de route](/projet-gazouza/projet/feuille-de-route/).
 </Aside>
 
@@ -74,7 +74,8 @@ import Team from '../../components/Team.astro';
 		peut même s'animer sur le schéma.
 	</Card>
 	<Card title="Des erreurs qui expliquent" icon="warning">
-		Pas de masse ? Broche en l'air ? Psice le dit en français et nomme le composant concerné.
+		Pas de masse ? Broche en l'air ? Psice le dit en clair (en français ou en anglais) et
+		nomme le composant concerné.
 		Les broches non reliées sont marquées en rouge pendant que tu dessines.
 	</Card>
 	<Card title="Compatible LTspice" icon="random">
@@ -105,8 +106,8 @@ import Team from '../../components/Team.astro';
 3. **Simule.** Choisis l'analyse (par exemple temporelle sur 5 ms) et lance la simulation :
    ngspice tourne en local, sans connexion Internet.
 
-4. **Mesure.** Clique sur un fil pour afficher sa courbe, place les curseurs et lis crête,
-   moyenne ou temps de montée.
+4. **Mesure.** Avec la sonde, clique sur un fil pour afficher sa courbe, place les curseurs et
+   lis crête, moyenne ou temps de montée.
 
 </Steps>
 

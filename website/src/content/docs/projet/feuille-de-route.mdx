@@ -17,19 +17,37 @@ Le [cahier des charges](https://github.com/heigvd-2026-pythonge2-a/projet-gazouz
 classe les exigences en trois priorités. Le projet est accepté quand toutes les exigences
 **Indispensable** et **Important** fonctionnent dans l'application livrée.
 
-| Priorité | Exigence |
-|---|---|
-| Indispensable | Éditeur de schéma 2D : placer, tourner, relier avec des fils, grille, zoom |
-| Indispensable | Simulation ngspice : point de fonctionnement (`.op`) et temporelle (`.tran`) |
-| Indispensable | Tensions de nœuds et courants de branches ; sonde au clic |
-| Indispensable | Courbes (zoom, curseurs) ; sauvegarde et ouverture des schémas (JSON) |
-| Important | Import des fichiers `.asc` LTspice (composants du périmètre) |
-| Important | Mesures sur les courbes : crête, moyenne, temps de montée |
-| Important | Export : schéma en PNG, courbes en CSV, netlist SPICE |
-| Important | Analyse fréquentielle (`.ac`, Bode), excitation AC configurée automatiquement |
-| Important | Balayage DC (`.dc`) |
-| Important | Animation du courant sur le schéma ; annuler / rétablir |
-| Bonus | FFT d'une courbe temporelle |
+| Priorité | Exigence | État |
+|---|---|---|
+| Indispensable | Éditeur de schéma 2D : placer, tourner, relier avec des fils, grille, zoom | Fait |
+| Indispensable | Simulation ngspice : point de fonctionnement (`.op`) et temporelle (`.tran`) | Fait |
+| Indispensable | Tensions de nœuds et courants de branches ; sonde au clic | Fait |
+| Indispensable | Courbes (zoom, curseurs) ; sauvegarde et ouverture des schémas (JSON) | Fait |
+| Important | Import des fichiers `.asc` LTspice (composants du périmètre) | Fait |
+| Important | Mesures sur les courbes : crête, moyenne, temps de montée | Fait |
+| Important | Export : schéma en PNG, courbes en CSV, netlist SPICE | Fait |
+| Important | Analyse fréquentielle (`.ac`, Bode), excitation AC configurée automatiquement | Fait |
+| Important | Balayage DC (`.dc`) | Fait |
+| Important | Animation du courant sur le schéma ; annuler / rétablir | Fait |
+| Bonus | FFT d'une courbe temporelle | Fait |
+
+Toutes les exigences, bonus compris, fonctionnent dans l'application. Le dernier jalon
+(S11-12) sert à stabiliser, tester et livrer.
+
+## Au-delà du cahier des charges
+
+En chemin, Psice a gagné des fonctions que le cahier des charges ne demandait pas :
+
+- une sonde de **puissance** (<kbd>Alt</kbd> + clic) et la **différence** de deux points
+  (<kbd>Ctrl</kbd> + clic) ;
+- des **équations** de courbes (`v(out) / v(in)`, `v(out) * i(R1)`…) et des curseurs
+  horizontaux et en croix ;
+- les **modèles réels** des composants des labos (amplis-op, transistors, diodes), et l'ajout
+  d'un modèle depuis une fiche technique ;
+- des **interrupteurs** et boutons-poussoirs, des **textes libres** mis en forme sur le schéma ;
+- l'interface en **français ou en anglais** ;
+- un [serveur MCP](/projet-gazouza/developpeurs/serveur-mcp/) pour que les assistants IA
+  lisent et simulent des schémas Psice.
 
 ## Composants du périmètre
 
@@ -39,7 +57,7 @@ classe les exigences en trois priorités. Le projet est accepté quand toutes le
 | Sources | Tension et courant : AC, DC, PULSE, SIN ; masse |
 | Diodes | Signal, redressement, Zener, LED |
 | Ampli-op | Modèles idéaux et réels |
-| Transistors | BJT (NPN / PNP) et MOSFET (canal N) |
+| Transistors | BJT (NPN / PNP) et MOSFET (canal N, et canal P en plus) |
 
 **Hors périmètre** : circuits numériques et logiques, conception de PCB, simulation RF, versions
 macOS / Linux, hébergement en ligne.
