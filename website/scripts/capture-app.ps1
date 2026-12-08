@@ -18,7 +18,9 @@ $clicks = @'
   const click = (selector) => document.querySelector(selector)?.click();
   setTimeout(() => click('button[title="Lancer la simulation"]'), 1500);
   setTimeout(() => click('button[title="Masquer le panneau des propriétés"]'), 2000);
-  setTimeout(() => click('[aria-label="Ajuster la vue au circuit (F)"]'), 2500);
+  // After the results panel has fitted its height to the values (1.5 s, App.tsx FIT_RESULTS_MS).
+  // The F key fits the view, like the toolbar button, without depending on its label.
+  setTimeout(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' })), 4500);
 </script>
 </body>
 '@
@@ -44,7 +46,7 @@ try {
       $edgeArgs = @(
         "--headless", "--hide-scrollbars", "--no-first-run", "--allow-file-access-from-files",
         "--user-data-dir=$edgeProfile", "--window-size=1280,760", "--force-device-scale-factor=2",
-        "--virtual-time-budget=5000", "--run-all-compositor-stages-before-draw",
+        "--virtual-time-budget=7000", "--run-all-compositor-stages-before-draw",
         "--screenshot=$out", $url
       )
       Start-Process -FilePath $edge -ArgumentList $edgeArgs -Wait -NoNewWindow
