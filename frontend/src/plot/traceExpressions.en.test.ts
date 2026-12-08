@@ -40,11 +40,46 @@ describe("trace expressions in English", () => {
       ["sqrt + 1", "The sqrt() function requires parentheses."],
       ["foo(v(in))", "Unknown function: foo"],
       ["min(v(in))", "The min() function expects at least 2 arguments."],
+      ["idt()", "The idt() function expects 1 or 2 arguments."],
+      ["idt(v(out), 0, 1)", "The idt() function expects 1 or 2 arguments."],
+      ["ddt(v(out), 1)", "The ddt() function expects 1 argument."],
+      ["idt(v(out), v(in))", "The initial condition of idt() must be a numeric constant."],
+      ["idt(v(out), 1 / 0)", "The initial condition of idt() must be a finite number."],
       ["frequency * 2", "Axis variable not available for this analysis: frequency"],
     ];
     for (const [input, error] of cases) {
       expect(evaluateTraceExpression(input, TRAN_CTX), input).toEqual({ ok: false, error });
     }
+
+    const dcCtx: ExpressionContext = {
+      axisName: "V1",
+      axisUnit: "V",
+      axisValues: [0, 5, 10],
+      traces: SAMPLE_TRACES,
+    };
+    expect(evaluateTraceExpression("idt(v(out))", dcCtx)).toEqual({
+      ok: false,
+      error: "The idt() function is only available in transient analysis (.tran).",
+    });
+    expect(evaluateTraceExpression("ddt(v(out))", dcCtx)).toEqual({
+      ok: false,
+      error: "The ddt() function is only available in transient analysis (.tran).",
+    });
+
+    const singlePointTran: ExpressionContext = {
+      axisName: "time",
+      axisUnit: "s",
+      axisValues: [0],
+      traces: [{ name: "v(out)", kind: "voltage", unit: "V", values: [5] }],
+    };
+    expect(evaluateTraceExpression("idt(v(out))", singlePointTran)).toEqual({
+      ok: false,
+      error: "The idt() function requires at least 2 simulation points.",
+    });
+    expect(evaluateTraceExpression("ddt(v(out))", singlePointTran)).toEqual({
+      ok: false,
+      error: "The ddt() function requires at least 2 simulation points.",
+    });
   });
 
   it("warns about incompatible units in English", () => {
@@ -78,5 +113,14 @@ describe("trace expressions in English", () => {
     const sweep = suggestTraceCompletions("", 0, SAMPLE_TRACES, "v1");
     expect(sweep.find((item) => item.label === "v1")).toMatchObject({ badge: "axis" });
     expect(t(sweep.find((item) => item.label === "v1")!.description!)).toBe("Swept source");
+
+    const tranItems = suggestTraceCompletions("", 0, SAMPLE_TRACES, "time", "s");
+    const tranDescOf = (label: string) => {
+      const key = tranItems.find((item) => item.label === label)?.description;
+      return key ? t(key) : undefined;
+    };
+    expect(tranDescOf("time")).toBe("Simulation time");
+    expect(tranDescOf("idt(x[, ic])")).toBe("Time integral (optional ic)");
+    expect(tranDescOf("ddt(x)")).toBe("Time derivative");
   });
 });

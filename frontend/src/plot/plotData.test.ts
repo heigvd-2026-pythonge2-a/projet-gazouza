@@ -10,6 +10,7 @@ import {
   TRACE_COLORS,
   activeProbeNames,
   addChartGroup,
+  axisLabelForUnit,
   buildBodeCsv,
   buildBodePlotData,
   buildOpCsv,
@@ -1351,5 +1352,14 @@ describe("horizontal & cross cursor helpers (#270)", () => {
       which: "c1",
       axis: "x",
     });
+  });
+
+  it("formats axis labels uniformly for calculus units (#171)", () => {
+    expect(axisLabelForUnit("V/s")).toBe("Pente (V/s)");
+    expect(axisLabelForUnit("A/s")).toBe("Pente (A/s)");
+    expect(axisLabelForUnit("W/s")).toBe("Pente (W/s)");
+    expect(axisLabelForUnit("V·s")).toBe("Flux (V·s)");
+    expect(axisLabelForUnit("A·s")).toBe("Charge (A·s)");
+    expect(axisLabelForUnit("J")).toBe("Énergie (J)");
   });
 });

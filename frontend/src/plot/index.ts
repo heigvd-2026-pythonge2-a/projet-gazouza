@@ -97,6 +97,7 @@ export { formatAxisTick, formatSI, formatSignedSI } from "./siFormat";
 export {
   applyTraceCompletion,
   evaluateTraceExpression,
+  isTimeAxisContext,
   suggestTraceCompletions,
   type EvaluatedExpression,
   type ExprNode,

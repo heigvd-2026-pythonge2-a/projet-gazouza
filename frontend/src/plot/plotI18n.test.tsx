@@ -12,7 +12,7 @@ import { fixtureDoc } from "../store/testFixtures";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { PlotPanel } from "./PlotPanel";
 import { computeFft } from "./fft";
-import { buildOpCsv, parseCursorInput, resolveCursorJump } from "./plotData";
+import { axisLabelForUnit, buildOpCsv, parseCursorInput, resolveCursorJump } from "./plotData";
 
 vi.mock("uplot", () => {
   class MockUPlot {
@@ -223,5 +223,12 @@ describe("Plot module in English (#521)", () => {
 
     const csv = buildOpCsv(opResult);
     expect(csv?.split("\n")[0]).toBe("Quantity,Value,Unit");
+
+    expect(axisLabelForUnit("V/s")).toBe("Slope (V/s)");
+    expect(axisLabelForUnit("A/s")).toBe("Slope (A/s)");
+    expect(axisLabelForUnit("W/s")).toBe("Slope (W/s)");
+    expect(axisLabelForUnit("V·s")).toBe("Flux (V·s)");
+    expect(axisLabelForUnit("A·s")).toBe("Charge (A·s)");
+    expect(axisLabelForUnit("J")).toBe("Energy (J)");
   });
 });

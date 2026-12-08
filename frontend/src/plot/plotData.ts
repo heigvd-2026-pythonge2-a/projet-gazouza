@@ -31,7 +31,23 @@ export const CURSOR_COLORS = {
   c2: "#d97706",
 } as const;
 
-export type PlotUnit = "V" | "A" | "W" | "Ω" | "s" | "Hz" | "dB" | "V/V" | "°" | "";
+export type PlotUnit =
+  | "V"
+  | "A"
+  | "W"
+  | "Ω"
+  | "s"
+  | "Hz"
+  | "V/s"
+  | "A/s"
+  | "W/s"
+  | "V·s"
+  | "A·s"
+  | "J"
+  | "dB"
+  | "V/V"
+  | "°"
+  | "";
 
 export type BodeGainUnit = "db" | "linear";
 
@@ -193,6 +209,18 @@ export function axisLabelForUnit(unit: PlotUnit): string {
       return t("plot.axis.timeSeconds");
     case "Hz":
       return t("plot.axis.frequencyHz");
+    case "V/s":
+      return t("plot.axis.slopeVs");
+    case "A/s":
+      return t("plot.axis.slopeAs");
+    case "W/s":
+      return t("plot.axis.slopeWs");
+    case "V·s":
+      return t("plot.axis.flux");
+    case "A·s":
+      return t("plot.axis.charge");
+    case "J":
+      return t("plot.axis.energy");
     case "dB":
       return t("plot.axis.gainDb");
     case "V/V":

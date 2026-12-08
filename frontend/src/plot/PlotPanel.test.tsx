@@ -1164,6 +1164,46 @@ describe("PlotPanel", () => {
     expect(within(resetLegend).queryByLabelText("V1 - v(n2)")).not.toBeInTheDocument();
   });
 
+  it("autocompletes and evaluates idt()/ddt() in .tran and rejects them in .dc (#171)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    const { rerender } = render(<PlotPanel />);
+
+    const input = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.click(input);
+    await user.type(input, "dd");
+
+    const listbox = screen.getByRole("listbox", { name: "Suggestions d'équation" });
+    const ddtOption = within(listbox).getByRole("option", { name: /ddt\(x\)/ });
+    expect(ddtOption).toHaveTextContent("Dérivée temporelle");
+    await user.click(ddtOption);
+    expect(input).toHaveValue("ddt(");
+
+    await user.type(input, "v(out))");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("ddt(v(out))")).toBeChecked();
+
+    await user.type(input, "idt(i(C1), 0)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(within(legend).getByLabelText("idt(i(C1), 0)")).toBeChecked();
+
+    // Switching to .dc marks the existing .tran calculus equations as broken with a French error,
+    // and blocks adding a new ddt() equation.
+    act(() => editorState().setSimulation(dcResult));
+    rerender(<PlotPanel />);
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts.some((a) => a.textContent?.includes("analyse transitoire (.tran)"))).toBe(true);
+
+    const dcInput = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(dcInput, "ddt(v(n2))");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(
+      screen.getByText("La fonction ddt() n'est disponible qu'en analyse transitoire (.tran)."),
+    ).toBeInTheDocument();
+  });
+
   it("exports all raw traces even when hidden and exports Re/Im in .ac (#487)", async () => {
     const user = userEvent.setup();
     const origCreate = URL.createObjectURL;
