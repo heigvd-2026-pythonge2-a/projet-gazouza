@@ -257,6 +257,65 @@ export const en: Record<MessageKey, string> = {
     "Unable to read the results produced by ngspice: {detail}.",
   "diag.MODEL_FILE_INVALID":
     "This model file was rejected; nothing was added. Reason (for the file author): {reason}",
+  "diag.IMPORT.paramUnresolved":
+    'The parameter "{param}" could not be computed: the values that use it still need fixing.',
+  "diag.IMPORT.paramsReplaced":
+    "Psice has no .param: the parameters ({values}) are replaced by their value in the components and analyses.",
+  "diag.IMPORT.renamedTaken":
+    "{name} is renamed {newName}: another component already has this name in the netlist.",
+  "diag.IMPORT.renamedPrefix":
+    "{name} is renamed {newName}: in SPICE, the name of this component must start with {prefix}.",
+  "diag.IMPORT.nodeRenamed":
+    'The node "{node}" is renamed "{newName}" (letters, digits and _ only).',
+  "diag.IMPORT.labelOnGround.one":
+    "Label {names} is connected to ground: LTspice calls this node 0, so it becomes a ground.",
+  "diag.IMPORT.labelOnGround.many":
+    "Labels {names} are connected to ground: LTspice calls this node 0, so they become grounds.",
+  "diag.IMPORT.labelsMerged":
+    'The labels {names} are on the same node: LTspice makes them one, Psice keeps the name "{kept}".',
+  "diag.IMPORT.inductorRser":
+    '{name}: the series resistance "{token}" is replaced by 1 mΩ, the one Psice puts in every inductor (like LTspice by default).',
+  "diag.IMPORT.spiceLineIgnored": '{name}: the LTspice parameters "{spiceLine}" are ignored.',
+  "diag.IMPORT.opampGeneric":
+    '{name}: the LTspice op-amp "{symbol}" is replaced by the generic Psice model {model}.',
+  "diag.IMPORT.noValue": "{name} has no value: the default value is used.",
+  "diag.IMPORT.cyclesIgnored": "{name}: the number of cycles of {waveform} is ignored.",
+  "diag.IMPORT.modelGeneric":
+    '{name}: the LTspice model "{ltspiceModel}" is replaced by the generic Psice model {model}.',
+  "diag.IMPORT.modelReplaced":
+    '{name}: the LTspice model "{ltspiceModel}" is replaced by the Psice model {model}.',
+  "diag.IMPORT.noModel": "(none)",
+  "diag.IMPORT.opampPinout.one":
+    '{name}: pin {pins} is not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
+  "diag.IMPORT.opampPinout.many":
+    '{name}: pins {pins} are not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
+  "diag.IMPORT.directiveIgnored": 'The directive "{directive}" is ignored.',
+  "diag.IMPORT.directiveUnreadable": 'The directive "{directive}" could not be read.',
+  "diag.IMPORT.severalAnalyses": "Several analyses: only the first one is kept.",
+  "diag.IMPORT.dcLinearOnly":
+    '.dc analysis: only the linear sweep is supported (not "dec" or "oct").',
+  "diag.IMPORT.dcTemperature":
+    ".dc analysis: the temperature sweep is not supported, Psice sweeps a source.",
+  "diag.IMPORT.dcFirstSweep":
+    ".dc analysis: only the first sweep ({source}) is kept, Psice sweeps one source at a time.",
+  "diag.IMPORT.acSweepUnsupported": 'Only the .ac analyses "dec", "oct" and "lin" are supported.',
+  "diag.IMPORT.acBadRange":
+    ".ac analysis: at least 1 point and 0 < start frequency < stop frequency are needed.",
+  "diag.IMPORT.acPerDecade":
+    '.ac analysis "{sweep} {points}": Psice counts points per decade, it becomes {perDecade} points per decade.',
+  "diag.IMPORT.acNoSource": '.ac analysis: no source has an "AC" amplitude.',
+  "diag.IMPORT.acManySources":
+    '.ac analysis: several sources have an "AC" amplitude ({sources}); Psice uses only one: {input} is the input.',
+  "diag.IMPORT.unknownSymbol": 'The symbol "{symbol}" ({name}) is not supported by Psice.',
+  "diag.IMPORT.badOrientation": '{name}: unknown orientation "{orientation}".',
+  "diag.IMPORT.unsupportedWaveform":
+    "{name}: the {waveform} waveform is not supported (only DC, PULSE and SIN).",
+  "diag.IMPORT.tooLarge": "The file is too large for an LTspice schematic.",
+  "diag.IMPORT.badCoordinates": "Line {line}: invalid coordinates.",
+  "diag.IMPORT.notAsc": 'This file is not an LTspice schematic (.asc): "Version" expected.',
+  "diag.IMPORT.incompleteWire": "Line {line}: incomplete wire.",
+  "diag.IMPORT.incompleteFlag": "Line {line}: incomplete label.",
+  "diag.IMPORT.incompleteSymbol": "Line {line}: incomplete symbol.",
 
   "store.name.required": "Name is required.",
   "store.name.prefix": 'Name must start with "{prefix}".',
@@ -339,6 +398,12 @@ export const en: Record<MessageKey, string> = {
   "store.probe.preview.voltage": "Voltage — {trace}",
   "store.probe.preview.currentComp": "Current through {name} — {trace}",
   "store.probe.preview.current": "Current — {trace}",
+  "store.probe.powerAnalysis":
+    "Power probes are only available for transient and DC sweep analyses.",
+  "store.probe.powerComponent": "Alt + click a component to measure its power.",
+  "store.probe.powerGround": "All pins of this component are grounded: its power is always 0 W.",
+  "store.probe.preview.power": "Alt + click: power in {name} — {trace}",
+  "store.probe.preview.powerRemove": "Alt + click: remove {name}",
 
   "store.sim.tranStopInvalid": "Invalid simulation duration: for example 10m (10 milliseconds).",
   "store.sim.tranMaxStepInvalid":
@@ -348,6 +413,7 @@ export const en: Record<MessageKey, string> = {
   "store.sim.fewerPoints.tran": "reduce the number of points or the duration",
   "store.sim.fewerPoints.ac": "reduce points per decade or the frequency range",
   "store.sim.fewerPoints.dc": "increase the sweep step",
+  "store.sim.progressPercent": "{percent}%",
   "store.sim.slowWarning":
     "At least {points} points: the simulation may take a while (Stop interrupts it). To go faster, {advice}.",
   "store.sim.acNeedSource": "Frequency analysis requires a voltage or current source.",
@@ -431,7 +497,7 @@ export const en: Record<MessageKey, string> = {
     "Click: place copy · R: rotate · M: mirror · Esc or right-click: cancel",
   "editor.status.hint.text": "Click: place text, edit in properties · Esc: cancel",
   "editor.status.hint.probe":
-    "Click a wire: voltage · Click a component: current · Click again: remove · Esc: stop",
+    "Click a wire: voltage · Click a component: current · Alt + click: power · Click again: remove · Esc: stop",
   "editor.status.shortcutsDialog": "Shortcuts",
   "editor.status.selection.bend": "Selection: wire bend",
   "editor.status.selection.segment": "Selection: wire segment",
@@ -546,6 +612,8 @@ export const en: Record<MessageKey, string> = {
   "editor.shortcuts.probe.wire": "Plot its node voltage",
   "editor.shortcuts.probe.comp.keys": "Click a component (probe)",
   "editor.shortcuts.probe.comp": "Plot current through it",
+  "editor.shortcuts.probe.power.keys": "Alt + click a component (probe)",
+  "editor.shortcuts.probe.power": "Plot dissipated power (v·i, in W)",
   "editor.shortcuts.probe.remove.keys": "Click again (probe)",
   "editor.shortcuts.probe.remove": "Remove probe",
   "editor.shortcuts.probe.stop.keys": "Esc (probe)",
@@ -633,7 +701,8 @@ export const en: Record<MessageKey, string> = {
   "editor.toolbar.exportImage.submit": "Export…",
   "editor.toolbar.exportNetlist": "Export SPICE netlist (.cir), with the selected analysis",
   "editor.toolbar.text": "Add text to the schematic (T)",
-  "editor.toolbar.probe": "Probe: click a wire for its voltage, or a component for its current (P)",
+  "editor.toolbar.probe":
+    "Probe: click a wire for its voltage, a component for its current, or Alt + click for its power (P)",
   "editor.toolbar.undo": "Undo (Ctrl+Z)",
   "editor.toolbar.redo": "Redo (Ctrl+Y)",
   "editor.toolbar.delete": "Delete (Del)",
@@ -658,6 +727,8 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.stop": "■ Stop",
   "editor.sim.stopTitle": "Stop running simulation",
   "editor.sim.settings.aria": "Analysis settings",
+  "editor.sim.progress.aria": "Simulation progress",
+  "editor.sim.progress.title": "Simulation progress: {progress}",
   "editor.sim.op.hint": "Operating point: DC voltages and currents, no settings needed.",
   "editor.sim.tran.stopCaption": "Stop time",
   "editor.sim.tran.stopLabel": "Simulation duration (s)",
@@ -798,4 +869,11 @@ export const en: Record<MessageKey, string> = {
   "editor.canvas.fitTitle": "Fit view to circuit (F key)",
   "editor.canvas.fitLabel": "Fit",
   "editor.canvas.dropHint": "Drop to open schematic",
+  "api.aborted": "Request cancelled.",
+  "api.timeout": "The simulation server did not respond in time ({seconds} s).",
+  "api.unreachable": "The simulation server is unreachable.",
+  "api.httpError": "The simulation server returned an error (HTTP {status}).",
+  "api.invalid": "Unreadable response from the simulation server ({request}).",
+  "api.demoUnavailable":
+    "The online demo only simulates the built-in example circuits as-is: install Psice to simulate your own.",
 };

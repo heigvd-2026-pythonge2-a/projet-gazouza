@@ -6,7 +6,7 @@ import "./plot.css";
 import type { SimulationResult } from "../api/client";
 import { useElementSize } from "../layout";
 import { COLORS, PALETTES, UI, useThemeStore } from "../store";
-import { computeFft, type FftWindow } from "./fft";
+import { DEFAULT_FFT_DB_FLOOR, computeFft, type FftWindow } from "./fft";
 import { TRACE_COLORS, computeZoomBounds } from "./plotData";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT } from "./plotStyles";
 import { formatAxisTick, formatSI } from "./siFormat";
@@ -20,8 +20,6 @@ export interface FftChartProps {
   onClose?: () => void;
   height?: number;
 }
-
-const FFT_DB_FLOOR = 1e-6;
 
 /**
  * Interactive single-sided FFT spectrum viewer powered by uPlot for `.tran` traces.
@@ -37,6 +35,11 @@ export function FftChart({
 }: FftChartProps) {
   const [scale, setScale] = useState<FftScale>("linear");
   const [windowKind, setWindowKind] = useState<FftWindow>("hann");
+
+  const heightRef = useRef(height);
+  useEffect(() => {
+    heightRef.current = height;
+  }, [height]);
 
   const [boxRef, boxSize] = useElementSize<HTMLDivElement>();
   const chartHostRef = useRef<HTMLDivElement>(null);
@@ -61,7 +64,6 @@ export function FftChart({
     if (!selectedTrace) return null;
     return computeFft(result.axis?.values ?? [], selectedTrace.values, {
       window: windowKind,
-      dbFloor: FFT_DB_FLOOR,
     });
   }, [result.axis, selectedTrace, windowKind]);
 
@@ -95,10 +97,11 @@ export function FftChart({
 
       const palette = PALETTES[theme];
       const width = Math.max(260, Math.floor(boxSize.width || host.clientWidth || 480));
+      const initialHeight = heightRef.current;
 
       const opts: uPlot.Options = {
         width,
-        height,
+        height: initialHeight,
         legend: { show: false },
         padding: [10, 12, 0, 4],
         cursor: {
@@ -154,7 +157,7 @@ export function FftChart({
       const data: uPlot.AlignedData = [fft.frequencies, yValues];
       const instance = new UPlot(opts, data, host);
       uplotRef.current = instance;
-      lastSizeRef.current = { width, height };
+      lastSizeRef.current = { width, height: initialHeight };
 
       const over = instance.over;
 
@@ -202,9 +205,9 @@ export function FftChart({
       cancelled = true;
       teardown?.();
     };
-    // Rebuild uPlot when spectrum data, scale, trace styling, height, or theme changes.
+    // Rebuild uPlot when spectrum data, scale, trace styling, or theme changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fft, yValues, yLabel, yUnit, activeTraceName, traceColor, height, theme]);
+  }, [fft, yValues, yLabel, yUnit, activeTraceName, traceColor, theme]);
 
   // Resize existing uPlot instance smoothly without losing zoom state.
   useEffect(() => {
@@ -236,7 +239,7 @@ export function FftChart({
     }
     const freqText = formatSI(fft.peakFreqHz, "Hz");
     if (scale === "db") {
-      const peakDb = 20 * Math.log10(Math.max(fft.peakMagnitude, FFT_DB_FLOOR));
+      const peakDb = 20 * Math.log10(Math.max(fft.peakMagnitude, DEFAULT_FFT_DB_FLOOR));
       return `${freqText} (${formatSI(peakDb, "dB")})`;
     }
     return `${freqText} (${formatSI(fft.peakMagnitude, traceUnit)})`;

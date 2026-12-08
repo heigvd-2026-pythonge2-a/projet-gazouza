@@ -211,4 +211,45 @@ describe("computeFft", () => {
     expect(clamped.error).toBeNull();
     expect(clamped.sampleCount).toBe(256);
   });
+
+  it("detects peak and produces non-flat dB spectrum for very low-amplitude signals (100 pA)", () => {
+    const duration = 0.01; // 100 Hz bin spacing
+    const freq = 1000; // bin 10
+    const amplitude = 1e-10; // 100 pA -> -200 dB
+    const n = 1024;
+    const xs: number[] = [];
+    const ysZeroDc: number[] = [];
+    const ysSmallDc: number[] = [];
+
+    for (let i = 0; i <= n; i++) {
+      const t = (i / n) * duration;
+      const ac = amplitude * Math.sin(2 * Math.PI * freq * t);
+      xs.push(t);
+      ysZeroDc.push(ac);
+      ysSmallDc.push(5e-10 + ac);
+    }
+
+    for (const ys of [ysZeroDc, ysSmallDc]) {
+      const res = computeFft(xs, ys, { maxPoints: 1024 });
+      expect(res.error).toBeNull();
+      expect(res.peakFreqHz).toBeCloseTo(freq, 6);
+      expect(res.peakMagnitude).not.toBeNull();
+      expect(res.peakMagnitude!).toBeCloseTo(amplitude, 12);
+
+      const peakBin = res.frequencies.findIndex((f) => Math.abs(f - freq) < 1e-6);
+      expect(res.magnitudesDb[peakBin]).toBeCloseTo(-200, 1);
+      const minDb = Math.min(...res.magnitudesDb);
+      const maxDb = Math.max(...res.magnitudesDb);
+      expect(maxDb - minDb).toBeGreaterThan(20);
+    }
+  });
+
+  it("does not hang when maxPoints exceeds 32-bit signed integer range", () => {
+    const xs = Array.from({ length: 128 }, (_, i) => i * 1e-4);
+    const ys = xs.map((t) => Math.sin(2 * Math.PI * 1000 * t));
+
+    const res = computeFft(xs, ys, { maxPoints: 2 ** 31 });
+    expect(res.error).toBeNull();
+    expect(res.sampleCount).toBe(128);
+  });
 });

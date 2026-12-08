@@ -32,7 +32,8 @@ export interface FftResult {
 
 const MIN_FFT_SIZE = 64;
 const DEFAULT_MAX_POINTS = 16384;
-const DEFAULT_DB_FLOOR = 1e-12;
+const MAX_ALLOWED_POINTS = 2 ** 20;
+export const DEFAULT_FFT_DB_FLOOR = 1e-12;
 const PEAK_REL_EPSILON = 1e-9;
 
 function emptyResult(error: string): FftResult {
@@ -51,14 +52,14 @@ function emptyResult(error: string): FftResult {
 /** Smallest power of 2 greater than or equal to `n` (at least 1). */
 function nextPowerOf2(n: number): number {
   let p = 1;
-  while (p < n) p <<= 1;
+  while (p < n) p *= 2;
   return p;
 }
 
 /** Largest power of 2 less than or equal to `n` (at least 1). */
 function prevPowerOf2(n: number): number {
   let p = 1;
-  while (p << 1 <= n) p <<= 1;
+  while (p * 2 <= n) p *= 2;
   return p;
 }
 
@@ -207,8 +208,9 @@ export function computeFft(
     options.maxPoints !== undefined && Number.isFinite(options.maxPoints)
       ? Math.floor(options.maxPoints)
       : DEFAULT_MAX_POINTS;
-  const maxN = prevPowerOf2(Math.max(MIN_FFT_SIZE, rawMax));
-  const n = Math.min(maxN, Math.max(MIN_FFT_SIZE, nextPowerOf2(xs.length)));
+  const clampedMax = Math.min(Math.max(MIN_FFT_SIZE, rawMax), MAX_ALLOWED_POINTS);
+  const maxN = prevPowerOf2(clampedMax);
+  const n = Math.min(maxN, Math.max(MIN_FFT_SIZE, nextPowerOf2(Math.min(xs.length, maxN))));
 
   const resampled = resampleUniform(xs, ys, n, tStart, duration);
 
@@ -246,7 +248,7 @@ export function computeFft(
   const dbFloor =
     options.dbFloor !== undefined && Number.isFinite(options.dbFloor) && options.dbFloor > 0
       ? options.dbFloor
-      : DEFAULT_DB_FLOOR;
+      : DEFAULT_FFT_DB_FLOOR;
 
   const frequencies = new Array<number>(halfBins);
   const magnitudes = new Array<number>(halfBins);
@@ -259,7 +261,7 @@ export function computeFft(
 
   let peakFreqHz: number | null = null;
   let peakMagnitude: number | null = null;
-  const peakNoiseFloor = PEAK_REL_EPSILON * Math.max(1, dcMag);
+  const peakNoiseFloor = PEAK_REL_EPSILON * dcMag;
 
   for (let k = 1; k < halfBins; k++) {
     const rawMag = Math.hypot(re[k]!, im[k]!);

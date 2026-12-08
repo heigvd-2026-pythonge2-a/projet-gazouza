@@ -16,11 +16,12 @@ Après une simulation, le panneau **Résultats** affiche les courbes. Il se plac
 C'est le cœur de Psice : pas besoin de connaître le nom SPICE d'un nœud. Après une simulation,
 appuie sur <kbd>P</kbd> (ou le bouton **Sonder** de la barre d'outils), puis clique :
 
-| Tu cliques sur…                        | Psice affiche…                                                          |
-| -------------------------------------- | ----------------------------------------------------------------------- |
-| un **fil** ou un **point de jonction** | la **tension** de son nœud par rapport à la masse, par exemple `v(out)` |
-| une **étiquette** de nœud              | la **tension** du nœud qu'elle nomme, comme un clic sur un de ses fils  |
-| un **composant**                       | le **courant** qui le traverse, par exemple `i(R1)`                     |
+| Tu cliques sur…                            | Psice affiche…                                                          |
+| ------------------------------------------ | ----------------------------------------------------------------------- |
+| un **fil** ou un **point de jonction**     | la **tension** de son nœud par rapport à la masse, par exemple `v(out)` |
+| une **étiquette** de nœud                  | la **tension** du nœud qu'elle nomme, comme un clic sur un de ses fils  |
+| un **composant**                           | le **courant** qui le traverse, par exemple `i(R1)`                     |
+| <kbd>Alt</kbd> + clic sur un **composant** | la **puissance** instantanée dissipée dans le composant (`p(R1)`, en W) |
 
 Un nouveau clic sur le même nœud (fil, jonction ou étiquette) ou le même composant retire la sonde
 et enlève sa courbe du graphique.
@@ -32,7 +33,15 @@ ajouté après la simulation…). Le nœud ou le composant visé est mis en évi
 
 Chaque sonde est marquée sur le schéma avec le nom de sa courbe, dans la couleur de cette courbe
 sur le graphique : un point sur le fil (ou l'étiquette) cliqué pour une tension, un anneau sur la première broche du
-composant pour un courant (le sens où il est compté positif).
+composant pour un courant (le sens où il est compté positif), et un losange au centre du composant pour sa puissance.
+
+### La puissance dans un composant
+
+Garde <kbd>Alt</kbd> enfoncé avec l'outil sonde (le curseur devient un thermomètre) et clique sur un
+composant pour sonder sa puissance instantanée `p(R1)` en watts (`v · i`, en transitoire `.tran` et
+en balayage DC `.dc`). Une puissance positive suit la convention récepteur (puissance absorbée ou
+dissipée dans le composant) ; un nouveau <kbd>Alt</kbd> + clic sur le composant retire la sonde, sans
+toucher aux éventuelles sondes de tension ou de courant déjà posées.
 
 ### La différence de deux sondes
 
@@ -122,10 +131,24 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
 - **Hauteur du graphique** : glisse la poignée sous un graphique (ou sous chaque volet d'un
   diagramme de Bode) pour l'étirer ou le rétrécir ; les graduations des axes s'adaptent sans
   perdre le zoom ni les curseurs (double-clic sur la poignée pour revenir à la hauteur par défaut).
-- **Curseurs** : deux curseurs verticaux (`C1` et `C2`) déplaçables directement à la souris (ou
-  via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
-  (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
-  - **Positionnement exact au clavier** : saisis une valeur dans le champ à côté de _Placer C1_ ou
+- **Curseurs** : à côté de _Masquer / Afficher les curseurs_, trois modes sont disponibles en
+  `.tran` et `.dc` (**Vertical**, **Horizontal**, **Croix**) ; leurs positions sont mémorisées
+  en unités physiques et suivent fidèlement le zoom :
+  - **Vertical (`C1` et `C2`)** : deux curseurs verticaux déplaçables directement à la souris (ou
+    via les boutons _Placer C1_ / _Placer C2_) pour lire chaque grandeur ainsi que leur écart
+    (`Δt`, `1/|Δt|`, `ΔV`, `ΔI`, `ΔdB`, `Δ°`).
+  - **Horizontal (`H1` et `H2`)** : deux lignes horizontales réglables en ordonnée sur toute la
+    largeur du graphe avec leur valeur affichée sur l'axe (`V` à gauche, `A` à droite). Lorsque le
+    graphique affiche à la fois des tensions et des courants, les menus **Axe H1** et **Axe H2**
+    permettent d'associer chaque curseur à l'axe `V` ou `A` ; le tableau affiche `H1`, `H2` et
+    `ΔY` (ou `—` si les deux curseurs sont sur des axes différents).
+  - **Croix (`C1` et `C2`)** : chaque curseur combine une ligne verticale et une ligne horizontale
+    libres en `(X, Y)` (non aimantées aux échantillons). Attrape l'intersection pour déplacer X et Y
+    ensemble, ou saisis uniquement la barre verticale (X) ou horizontale (Y). Comme en mode
+    horizontal, chaque curseur peut être attaché à l'axe `V` ou `A` ; le tableau indique `X`, `Y`,
+    `ΔX`, `1/|Δt|` (en `.tran`), `ΔY` et la pente **`ΔY/ΔX`** (lorsque les deux curseurs partagent
+    le même axe Y et que `ΔX ≠ 0`).
+  - **Positionnement exact au clavier** (en mode **Vertical**) : saisis une valeur dans le champ à côté de _Placer C1_ ou
     _Placer C2_ puis appuie sur **Entrée** (la virgule décimale est acceptée ; devant une unité comme
     `5MHz`, `2MV` ou `5ms`, `M` majuscule vaut méga `10⁶` et `m` minuscule vaut milli `10⁻³`, tandis
     que sans unité comme `2.5u` ou `1meg`, les suffixes SPICE s'appliquent où `M` vaut milli et
@@ -183,9 +206,10 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
     **Transparent** ; tes deux derniers choix sont conservés pour les exports suivants (tu peux
     aussi les régler ou les réinitialiser dans **Paramètres**, <kbd>Ctrl+,</kbd>).
   - L'image reprend fidèlement l'affichage courant (traces cochées, plage zoomée, axes et titres,
-    légende, et curseurs `C1`/`C2` avec leurs valeurs s'ils sont affichés) dans les couleurs du
-    **thème clair**, quel que soit le thème actif de l'application, pour rester lisible à
-    l'impression.
+    légende, et curseurs verticaux `C1`/`C2` avec leurs valeurs s'ils sont affichés — les lignes
+    horizontales des modes **Horizontal** et **Croix** ne sont pas reprises dans l'image exportée,
+    seules les barres verticales apparaissent en mode **Croix**) dans les couleurs du **thème
+    clair**, quel que soit le thème actif de l'application, pour rester lisible à l'impression.
   - Lorsqu'il y a **plusieurs graphiques** (le **Gain** et la **Phase** d'un diagramme de Bode, ou
     les graphiques ajoutés en `.tran` et `.dc`), tu peux cocher ceux à inclure : ils sont réunis dans une seule image, l'un sous
     l'autre, avec leurs axes X alignés.

@@ -554,15 +554,7 @@ function CurveSection({
             type="button"
             style={showFft ? PLOT_ACTIVE_BTN : PLOT_BTN}
             aria-pressed={showFft}
-            onClick={() => {
-              setShowFft((prev) => {
-                const next = !prev;
-                if (next && !effectiveFftTraceName) {
-                  setFftTraceName(defaultFftTraceName);
-                }
-                return next;
-              });
-            }}
+            onClick={() => setShowFft((prev) => !prev)}
             title="Afficher ou masquer le spectre FFT d'une courbe temporelle"
           >
             FFT

@@ -1,5 +1,6 @@
 import { translateComponentLabel, translateParamLabel } from "./library";
 import { numberLocale, useLocaleStore, type Locale } from "./store";
+import type { MessageKey } from "./locales/fr";
 import { DICTIONARIES, translate } from "./translate";
 
 type DiagnosticParams = Record<string, string | number>;
@@ -229,9 +230,49 @@ function translateTranStep(
   });
 }
 
+const IMPORT_CODES = new Set(["IMPORT_UNREADABLE", "IMPORT_SKIPPED", "IMPORT_CHANGED"]);
+
+/** `variant`, `new_name` (backend) -> `variant`, `newName` (dictionary placeholder). */
+function camelCase(text: string): string {
+  return text.replace(/_(\w)/g, (_, letter: string) => letter.toUpperCase());
+}
+
+/** "a, b" -> « a », « b » in French, "a", "b" otherwise. */
+function quoteList(names: string, locale: Locale): string {
+  const quote = (name: string) => (locale === "fr" ? `« ${name} »` : `"${name}"`);
+  return names.split(", ").map(quote).join(", ");
+}
+
+/**
+ * Messages of the LTspice import (`IMPORT_*`): one dictionary entry per `variant`, with
+ * `.one` / `.many` when the backend sends a `count`; the other params are the placeholders.
+ */
+export function translateImportDiagnostic(
+  message: string,
+  params: DiagnosticParams | undefined,
+  locale: Locale,
+): string {
+  const variant = strParam(params, "variant");
+  if (!variant || !params) return message;
+  const count = numParam(params, "count");
+  const suffix = count === undefined ? "" : count === 1 ? ".one" : ".many";
+  const key = `diag.IMPORT.${camelCase(variant)}${suffix}`;
+  if (!Object.hasOwn(DICTIONARIES.fr, key)) return message;
+  const values: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(params)) values[camelCase(name)] = value;
+  if (typeof values.names === "string") values.names = quoteList(values.names, locale);
+  if (values.ltspiceModel === "") values.ltspiceModel = translate(locale, "diag.IMPORT.noModel");
+  const template = DICTIONARIES[locale][key as MessageKey] ?? DICTIONARIES.fr[key as MessageKey];
+  for (const [, name = ""] of template.matchAll(/\{(\w+)\}/g)) {
+    if (!Object.hasOwn(values, name)) return message;
+  }
+  return translate(locale, key as MessageKey, values);
+}
+
 /**
  * Translates a backend diagnostic using `code` and structured `params`, falling back to the
- * backend's French `message` when expected parameters are absent (e.g. importer free-text warnings).
+ * backend's French `message` when expected parameters are absent (e.g. a backend too old to
+ * send them).
  */
 export function translateDiagnostic(
   diagnostic: { code: string; message: string; params?: DiagnosticParams },
@@ -239,6 +280,8 @@ export function translateDiagnostic(
 ): string {
   if (locale === "fr") return diagnostic.message;
   const p = diagnostic.params;
+  if (IMPORT_CODES.has(diagnostic.code))
+    return translateImportDiagnostic(diagnostic.message, p, locale);
   switch (diagnostic.code) {
     case "NO_GROUND":
       return translate(locale, "diag.NO_GROUND");
