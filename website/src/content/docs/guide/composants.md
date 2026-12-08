@@ -137,8 +137,9 @@ Comme en SPICE, un courant positif circule **dans la source** de la broche `+` v
 
 Ces composants n'ont pas de valeur à saisir : tu choisis leur **modèle** dans le panneau
 Propriétés. Chaque modèle est un jeu de paramètres SPICE (`.model` ou `.subckt`) stocké dans la
-bibliothèque et ajouté automatiquement à la netlist. Ce sont des modèles génériques, aux valeurs
-typiques des fiches techniques des composants cités : pas les modèles exacts des fabricants.
+bibliothèque et ajouté automatiquement à la netlist. Les premiers modèles de chaque liste
+sont génériques ; les suivants sont des [composants réels](#modèles-de-composants-réels),
+lorsqu'il y en a.
 
 ### Diodes
 
@@ -185,10 +186,63 @@ Le MOSFET canal P se branche **côté alimentation** : sa source va au `+`, la c
 drain et la masse. Il conduit quand sa grille descend d'au moins 2 V sous sa source (grille à
 0 V pour une source à 12 V), et il se bloque quand la grille remonte à la tension de la source.
 
+## Modèles de composants réels
+
+La liste **Modèle** propose aussi des composants réels, ceux des labos d'électronique et les plus
+courants. Chaque modèle est calculé à partir des **valeurs typiques de sa fiche technique**, puis
+vérifié avec ngspice : les tests de Psice simulent chaque composant et comparent le résultat à la
+fiche (bande passante, vitesse de montée, saturation, gain, tension de seuil…).
+
+Ce ne sont pas les modèles des fabricants : ceux des amplis-op sont souvent chiffrés (LTspice) ou
+utilisent des éléments que le moteur refuse. Ce qu'un modèle ne reproduit pas : la limite de
+courant de sortie et la plage de mode commun des amplis-op, la dérive en température.
+
+### Amplis-op réels
+
+| Modèle  | Fiche technique                                                  | Bande passante | Vitesse de montée | Sortie (charge 10 kΩ)        |
+| ------- | ---------------------------------------------------------------- | -------------- | ----------------- | ---------------------------- |
+| UA741   | [TI](https://www.ti.com/lit/ds/symlink/ua741.pdf)                | 1 MHz          | 0,5 V/µs          | à 1 V des alimentations      |
+| LF356   | [TI](https://www.ti.com/lit/ds/symlink/lf356.pdf)                | 5 MHz          | 12 V/µs           | à 2 V                        |
+| LT1055  | [Analog Devices](https://www.analog.com/en/products/lt1055.html) | 5 MHz          | 13 V/µs           | à 1,8 V                      |
+| AD820   | [Analog Devices](https://www.analog.com/en/products/ad820.html)  | 1,8 MHz        | 3 V/µs            | rail-to-rail (à 10 mV)       |
+| TL072   | [TI](https://www.ti.com/lit/ds/symlink/tl072.pdf)                | 3 MHz          | 13 V/µs           | à 1,5 V                      |
+| LM358   | [TI](https://www.ti.com/lit/ds/symlink/lm358.pdf)                | 0,7 MHz        | 0,3 V/µs          | à 1,5 V de V+, descend à V-  |
+| NE5532  | [TI](https://www.ti.com/lit/ds/symlink/ne5532.pdf)               | 10 MHz         | 9 V/µs            | à 2 V                        |
+| OP07    | [TI](https://www.ti.com/lit/ds/symlink/op07.pdf)                 | 0,6 MHz        | 0,3 V/µs          | à 2 V                        |
+| MCP6002 | [Microchip](https://www.microchip.com/en-us/product/MCP6002)     | 1 MHz          | 0,6 V/µs          | rail-to-rail, de 1,8 à 5,5 V |
+
+### Comparateurs
+
+Psice n'a pas encore de symbole de comparateur : les deux comparateurs des labos sont dans la
+liste de l'**ampli-op réel**, avec les mêmes broches (`+`, `-`, sortie, `V+`, `V-`).
+
+- **LT1011** ([fiche](https://www.analog.com/en/products/lt1011.html)) : sortie **à collecteur
+  ouvert**, émetteur (broche GND) relié à la masse. Ajoute une **résistance de tirage** entre la
+  sortie et l'alimentation, sinon la sortie ne monte pas. Sortie basse : 0,25 V à 8 mA, 0,7 V à
+  50 mA ; réponse en 150 ns environ.
+- **LT1018** ([fiche](https://www.analog.com/en/products/lt1018.html)) : comparateur micropuissance
+  dont la sortie monte seule vers `V+` avec un petit courant de **75 µA**, et descend jusqu'à
+  `V-`. Si le montage tire plus de 75 µA sur la sortie haute, elle baisse, comme sur le vrai
+  composant.
+
+### Transistors, diodes et MOSFET
+
+| Composant         | Modèles réels                                                    | Fabricant        |
+| ----------------- | ---------------------------------------------------------------- | ---------------- |
+| Transistor NPN    | 2N2222A, BC547B, BC337-40, BD139, TIP31C                         | onsemi           |
+| Transistor PNP    | 2N2907A, BC557B, BC327-40, BD140, TIP32C                         | onsemi           |
+| Diode             | 1N4148, 1N4001, 1N4007, 1N5819 (Schottky), BAT54                 | onsemi           |
+| Diode Zener (1 W) | 1N4728A (3,3 V), 1N4733A (5,1 V), 1N4742A (12 V), 1N4744A (15 V) | onsemi           |
+| MOSFET canal N    | 2N7000, BS170, IRF540N, IRLZ44N                                  | onsemi, Infineon |
+
+Les transistors bipolaires reproduisent le gain (h<sub>FE</sub>) et la tension de saturation
+de la fiche, les diodes leur tension directe, les Zener leur tension au courant de test, et
+les MOSFET leur tension de seuil, leur résistance à l'état passant et leur capacité d'entrée.
+
 ## Ajouter un modèle depuis une fiche technique
 
-Les modèles livrés sont génériques. Pour simuler **le vrai composant** de ton montage (un
-ampli-op NJM4565 ou TL072, un transistor BC547, une diode 1N5819…), tu peux ajouter son modèle
+Pour simuler **un autre composant réel** de ton montage (un
+ampli-op NJM4565 ou OPA2134, un transistor BC549C, une diode 1N4004…), tu peux ajouter son modèle
 à la liste **Modèle** d'un composant qui a déjà une liste : diode, Zener, LED, ampli-op idéal ou
 réel, NPN, PNP, MOSFET. Le symbole et les broches restent les mêmes ; seul le modèle SPICE change.
 

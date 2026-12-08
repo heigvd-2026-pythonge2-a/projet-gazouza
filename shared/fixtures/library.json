@@ -253,6 +253,26 @@
           {
             "value": "D_RECT",
             "label": "Redressement (type 1N4007)"
+          },
+          {
+            "value": "D1N4148",
+            "label": "1N4148 (onsemi, signal 100 V)"
+          },
+          {
+            "value": "D1N4001",
+            "label": "1N4001 (onsemi, redressement 1 A, 50 V)"
+          },
+          {
+            "value": "D1N4007",
+            "label": "1N4007 (onsemi, redressement 1 A, 1000 V)"
+          },
+          {
+            "value": "D1N5819",
+            "label": "1N5819 (onsemi, Schottky 1 A, 40 V)"
+          },
+          {
+            "value": "DBAT54",
+            "label": "BAT54 (onsemi, Schottky petit signal 30 V)"
           }
         ],
         "waveforms": []
@@ -434,6 +454,22 @@
           {
             "value": "M_NMOS_GP",
             "label": "Usage général (type 2N7000, seuil 2 V)"
+          },
+          {
+            "value": "M2N7000",
+            "label": "2N7000 (onsemi, 200 mA, seuil 0,4 à 3 V)"
+          },
+          {
+            "value": "MBS170",
+            "label": "BS170 (onsemi, 500 mA, seuil 2,1 V)"
+          },
+          {
+            "value": "MIRF540N",
+            "label": "IRF540N (Infineon, puissance 33 A, 100 V)"
+          },
+          {
+            "value": "MIRLZ44N",
+            "label": "IRLZ44N (Infineon, puissance 47 A, commande logique 5 V)"
           }
         ],
         "waveforms": []
@@ -472,6 +508,26 @@
           {
             "value": "Q_NPN_GP",
             "label": "Usage général (type 2N3904)"
+          },
+          {
+            "value": "Q2N2222A",
+            "label": "2N2222A (onsemi, usage général 600 mA)"
+          },
+          {
+            "value": "QBC547B",
+            "label": "BC547B (onsemi, petit signal 100 mA)"
+          },
+          {
+            "value": "QBC337_40",
+            "label": "BC337-40 (onsemi, 800 mA)"
+          },
+          {
+            "value": "QBD139",
+            "label": "BD139 (onsemi, puissance moyenne 1,5 A)"
+          },
+          {
+            "value": "QTIP31C",
+            "label": "TIP31C (onsemi, puissance 3 A)"
           }
         ],
         "waveforms": []
@@ -558,6 +614,50 @@
           {
             "value": "OA_GENERIC",
             "label": "Générique (type 741 : gain 10⁵, 1 MHz)"
+          },
+          {
+            "value": "UA741",
+            "label": "UA741 (TI, bipolaire, 1 MHz)"
+          },
+          {
+            "value": "LF356",
+            "label": "LF356 (TI, entrée JFET, 5 MHz)"
+          },
+          {
+            "value": "LT1055",
+            "label": "LT1055 (Analog Devices, entrée JFET, 5 MHz)"
+          },
+          {
+            "value": "AD820",
+            "label": "AD820 (Analog Devices, rail-to-rail, 1,8 MHz)"
+          },
+          {
+            "value": "TL072",
+            "label": "TL072 (TI, entrée JFET, 3 MHz)"
+          },
+          {
+            "value": "LM358",
+            "label": "LM358 (TI, alimentation simple, 0,7 MHz)"
+          },
+          {
+            "value": "NE5532",
+            "label": "NE5532 (TI, audio faible bruit, 10 MHz)"
+          },
+          {
+            "value": "OP07",
+            "label": "OP07 (TI, précision, 0,6 MHz)"
+          },
+          {
+            "value": "MCP6002",
+            "label": "MCP6002 (Microchip, rail-to-rail 1,8-5,5 V, 1 MHz)"
+          },
+          {
+            "value": "LT1011",
+            "label": "LT1011 (comparateur, collecteur ouvert, GND à la masse)"
+          },
+          {
+            "value": "LT1018",
+            "label": "LT1018 (comparateur micropuissance, sortie avec tirage)"
           }
         ],
         "waveforms": []
@@ -634,6 +734,26 @@
           {
             "value": "Q_PNP_GP",
             "label": "Usage général (type 2N3906)"
+          },
+          {
+            "value": "Q2N2907A",
+            "label": "2N2907A (onsemi, usage général 600 mA)"
+          },
+          {
+            "value": "QBC557B",
+            "label": "BC557B (onsemi, petit signal 100 mA)"
+          },
+          {
+            "value": "QBC327_40",
+            "label": "BC327-40 (onsemi, 800 mA)"
+          },
+          {
+            "value": "QBD140",
+            "label": "BD140 (onsemi, puissance moyenne 1,5 A)"
+          },
+          {
+            "value": "QTIP32C",
+            "label": "TIP32C (onsemi, puissance 3 A)"
           }
         ],
         "waveforms": []
@@ -972,6 +1092,22 @@
           {
             "value": "D_Z12",
             "label": "12 V"
+          },
+          {
+            "value": "D1N4728A",
+            "label": "1N4728A : 3,3 V, 1 W (onsemi)"
+          },
+          {
+            "value": "D1N4733A",
+            "label": "1N4733A : 5,1 V, 1 W (onsemi)"
+          },
+          {
+            "value": "D1N4742A",
+            "label": "1N4742A : 12 V, 1 W (onsemi)"
+          },
+          {
+            "value": "D1N4744A",
+            "label": "1N4744A : 15 V, 1 W (onsemi)"
           }
         ],
         "waveforms": []

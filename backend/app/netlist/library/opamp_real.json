@@ -15,11 +15,35 @@
       "label": "Modèle",
       "default": "OA_GENERIC",
       "kind": "choice",
-      "options": [{ "value": "OA_GENERIC", "label": "Générique (type 741 : gain 10⁵, 1 MHz)" }]
+      "options": [
+        { "value": "OA_GENERIC", "label": "Générique (type 741 : gain 10⁵, 1 MHz)" },
+        { "value": "UA741", "label": "UA741 (TI, bipolaire, 1 MHz)" },
+        { "value": "LF356", "label": "LF356 (TI, entrée JFET, 5 MHz)" },
+        { "value": "LT1055", "label": "LT1055 (Analog Devices, entrée JFET, 5 MHz)" },
+        { "value": "AD820", "label": "AD820 (Analog Devices, rail-to-rail, 1,8 MHz)" },
+        { "value": "TL072", "label": "TL072 (TI, entrée JFET, 3 MHz)" },
+        { "value": "LM358", "label": "LM358 (TI, alimentation simple, 0,7 MHz)" },
+        { "value": "NE5532", "label": "NE5532 (TI, audio faible bruit, 10 MHz)" },
+        { "value": "OP07", "label": "OP07 (TI, précision, 0,6 MHz)" },
+        { "value": "MCP6002", "label": "MCP6002 (Microchip, rail-to-rail 1,8-5,5 V, 1 MHz)" },
+        { "value": "LT1011", "label": "LT1011 (comparateur, collecteur ouvert, GND à la masse)" },
+        { "value": "LT1018", "label": "LT1018 (comparateur micropuissance, sortie avec tirage)" }
+      ]
     }
   ],
   "spice": "{name} {pin:+} {pin:-} {pin:out} {pin:V+} {pin:V-} {model}",
   "models": {
-    "OA_GENERIC": ".subckt OA_GENERIC inp inn out vp vn\nRin inp inn 2Meg\nGm 0 int inp inn 1m\nRint int 0 100Meg\nCint int 0 159p\nVcp vp cp DC 2\nVcn cn vn DC 2\nDp int cp DCLAMP\nDn cn int DCLAMP\nEout o1 0 int 0 1\nRout o1 out 75\n.model DCLAMP D(Is=1e-14)\n.ends OA_GENERIC"
+    "OA_GENERIC": ".subckt OA_GENERIC inp inn out vp vn\nRin inp inn 2Meg\nGm 0 int inp inn 1m\nRint int 0 100Meg\nCint int 0 159p\nVcp vp cp DC 2\nVcn cn vn DC 2\nDp int cp DCLAMP\nDn cn int DCLAMP\nEout o1 0 int 0 1\nRout o1 out 75\n.model DCLAMP D(Is=1e-14)\n.ends OA_GENERIC",
+    "UA741": ".subckt UA741 inp inn out vp vn\nVos inp in1 DC 0.001\nRin in1 inn 2e+06\nIbp in1 0 DC 8e-08\nIbn inn 0 DC 8e-08\nIq vp vn DC 0.0017\nG1 0 a in1 inn 1\nR1 a 0 1\nVa1 la 0 DC 0.0795775\nVa2 0 lb DC 0.0795775\nDa1 a la DLIM\nDa2 lb a DLIM\nG2 0 int a 0 6.28319e-05\nRint int 0 3.1831e+09\nCc int 0 1e-11\nVcp vp cp DC 1\nVcn cn vn DC 1\nDp int cp DLIM\nDn cn int DLIM\nEout o1 0 int 0 1\nRout o1 out 75\n.model DLIM D(Is=1e-15 N=0.01)\n.ends UA741",
+    "LF356": ".subckt LF356 inp inn out vp vn\nVos inp in1 DC 0.003\nRin in1 inn 1e+12\nIbp in1 0 DC 3e-11\nIbn inn 0 DC 3e-11\nIq vp vn DC 0.005\nG1 0 a in1 inn 1\nR1 a 0 1\nVa1 la 0 DC 0.381972\nVa2 0 lb DC 0.381972\nDa1 a la DLIM\nDa2 lb a DLIM\nG2 0 int a 0 0.000314159\nRint int 0 6.3662e+08\nCc int 0 1e-11\nVcp vp cp DC 2\nVcn cn vn DC 2\nDp int cp DLIM\nDn cn int DLIM\nEout o1 0 int 0 1\nRout o1 out 50\n.model DLIM D(Is=1e-15 N=0.01)\n.ends LF356",
+    "LT1055": ".subckt LT1055 inp inn out vp vn\nVos inp in1 DC 7e-05\nRin in1 inn 1e+12\nIbp in1 0 DC 1e-11\nIbn inn 0 DC 1e-11\nIq vp vn DC 0.0028\nG1 0 a in1 inn 1\nR1 a 0 1\nVa1 la 0 DC 0.413803\nVa2 0 lb DC 0.413803\nDa1 a la DLIM\nDa2 lb a DLIM\nG2 0 int a 0 0.000314159\nRint int 0 1.27324e+09\nCc int 0 1e-11\nVcp vp cp DC 1.8\nVcn cn vn DC 1.8\nDp int cp DLIM\nDn cn int DLIM\nEout o1 0 int 0 1\nRout o1 out 50\n.model DLIM D(Is=1e-15 N=0.01)\n.ends LT1055",
+    "AD820": ".subckt AD820 inp inn out vp vn\nVos inp in1 DC 0.0004\nRin in1 inn 1e+13\nIbp in1 0 DC 2e-12\nIbn inn 0 DC 2e-12\nIq vp vn DC 0.00062\nG1 0 a in1 inn 1\nR1 a 0 1\nVa1 la 0 DC 0.265258\nVa2 0 lb DC 0.265258\nDa1 a la DLIM\nDa2 lb a DLIM\nG2 0 int a 0 0.000113097\nRint int 0 4.42097e+09\nCc int 0 1e-11\nVcp vp cp DC 0.01\nVcn cn vn DC 0.005\nDp int cp DLIM\nDn cn int DLIM\nEout o1 0 int 0 1\nRout o1 out 40\n.model DLIM D(Is=1e-15 N=0.01)\n.ends AD820",
+    "TL072": ".subckt TL072 inp inn out vp vn\nVos inp in1 DC 0.003\nRin in1 inn 1e+12\nIbp in1 0 DC 6.5e-11\nIbn inn 0 DC 6.5e-11\nIq vp vn DC 0.0014\nG1 0 a in1 inn 1\nR1 a 0 1\nVa1 la 0 DC 0.689671\nVa2 0 lb DC 0.689671\nDa1 a la DLIM\nDa2 lb a DLIM\nG2 0 int a 0 0.000188496\nRint int 0 1.06103e+09\nCc int 0 1e-11\nVcp vp cp DC 1.5\nVcn cn vn DC 1.5\nDp int cp DLIM\nDn cn int DLIM\nEout o1 0 int 0 1\nRout o1 out 50\n.model DLIM D(Is=1e-15 N=0.01)\n.ends TL072",
+    "LM358": ".subckt LM358 inp inn out vp vn\nVos inp in1 DC 0.003\nRin in1 inn 1e+07\nIbp in1 0 DC -2e-08\nIbn inn 0 DC -2e-08\nIq vp vn DC 0.00035\nG1 0 a in1 inn 1\nR1 a 0 1\nVa1 la 0 DC 0.0682093\nVa2 0 lb DC 0.0682093\nDa1 a la DLIM\nDa2 lb a DLIM\nG2 0 int a 0 4.39823e-05\nRint int 0 2.27364e+09\nCc int 0 1e-11\nVcp vp cp DC 1.5\nVcn cn vn DC 0.005\nDp int cp DLIM\nDn cn int DLIM\nEout o1 0 int 0 1\nRout o1 out 50\n.model DLIM D(Is=1e-15 N=0.01)\n.ends LM358",
+    "NE5532": ".subckt NE5532 inp inn out vp vn\nVos inp in1 DC 0.0005\nRin in1 inn 300000\nIbp in1 0 DC 2e-07\nIbn inn 0 DC 2e-07\nIq vp vn DC 0.004\nG1 0 a in1 inn 1\nR1 a 0 1\nVa1 la 0 DC 0.143239\nVa2 0 lb DC 0.143239\nDa1 a la DLIM\nDa2 lb a DLIM\nG2 0 int a 0 0.000628319\nRint int 0 1.59155e+08\nCc int 0 1e-11\nVcp vp cp DC 2\nVcn cn vn DC 2\nDp int cp DLIM\nDn cn int DLIM\nEout o1 0 int 0 1\nRout o1 out 30\n.model DLIM D(Is=1e-15 N=0.01)\n.ends NE5532",
+    "OP07": ".subckt OP07 inp inn out vp vn\nVos inp in1 DC 6e-05\nRin in1 inn 3.3e+07\nIbp in1 0 DC 1.8e-09\nIbn inn 0 DC 1.8e-09\nIq vp vn DC 0.0027\nG1 0 a in1 inn 1\nR1 a 0 1\nVa1 la 0 DC 0.0795775\nVa2 0 lb DC 0.0795775\nDa1 a la DLIM\nDa2 lb a DLIM\nG2 0 int a 0 3.76991e-05\nRint int 0 1.06103e+10\nCc int 0 1e-11\nVcp vp cp DC 2\nVcn cn vn DC 2\nDp int cp DLIM\nDn cn int DLIM\nEout o1 0 int 0 1\nRout o1 out 60\n.model DLIM D(Is=1e-15 N=0.01)\n.ends OP07",
+    "MCP6002": ".subckt MCP6002 inp inn out vp vn\nVos inp in1 DC 0\nRin in1 inn 1e+13\nIbp in1 0 DC 1e-12\nIbn inn 0 DC 1e-12\nIq vp vn DC 0.0001\nG1 0 a in1 inn 1\nR1 a 0 1\nVa1 la 0 DC 0.095493\nVa2 0 lb DC 0.095493\nDa1 a la DLIM\nDa2 lb a DLIM\nG2 0 int a 0 6.28319e-05\nRint int 0 6.3662e+09\nCc int 0 1e-11\nVcp vp cp DC 0.025\nVcn cn vn DC 0.025\nDp int cp DLIM\nDn cn int DLIM\nEout o1 0 int 0 1\nRout o1 out 50\n.model DLIM D(Is=1e-15 N=0.01)\n.ends MCP6002",
+    "LT1011": ".subckt LT1011 inp inn out vp vn\nVos inp in1 DC 0.0003\nRin in1 inn 1e+07\nIbp in1 0 DC 1.5e-08\nIbn inn 0 DC 1.5e-08\nIq vp vn DC 0.0032\nG1 0 int inn in1 0.001\nRint int 0 5e+06\nCint int 0 1e-12\nVh hi 0 DC 1.5\nDh int hi DLIM\nDl 0 int DLIM\nEb b1 e int 0 1\nRb b1 b 100\nVe e 0 DC 0.14\nQo out b e QOUT\n.model QOUT NPN(Is=1e-14 Bf=100 Rc=10.7 Cjc=2p Tf=1n)\n.model DLIM D(Is=1e-15 N=0.01)\n.ends LT1011",
+    "LT1018": ".subckt LT1018 inp inn out vp vn\nVos inp in1 DC 0.0004\nRin in1 inn 1e+07\nIbp in1 0 DC 1.5e-08\nIbn inn 0 DC 1.5e-08\nIq vp vn DC 0.00011\nG1 0 int inn in1 3.75e-05\nRint int 0 8.53333e+07\nCint int 0 1e-12\nVh hi 0 DC 1.5\nDh int hi DLIM\nDl 0 int DLIM\nEb b1 e int 0 1\nRb b1 b 100\nVe e vn DC 0.03\nQo out b e QOUT\nIup vp out DC 7.5e-05\nVcp vp cp DC 0.035\nDcp out cp DLIM\n.model QOUT NPN(Is=1e-14 Bf=100 Rc=8 Cjc=2p Tf=1n)\n.model DLIM D(Is=1e-15 N=0.01)\n.ends LT1018"
   }
 }
