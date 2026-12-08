@@ -291,8 +291,16 @@ describe("opening with the system file dialogs", () => {
     const { showOpenFilePicker, showSaveFilePicker } = stubPickers(fakeHandle("pont.psice"), old);
     f.openFile();
     await vi.waitFor(() => expect(f.currentFileName()).toBe("pont.psice.json"));
+    // Both formats are offered together, then each one alone (#590).
     expect(showOpenFilePicker).toHaveBeenCalledWith({
-      types: [{ description: "Schéma Psice", accept: { "application/json": [".psice", ".json"] } }],
+      types: [
+        {
+          description: "Tous les schémas",
+          accept: { "application/octet-stream": [".psice", ".json", ".asc"] },
+        },
+        { description: "Schéma Psice", accept: { "application/json": [".psice", ".json"] } },
+        { description: "Schéma LTspice", accept: { "application/octet-stream": [".asc"] } },
+      ],
     });
 
     // Save writes back to the old file; Save as proposes the new extension.
@@ -306,7 +314,7 @@ describe("opening with the system file dialogs", () => {
 
   it("does not ask about a file it cannot open", async () => {
     const f = await load();
-    stubPickers(fakeHandle("x"), fakeHandle("y", "{}"));
+    stubPickers(fakeHandle("x"), fakeHandle("y.psice", "{}"));
     f.state().dropComponent("resistor", { x: 0, y: 0 });
     f.openFile();
     await vi.waitFor(() => expect(alert).toHaveBeenCalled());
@@ -487,12 +495,12 @@ describe("reading an LTspice file (#225)", () => {
 });
 
 describe("importing an LTspice schematic (#225)", () => {
-  it("opens it as a new unsaved schematic, with its analysis", async () => {
+  it("opens it with Open as a new unsaved schematic, with its analysis (#590)", async () => {
     const f = await load();
     const fetch = stubImport({ schematic: rcSchematic, analysis: rcAnalysis, warnings: [] });
     stubPickers(fakeHandle("unused"), fakeHandle("filtre.asc", "Version 4\n"));
 
-    f.importLtspice();
+    f.openFile();
     await vi.waitFor(() => expect(f.state().doc.components.length).toBeGreaterThan(0));
     const body = JSON.parse(fetch.mock.calls[0]![1]!.body as string);
     expect(body).toEqual({ text: "Version 4\n", title: "filtre" });
@@ -557,9 +565,9 @@ describe("importing an LTspice schematic (#225)", () => {
     const importing = f.openDroppedFile(new File(["x"], "filtre.asc"));
     await vi.waitFor(() =>
       expect(f.question()).toMatchObject({
-        title: "Importer un schéma LTspice",
-        save: "Enregistrer et importer",
-        discard: "Importer sans enregistrer",
+        title: "Ouvrir un schéma",
+        save: "Enregistrer et ouvrir",
+        discard: "Ouvrir sans enregistrer",
       }),
     );
     f.answerUnsavedQuestion(false);

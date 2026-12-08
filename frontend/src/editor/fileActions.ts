@@ -47,8 +47,26 @@ const pickerTypes = (): PickerType[] => [
   },
 ];
 
-/** Extensions of the schematic files, for the file input of the other browsers. */
-const SCHEMATIC_ACCEPT = ".psice,.json,application/json";
+/** File types of the LTspice schematics (#225). */
+const ascTypes = (): PickerType[] => [
+  { description: t("editor.file.picker.asc"), accept: { "application/octet-stream": [".asc"] } },
+];
+
+/**
+ * File types offered by Open: both formats together first (the filter shown by default), then each
+ * one alone. An LTspice schematic is imported (#590).
+ */
+const openTypes = (): PickerType[] => [
+  {
+    description: t("editor.file.picker.all"),
+    accept: { "application/octet-stream": [".psice", ".json", ".asc"] },
+  },
+  ...pickerTypes(),
+  ...ascTypes(),
+];
+
+/** Extensions offered by Open, for the file input of the other browsers. */
+const OPEN_ACCEPT = ".psice,.json,.asc,application/json";
 
 /**
  * `name` with the extension of the schematic files: a file saved before as `.psice.json` (or
@@ -58,11 +76,6 @@ export function schematicFileName(name: string): string {
   const base = name.replace(/(\.psice)?(\.json)?$/i, "");
   return `${base || "schema"}.psice`;
 }
-
-/** File types of the LTspice schematics (#225). */
-const ascTypes = (): PickerType[] => [
-  { description: t("editor.file.picker.asc"), accept: { "application/octet-stream": [".asc"] } },
-];
 
 /** File type of the model files (#416). */
 const modelTypes = (): PickerType[] => [
@@ -159,18 +172,19 @@ async function openContent(file: File, handle: FileSystemFileHandle | null) {
 }
 
 /**
- * Lets the user pick a schematic file and opens it. The file is chosen before the question about
- * unsaved changes: the file dialogs need a click of the user each, and "Enregistrer et ouvrir"
- * may use its click for the save dialog (#332).
+ * Lets the user pick a schematic file, Psice or LTspice, and opens it like a dropped file: an
+ * LTspice `.asc` file is imported, and saving it then asks where (#590). The file is chosen before
+ * the question about unsaved changes: the file dialogs need a click of the user each, and
+ * "Enregistrer et ouvrir" may use its click for the save dialog (#332).
  */
 export function openFile() {
   const api = pickers();
   if (api) {
     api
-      .showOpenFilePicker({ types: pickerTypes() })
+      .showOpenFilePicker({ types: openTypes() })
       .then(async (handles) => {
         const handle = handles[0];
-        if (handle) await openContent(await handle.getFile(), handle);
+        if (handle) await openDroppedFile(await handle.getFile(), handle);
       })
       .catch((error: unknown) => {
         if (!isCancel(error)) window.alert(t("editor.file.openError"));
@@ -179,10 +193,10 @@ export function openFile() {
   }
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = SCHEMATIC_ACCEPT;
+  input.accept = OPEN_ACCEPT;
   input.addEventListener("change", () => {
     const file = input.files?.[0];
-    if (file) void openContent(file, null);
+    if (file) void openDroppedFile(file, null);
   });
   input.click();
 }
@@ -245,7 +259,7 @@ async function openImported(result: ImportResult) {
     );
     return;
   }
-  if (!(await askBeforeDroppingChanges("import"))) return;
+  if (!(await askBeforeDroppingChanges("open"))) return;
   const store = useEditorStore.getState();
   store.openDocument(tidyImportedLayout(autoImportedLabels(doc)), true);
   if (result.analysis) store.setAnalysis(analysisSettings(result.analysis));
@@ -270,34 +284,6 @@ async function importContent(file: File) {
     return;
   }
   await openImported(result);
-}
-
-/**
- * Lets the user pick an LTspice schematic (`.asc`) and imports it (#225). The file is chosen
- * before the question about unsaved changes, as for Open.
- */
-export function importLtspice() {
-  const api = pickers();
-  if (api) {
-    api
-      .showOpenFilePicker({ types: ascTypes() })
-      .then(async (handles) => {
-        const handle = handles[0];
-        if (handle) await importContent(await handle.getFile());
-      })
-      .catch((error: unknown) => {
-        if (!isCancel(error)) window.alert(t("editor.file.openError"));
-      });
-    return;
-  }
-  const input = document.createElement("input");
-  input.type = "file";
-  input.accept = ".asc";
-  input.addEventListener("change", () => {
-    const file = input.files?.[0];
-    if (file) void importContent(file);
-  });
-  input.click();
 }
 
 /** Label of a component type for a message, or the type itself if the editor does not know it. */
@@ -392,7 +378,8 @@ export function droppedFileKind(name: string): "schematic" | "ltspice" | "other"
 /**
  * Opens a file dropped on the window (#277), like Ctrl+O: the same question if there are unsaved
  * changes. With its `handle` (WebView2, Chrome), Ctrl+S then writes back to that file.
- * An LTspice `.asc` file is imported (#225); any other file is refused with a message.
+ * An LTspice `.asc` file is imported (#225); any other file is refused with a message. Open
+ * (Ctrl+O) goes through here too (#590).
  */
 export async function openDroppedFile(file: File, handle: FileSystemFileHandle | null = null) {
   switch (droppedFileKind(file.name)) {

@@ -8,8 +8,9 @@ d'un cours ou d'un laboratoire sans les redessiner.
 
 ## Importer un fichier
 
-Clique sur le bouton **Importer un schéma LTspice (.asc)** de la barre d'outils (groupe
-Fichier) et choisis le fichier, ou fais-le simplement glisser depuis l'Explorateur Windows et
+Clique sur le bouton **Ouvrir un schéma** de la barre d'outils (ou <kbd>Ctrl+O</kbd>) et
+choisis le fichier `.asc` : le même bouton ouvre les schémas Psice et LTspice. Tu peux aussi
+simplement le faire glisser depuis l'Explorateur Windows et
 dépose-le sur le schéma. Si le schéma ouvert a des modifications non enregistrées, Psice te
 propose de l'enregistrer d'abord.
 
