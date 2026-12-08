@@ -209,6 +209,16 @@ mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2
 | Moyenne                       | Composante continue (moyenne pondérée par le pas)                                                                                                                                 |
 | Temps de montée (10 % → 90 %) | Rapidité d'un front montant (`≈ 2,2 RC` en `.tran`, colonne **Montée**) ; affiche `—` sur un front descendant ou si le signal ne traverse pas `10 % → 90 %` dans la plage mesurée |
 
+En analyse fréquentielle (**`.ac`**), un tableau **Mesures de Bode** calcule automatiquement ces
+grandeurs pour chaque trace affichée (en interpolant sur l'échelle logarithmique `log10(f)`) :
+
+| Mesure          | Définition                                                                                                                                          |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gain max (dB)   | Gain maximal atteint sur la plage de fréquences simulée                                                                                             |
+| Coupure (−3 dB) | Fréquence(s) où le gain passe à `Gain max − 3 dB` (marquées directement sur la courbe de gain) ; affiche `—` si la courbe ne descend jamais de 3 dB |
+| Bande passante  | Écart `f_haute − f_basse` lorsqu'il existe au moins deux fréquences de coupure à −3 dB (filtre passe-bande), sinon `—`                              |
+| Marge de phase  | `180° + phase` à la fréquence de passage descendant par `0 dB` (gain unitaire) ; affiche `—` si le gain ne franchit pas `0 dB` en descendant        |
+
 ## Export
 
 - Les **courbes en image** (bouton **Exporter image** dans la barre d'outils des analyses

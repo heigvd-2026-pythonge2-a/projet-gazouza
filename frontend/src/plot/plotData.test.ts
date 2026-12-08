@@ -19,6 +19,7 @@ import {
   buildRawCsv,
   colorForTrace,
   computeAxisDataBounds,
+  computeBodeMeasurements,
   computeCrossCursorReadout,
   computeCursorReadout,
   computeDefaultHorizontalPositions,
@@ -1361,5 +1362,161 @@ describe("horizontal & cross cursor helpers (#270)", () => {
     expect(axisLabelForUnit("V·s")).toBe("Flux (V·s)");
     expect(axisLabelForUnit("A·s")).toBe("Charge (A·s)");
     expect(axisLabelForUnit("J")).toBe("Énergie (J)");
+  });
+});
+
+describe("computeBodeMeasurements (#606)", () => {
+  it("finds the -3 dB cutoff near 1 kHz on the lowpass_ac fixture in both dB and linear modes", () => {
+    const bodeDb = buildBodePlotData(acResult, "db")!;
+    const measDb = computeBodeMeasurements(bodeDb, new Set(["v(in)", "v(out)"]));
+    expect(measDb.map((m) => m.name)).toEqual(["v(in)", "v(out)"]);
+
+    const vIn = measDb[0]!;
+    expect(vIn.maxGainDb).toBeCloseTo(0, 4);
+    expect(vIn.cutoffFreqsHz).toEqual([]);
+    expect(vIn.bandwidthHz).toBeNull();
+    expect(vIn.phaseMarginDeg).toBeNull();
+
+    const vOut = measDb[1]!;
+    expect(vOut.maxGainDb).toBeCloseTo(0, 2);
+    expect(vOut.cutoffFreqsHz).toHaveLength(1);
+    expect(vOut.cutoffFreqsHz[0]!).toBeGreaterThan(990);
+    expect(vOut.cutoffFreqsHz[0]!).toBeLessThan(1010);
+    expect(vOut.bandwidthHz).toBeNull();
+    expect(vOut.phaseMarginDeg).toBeNull();
+
+    // Linear (V/V) Bode dataset yields identical dB measurements.
+    const bodeLin = buildBodePlotData(acResult, "linear")!;
+    const measLin = computeBodeMeasurements(bodeLin, new Set(["v(out)"]));
+    expect(measLin).toHaveLength(1);
+    expect(measLin[0]!.maxGainDb).toBeCloseTo(vOut.maxGainDb!, 6);
+    expect(measLin[0]!.cutoffFreqsHz[0]).toBeCloseTo(vOut.cutoffFreqsHz[0]!, 4);
+  });
+
+  it("finds two -3 dB cutoffs and bandwidth f2 - f1 on a synthetic bandpass filter", () => {
+    // 2nd-order bandpass H(jw) = (j*w/w0 / Q) / (1 - (w/w0)^2 + j*w/w0 / Q) with f0 = 1 kHz, Q = 1.
+    // Exact -3 dB cutoffs satisfy f2 - f1 = f0 / Q = 1000 Hz (f1 ≈ 618.03 Hz, f2 ≈ 1618.03 Hz).
+    const f0 = 1000;
+    const q = 1;
+    const freqs: number[] = [];
+    const reVals: number[] = [];
+    const imVals: number[] = [];
+    for (let i = 0; i <= 200; i++) {
+      const f = 10 * 10 ** ((i / 200) * 4); // 10 Hz .. 100 kHz
+      const u = f / f0;
+      const denomRe = 1 - u * u;
+      const denomIm = u / q;
+      const denomMag2 = denomRe * denomRe + denomIm * denomIm;
+      // H = (j * denomIm) / (denomRe + j * denomIm)
+      const hRe = (denomIm * denomIm) / denomMag2;
+      const hIm = (denomIm * denomRe) / denomMag2;
+      freqs.push(f);
+      reVals.push(hRe);
+      imVals.push(hIm);
+    }
+
+    const sim: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: freqs },
+      traces: [
+        {
+          name: "v(bp)",
+          kind: "voltage",
+          unit: "V",
+          net: "bp",
+          component_id: null,
+          values: reVals,
+          imag: imVals,
+        },
+      ],
+    };
+
+    const bode = buildBodePlotData(sim)!;
+    const [bp] = computeBodeMeasurements(bode);
+    expect(bp).toBeDefined();
+    expect(bp!.maxGainDb).toBeCloseTo(0, 2);
+    expect(bp!.cutoffFreqsHz).toHaveLength(2);
+    const [f1, f2] = bp!.cutoffFreqsHz;
+    // Exact -3.000 dB points (10^(-3/20) ≈ 0.70795) sit at ~618.75 Hz and ~1616.17 Hz (vs 618.03/1618.03 at -3.0103 dB).
+    expect(f1).toBeGreaterThan(615);
+    expect(f1).toBeLessThan(622);
+    expect(f2).toBeGreaterThan(1612);
+    expect(f2).toBeLessThan(1622);
+    expect(bp!.bandwidthHz).toBeCloseTo(f2! - f1!, 6);
+    expect(bp!.bandwidthHz).toBeGreaterThan(990);
+    expect(bp!.bandwidthHz).toBeLessThan(1005);
+  });
+
+  it("returns no cutoffs and null bandwidth for flat gain that never drops by 3 dB", () => {
+    const sim: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [10, 100, 1000, 10000] },
+      traces: [
+        {
+          name: "v(flat)",
+          kind: "voltage",
+          unit: "V",
+          net: "flat",
+          component_id: null,
+          // Gain stays between 0 dB and -1 dB (never drops by 3 dB).
+          values: [1, 0.95, 0.92, 0.9],
+          imag: [0, 0, 0, 0],
+        },
+      ],
+    };
+
+    const bode = buildBodePlotData(sim)!;
+    const [flat] = computeBodeMeasurements(bode);
+    expect(flat!.maxGainDb).toBeCloseTo(0, 6);
+    expect(flat!.cutoffFreqsHz).toEqual([]);
+    expect(flat!.bandwidthHz).toBeNull();
+    expect(flat!.phaseMarginDeg).toBeNull();
+  });
+
+  it("computes phase margin at the descending 0 dB crossing using log10 interpolation", () => {
+    // Construct a transfer function with gain dropping from +20 dB at 100 Hz to -20 dB at 10 kHz.
+    // On log10(f), 0 dB crossing is exactly at 1 kHz (geometric midpoint).
+    // Phase moves linearly in log10(f) from -90° (100 Hz) to -150° (10 kHz) -> -120° at 1 kHz -> PM = 60°.
+    const freqs = [100, 10000];
+    const gainsDb = [20, -20];
+    const phasesDeg = [-90, -150];
+    const reVals = gainsDb.map(
+      (db, i) => 10 ** (db / 20) * Math.cos((phasesDeg[i]! * Math.PI) / 180),
+    );
+    const imVals = gainsDb.map(
+      (db, i) => 10 ** (db / 20) * Math.sin((phasesDeg[i]! * Math.PI) / 180),
+    );
+
+    const sim: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: freqs },
+      traces: [
+        {
+          name: "v(loop)",
+          kind: "voltage",
+          unit: "V",
+          net: "loop",
+          component_id: null,
+          values: reVals,
+          imag: imVals,
+        },
+      ],
+    };
+
+    const bode = buildBodePlotData(sim)!;
+    const [loop] = computeBodeMeasurements(bode);
+    expect(loop!.maxGainDb).toBeCloseTo(20, 6);
+    expect(loop!.phaseMarginDeg).toBeCloseTo(60, 4);
+
+    // Unstable loop crossing 0 dB at -200° phase yields negative phase margin (-20°).
+    const unstableBode: typeof bode = {
+      ...bode,
+      phase: {
+        ...bode.phase,
+        data: [bode.phase.xValues, [-170, -230]],
+      },
+    };
+    const [unstable] = computeBodeMeasurements(unstableBode);
+    expect(unstable!.phaseMarginDeg).toBeCloseTo(-20, 4);
   });
 });
