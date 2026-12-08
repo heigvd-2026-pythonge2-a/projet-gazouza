@@ -24,6 +24,8 @@ import {
   computeDefaultHorizontalPositions,
   computeDefaultVerticalPositions,
   computeHorizontalCursorReadout,
+  computeLogAxisSplits,
+  computeLogXRange,
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
@@ -1361,5 +1363,57 @@ describe("horizontal & cross cursor helpers (#270)", () => {
     expect(axisLabelForUnit("V·s")).toBe("Flux (V·s)");
     expect(axisLabelForUnit("A·s")).toBe("Charge (A·s)");
     expect(axisLabelForUnit("J")).toBe("Énergie (J)");
+  });
+
+  it("keeps log X range tight on floating-point overshoot instead of adding an empty decade (#585)", () => {
+    // Reproduce a 25 pts/decade geometric sweep from 10 Hz to 100 kHz where float rounding
+    // makes the final frequency slightly exceed 100_000 (e.g. 100_000.0000001).
+    const step = 10 ** (1 / 25);
+    let f = 10;
+    for (let i = 0; i < 100; i++) f *= step;
+    expect(f).toBeGreaterThan(100_000);
+    expect(f).toBeLessThan(100_001);
+
+    const [lo, hi] = computeLogXRange(10, f);
+    expect(lo).toBe(10);
+    expect(hi).toBe(f);
+    expect(hi!).toBeLessThan(100_001);
+
+    // Non-decade sweeps and arbitrary zoomed bounds stay exact without clipping or padding.
+    expect(computeLogXRange(20, 20_000)).toEqual([20, 20_000]);
+    expect(computeLogXRange(34.72, 1842.5)).toEqual([34.72, 1842.5]);
+    expect(computeLogXRange(1000, 1000)).toEqual([100, 10_000]);
+    expect(computeLogXRange(null, 1000)).toEqual([null, null]);
+  });
+
+  it("computes exact decade-aligned log axis splits without an extra decade (#585)", () => {
+    const splits = computeLogAxisSplits(10, 100_000.0000001);
+    expect(splits[0]).toBe(10);
+    expect(splits[splits.length - 1]).toBe(100_000);
+    expect(splits).not.toContain(1_000_000);
+    expect(splits).toContain(100);
+    expect(splits).toContain(1000);
+    expect(splits).toContain(10_000);
+
+    // Slight undershoot at start or overshoot at end still includes exact decade ticks.
+    const tolSplits = computeLogAxisSplits(9.999999999, 100_000.0000001);
+    expect(tolSplits[0]).toBe(10);
+    expect(tolSplits[tolSplits.length - 1]).toBe(100_000);
+
+    // Arbitrary zoomed range keeps exact decade ticks (100, 1000) instead of drifting to 105, 210...
+    const zoomedSplits = computeLogAxisSplits(34.72, 1842.5);
+    expect(zoomedSplits[0]).toBe(40);
+    expect(zoomedSplits).toContain(100);
+    expect(zoomedSplits).toContain(1000);
+    expect(zoomedSplits[zoomedSplits.length - 1]).toBe(1000);
+
+    // Non-decade sweep 20 Hz .. 20 kHz
+    const audioSplits = computeLogAxisSplits(20, 20_000);
+    expect(audioSplits[0]).toBe(20);
+    expect(audioSplits[audioSplits.length - 1]).toBe(20_000);
+
+    // Sub-decade narrow zoom falls back to endpoints when no 1..9 * 10^k tick lies inside.
+    expect(computeLogAxisSplits(1200, 1500)).toEqual([1200, 1500]);
+    expect(computeLogAxisSplits(0, 100)).toEqual([]);
   });
 });

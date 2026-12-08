@@ -21,6 +21,8 @@ import {
   axisLabelForUnit,
   buildPlotCsv,
   computeAxisDataBounds,
+  computeLogAxisSplits,
+  computeLogXRange,
   computeTraceMeasurements,
   computeZoomBounds,
   decimatePlotDataForView,
@@ -1434,7 +1436,14 @@ export function TranChart({
       const initialHeight = chartHeightRef.current;
 
       const scales: Record<string, uPlot.Scale> = {
-        x: plotData.xLog ? { time: false, distr: 3, log: 10 } : { time: false },
+        x: plotData.xLog
+          ? {
+              time: false,
+              distr: 3,
+              log: 10,
+              range: (_u, min, max) => computeLogXRange(min, max),
+            }
+          : { time: false },
       };
       if (plotData.leftAxis) scales[plotData.leftAxis.scale] = { auto: true };
       if (plotData.rightAxis) scales[plotData.rightAxis.scale] = { auto: true };
@@ -1475,6 +1484,12 @@ export function TranChart({
           stroke: palette.text,
           grid: { stroke: palette.border, width: 1 },
           ticks: { stroke: palette.inputBorder, width: 1 },
+          ...(plotData.xLog
+            ? {
+                splits: (_u, _axisIdx, scaleMin, scaleMax) =>
+                  computeLogAxisSplits(scaleMin, scaleMax),
+              }
+            : {}),
           values: (_u, splits) => splits.map((v) => formatAxisTick(v, plotData.xUnit)),
         },
       ];
