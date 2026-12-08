@@ -126,6 +126,7 @@ describe("Plot module in English (#521)", () => {
     expect(screen.getByRole("columnheader", { name: "Cursor 1" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Delta (Δ)" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Waveform measurements" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "RMS" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Full curve" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Between C1 and C2" })).toBeInTheDocument();
 

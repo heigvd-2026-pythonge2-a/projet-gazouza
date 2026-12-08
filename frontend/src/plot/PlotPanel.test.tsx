@@ -615,11 +615,15 @@ describe("PlotPanel", () => {
     render(<PlotPanel />);
 
     const measTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+    expect(
+      within(measTable).getByRole("columnheader", { name: "Efficace (RMS)" }),
+    ).toBeInTheDocument();
     expect(within(measTable).getByText("Montée (10–90 %)")).toBeInTheDocument();
     const vOutRow = within(measTable).getByText("v(out)").closest("tr")!;
-    // Rise time ~2.14 ms (~2.2 * RC) and mean ~4.01 V on rc_tran.
+    // Rise time ~2.14 ms (~2.2 * RC), mean ~4.01 V, and RMS ~4.19 V on rc_tran.
     expect(within(vOutRow).getByText(/2[.,]1\d+ ms/)).toBeInTheDocument();
     expect(within(vOutRow).getByText(/4[.,]00?\d V/)).toBeInTheDocument();
+    expect(within(vOutRow).getByText(/4[.,]19\d V/)).toBeInTheDocument();
 
     const betweenBtn = screen.getByRole("button", { name: "Entre C1 et C2" });
     expect(betweenBtn).toHaveAttribute("aria-pressed", "false");

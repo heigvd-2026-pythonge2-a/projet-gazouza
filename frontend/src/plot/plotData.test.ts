@@ -411,6 +411,132 @@ describe("computeTraceMeasurements (#111)", () => {
     expect(dcMeas[0]!.riseTime).toBeNull();
     expect(dcMeas[0]!.max).toBeCloseTo(3.333, 2);
   });
+
+  it("computes trapezoidal RMS for sine waves, non-uniform steps, constants, cursor ranges, and edge cases (#605)", () => {
+    // 1) Sine wave of amplitude 1 V over 2 periods with non-uniform time steps -> RMS ≈ 1/√2.
+    const periods = 2;
+    const freq = 1000;
+    const duration = periods / freq;
+    const sineX: number[] = [];
+    const sineY: number[] = [];
+    const totalSamples = 2000;
+    for (let i = 0; i <= totalSamples; i++) {
+      // Non-uniform spacing: warp u in [0, 1] via u^1.3 while preserving endpoints [0, duration].
+      const u = i / totalSamples;
+      const t = duration * u ** 1.3;
+      sineX.push(t);
+      sineY.push(Math.sin(2 * Math.PI * freq * t));
+    }
+    const sinePlot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: sineX },
+      traces: [
+        {
+          name: "v(sin)",
+          kind: "voltage",
+          unit: "V",
+          net: "sin",
+          component_id: null,
+          values: sineY,
+          imag: null,
+        },
+      ],
+    })!;
+    const sineAll = computeTraceMeasurements(sinePlot, new Set(["v(sin)"]));
+    expect(sineAll[0]!.rms).toBeCloseTo(Math.SQRT1_2, 4);
+
+    // Cursor window over the second period [1 ms, 2 ms] also yields 1/√2.
+    const sineWindow = computeTraceMeasurements(sinePlot, new Set(["v(sin)"]), {
+      startX: 1 / freq,
+      endX: 2 / freq,
+    });
+    expect(sineWindow[0]!.rms).toBeCloseTo(Math.SQRT1_2, 4);
+
+    // 2) Strongly non-uniform time steps: exact trapezoidal RMS differs from unweighted sample RMS.
+    // Integral of y^2 over [0, 1]: 0 + 0.5*(0+100)*0.001 + 0.5*(100+100)*0.998 = 99.85.
+    const nonUniformPlot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 1] },
+      traces: [
+        {
+          name: "v(step)",
+          kind: "voltage",
+          unit: "V",
+          net: "step",
+          component_id: null,
+          values: [0, 0, 10, 10],
+          imag: null,
+        },
+        {
+          name: "v(pos)",
+          kind: "voltage",
+          unit: "V",
+          net: "pos",
+          component_id: null,
+          values: [5, 5, 5, 5],
+          imag: null,
+        },
+        {
+          name: "v(neg)",
+          kind: "voltage",
+          unit: "V",
+          net: "neg",
+          component_id: null,
+          values: [-3, -3, -3, -3],
+          imag: null,
+        },
+      ],
+    })!;
+    const nuMeas = computeTraceMeasurements(
+      nonUniformPlot,
+      new Set(["v(step)", "v(pos)", "v(neg)"]),
+    );
+    expect(nuMeas[0]!.rms).toBeCloseTo(Math.sqrt(99.85), 8);
+    expect(nuMeas[1]!.rms).toBeCloseTo(5, 8);
+    expect(nuMeas[2]!.rms).toBeCloseTo(3, 8);
+
+    // 3) Edge cases: 0 finite points -> null, 1 point -> |y|, zero span -> sqrt(mean(y^2)).
+    const edgePlot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [1, 1] },
+      traces: [
+        {
+          name: "v(empty)",
+          kind: "voltage",
+          unit: "V",
+          net: "empty",
+          component_id: null,
+          values: [Number.NaN, Number.NaN],
+          imag: null,
+        },
+        {
+          name: "v(one)",
+          kind: "voltage",
+          unit: "V",
+          net: "one",
+          component_id: null,
+          values: [-4, Number.NaN],
+          imag: null,
+        },
+        {
+          name: "v(zeroSpan)",
+          kind: "voltage",
+          unit: "V",
+          net: "zeroSpan",
+          component_id: null,
+          values: [3, 4],
+          imag: null,
+        },
+      ],
+    })!;
+    const edgeMeas = computeTraceMeasurements(
+      edgePlot,
+      new Set(["v(empty)", "v(one)", "v(zeroSpan)"]),
+    );
+    expect(edgeMeas[0]!.rms).toBeNull();
+    expect(edgeMeas[1]!.rms).toBeCloseTo(4, 8);
+    expect(edgeMeas[2]!.rms).toBeCloseTo(Math.sqrt(12.5), 8);
+  });
 });
 
 describe("interpolateAt (#243)", () => {
