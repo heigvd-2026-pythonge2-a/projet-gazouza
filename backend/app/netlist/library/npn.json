@@ -13,11 +13,23 @@
       "label": "Modèle",
       "default": "Q_NPN_GP",
       "kind": "choice",
-      "options": [{ "value": "Q_NPN_GP", "label": "Usage général (type 2N3904)" }]
+      "options": [
+        { "value": "Q_NPN_GP", "label": "Usage général (type 2N3904)" },
+        { "value": "Q2N2222A", "label": "2N2222A (onsemi, usage général 600 mA)" },
+        { "value": "QBC547B", "label": "BC547B (onsemi, petit signal 100 mA)" },
+        { "value": "QBC337_40", "label": "BC337-40 (onsemi, 800 mA)" },
+        { "value": "QBD139", "label": "BD139 (onsemi, puissance moyenne 1,5 A)" },
+        { "value": "QTIP31C", "label": "TIP31C (onsemi, puissance 3 A)" }
+      ]
     }
   ],
   "spice": "{name} {pin:C} {pin:B} {pin:E} {model}",
   "models": {
-    "Q_NPN_GP": ".model Q_NPN_GP NPN(Is=6.7f Bf=200 Vaf=100 Br=4 Rb=10 Rc=1 Re=0.2 Cje=4.5p Cjc=3.6p Tf=0.3n Tr=240n)"
+    "Q_NPN_GP": ".model Q_NPN_GP NPN(Is=6.7f Bf=200 Vaf=100 Br=4 Rb=10 Rc=1 Re=0.2 Cje=4.5p Cjc=3.6p Tf=0.3n Tr=240n)",
+    "Q2N2222A": ".model Q2N2222A NPN(Is=20f Bf=220 Ikf=0.5 Vaf=100 Br=6 Rb=10 Rc=0.4 Re=0.1 Cje=22p Cjc=6p Tf=0.45n Tr=50n)",
+    "QBC547B": ".model QBC547B NPN(Is=20f Bf=320 Ikf=0.08 Vaf=100 Br=8 Rb=10 Rc=1 Re=0.2 Cje=8p Cjc=2p Tf=0.5n Tr=10n)",
+    "QBC337_40": ".model QBC337_40 NPN(Is=40f Bf=460 Ikf=0.6 Vaf=100 Br=10 Rb=5 Rc=0.4 Re=0.1 Cje=40p Cjc=12p Tf=1.4n Tr=50n)",
+    "QBD139": ".model QBD139 NPN(Is=1p Bf=130 Ikf=0.6 Vaf=100 Br=5 Rb=2 Rc=0.3 Re=0.05)",
+    "QTIP31C": ".model QTIP31C NPN(Is=5p Bf=70 Ikf=1.5 Vaf=100 Br=5 Rb=1 Rc=0.2 Re=0.03 Tf=50n)"
   }
 }

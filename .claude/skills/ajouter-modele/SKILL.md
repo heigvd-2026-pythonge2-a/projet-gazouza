@@ -37,7 +37,10 @@ ne crée ni nouveau composant ni nouveau symbole. Format complet : section 5 de
    - **Nom** (`value`, et le même nom après `.model`/`.subckt` et `.ends`) : commence par une
      lettre, lettres/chiffres/`_` seulement (`D1N5819`, `Q_BC547B`, `NJM4565`). Il ne doit pas
      déjà exister : `D_SIGNAL`, `D_RECT`, `D_Z3V3`, `D_Z5V1`, `D_Z12`, `D_LED_*`, `OA_IDEAL`,
-     `OA_GENERIC`, `Q_NPN_GP`, `Q_PNP_GP`, `M_NMOS_GP`, `SW_OPEN`, `SW_CLOSED`.
+     `OA_GENERIC`, `Q_NPN_GP`, `Q_PNP_GP`, `M_NMOS_GP`, `SW_OPEN`, `SW_CLOSED`, et les
+     modèles réels déjà livrés (`UA741`, `TL072`, `Q2N2222A`, `D1N4148`, `MIRF540N`… : voir la
+     section « Modèles de composants réels » de `website/src/content/docs/guide/composants.md`).
+     Si le composant demandé y est déjà, le dire à l'utilisateur au lieu d'écrire un fichier.
    - **ASCII seulement** : remplacer `µ` par `u`, `Ω` par rien, supprimer les commentaires
      avec accents ou `©`, les tabulations (espaces à la place).
    - **Un seul bloc** : une ligne `.model` (suites en `+`), ou un seul `.subckt` … `.ends`. Les

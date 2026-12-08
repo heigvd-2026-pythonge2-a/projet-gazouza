@@ -13,11 +13,21 @@
       "label": "Modèle",
       "default": "M_NMOS_GP",
       "kind": "choice",
-      "options": [{ "value": "M_NMOS_GP", "label": "Usage général (type 2N7000, seuil 2 V)" }]
+      "options": [
+        { "value": "M_NMOS_GP", "label": "Usage général (type 2N7000, seuil 2 V)" },
+        { "value": "M2N7000", "label": "2N7000 (onsemi, 200 mA, seuil 0,4 à 3 V)" },
+        { "value": "MBS170", "label": "BS170 (onsemi, 500 mA, seuil 2,1 V)" },
+        { "value": "MIRF540N", "label": "IRF540N (Infineon, puissance 33 A, 100 V)" },
+        { "value": "MIRLZ44N", "label": "IRLZ44N (Infineon, puissance 47 A, commande logique 5 V)" }
+      ]
     }
   ],
   "spice": "{name} {pin:D} {pin:G} {pin:S} {pin:S} {model}",
   "models": {
-    "M_NMOS_GP": ".model M_NMOS_GP NMOS(Level=1 Vto=2 Kp=0.1 Lambda=0.01 Rd=1 Rs=0.5 Cgso=50p Cgdo=10p Cbd=20p)"
+    "M_NMOS_GP": ".model M_NMOS_GP NMOS(Level=1 Vto=2 Kp=0.1 Lambda=0.01 Rd=1 Rs=0.5 Cgso=50p Cgdo=10p Cbd=20p)",
+    "M2N7000": ".model M2N7000 NMOS(Level=1 Vto=1.7 Kp=0.09 Rd=0.3 Cgso=2.7e-7 Cgdo=3e-8)",
+    "MBS170": ".model MBS170 NMOS(Level=1 Vto=2.1 Kp=0.256 Rd=0.7 Cgso=1.7e-7 Cgdo=7e-8)",
+    "MIRF540N": ".model MIRF540N NMOS(Level=1 Vto=3 Kp=14 Rd=0.03 Cgso=1.92e-5 Cgdo=4e-7)",
+    "MIRLZ44N": ".model MIRLZ44N NMOS(Level=1 Vto=1.5 Kp=30 Rd=0.012 Cgso=1.55e-5 Cgdo=1.5e-6)"
   }
 }

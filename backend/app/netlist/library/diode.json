@@ -14,13 +14,23 @@
       "kind": "choice",
       "options": [
         { "value": "D_SIGNAL", "label": "Signal (type 1N4148)" },
-        { "value": "D_RECT", "label": "Redressement (type 1N4007)" }
+        { "value": "D_RECT", "label": "Redressement (type 1N4007)" },
+        { "value": "D1N4148", "label": "1N4148 (onsemi, signal 100 V)" },
+        { "value": "D1N4001", "label": "1N4001 (onsemi, redressement 1 A, 50 V)" },
+        { "value": "D1N4007", "label": "1N4007 (onsemi, redressement 1 A, 1000 V)" },
+        { "value": "D1N5819", "label": "1N5819 (onsemi, Schottky 1 A, 40 V)" },
+        { "value": "DBAT54", "label": "BAT54 (onsemi, Schottky petit signal 30 V)" }
       ]
     }
   ],
   "spice": "{name} {pin:A} {pin:K} {model}",
   "models": {
     "D_SIGNAL": ".model D_SIGNAL D(Is=2.5n N=1.75 Rs=0.6 Cjo=4p M=0.33 Vj=0.5 TT=6n BV=100 IBV=100u)",
-    "D_RECT": ".model D_RECT D(Is=10n N=1.9 Rs=0.04 Cjo=15p M=0.33 Vj=0.5 TT=3u BV=1000 IBV=5u)"
+    "D_RECT": ".model D_RECT D(Is=10n N=1.9 Rs=0.04 Cjo=15p M=0.33 Vj=0.5 TT=3u BV=1000 IBV=5u)",
+    "D1N4148": ".model D1N4148 D(Is=2.5n N=1.75 Rs=0.6 Cjo=2p M=0.33 Vj=0.5 TT=3n BV=100 IBV=5u)",
+    "D1N4001": ".model D1N4001 D(Is=3n N=1.8 Rs=0.04 BV=50 IBV=50n)",
+    "D1N4007": ".model D1N4007 D(Is=3n N=1.8 Rs=0.04 BV=1000 IBV=50n)",
+    "D1N5819": ".model D1N5819 D(Is=0.93u N=1 Rs=0.14 BV=40 IBV=1m)",
+    "DBAT54": ".model DBAT54 D(Is=75n N=1.18 Rs=0.9 Cjo=10p M=0.5 Vj=0.4 BV=30 IBV=2u)"
   }
 }

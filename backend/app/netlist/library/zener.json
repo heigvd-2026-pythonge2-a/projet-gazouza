@@ -15,7 +15,11 @@
       "options": [
         { "value": "D_Z3V3", "label": "3,3 V" },
         { "value": "D_Z5V1", "label": "5,1 V" },
-        { "value": "D_Z12", "label": "12 V" }
+        { "value": "D_Z12", "label": "12 V" },
+        { "value": "D1N4728A", "label": "1N4728A : 3,3 V, 1 W (onsemi)" },
+        { "value": "D1N4733A", "label": "1N4733A : 5,1 V, 1 W (onsemi)" },
+        { "value": "D1N4742A", "label": "1N4742A : 12 V, 1 W (onsemi)" },
+        { "value": "D1N4744A", "label": "1N4744A : 15 V, 1 W (onsemi)" }
       ]
     }
   ],
@@ -23,6 +27,10 @@
   "models": {
     "D_Z3V3": ".model D_Z3V3 D(Is=1n N=1.5 Rs=1 Cjo=100p BV=3.3 IBV=5m)",
     "D_Z5V1": ".model D_Z5V1 D(Is=1n N=1.5 Rs=1 Cjo=100p BV=5.1 IBV=5m)",
-    "D_Z12": ".model D_Z12 D(Is=1n N=1.5 Rs=1 Cjo=50p BV=12 IBV=5m)"
+    "D_Z12": ".model D_Z12 D(Is=1n N=1.5 Rs=1 Cjo=50p BV=12 IBV=5m)",
+    "D1N4728A": ".model D1N4728A D(Is=1n N=1.5 Rs=5 BV=2.92 IBV=76m)",
+    "D1N4733A": ".model D1N4733A D(Is=1n N=1.5 Rs=3.5 BV=4.928 IBV=49m)",
+    "D1N4742A": ".model D1N4742A D(Is=1n N=1.5 Rs=4.5 BV=11.905 IBV=21m)",
+    "D1N4744A": ".model D1N4744A D(Is=1n N=1.5 Rs=7 BV=14.881 IBV=17m)"
   }
 }
