@@ -69,6 +69,27 @@ export function resultsHeight(fraction: number, columnHeight: number): number {
   return Math.round(clamp(fraction * columnHeight, MIN_RESULTS_HEIGHT, max));
 }
 
+/**
+ * Results fraction of the centre column that fits `content` (the height the results need, in
+ * pixels) at the end of a simulation (#587). It grows or shrinks the panel, but never under its
+ * smallest size nor over the room left by the schematic's smallest size. Null while the column
+ * or the content is not measured yet.
+ */
+export function fitResultsFraction(content: number, columnHeight: number): number | null {
+  if (columnHeight <= 0 || content <= 0) return null;
+  return resultsHeight(content / columnHeight, columnHeight) / columnHeight;
+}
+
+/**
+ * Inspector fraction of the side column that leaves the results above it the `content` height
+ * they need (#587), within the smallest sizes of both panels. Null while not measured yet.
+ */
+export function fitInspectorFraction(content: number, columnHeight: number): number | null {
+  if (columnHeight <= 0 || content <= 0) return null;
+  const inspector = columnHeight - content - SPLITTER_SIZE;
+  return inspectorHeight(inspector / columnHeight, columnHeight) / columnHeight;
+}
+
 /** How far past its smallest size a panel must be dragged to fold away when released (#198). */
 export const FOLD_DISTANCE = 40;
 

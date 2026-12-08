@@ -3,13 +3,19 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_LAYOUT,
   MIN_INSPECTOR_HEIGHT,
+  MIN_RESULTS_HEIGHT,
+  MIN_SCHEMATIC_HEIGHT,
   PALETTE_WIDTH,
+  SPLITTER_SIZE,
   SIDE_WIDTH,
   clampPaletteWidth,
   clampSideWidth,
   FOLD_DISTANCE,
+  fitInspectorFraction,
+  fitResultsFraction,
   foldOnRelease,
   inspectorHeight,
+  resultsHeight,
 } from "./sizes";
 import { parseLayout } from "./storage";
 
@@ -57,6 +63,41 @@ describe("sizes", () => {
 
   it("keeps the inspector at least its minimum height", () => {
     expect(inspectorHeight(0.01, 800)).toBe(MIN_INSPECTOR_HEIGHT);
+  });
+});
+
+describe("fitting the results to their content (#587)", () => {
+  const column = 1000;
+
+  it("gives the results exactly the height their content needs", () => {
+    const fraction = fitResultsFraction(430, column)!;
+    expect(resultsHeight(fraction, column)).toBe(430);
+  });
+
+  it("shrinks for a short result, down to the smallest results height", () => {
+    expect(resultsHeight(fitResultsFraction(60, column)!, column)).toBe(MIN_RESULTS_HEIGHT);
+  });
+
+  it("always leaves the schematic its smallest height", () => {
+    const fraction = fitResultsFraction(5000, column)!;
+    expect(resultsHeight(fraction, column)).toBe(column - MIN_SCHEMATIC_HEIGHT - SPLITTER_SIZE);
+  });
+
+  it("gives the inspector what the results above it do not need", () => {
+    const fraction = fitInspectorFraction(430, column)!;
+    expect(inspectorHeight(fraction, column)).toBe(column - 430 - SPLITTER_SIZE);
+  });
+
+  it("keeps the inspector at least its smallest height", () => {
+    expect(inspectorHeight(fitInspectorFraction(5000, column)!, column)).toBe(MIN_INSPECTOR_HEIGHT);
+  });
+
+  it.each([
+    [0, column],
+    [430, 0],
+  ])("does nothing while the content (%d) or the column (%d) is not measured", (c, h) => {
+    expect(fitResultsFraction(c, h)).toBeNull();
+    expect(fitInspectorFraction(c, h)).toBeNull();
   });
 });
 
