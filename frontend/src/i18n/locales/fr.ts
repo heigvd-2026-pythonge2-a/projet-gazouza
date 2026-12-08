@@ -887,6 +887,8 @@ export const fr = {
     "Psice ne s'est pas fermé normalement. Un schéma non enregistré a été retrouvé{file}{when}. Le restaurer ?",
   "editor.recovery.filePart": " (« {name} »)",
   "editor.recovery.when": " ({date} à {time})",
+  "editor.recovery.others":
+    "Autres schémas retrouvés : {count}. Si tu restaures celui-ci, les autres te seront proposés au prochain démarrage.",
   "editor.recovery.ignore": "Ignorer",
   "editor.recovery.restore": "Restaurer",
   "editor.team.role.noe": "Éditeur de schéma, site web, gestion du dépôt",

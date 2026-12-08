@@ -858,6 +858,8 @@ export const en: Record<MessageKey, string> = {
     "Psice did not close normally. An unsaved schematic was found{file}{when}. Restore it?",
   "editor.recovery.filePart": ' ("{name}")',
   "editor.recovery.when": " ({date} at {time})",
+  "editor.recovery.others":
+    "Other schematics found: {count}. If you restore this one, the others will be offered at the next start.",
   "editor.recovery.ignore": "Discard",
   "editor.recovery.restore": "Restore",
   "editor.team.role.noe": "Schematic editor, website, repository management",
