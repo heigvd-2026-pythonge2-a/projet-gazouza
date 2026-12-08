@@ -158,7 +158,11 @@ export class Obstacles {
   private cells = new Map<string, GridRect[]>();
 
   constructor(doc: EditorDoc) {
-    for (const c of doc.components) this.add(symbolRect(c));
+    for (const c of doc.components) {
+      this.add(symbolRect(c));
+      // Separate boxes, so that they stay in the way of the component's own values (#631).
+      for (const box of getDef(c.type).keepClear ?? []) this.add(turnedRect(box, c));
+    }
     for (const t of doc.texts) {
       // The box a selected text shows, margin included: nothing may land on it.
       const { min, max } = textBounds(t);

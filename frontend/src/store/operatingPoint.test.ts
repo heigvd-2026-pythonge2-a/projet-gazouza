@@ -338,6 +338,36 @@ describe("placing the arrows where they touch the least (#379)", () => {
     expect(flows(moved!)).toEqual({ x: 0, y: 1 });
   });
 
+  it("keeps the current of a voltage source off its + mark (#631)", () => {
+    let doc = addComponent(emptyDoc(), {
+      type: "voltage_source",
+      position: p(0, 0),
+      rotation: 0,
+      mirror: false,
+    }).doc;
+    const v = doc.components[0]!;
+    doc = {
+      ...doc,
+      wires: [
+        { id: "wa", from: { comp: v.id, pin: "+" }, to: away(pinPosition(v, "+")), points: [] },
+        { id: "wb", from: { comp: v.id, pin: "-" }, to: away(pinPosition(v, "-")), points: [] },
+      ],
+    };
+    const result = opResult({ a: 5, b: 0 }, { [v.id]: -0.002 });
+    // Something on the usual side of the + lead: the other side is where the + mark is drawn.
+    const [usual] = currentArrows(doc, result);
+    // Only the text's place, not the lead: the arrow could stay on the + lead, on its right.
+    const text = valueTextRect(usual!.label);
+    const blocked = cover(doc, {
+      min: p(text.min.x - 1, text.min.y),
+      max: p(text.min.x, text.max.y),
+    });
+    const [moved] = currentArrows(blocked, result, valueObstacles(blocked, []));
+    const plus = { min: p(0.45, -1.75), max: p(0.95, -1.25) };
+    expect(overlap(valueTextRect(moved!.label), plus)).toBe(false);
+    expect(overlap(valueTextRect(moved!.label), textBounds(blocked.texts[0]!))).toBe(false);
+  });
+
   it("puts a voltage on the other side when its usual side is taken", () => {
     const { doc, id, result, nets } = resistor();
     const detail = new Set([id]);
