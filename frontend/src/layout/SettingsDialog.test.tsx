@@ -365,18 +365,14 @@ describe("SettingsDialog (#520)", () => {
       const getStatus = vi
         .fn()
         .mockResolvedValue(assocStatus({ status: "other_copy", auto_register: false }));
-      const setAuto = vi
-        .fn()
-        .mockResolvedValue({
-          ...assocStatus({ status: "other_copy", auto_register: false }),
-          ok: false,
-        });
-      const register = vi
-        .fn()
-        .mockResolvedValue({
-          ...assocStatus({ status: "other_copy", auto_register: false }),
-          ok: false,
-        });
+      const setAuto = vi.fn().mockResolvedValue({
+        ...assocStatus({ status: "other_copy", auto_register: false }),
+        ok: false,
+      });
+      const register = vi.fn().mockResolvedValue({
+        ...assocStatus({ status: "other_copy", auto_register: false }),
+        ok: false,
+      });
       const unregister = vi.fn().mockRejectedValue(new Error("registry failed"));
 
       window.pywebview = {
