@@ -11,7 +11,7 @@ afficher cette liste à tout moment.
 | Raccourci             | Action                                  |
 | --------------------- | --------------------------------------- |
 | <kbd>Ctrl+N</kbd>     | Nouveau schéma                          |
-| <kbd>Ctrl+O</kbd>     | Ouvrir un schéma                        |
+| <kbd>Ctrl+O</kbd>     | Ouvrir un schéma (Psice ou LTspice)     |
 | <kbd>Ctrl+S</kbd>     | Enregistrer le schéma                   |
 | <kbd>Ctrl+Maj+S</kbd> | Enregistrer le schéma sous un autre nom |
 | <kbd>Ctrl+,</kbd>     | Ouvrir les paramètres                   |

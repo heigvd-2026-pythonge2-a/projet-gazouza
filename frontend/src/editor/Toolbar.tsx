@@ -5,7 +5,6 @@ import { isUnsaved, useEditorStore, usePreferencesStore } from "../store";
 import {
   addModelFile,
   exportImage,
-  importLtspice,
   newFile,
   openExample,
   openFile,
@@ -25,7 +24,6 @@ const ICONS = {
     "M8 3.5c-1.5-1-3.5-1.5-6-1.5v10.5c2.5 0 4.5.5 6 1.5c1.5-1 3.5-1.5 6-1.5V2c-2.5 0-4.5.5-6 1.5z M8 3.5V14",
   save: "M2.5 2.5h9l2 2v9h-11z M5 2.5v3.5h5V2.5 M5 13.5v-4h6v4",
   saveAs: "M2.5 2.5h9l2 2v3 M2.5 2.5v11h5 M5 2.5v3.5h5V2.5 M9.5 13.5l4-4 1 1-4 4h-1z",
-  import: "M8 1.5v8 M5 6.5l3 3 3-3 M2.5 10.5v3h11v-3",
   export: "M8 9.5v-8 M5 4.5l3-3 3 3 M2.5 10.5v3h11v-3",
   netlist: "M3.5 1.5h6l3 3v10h-9z M5.5 7.5h5 M5.5 9.5h5 M5.5 11.5h3",
   model:
@@ -476,7 +474,6 @@ export function EditorToolbar({
           onClick={() => saveFile()}
         />
         <ToolButton label={t("editor.toolbar.saveAs")} icon="saveAs" onClick={saveFileAs} />
-        <ToolButton label={t("editor.toolbar.import")} icon="import" onClick={importLtspice} />
         <ToolButton label={t("editor.toolbar.addModel")} icon="model" onClick={addModelFile} />
         <ExportButton />
         <ToolButton

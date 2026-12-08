@@ -1,5 +1,5 @@
-// The question asked before unsaved changes are dropped (#238, #332): by New, Open, Examples,
-// the LTspice import, a dropped file, and the desktop window about to close. CloseDialog.tsx
+// The question asked before unsaved changes are dropped (#238, #332): by New, Open (which also
+// imports LTspice schematics), Examples, a dropped file, and the desktop window about to close. CloseDialog.tsx
 // shows it and answers it: cancel, go on without saving, or save then go on. When no CloseDialog
 // is mounted, the browser's own confirmation asks instead.
 
@@ -9,7 +9,7 @@ import { t } from "../i18n";
 import { isUnsaved, useEditorStore } from "../store";
 
 /** What is about to drop the schematic. */
-export type UnsavedAction = "close" | "new" | "open" | "example" | "import";
+export type UnsavedAction = "close" | "new" | "open" | "example";
 
 /** The texts of the dialog for one action. */
 export interface UnsavedQuestion {
