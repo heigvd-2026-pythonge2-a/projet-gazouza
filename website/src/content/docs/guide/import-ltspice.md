@@ -76,12 +76,13 @@ d'être ignoré en silence. Par exemple :
 - un modèle LTspice que la bibliothèque de Psice n'a pas : celui d'une diode (`1N914`…) est
   remplacé par le modèle générique de Psice le plus proche (signal, redressement, LED de la
   couleur indiquée dans le nom du modèle, rouge sinon). Une Zener prend celle de la bibliothèque
-  dont la tension est la plus proche : la tension du `.model` du fichier (`BV=` ou `Vrev=`), sinon
-  celle écrite dans son nom (`BZX84C6V2` : 6,2 V), sinon 5,1 V. Une diode dessinée avec le
-  symbole de diode normal, dont le `.model` du fichier a une tension de claquage de Zener (50 V au
-  plus, `.model Zen_Ideal D(... Vrev=2V)`), est importée comme une Zener, choisie de la même façon ;
-  celui d'un transistor (`2N3904`,
-  `BSS123`…) ou d'un ampli-op réel (`LT1001`…), par le modèle générique de Psice ;
+  dont la tension est la plus proche : celle écrite dans son nom (`BZX84C6V2` : 6,2 V), sinon
+  5,1 V ; celui d'un transistor (`2N3904`, `BSS123`…) ou d'un ampli-op réel (`LT1001`…), par le
+  modèle générique de Psice ;
+- une diode dont le `.model` est écrit dans le fichier avec une tension de claquage (`BV=` ou
+  `Vrev=`, comme la diode idéale de LTspice `.model Zen_Ideal D(... Vrev=2V)`) : elle devient une
+  [diode Zener idéale](/projet-gazouza/guide/composants/#diodes) de cette tension. Dessinée avec le symbole de diode
+  normal, seulement jusqu'à 50 V : au-delà, c'est une diode ordinaire ;
 - un modèle proche de celui de la bibliothèque, à une lettre de gamme près (`2N2222` pour
   `2N2222A`, `BC547` pour `BC547B`) : le modèle de Psice est pris, avec un avertissement ;
 - un ampli-op réel dont le symbole LTspice a son propre brochage (`LT1195`, `LT1784`…) : ses

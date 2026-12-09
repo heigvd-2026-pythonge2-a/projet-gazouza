@@ -71,6 +71,10 @@ REAL_OPAMP = SymbolDef(
     "model",
 )
 
+# A diode whose `.model` is in the file, with a breakdown voltage: the ideal Zener of Psice,
+# with that voltage (see asc._ideal_zener). Same pins as the LTspice diode and zener.
+ZENER_IDEAL = SymbolDef("zener_ideal", _DIODE_PINS)
+
 
 # First letter of a SPICE name, by Psice type. LTspice calls op-amps U1, U2..., but a SPICE
 # subcircuit must start with X: such names are renamed on import (U1 -> XU1).
@@ -82,6 +86,7 @@ PREFIXES = {
     "current_source": "I",
     "diode": "D",
     "zener": "D",
+    "zener_ideal": "D",
     "led": "D",
     "opamp": "X",
     "opamp_real": "X",

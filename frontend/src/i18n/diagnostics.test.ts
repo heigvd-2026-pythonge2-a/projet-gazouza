@@ -21,6 +21,7 @@ const IMPORT_VARIANTS = [
   "model_generic",
   "model_replaced",
   "model_closest",
+  "zener_ideal",
   "opamp_pinout",
   "directive_ignored",
   "directive_unreadable",

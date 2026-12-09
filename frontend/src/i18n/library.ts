@@ -29,6 +29,7 @@ const COMPONENT_KEYS: Record<string, MessageKey> = {
   switch: "lib.component.switch",
   voltage_source: "lib.component.voltage_source",
   zener: "lib.component.zener",
+  zener_ideal: "lib.component.zener_ideal",
 };
 
 const PARAM_KEYS: Record<string, MessageKey> = {
@@ -59,6 +60,7 @@ const PARAM_KEYS: Record<string, MessageKey> = {
   "current_source.i2": "lib.param.current_source.i2",
   "led.model": "lib.param.led.model",
   "zener.model": "lib.param.zener.model",
+  "zener_ideal.vz": "lib.param.zener.model",
 };
 
 const OPTION_KEYS: Record<string, MessageKey> = {

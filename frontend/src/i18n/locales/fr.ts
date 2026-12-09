@@ -113,6 +113,7 @@ export const fr = {
   "lib.component.switch": "Interrupteur",
   "lib.component.voltage_source": "Source de tension",
   "lib.component.zener": "Diode Zener",
+  "lib.component.zener_ideal": "Diode Zener idéale",
 
   "lib.param.resistance": "Résistance",
   "lib.param.capacitance": "Capacité",
@@ -354,6 +355,8 @@ export const fr = {
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice {model}.",
   "diag.IMPORT.modelClosest":
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice le plus proche, {model}.",
+  "diag.IMPORT.zenerIdeal":
+    "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension de son .model.",
   "diag.IMPORT.noModel": "(aucun)",
   "diag.IMPORT.opampPinout.one":
     "{name} : la broche {pins} n'est reliée à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",

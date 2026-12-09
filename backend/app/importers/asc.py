@@ -23,6 +23,7 @@ from app.importers.asc_symbols import (
     GRID,
     PREFIXES,
     REAL_OPAMP,
+    ZENER_IDEAL,
     SymbolDef,
     find_symbol,
     parse_orientation,
@@ -63,6 +64,9 @@ class AscImport:
     warnings: list[str] = field(default_factory=list)  # French, for the student
     errors: list[str] = field(default_factory=list)  # what could not be imported
     ac_sources: list[str] = field(default_factory=list)  # ids of the sources marked "AC ..."
+    # `.model` names of the file whose breakdown an ideal Zener took, in upper case: these
+    # directives are used, not ignored.
+    used_models: set[str] = field(default_factory=set)
     # Same order as `warnings` / `errors`: the case of each message (`variant`) and its values,
     # so the editor can translate it (Diagnostic.params, #521).
     warning_params: list[Params] = field(default_factory=list)
@@ -164,8 +168,8 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
         definition = find_symbol(symbol.name)
         if definition is None and _library_opamp(symbol.name):
             definition = REAL_OPAMP
-        if definition is not None and _zener_drawn_as_diode(definition, symbol, breakdowns):
-            definition = ZENER
+        if definition is not None and _ideal_zener(definition, symbol, breakdowns) is not None:
+            definition = ZENER_IDEAL
         if definition is None:
             result.skip(
                 f"Le symbole « {symbol.name} » ({name}) n'est pas pris en charge par Psice.",
@@ -455,6 +459,18 @@ def _values(
         )
     elif definition.psice_type in TRANSISTOR_MODELS:
         params["model"] = _transistor_model(definition.psice_type, value, name, result)
+    elif definition.psice_type == "zener_ideal":
+        voltage = number_text((breakdowns or {})[value.upper()])
+        params["vz"] = voltage
+        result.used_models.add(value.upper())
+        result.warn(
+            f"{name} : la diode LTspice « {value} » devient une diode Zener idéale de "
+            f"{voltage} V, la tension de son .model.",
+            "zener_ideal",
+            name=name,
+            ltspice_model=value,
+            voltage=voltage,
+        )
     elif definition.value_param == "model":
         params["model"] = _diode_model(definition.psice_type, value, name, result, breakdowns or {})
     elif definition.value_param is not None:
@@ -668,24 +684,31 @@ def _file_breakdowns(directives: list[str]) -> dict[str, float]:
 # Above this breakdown voltage, a diode `.model` describes an ordinary diode (a 1N4148 has
 # BV=100), not a Zener.
 ZENER_MAX_BREAKDOWN = 50.0
-ZENER = find_symbol("zener")
 
 
-def _zener_drawn_as_diode(
+def _model_name(symbol: AscSymbol) -> str:
+    return _spice_text(symbol.attributes.get("Value", "").strip('"'))
+
+
+def _ideal_zener(
     definition: SymbolDef, symbol: AscSymbol, breakdowns: dict[str, float]
-) -> bool:
-    """A plain diode symbol whose `.model` in the file breaks down at a Zener's voltage
-    ('.model Zen_Ideal D(... Vrev=2V)'): LTspice makes it a Zener, so Psice does too, else its
-    breakdown, which limits the circuit, would be lost. A model of the library stays a diode."""
-    if definition.psice_type != "diode":
-        return False
-    model = _spice_text(symbol.attributes.get("Value", "").strip('"'))
+) -> float | None:
+    """The Zener voltage when the part becomes Psice's ideal Zener, else None.
+
+    That is a diode or Zener whose `.model` is written in the file with a breakdown voltage
+    ('.model Zen_Ideal D(... Vrev=2V)'): its exact voltage is known, so the ideal Zener keeps
+    it, where a model of the library would only be close. Drawn as a plain diode, only up to
+    ZENER_MAX_BREAKDOWN: above, it is an ordinary diode. A model of the library is kept.
+    """
+    if definition.psice_type not in ("diode", "zener"):
+        return None
+    model = _model_name(symbol)
     voltage = breakdowns.get(model.upper())
-    return (
-        voltage is not None
-        and 0 < voltage <= ZENER_MAX_BREAKDOWN
-        and _library_model("diode", model) is None
-    )
+    if voltage is None or voltage <= 0 or _library_model(definition.psice_type, model):
+        return None
+    if definition.psice_type == "diode" and voltage > ZENER_MAX_BREAKDOWN:
+        return None
+    return voltage
 
 
 def _zener_voltage(ltspice_model: str, breakdowns: dict[str, float]) -> float | None:
@@ -941,6 +964,8 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
                 )
         elif command in (".param", ".params"):
             continue  # already written in the values (_apply_params)
+        elif command == ".model" and len(tokens) > 1 and tokens[1].upper() in result.used_models:
+            continue  # its breakdown voltage is the voltage of an ideal Zener
         else:
             result.warn(
                 f"La directive « {directive} » est ignorée.",

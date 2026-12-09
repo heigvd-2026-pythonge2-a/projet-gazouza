@@ -554,9 +554,8 @@ def test_diode_models_are_replaced_by_psice_models() -> None:
         ("BZX55C15", "", "D1N4744A"),  # 15 V: only the real 1N4744A is close
         ("BZX84C2V4", "", "D1N4728A"),
         ("Zen12V", "", "D_Z12"),
-        ("Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=12)", "D_Z12"),
-        ("MyZener", ".model MyZener D(Is=1n BV=14.5 IBV=5m)", "D1N4744A"),
         ("1N750", "", "D_Z5V1"),  # no voltage found: the default one
+        ("Zen0", ".model Zen0 D(Vrev=0)", "D_Z5V1"),  # no usable voltage in the .model
         ("ZD-12", "", "D_Z12"),  # no voltage found, but "12": the rule before #647
         # Names of LTspice's own library (standard.dio), a letter after the voltage.
         ("BZX84C12L", "", "D_Z12"),
@@ -593,25 +592,43 @@ def test_zener_voltage_is_read_in_the_name(name: str, voltage: float | None) -> 
 
 
 @pytest.mark.parametrize(
-    ("value", "directive", "type_", "model"),
+    ("symbol", "value", "directive", "vz"),
     [
-        # A diode symbol with a Zener's breakdown in its .model: a Zener (Osci_MFB_6V.asc).
-        ("Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=2V)", "zener",
-         "D1N4728A"),
-        ("MyZ", ".model MyZ D(Is=1n BV=12 IBV=5m)", "zener", "D_Z12"),
-        # An ordinary diode: no breakdown, a high one, or a model of the library.
-        ("MyD", ".model MyD D(Is=1n Rs=1)", "diode", "D_SIGNAL"),
-        ("MyD", ".model MyD D(Is=1n BV=100)", "diode", "D_SIGNAL"),
-        ("1N4148", ".model 1N4148 D(Is=2.5n BV=10)", "diode", "D1N4148"),
+        # Osci_MFB_6V.asc: a plain diode symbol, LTspice's ideal diode with Vrev.
+        ("diode", "Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=2V)", "2"),
+        ("diode", "MyZ", ".model MyZ D(Is=1n BV=6.8 IBV=5m)", "6.8"),
+        ("zener", "Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=12)", "12"),
+        ("zener", "MyZener", ".model MyZener D(Is=1n BV=14.5 IBV=5m)", "14.5"),
+        ("zener", "HighZ", ".model HighZ D(BV=75)", "75"),  # drawn as a Zener: no limit
     ],
 )  # fmt: skip
-def test_diode_symbol_with_zener_breakdown_becomes_a_zener(
-    value: str, directive: str, type_: str, model: str
+def test_model_of_the_file_with_a_breakdown_gives_an_ideal_zener(
+    symbol: str, value: str, directive: str, vz: str
+) -> None:
+    lines = [f"SYMBOL {symbol} 0 0 R90", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    result = import_asc(asc(*lines, f"TEXT 0 200 Left 2 !{directive}"))
+    component = result.schematic.components[0]
+    assert (component.type, component.name, component.params) == ("zener_ideal", "D1", {"vz": vz})
+    # One message: the .model directive is used, not ignored.
+    assert len(result.warnings) == 1
+    assert f"Zener idéale de {vz} V" in result.warnings[0]
+
+
+@pytest.mark.parametrize(
+    ("value", "directive", "model"),
+    [
+        ("MyD", ".model MyD D(Is=1n Rs=1)", "D_SIGNAL"),  # no breakdown
+        ("MyD", ".model MyD D(Is=1n BV=100)", "D_SIGNAL"),  # an ordinary diode's breakdown
+        ("1N4148", ".model 1N4148 D(Is=2.5n BV=10)", "D1N4148"),  # a model of the library
+    ],
+)
+def test_diode_without_zener_breakdown_stays_a_diode(
+    value: str, directive: str, model: str
 ) -> None:
     lines = ["SYMBOL diode 0 0 R90", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
     result = import_asc(asc(*lines, f"TEXT 0 200 Left 2 !{directive}"))
     component = result.schematic.components[0]
-    assert (component.type, component.params["model"]) == (type_, model)
+    assert (component.type, component.params["model"]) == ("diode", model)
 
 
 def test_psice_model_name_is_kept_without_warning() -> None:
