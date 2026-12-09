@@ -592,6 +592,28 @@ def test_zener_voltage_is_read_in_the_name(name: str, voltage: float | None) -> 
     assert _zener_voltage(name, {}) == voltage
 
 
+@pytest.mark.parametrize(
+    ("value", "directive", "type_", "model"),
+    [
+        # A diode symbol with a Zener's breakdown in its .model: a Zener (Osci_MFB_6V.asc).
+        ("Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=2V)", "zener",
+         "D1N4728A"),
+        ("MyZ", ".model MyZ D(Is=1n BV=12 IBV=5m)", "zener", "D_Z12"),
+        # An ordinary diode: no breakdown, a high one, or a model of the library.
+        ("MyD", ".model MyD D(Is=1n Rs=1)", "diode", "D_SIGNAL"),
+        ("MyD", ".model MyD D(Is=1n BV=100)", "diode", "D_SIGNAL"),
+        ("1N4148", ".model 1N4148 D(Is=2.5n BV=10)", "diode", "D1N4148"),
+    ],
+)  # fmt: skip
+def test_diode_symbol_with_zener_breakdown_becomes_a_zener(
+    value: str, directive: str, type_: str, model: str
+) -> None:
+    lines = ["SYMBOL diode 0 0 R90", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    result = import_asc(asc(*lines, f"TEXT 0 200 Left 2 !{directive}"))
+    component = result.schematic.components[0]
+    assert (component.type, component.params["model"]) == (type_, model)
+
+
 def test_psice_model_name_is_kept_without_warning() -> None:
     result = import_asc(asc("SYMBOL diode 0 0 R0", "SYMATTR InstName D1",
                             "SYMATTR Value D_RECT"))  # fmt: skip

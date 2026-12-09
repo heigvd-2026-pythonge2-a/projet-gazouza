@@ -164,6 +164,8 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
         definition = find_symbol(symbol.name)
         if definition is None and _library_opamp(symbol.name):
             definition = REAL_OPAMP
+        if definition is not None and _zener_drawn_as_diode(definition, symbol, breakdowns):
+            definition = ZENER
         if definition is None:
             result.skip(
                 f"Le symbole « {symbol.name} » ({name}) n'est pas pris en charge par Psice.",
@@ -661,6 +663,29 @@ def _file_breakdowns(directives: list[str]) -> dict[str, float]:
         if model is not None and (voltage := _breakdown(model["params"])) is not None:
             voltages[model["name"].upper()] = voltage
     return voltages
+
+
+# Above this breakdown voltage, a diode `.model` describes an ordinary diode (a 1N4148 has
+# BV=100), not a Zener.
+ZENER_MAX_BREAKDOWN = 50.0
+ZENER = find_symbol("zener")
+
+
+def _zener_drawn_as_diode(
+    definition: SymbolDef, symbol: AscSymbol, breakdowns: dict[str, float]
+) -> bool:
+    """A plain diode symbol whose `.model` in the file breaks down at a Zener's voltage
+    ('.model Zen_Ideal D(... Vrev=2V)'): LTspice makes it a Zener, so Psice does too, else its
+    breakdown, which limits the circuit, would be lost. A model of the library stays a diode."""
+    if definition.psice_type != "diode":
+        return False
+    model = _spice_text(symbol.attributes.get("Value", "").strip('"'))
+    voltage = breakdowns.get(model.upper())
+    return (
+        voltage is not None
+        and 0 < voltage <= ZENER_MAX_BREAKDOWN
+        and _library_model("diode", model) is None
+    )
 
 
 def _zener_voltage(ltspice_model: str, breakdowns: dict[str, float]) -> float | None:
