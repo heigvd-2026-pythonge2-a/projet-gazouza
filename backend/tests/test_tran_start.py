@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.engines import estimate_rawfile_bytes, run_simulation
+from app.engines import estimate_rawfile_bytes, run_simulation, runner
 from app.importers.asc import import_asc
 from app.models import Schematic, TranAnalysis
 from app.netlist.checks import minimum_points
@@ -49,6 +49,28 @@ def test_points_and_estimates_count_only_the_recorded_part() -> None:
     # 0.5 ms kept at 100 ns: 5 000 points, not the 505 000 of the whole simulation.
     with_step = TranAnalysis(stop_time=0.0505, start_time=0.05, max_step=1e-7)
     assert estimate_rawfile_bytes(with_step, 1) == (5000 + 1) * 8
+
+
+@pytest.mark.parametrize("start", [0.01, 0.02, -1.0, float("nan"), float("inf")])
+def test_the_engine_refuses_a_bad_start_given_directly(start: float) -> None:
+    # model_construct skips the Pydantic checks, like a direct call to run_simulation would.
+    analysis = TranAnalysis.model_construct(stop_time=0.01, start_time=start)
+    assert "enregistrement" in (runner._validate_analysis_parameters(analysis) or "")
+
+
+def test_the_engine_accepts_a_start_before_the_end() -> None:
+    analysis = TranAnalysis(stop_time=0.01, start_time=0.005)
+    assert runner._validate_analysis_parameters(analysis) is None
+
+
+def test_the_thread_estimate_counts_the_whole_simulation() -> None:
+    # ngspice computes from 0 even with a tstart: 50.5 ms at 100 ns is 505 000 steps.
+    with_step = TranAnalysis(stop_time=0.0505, start_time=0.05, max_step=1e-7)
+    assert runner._estimate_analysis_points(with_step) == pytest.approx(505_000, abs=1)
+    with_points = TranAnalysis(stop_time=0.002, start_time=0.001, points=1000)
+    assert runner._estimate_analysis_points(with_points) == 2000
+    assert runner._estimate_analysis_points(TranAnalysis(stop_time=0.002, start_time=0.001)) == 2000
+    assert runner._estimate_analysis_points(TranAnalysis(stop_time=0.002, points=10)) == 10
 
 
 @pytest.mark.parametrize("start", ["0.01", "0.02"])

@@ -578,10 +578,14 @@ def _estimate_analysis_points(analysis: Analysis) -> int:
     if isinstance(analysis, OpAnalysis):
         return 1
     if isinstance(analysis, TranAnalysis):
-        estimates = [analysis.points] if analysis.points is not None else []
+        # ngspice computes the whole [0, stop_time] even with a tstart: count every step,
+        # not only the recorded ones (which are what `points` asks for).
+        recorded = analysis.recorded_time()
+        scale = analysis.stop_time / recorded if recorded > 0 else 1.0
+        estimates = [math.ceil(analysis.points * scale)] if analysis.points is not None else []
         if analysis.max_step is not None:
-            estimates.append(math.ceil(analysis.recorded_time() / analysis.max_step))
-        return max(estimates, default=1000)
+            estimates.append(math.ceil(analysis.stop_time / analysis.max_step))
+        return max(estimates, default=math.ceil(1000 * scale))
     if isinstance(analysis, DcAnalysis):
         return int(abs(analysis.stop - analysis.start) / analysis.step) + 1
     return 100
@@ -692,6 +696,13 @@ def _validate_analysis_parameters(analysis: Analysis) -> str | None:
             )
         if analysis.max_step is not None and not _is_positive_finite(analysis.max_step):
             return "Le pas maximal de l'analyse transitoire doit être fini et strictement positif."
+        if analysis.start_time is not None and not (
+            _is_finite_number(analysis.start_time) and 0 <= analysis.start_time < analysis.stop_time
+        ):
+            return (
+                "Le début de l'enregistrement doit être fini, positif ou nul, "
+                "et avant la fin de la simulation."
+            )
         return None
 
     if isinstance(analysis, DcAnalysis):
