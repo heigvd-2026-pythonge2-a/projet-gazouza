@@ -20,6 +20,7 @@ const IMPORT_VARIANTS = [
   "cycles_ignored",
   "model_generic",
   "model_replaced",
+  "model_closest",
   "opamp_pinout",
   "directive_ignored",
   "directive_unreadable",
