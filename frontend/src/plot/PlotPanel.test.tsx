@@ -24,10 +24,25 @@ import { TranChart } from "./TranChart";
 import { buildPlotData, colorForTrace } from "./plotData";
 
 interface MockOpts {
-  scales?: Record<string, { time?: boolean; distr?: number; log?: number; auto?: boolean }>;
+  scales?: Record<
+    string,
+    {
+      time?: boolean;
+      distr?: number;
+      log?: number;
+      auto?: boolean;
+      range?: (
+        u: unknown,
+        min: number | null,
+        max: number | null,
+        scaleKey: string,
+      ) => [number | null, number | null];
+    }
+  >;
   axes?: Array<{
     scale?: string;
     label?: string;
+    splits?: (u: unknown, axisIdx: number, scaleMin: number, scaleMax: number) => number[];
     values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
   }>;
   series?: Array<{ label?: string; scale?: string; stroke?: string; show?: boolean }>;
@@ -70,7 +85,7 @@ vi.mock("uplot", () => {
       fn(this);
     });
     setScale = vi.fn((key: string, limits: { min: number; max: number }) => {
-      this.scales[key] = limits;
+      this.scales[key] = key === "x" ? this.applyXRange(limits.min, limits.max) : limits;
       for (const hook of this.opts.hooks?.setScale ?? []) {
         hook(this, key);
       }
@@ -91,7 +106,7 @@ vi.mock("uplot", () => {
       const xVals = data[0] ?? [0, 1];
       this.axes = [{ show: true }, { show: true }, { show: true }];
       this.scales = {
-        x: { min: xVals[0] ?? 0, max: xVals[xVals.length - 1] ?? 1 },
+        x: this.applyXRange(xVals[0] ?? 0, xVals[xVals.length - 1] ?? 1),
       };
       this.syncYScales();
       this.over = document.createElement("div");
@@ -102,6 +117,24 @@ vi.mock("uplot", () => {
         ({ left: 0, top: 0, width: 400, height: 240, right: 400, bottom: 240 }) as DOMRect;
       host.appendChild(this.over);
       mockInstances.push(this);
+    }
+
+    applyXRange(min: number, max: number): { min: number; max: number } {
+      const xScale = this.opts.scales?.x;
+      if (xScale?.range) {
+        const [rMin, rMax] = xScale.range(this, min, max, "x");
+        return { min: rMin ?? min, max: rMax ?? max };
+      }
+      // Mirror uPlot's default snapLogX (rangeLog) when no custom range function is provided.
+      if (xScale?.distr === 3 && min > 0 && max > 0) {
+        const minIncr = 10 ** Math.floor(Math.log10(min));
+        const maxIncr = 10 ** Math.ceil(Math.log10(max));
+        return {
+          min: Math.floor(min / minIncr) * minIncr,
+          max: Math.ceil(max / maxIncr) * maxIncr,
+        };
+      }
+      return { min, max };
     }
 
     syncYScales() {
@@ -2226,5 +2259,190 @@ describe("PlotPanel", () => {
     const resetLegend = screen.getByRole("group", { name: "Traces affichées" });
     expect(within(resetLegend).getAllByRole("checkbox")).toHaveLength(2);
     expect(within(resetLegend).queryByLabelText("i(L13)")).not.toBeInTheDocument();
+  });
+
+  it("supports trackpad pinch-to-zoom and smooth two-finger scroll on TranChart (#579)", async () => {
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances.length).toBeGreaterThan(0));
+    const chart = mockInstances[0]!;
+    const initialSpan = chart.scales.x!.max - chart.scales.x!.min;
+
+    // Trackpad pinch-to-zoom in (ctrlKey: true, small negative deltaY) prevents page zoom and narrows X span.
+    const pinchIn = new WheelEvent("wheel", {
+      deltaY: -4,
+      deltaMode: 0,
+      ctrlKey: true,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      chart.over.dispatchEvent(pinchIn);
+    });
+    expect(pinchIn.defaultPrevented).toBe(true);
+    const afterPinchInSpan = chart.scales.x!.max - chart.scales.x!.min;
+    expect(afterPinchInSpan).toBeLessThan(initialSpan);
+    expect(afterPinchInSpan).toBeGreaterThan(initialSpan * 0.9);
+
+    // Trackpad pinch-to-zoom out (ctrlKey: true, small positive deltaY) widens X span back.
+    const pinchOut = new WheelEvent("wheel", {
+      deltaY: 4,
+      deltaMode: 0,
+      ctrlKey: true,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      chart.over.dispatchEvent(pinchOut);
+    });
+    expect(pinchOut.defaultPrevented).toBe(true);
+    expect(chart.scales.x!.max - chart.scales.x!.min).toBeCloseTo(initialSpan, 6);
+
+    // Trackpad two-finger vertical scroll (ctrlKey: false, small fractional deltaY) zooms smoothly.
+    const smoothScroll = new WheelEvent("wheel", {
+      deltaY: -3.5,
+      deltaMode: 0,
+      ctrlKey: false,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      chart.over.dispatchEvent(smoothScroll);
+    });
+    expect(smoothScroll.defaultPrevented).toBe(true);
+    const afterSmoothSpan = chart.scales.x!.max - chart.scales.x!.min;
+    expect(afterSmoothSpan).toBeLessThan(initialSpan);
+    expect(afterSmoothSpan).toBeGreaterThan(initialSpan * 0.95);
+
+    // Horizontal-only trackpad swipe (deltaY === 0, ctrlKey: false) is a no-op and is not hijacked.
+    chart.setScale.mockClear();
+    const horizontalSwipe = new WheelEvent("wheel", {
+      deltaX: 24,
+      deltaY: 0,
+      deltaMode: 0,
+      ctrlKey: false,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      chart.over.dispatchEvent(horizontalSwipe);
+    });
+    expect(horizontalSwipe.defaultPrevented).toBe(false);
+    expect(chart.setScale).not.toHaveBeenCalled();
+  });
+
+  it("supports trackpad pinch-to-zoom synchronized across BodeChart panes (#579)", async () => {
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances.length).toBeGreaterThanOrEqual(2));
+    const gainChart = mockInstances[0]!;
+    const phaseChart = mockInstances[1]!;
+    const initialGainSpan = gainChart.scales.x!.max - gainChart.scales.x!.min;
+
+    phaseChart.setScale.mockClear();
+    const pinchEvent = new WheelEvent("wheel", {
+      deltaY: -6,
+      deltaMode: 0,
+      ctrlKey: true,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      gainChart.over.dispatchEvent(pinchEvent);
+    });
+
+    expect(pinchEvent.defaultPrevented).toBe(true);
+    expect(gainChart.scales.x!.max - gainChart.scales.x!.min).toBeLessThan(initialGainSpan);
+    expect(phaseChart.setScale).toHaveBeenCalledWith(
+      "x",
+      expect.objectContaining({
+        min: gainChart.scales.x!.min,
+        max: gainChart.scales.x!.max,
+      }),
+    );
+  });
+
+  it("keeps Bode log X scale at 100 kHz (not 1 MHz) on float overshoot and preserves clean zoom/reset (#585)", async () => {
+    const user = userEvent.setup();
+    const step = 10 ** (1 / 25);
+    const freqs: number[] = [10];
+    for (let i = 1; i <= 100; i++) {
+      freqs.push(freqs[i - 1]! * step);
+    }
+    const fMax = freqs[freqs.length - 1]!;
+    expect(fMax).toBeGreaterThan(100_000);
+    expect(fMax).toBeLessThan(100_001);
+
+    const bodeOvershoot: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: freqs },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: freqs.map((f) => 1 / (1 + (f / 1000) ** 2)),
+          imag: freqs.map((f) => -(f / 1000) / (1 + (f / 1000) ** 2)),
+        },
+      ],
+    };
+
+    act(() => editorState().setSimulation(bodeOvershoot));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const [gainChart, phaseChart] = mockInstances;
+
+    // Both Bode panes keep X max near 100 kHz instead of uPlot's default 1 MHz expansion.
+    expect(gainChart!.scales.x!.min).toBe(10);
+    expect(gainChart!.scales.x!.max).toBe(fMax);
+    expect(gainChart!.scales.x!.max).toBeLessThan(100_001);
+    expect(phaseChart!.scales.x!.max).toBe(fMax);
+
+    // Custom log splits end at 100 kHz with no 1 MHz tick.
+    const gainSplits = gainChart!.opts.axes?.[0]?.splits?.(
+      gainChart,
+      0,
+      gainChart!.scales.x!.min,
+      gainChart!.scales.x!.max,
+    );
+    expect(gainSplits).toBeDefined();
+    expect(gainSplits![0]).toBe(10);
+    expect(gainSplits![gainSplits!.length - 1]).toBe(100_000);
+    expect(gainSplits).not.toContain(1_000_000);
+
+    // Wheel zoom narrows the view cleanly on both linked panes.
+    fireEvent.wheel(gainChart!.over, { deltaY: -100, clientX: 200 });
+    await waitFor(() => {
+      expect(gainChart!.scales.x!.min).toBeGreaterThan(10);
+      expect(gainChart!.scales.x!.max).toBeLessThan(fMax);
+    });
+    expect(phaseChart!.scales.x).toEqual(gainChart!.scales.x);
+
+    // Reset zoom button restores exact clean range without jumping to 1 MHz.
+    await user.click(screen.getByRole("button", { name: "Réinitialiser le zoom" }));
+    await waitFor(() => {
+      expect(gainChart!.scales.x).toEqual({ min: 10, max: fMax });
+      expect(phaseChart!.scales.x).toEqual({ min: 10, max: fMax });
+    });
+
+    // Drag zoom followed by double-click reset also returns to the clean range.
+    act(() => {
+      gainChart!.setScale("x", { min: 34.72, max: 1842.5 });
+    });
+    await waitFor(() => {
+      expect(phaseChart!.scales.x).toEqual({ min: 34.72, max: 1842.5 });
+    });
+    fireEvent.dblClick(gainChart!.over);
+    await waitFor(() => {
+      expect(gainChart!.scales.x).toEqual({ min: 10, max: fMax });
+      expect(phaseChart!.scales.x).toEqual({ min: 10, max: fMax });
+    });
   });
 });

@@ -24,6 +24,8 @@ import {
   computeDefaultHorizontalPositions,
   computeDefaultVerticalPositions,
   computeHorizontalCursorReadout,
+  computeLogAxisSplits,
+  computeLogXRange,
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
@@ -52,6 +54,7 @@ import {
   ungraduatedSeries,
   valueToPixel,
   visibleYAxes,
+  wheelZoomFactor,
   withDifferentialProbes,
 } from "./plotData";
 
@@ -243,6 +246,55 @@ describe("computeZoomBounds", () => {
     const logZoom = computeZoomBounds(10, 100_000, 10, 100_000, 1000, 0.5, true);
     expect(logZoom.min).toBeCloseTo(100, 4);
     expect(logZoom.max).toBeCloseTo(10_000, 4);
+  });
+});
+
+describe("wheelZoomFactor (#579)", () => {
+  it("matches classic 0.8 / 1.25 factors for discrete mouse wheel ticks", () => {
+    expect(wheelZoomFactor(-100, 0, false)).toBeCloseTo(0.8, 6);
+    expect(wheelZoomFactor(100, 0, false)).toBeCloseTo(1.25, 6);
+
+    // Line-mode mouse wheel (DOM_DELTA_LINE = 1, typically ±3 lines per notch).
+    const lineIn = wheelZoomFactor(-3, 1, false);
+    const lineOut = wheelZoomFactor(3, 1, false);
+    expect(lineIn).toBeLessThan(1);
+    expect(lineOut).toBeGreaterThan(1);
+    expect(lineIn * lineOut).toBeCloseTo(1, 6);
+    expect(lineIn).toBeCloseTo(0.8, 1);
+  });
+
+  it("scales smoothly for trackpad pinch-to-zoom (ctrlKey: true) with small deltas", () => {
+    const pinchIn = wheelZoomFactor(-4, 0, true);
+    const pinchOut = wheelZoomFactor(4, 0, true);
+    expect(pinchIn).toBeLessThan(1);
+    expect(pinchIn).toBeGreaterThan(0.9);
+    expect(pinchOut).toBeGreaterThan(1);
+    expect(pinchIn * pinchOut).toBeCloseTo(1, 6);
+    // Pinch zoom is more responsive per pixel than regular scroll.
+    expect(pinchIn).toBeLessThan(wheelZoomFactor(-4, 0, false));
+  });
+
+  it("scales smoothly for trackpad two-finger vertical scroll with fractional deltas", () => {
+    const scrollIn = wheelZoomFactor(-3.5, 0, false);
+    const scrollOut = wheelZoomFactor(3.5, 0, false);
+    expect(scrollIn).toBeLessThan(1);
+    expect(scrollIn).toBeGreaterThan(0.95);
+    expect(scrollOut).toBeGreaterThan(1);
+    expect(scrollIn * scrollOut).toBeCloseTo(1, 6);
+  });
+
+  it("returns 1 (no-op) for horizontal-only swipes (deltaY === 0) and non-finite deltas", () => {
+    expect(wheelZoomFactor(0, 0, false)).toBe(1);
+    expect(wheelZoomFactor(0, 0, true)).toBe(1);
+    expect(wheelZoomFactor(Number.NaN, 0, false)).toBe(1);
+    expect(wheelZoomFactor(Number.POSITIVE_INFINITY, 0, false)).toBe(1);
+  });
+
+  it("clamps extreme wheel deltas to a safe single-event range", () => {
+    expect(wheelZoomFactor(-10_000, 0, false)).toBe(0.25);
+    expect(wheelZoomFactor(10_000, 0, false)).toBe(4);
+    expect(wheelZoomFactor(-1, 2, false)).toBeGreaterThanOrEqual(0.25);
+    expect(wheelZoomFactor(1, 2, false)).toBeLessThanOrEqual(4);
   });
 });
 
@@ -1436,5 +1488,57 @@ describe("horizontal & cross cursor helpers (#270)", () => {
     expect(axisLabelForUnit("V·s")).toBe("Flux (V·s)");
     expect(axisLabelForUnit("A·s")).toBe("Charge (A·s)");
     expect(axisLabelForUnit("J")).toBe("Énergie (J)");
+  });
+
+  it("keeps log X range tight on floating-point overshoot instead of adding an empty decade (#585)", () => {
+    // Reproduce a 25 pts/decade geometric sweep from 10 Hz to 100 kHz where float rounding
+    // makes the final frequency slightly exceed 100_000 (e.g. 100_000.0000001).
+    const step = 10 ** (1 / 25);
+    let f = 10;
+    for (let i = 0; i < 100; i++) f *= step;
+    expect(f).toBeGreaterThan(100_000);
+    expect(f).toBeLessThan(100_001);
+
+    const [lo, hi] = computeLogXRange(10, f);
+    expect(lo).toBe(10);
+    expect(hi).toBe(f);
+    expect(hi!).toBeLessThan(100_001);
+
+    // Non-decade sweeps and arbitrary zoomed bounds stay exact without clipping or padding.
+    expect(computeLogXRange(20, 20_000)).toEqual([20, 20_000]);
+    expect(computeLogXRange(34.72, 1842.5)).toEqual([34.72, 1842.5]);
+    expect(computeLogXRange(1000, 1000)).toEqual([100, 10_000]);
+    expect(computeLogXRange(null, 1000)).toEqual([null, null]);
+  });
+
+  it("computes exact decade-aligned log axis splits without an extra decade (#585)", () => {
+    const splits = computeLogAxisSplits(10, 100_000.0000001);
+    expect(splits[0]).toBe(10);
+    expect(splits[splits.length - 1]).toBe(100_000);
+    expect(splits).not.toContain(1_000_000);
+    expect(splits).toContain(100);
+    expect(splits).toContain(1000);
+    expect(splits).toContain(10_000);
+
+    // Slight undershoot at start or overshoot at end still includes exact decade ticks.
+    const tolSplits = computeLogAxisSplits(9.999999999, 100_000.0000001);
+    expect(tolSplits[0]).toBe(10);
+    expect(tolSplits[tolSplits.length - 1]).toBe(100_000);
+
+    // Arbitrary zoomed range keeps exact decade ticks (100, 1000) instead of drifting to 105, 210...
+    const zoomedSplits = computeLogAxisSplits(34.72, 1842.5);
+    expect(zoomedSplits[0]).toBe(40);
+    expect(zoomedSplits).toContain(100);
+    expect(zoomedSplits).toContain(1000);
+    expect(zoomedSplits[zoomedSplits.length - 1]).toBe(1000);
+
+    // Non-decade sweep 20 Hz .. 20 kHz
+    const audioSplits = computeLogAxisSplits(20, 20_000);
+    expect(audioSplits[0]).toBe(20);
+    expect(audioSplits[audioSplits.length - 1]).toBe(20_000);
+
+    // Sub-decade narrow zoom falls back to endpoints when no 1..9 * 10^k tick lies inside.
+    expect(computeLogAxisSplits(1200, 1500)).toEqual([1200, 1500]);
+    expect(computeLogAxisSplits(0, 100)).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ import { useT } from "../i18n";
 import { useElementSize } from "../layout";
 import { COLORS, PALETTES, UI, useThemeStore } from "../store";
 import { DEFAULT_FFT_DB_FLOOR, computeFft, type FftWindow } from "./fft";
-import { TRACE_COLORS, computeZoomBounds } from "./plotData";
+import { TRACE_COLORS, computeZoomBounds, wheelZoomFactor } from "./plotData";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT } from "./plotStyles";
 import { formatAxisTick, formatSI } from "./siFormat";
 
@@ -169,6 +169,11 @@ export function FftChart({
       const over = instance.over;
 
       const onWheel = (e: WheelEvent) => {
+        const factor = wheelZoomFactor(e.deltaY, e.deltaMode, e.ctrlKey);
+        if (factor === 1) {
+          if (e.ctrlKey) e.preventDefault();
+          return;
+        }
         e.preventDefault();
         const curMin = instance.scales.x?.min;
         const curMax = instance.scales.x?.max;
@@ -176,7 +181,6 @@ export function FftChart({
         const rect = over.getBoundingClientRect();
         const leftCss = Math.min(Math.max(0, e.clientX - rect.left), rect.width);
         const anchorX = instance.posToVal(leftCss, "x");
-        const factor = e.deltaY < 0 ? 0.8 : 1.25;
         const next = computeZoomBounds(
           curMin,
           curMax,
@@ -186,6 +190,7 @@ export function FftChart({
           factor,
           false,
         );
+        if (next.min === curMin && next.max === curMax) return;
         instance.setScale("x", next);
       };
 
@@ -196,11 +201,11 @@ export function FftChart({
         });
       };
 
-      over.addEventListener("wheel", onWheel, { passive: false });
+      host.addEventListener("wheel", onWheel, { passive: false });
       over.addEventListener("dblclick", onDblClick);
 
       teardown = () => {
-        over.removeEventListener("wheel", onWheel);
+        host.removeEventListener("wheel", onWheel);
         over.removeEventListener("dblclick", onDblClick);
         instance.destroy();
         uplotRef.current = null;
