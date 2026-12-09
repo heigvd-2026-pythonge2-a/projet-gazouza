@@ -20,7 +20,8 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 
 ## Ce qui est importé
 
-- Les **composants du périmètre** de Psice : résistances, condensateurs (aussi polarisés),
+- Les **composants du périmètre** de Psice : résistances, condensateurs (aussi polarisés, et
+  aussi dessinés avec les symboles européens de LTspice : `EuropeanResistor`, `EuropeanCap`…),
   bobines, sources de tension et de courant (y compris les piles et batteries), masses et
   étiquettes de nœud, diodes (une Schottky devient une diode générique), Zener et LED,
   amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N.
