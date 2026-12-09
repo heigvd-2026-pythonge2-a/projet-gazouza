@@ -55,9 +55,63 @@ Analysis = Annotated[
 ]
 
 
+class StepList(BaseModel):
+    """`.step` values given one by one (R1 = 1k, 2.2k, 4.7k)."""
+
+    kind: Literal["list"] = "list"
+    values: list[float] = Field(min_length=1, description="In SI units, in this order.")
+
+
+class StepLinear(BaseModel):
+    """`.step` from `start` to `stop` by `step` (both ends included)."""
+
+    kind: Literal["linear"] = "linear"
+    start: float
+    stop: float
+    step: float = Field(gt=0)
+
+
+class StepDecade(BaseModel):
+    """`.step dec`: `points` values per decade from `start` to `stop`."""
+
+    kind: Literal["decade"] = "decade"
+    start: float = Field(gt=0)
+    stop: float = Field(gt=0)
+    points: int = Field(gt=0, description="Values per decade.")
+
+
+class StepOctave(BaseModel):
+    """`.step oct`: `points` values per octave from `start` to `stop`."""
+
+    kind: Literal["octave"] = "octave"
+    start: float = Field(gt=0)
+    stop: float = Field(gt=0)
+    points: int = Field(gt=0, description="Values per octave.")
+
+
+StepValues = Annotated[StepList | StepLinear | StepDecade | StepOctave, Field(discriminator="kind")]
+
+
+class ParameterStep(BaseModel):
+    """Run the analysis once per value (`.step`, #608, #611): at most 100 values.
+
+    `component`: the main value of `component_id` (resistance, capacitance, inductance, or the
+    DC value of a source). `temperature`: the circuit temperature, in degrees Celsius.
+    """
+
+    target: Literal["component", "temperature"]
+    component_id: str | None = Field(
+        default=None, description="Schematic id of the swept component; `component` only."
+    )
+    values: StepValues
+
+
 class SimulationRequest(BaseModel):
     schematic: Schematic
     analysis: Analysis
+    step: ParameterStep | None = Field(
+        default=None, description="Optional: run the analysis for several values (`.step`)."
+    )
 
 
 class Axis(BaseModel):
@@ -86,10 +140,37 @@ class Trace(BaseModel):
     imag: list[float] | None = Field(default=None, description="Imaginary part, `.ac` only.")
 
 
+class StepResult(BaseModel):
+    """The result of one value of a `.step`. Each step has its own axis: the time points of a
+    `.tran` differ from one value to the next."""
+
+    value: float = Field(description="The swept value, in `SweepInfo.unit`.")
+    axis: Axis | None = None
+    traces: list[Trace] = Field(default_factory=list)
+
+
+class SweepInfo(BaseModel):
+    """What a `.step` swept, to label each curve (R1 = 2.2 kΩ)."""
+
+    target: Literal["component", "temperature"]
+    component_id: str | None = None
+    name: str = Field(description="'R1', or 'temp' for the temperature.")
+    unit: str = Field(description="'Ω', 'F', 'H', 'V', 'A' or '°C'.")
+
+
 class SimulationResult(BaseModel):
     analysis: Literal["op", "tran", "ac", "dc"]
     axis: Axis | None = None
-    traces: list[Trace] = Field(default_factory=list)
+    traces: list[Trace] = Field(
+        default_factory=list,
+        description="With a `.step`: the traces of the first value, also in `steps[0]`.",
+    )
+    sweep: SweepInfo | None = Field(default=None, description="Set only with a `.step`.")
+    steps: list[StepResult] = Field(
+        default_factory=list,
+        description="One entry per swept value, in order; empty without a `.step`. A value "
+        "that failed is left out and explained in `errors`.",
+    )
     errors: list[Diagnostic] = Field(default_factory=list)
     warnings: list[Diagnostic] = Field(default_factory=list)
 
@@ -114,6 +195,12 @@ class SimulationProgress(BaseModel):
     )
     unit: str | None = Field(
         default=None, description="Unit of `value` and `target`: 's', 'Hz', 'V' or 'A'."
+    )
+    step: int | None = Field(
+        default=None, ge=1, description="With a `.step`: the value being simulated, from 1."
+    )
+    step_count: int | None = Field(
+        default=None, ge=1, description="With a `.step`: the number of values."
     )
 
 

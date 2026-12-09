@@ -439,6 +439,40 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 
   La fixture `rc_tran` (`.tran 0 5m 0 10u` sur `main`) devient `.tran 10u 5m 0 10u` à la migration.
 
+### Balayage d'un paramètre (`.step`, #608, #611)
+
+`SimulationRequest` a un champ facultatif `step` : l'analyse est lancée une fois par valeur
+(100 valeurs au plus, limite du moteur `engines/sweep.py`), et le résultat contient une série de
+traces par valeur.
+
+```json
+"step": {
+  "target": "component",
+  "component_id": "c2",
+  "values": { "kind": "list", "values": [1000, 2200, 4700] }
+}
+```
+
+| Champ | Contenu |
+| --- | --- |
+| `target` | `component` : la valeur principale du composant `component_id` (résistance, capacité, inductance, ou la valeur continue d'une source) ; `temperature` : la température du circuit, en °C (`component_id` absent) |
+| `values.kind` = `list` | `values` : les valeurs, dans l'ordre |
+| `values.kind` = `linear` | `start`, `stop`, `step` (> 0), les deux bouts compris |
+| `values.kind` = `decade` / `octave` | `start`, `stop` (> 0), `points` par décade / par octave |
+
+Dans `SimulationResult` :
+
+- `sweep` : ce qui a été balayé, pour nommer chaque courbe : `target`, `component_id`, `name`
+  (`R1`, ou `temp`) et `unit` (`Ω`, `F`, `H`, `V`, `A` ou `°C`) ;
+- `steps` : une entrée par valeur, dans l'ordre : `value`, son propre `axis` (les instants
+  d'une `.tran` changent d'une valeur à l'autre) et ses `traces` ;
+- `axis` et `traces` restent ceux de la **première** valeur : un client qui ne connaît pas
+  `steps` affiche au moins une courbe juste.
+
+Sans `step`, `sweep` est `null` et `steps` est vide : rien ne change pour les analyses simples.
+Pendant un balayage, `SimulationProgress` donne aussi `step` (la valeur en cours, à partir de 1)
+et `step_count`.
+
 ## 7. Traduction en netlist
 
 1. **Vérifier** le schéma (section 8) et collecter **toutes** les erreurs. S'il y en a, on s'arrête.
