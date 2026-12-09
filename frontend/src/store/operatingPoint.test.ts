@@ -338,6 +338,29 @@ describe("placing the arrows where they touch the least (#379)", () => {
     expect(flows(moved!)).toEqual({ x: 0, y: 1 });
   });
 
+  it("shows a zero current of a voltage source the way a generator gives it", () => {
+    let doc = addComponent(emptyDoc(), {
+      type: "voltage_source",
+      position: p(0, 0),
+      rotation: 0,
+      mirror: false,
+    }).doc;
+    const v = doc.components[0]!;
+    doc = {
+      ...doc,
+      wires: [
+        { id: "wa", from: { comp: v.id, pin: "+" }, to: away(pinPosition(v, "+")), points: [] },
+        { id: "wb", from: { comp: v.id, pin: "-" }, to: away(pinPosition(v, "-")), points: [] },
+      ],
+    };
+    const arrow = (i: number) => currentArrows(doc, opResult({ a: 0, b: 0 }, { [v.id]: i }))[0]!;
+    // The + pin is at the top: out of it, the current goes up, like a negative SPICE current.
+    expect(direction(arrow(0))).toEqual({ x: 0, y: -1 });
+    expect(direction(arrow(-0))).toEqual({ x: 0, y: -1 });
+    expect(direction(arrow(-0.002))).toEqual({ x: 0, y: -1 });
+    expect(direction(arrow(0.002))).toEqual({ x: 0, y: 1 });
+  });
+
   it("keeps the current of a voltage source off its + mark (#631)", () => {
     let doc = addComponent(emptyDoc(), {
       type: "voltage_source",
