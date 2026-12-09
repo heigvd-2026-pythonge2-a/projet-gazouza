@@ -1327,6 +1327,96 @@ export function hoverCursorForHit(hit: CursorHit | null): string {
   }
 }
 
+const WHEEL_ZOOM_BASE = 1.25;
+const WHEEL_PIXEL_STEP = 100;
+const WHEEL_LINE_TO_PIXEL = 32;
+const WHEEL_PAGE_TO_PIXEL = 400;
+const PINCH_ZOOM_MULTIPLIER = 3;
+const MIN_WHEEL_ZOOM_FACTOR = 0.25;
+const MAX_WHEEL_ZOOM_FACTOR = 4;
+
+/**
+ * Convert a `WheelEvent` delta into a multiplicative X-span zoom factor (`< 1` zooms in,
+ * `> 1` zooms out, `1` is a no-op).
+ *
+ * Scales smoothly with `deltaY` so both discrete mouse wheels (`±100` px or line mode) and
+ * fine-grained trackpad gestures (two-finger scroll and `ctrlKey` pinch-to-zoom) behave
+ * proportionally without overshooting or hijacking horizontal-only swipes (`deltaY === 0`).
+ */
+export function wheelZoomFactor(deltaY: number, deltaMode: number, ctrlKey: boolean): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 1;
+  const px =
+    deltaMode === 1
+      ? deltaY * WHEEL_LINE_TO_PIXEL
+      : deltaMode === 2
+        ? deltaY * WHEEL_PAGE_TO_PIXEL
+        : deltaY;
+  const effectivePx = ctrlKey ? px * PINCH_ZOOM_MULTIPLIER : px;
+  const raw = WHEEL_ZOOM_BASE ** (effectivePx / WHEEL_PIXEL_STEP);
+  if (!Number.isFinite(raw)) {
+    return effectivePx < 0 ? MIN_WHEEL_ZOOM_FACTOR : MAX_WHEEL_ZOOM_FACTOR;
+  }
+  return Math.min(MAX_WHEEL_ZOOM_FACTOR, Math.max(MIN_WHEEL_ZOOM_FACTOR, raw));
+}
+
+/**
+ * Compute clean `[min, max]` bounds for a base-10 logarithmic X scale without snapping the upper
+ * bound up to the next full decade on floating-point overshoot (e.g. `100_000.0000001 Hz` stays at
+ * `~100 kHz` instead of expanding to `1 MHz`). Expands a single-point range (`min === max`) by one
+ * decade on each side so the scale remains non-degenerate.
+ */
+export function computeLogXRange(
+  min: number | null,
+  max: number | null,
+): [number | null, number | null] {
+  if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) {
+    return [null, null];
+  }
+  if (min <= 0 || max <= 0) {
+    return [min, max];
+  }
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  if (lo === hi) {
+    return [lo / 10, hi * 10];
+  }
+  return [lo, hi];
+}
+
+/**
+ * Generate base-10 logarithmic axis splits (`m * 10^k` for `m = 1..9`) strictly within
+ * `[scaleMin, scaleMax]` (with a tiny floating-point tolerance at the endpoints).
+ * Unlike uPlot's built-in `logAxisSplits`, this stays aligned to exact decades even when
+ * `scaleMin` is not a clean power-of-10 multiple (e.g. after zooming or non-decade sweeps).
+ */
+export function computeLogAxisSplits(scaleMin: number, scaleMax: number): number[] {
+  if (
+    !Number.isFinite(scaleMin) ||
+    !Number.isFinite(scaleMax) ||
+    scaleMin <= 0 ||
+    scaleMax <= scaleMin
+  ) {
+    return [];
+  }
+  const minExp = Math.floor(Math.log10(scaleMin));
+  const maxExp = Math.ceil(Math.log10(scaleMax));
+  const eps = 1e-9;
+  const loBound = scaleMin * (1 - eps);
+  const hiBound = scaleMax * (1 + eps);
+  const splits: number[] = [];
+
+  for (let exp = minExp; exp <= maxExp; exp++) {
+    for (let m = 1; m <= 9; m++) {
+      const val = Number(`${m}e${exp}`);
+      if (val >= loBound && val <= hiBound) {
+        splits.push(val);
+      }
+    }
+  }
+
+  return splits.length > 0 ? splits : [scaleMin, scaleMax];
+}
+
 /**
  * Compute new `[min, max]` X bounds when zooming by `factor` (< 1 zooms in, > 1 zooms out)
  * around `anchorX`, clamped to `[dataMin, dataMax]`. Works in log10 space when `log` is true.
@@ -1408,6 +1498,24 @@ export function defaultVisibleTraceNames(
   );
   const picked = labeled.length > 0 ? labeled : voltages.slice(0, MAX_DEFAULT_TRACES);
   return new Set(picked.map((s) => s.name));
+}
+
+/**
+ * Select the trace names to show as checkboxes in the legend bar:
+ * - default input/output (or fallback) traces from `defaultNames`,
+ * - signals in `probedHistory` (currently or previously probed during the simulation),
+ * - user-defined equation traces from `equationNames`.
+ * Preserves the ordering of `allTraceNames` and omits names absent from `allTraceNames`.
+ */
+export function selectLegendTraceNames(
+  allTraceNames: readonly string[],
+  defaultNames: ReadonlySet<string>,
+  probedHistory: ReadonlySet<string>,
+  equationNames: ReadonlySet<string> = new Set(),
+): string[] {
+  return allTraceNames.filter(
+    (name) => defaultNames.has(name) || probedHistory.has(name) || equationNames.has(name),
+  );
 }
 
 /**
