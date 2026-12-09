@@ -529,7 +529,7 @@ LED_COLOURS = {
 }  # fmt: skip
 
 # Psice has one generic model per transistor type (#140).
-TRANSISTOR_MODELS = {"npn": "Q_NPN_GP", "pnp": "Q_PNP_GP", "nmos": "M_NMOS_GP"}
+TRANSISTOR_MODELS = {"npn": "Q_NPN_GP", "pnp": "Q_PNP_GP", "nmos": "M_NMOS_GP", "pmos": "M_PMOS_GP"}
 
 
 def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: AscImport) -> str:

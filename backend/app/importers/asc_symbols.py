@@ -48,6 +48,9 @@ SYMBOLS: dict[str, SymbolDef] = {
     "pnp": SymbolDef("pnp", _BJT_PINS, "model", flipped=True),
     "pnp2": SymbolDef("pnp", _BJT_PINS, "model", flipped=True),
     "nmos": SymbolDef("nmos", _MOS_PINS, "model"),
+    # Same outline as nmos in LTspice (drain at the top); in Psice the source is at the top,
+    # like the PNP: turned over on import.
+    "pmos": SymbolDef("pmos", _MOS_PINS, "model", flipped=True),
     # Variants with the same pins as a symbol above (read in their .asy files). SPICE has no
     # polarity for a capacitor, and a Schottky diode gets a generic Psice diode model (with
     # the usual "model replaced" warning).
@@ -88,6 +91,7 @@ PREFIXES = {
     "npn": "Q",
     "pnp": "Q",
     "nmos": "M",
+    "pmos": "M",
 }
 
 

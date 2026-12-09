@@ -24,7 +24,7 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   aussi dessinés avec les symboles européens de LTspice : `EuropeanResistor`, `EuropeanCap`…),
   bobines, sources de tension et de courant (y compris les piles et batteries), masses et
   étiquettes de nœud, diodes (une Schottky devient une diode générique), Zener et LED,
-  amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N.
+  amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N et P.
 - Les **fils**, avec leurs connexions : un fil qui touche le milieu d'un autre devient une
   jonction, et des fils qui passent l'un sur l'autre sur une longueur ne forment plus qu'un
   seul tracé, avec une jonction là où ils se séparent.
@@ -77,7 +77,7 @@ d'être ignoré en silence. Par exemple :
 - un ampli-op réel dont le symbole LTspice a son propre brochage (`LT1195`, `LT1784`…) : ses
   broches ne tombent pas sur les fils, l'avertissement les nomme pour que tu refasses les
   liaisons ;
-- un symbole que Psice ne connaît pas (MOSFET canal P, interrupteur commandé `sw`…) : il est
+- un symbole que Psice ne connaît pas (MOSFET à 4 broches `nmos4`/`pmos4`, interrupteur commandé `sw`…) : il est
   laissé de côté.
 
 ## Après l'import

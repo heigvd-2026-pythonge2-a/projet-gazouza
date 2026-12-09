@@ -781,6 +781,19 @@ def test_transistors_are_imported_with_the_generic_models() -> None:
     assert not any(w.startswith("Q2") for w in result.warnings)  # already the Psice model
 
 
+def test_pmos_is_imported_turned_over() -> None:
+    # Drain at the top in LTspice (same outline as nmos), source at the top in Psice.
+    result = import_asc(asc("SYMBOL pmos 0 0 R0", "SYMATTR InstName M1", "SYMATTR Value FDC6306P",
+                            "SYMBOL pmos 200 0 R0", "SYMATTR InstName M2",
+                            "SYMATTR Value M_PMOS_GP"))  # fmt: skip
+    parts = [(c.type, c.name, c.params["model"], c.rotation, c.mirror)
+             for c in result.schematic.components]  # fmt: skip
+    assert parts == [("pmos", "M1", "M_PMOS_GP", 180, True), ("pmos", "M2", "M_PMOS_GP", 180, True)]
+    assert result.errors == []
+    assert [w for w in result.warnings if "FDC6306P" in w]  # generic model: said
+    assert not any(w.startswith("M2") for w in result.warnings)
+
+
 def test_pnp_is_turned_over() -> None:
     # Collector at the top in LTspice, at the bottom in Psice: drawn upside down.
     result = import_asc(asc("SYMBOL pnp 0 0 R0", "SYMATTR InstName Q1",
@@ -796,6 +809,7 @@ def test_pnp_is_turned_over() -> None:
         ("npn 0 0 M90", {"c": (0, 64), "b": (48, 0), "e": (96, 64)}),
         ("pnp 0 0 R90", {"c": (0, 64), "b": (-48, 0), "e": (-96, 64)}),
         ("nmos 0 0 M270", {"d": (0, -48), "g": (-80, 0), "s": (-96, -48)}),
+        ("pmos 0 0 R90", {"d": (0, 48), "g": (-80, 0), "s": (-96, 48)}),
     ],
 )
 def test_transistor_pins_are_where_ltspice_puts_them(
