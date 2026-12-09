@@ -35,6 +35,8 @@ export {
   computeDefaultHorizontalPositions,
   computeDefaultVerticalPositions,
   computeHorizontalCursorReadout,
+  computeLogAxisSplits,
+  computeLogXRange,
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
