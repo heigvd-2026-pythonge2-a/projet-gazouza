@@ -47,6 +47,7 @@ import {
   type TraceMeasurement,
   type TranPlotData,
   ungraduatedSeries,
+  wheelZoomFactor,
 } from "./plotData";
 import { PlotExportButton } from "./PlotExportButton";
 import type { ExportChartSpec } from "./imageExport";
@@ -1827,6 +1828,11 @@ export function TranChart({
       };
 
       const onWheel = (e: WheelEvent) => {
+        const factor = wheelZoomFactor(e.deltaY, e.deltaMode, e.ctrlKey);
+        if (factor === 1) {
+          if (e.ctrlKey) e.preventDefault();
+          return;
+        }
         e.preventDefault();
         const curMin = instance.scales.x?.min;
         const curMax = instance.scales.x?.max;
@@ -1834,7 +1840,6 @@ export function TranChart({
         const rect = over.getBoundingClientRect();
         const leftCss = Math.min(Math.max(0, e.clientX - rect.left), rect.width);
         const anchorX = instance.posToVal(leftCss, "x");
-        const factor = e.deltaY < 0 ? 0.8 : 1.25;
         const st = stateRef.current;
         const next = computeZoomBounds(
           curMin,
@@ -1867,7 +1872,7 @@ export function TranChart({
       over.addEventListener("mouseleave", onOverMouseLeave);
       window.addEventListener("mousemove", onMouseMove);
       window.addEventListener("mouseup", onMouseUp);
-      over.addEventListener("wheel", onWheel, { passive: false });
+      host.addEventListener("wheel", onWheel, { passive: false });
       over.addEventListener("dblclick", onDblClick);
 
       teardown = () => {
@@ -1876,7 +1881,7 @@ export function TranChart({
         over.removeEventListener("mouseleave", onOverMouseLeave);
         window.removeEventListener("mousemove", onMouseMove);
         window.removeEventListener("mouseup", onMouseUp);
-        over.removeEventListener("wheel", onWheel);
+        host.removeEventListener("wheel", onWheel);
         over.removeEventListener("dblclick", onDblClick);
         instance.destroy();
         uplotRef.current = null;
