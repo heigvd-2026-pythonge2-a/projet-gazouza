@@ -1411,6 +1411,24 @@ export function defaultVisibleTraceNames(
 }
 
 /**
+ * Select the trace names to show as checkboxes in the legend bar:
+ * - default input/output (or fallback) traces from `defaultNames`,
+ * - signals in `probedHistory` (currently or previously probed during the simulation),
+ * - user-defined equation traces from `equationNames`.
+ * Preserves the ordering of `allTraceNames` and omits names absent from `allTraceNames`.
+ */
+export function selectLegendTraceNames(
+  allTraceNames: readonly string[],
+  defaultNames: ReadonlySet<string>,
+  probedHistory: ReadonlySet<string>,
+  equationNames: ReadonlySet<string> = new Set(),
+): string[] {
+  return allTraceNames.filter(
+    (name) => defaultNames.has(name) || probedHistory.has(name) || equationNames.has(name),
+  );
+}
+
+/**
  * Keep only manual visibility overrides for traces that still exist in `availableNames`.
  */
 export function pruneTraceChoices(

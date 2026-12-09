@@ -110,10 +110,13 @@ Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 
 Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`.dc`** :
 
-- **Légende interactive** : au départ (sans sonde posée), seuls les nœuds nommés par une
-  étiquette (ou, à défaut, les 3 premières tensions) sont cochés ; les autres tensions et les
-  courants restent disponibles dans la légende, et tes choix sont conservés par nom de trace
-  d'une simulation à l'autre tant que la trace existe. En **`.tran`** et **`.dc`**, les tensions
+- **Légende interactive** : pour rester lisible même sur un grand circuit, la barre de légende
+  n'affiche au départ que les signaux par défaut (les nœuds nommés par une étiquette, comme
+  `v(in)` et `v(out)`, ou à défaut les 3 premières tensions). Chaque signal sondé sur le schéma
+  s'ajoute automatiquement à la légende et y reste dans l'historique de la simulation courante
+  (même une fois la sonde retirée) pour pouvoir l'afficher ou le masquer facilement, tout comme
+  les équations personnalisées ; tes choix de visibilité sont conservés par nom de trace d'une
+  simulation à l'autre tant que la trace existe. En **`.tran`** et **`.dc`**, les tensions
   utilisent l'axe gauche et les courants l'axe droit ; en **`.ac`**, les courants cochés
   partagent le même axe gauche que les tensions (en `dB` ou en `V/V`).
 - **Plusieurs graphiques (`.tran`, `.dc`)** : clique sur _Ajouter un graphique_ (ou _Séparer par

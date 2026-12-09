@@ -57,6 +57,7 @@ export {
   removeChartGroup,
   resolveCursorJump,
   resolveCursorYAxis,
+  selectLegendTraceNames,
   seriesHasGraduatedAxis,
   slicePlotDataForGroup,
   splitChartGroups,

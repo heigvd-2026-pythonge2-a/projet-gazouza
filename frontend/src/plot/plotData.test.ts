@@ -45,6 +45,7 @@ import {
   removeChartGroup,
   resolveCursorJump,
   resolveCursorYAxis,
+  selectLegendTraceNames,
   seriesHasGraduatedAxis,
   slicePlotDataForGroup,
   splitChartGroups,
@@ -338,6 +339,80 @@ describe("probe and default trace visibility helpers (#105, #330)", () => {
     expect([...computeVisibleTraceNames(plot.series, new Set(), { userChoices: choices })]).toEqual(
       ["v(n2)", "v(n3)", "i(R1)"],
     );
+  });
+
+  it("limits legend checkboxes to default I/O signals, probed history, and equations (#580)", () => {
+    const allNames = [
+      "v(in)",
+      "v(out)",
+      ...Array.from({ length: 10 }, (_, idx) => `v(n${idx + 1})`),
+      ...Array.from({ length: 8 }, (_, idx) => `i(L${idx + 10})`),
+    ];
+    const plot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1] },
+      traces: allNames.map((name) =>
+        name.startsWith("v(")
+          ? {
+              name,
+              kind: "voltage" as const,
+              unit: "V" as const,
+              net: name.slice(2, -1),
+              component_id: null,
+              values: [1, 2],
+              imag: null,
+            }
+          : {
+              name,
+              kind: "current" as const,
+              unit: "A" as const,
+              net: null,
+              component_id: name.slice(2, -1),
+              values: [0.1, 0.2],
+              imag: null,
+            },
+      ),
+    })!;
+
+    const defaults = defaultVisibleTraceNames(plot.series);
+    expect([...defaults]).toEqual(["v(in)", "v(out)"]);
+
+    // Default legend on a 20-signal circuit lists only v(in) and v(out).
+    expect(selectLegendTraceNames(allNames, defaults, new Set())).toEqual(["v(in)", "v(out)"]);
+
+    // Probing i(L13) adds it to the legend; unprobing keeps it via probedHistory; equations stay.
+    const probedHistory = new Set(["i(L13)", "v(removed)"]);
+    const equations = new Set(["v(in) - v(out)"]);
+    expect(
+      selectLegendTraceNames([...allNames, "v(in) - v(out)"], defaults, probedHistory, equations),
+    ).toEqual(["v(in)", "v(out)", "i(L13)", "v(in) - v(out)"]);
+
+    // Fallback when a circuit has no explicit in/out labels: keeps up to MAX_DEFAULT_TRACES voltages.
+    const unnamedPlot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1] },
+      traces: [
+        { name: "v(n1)", kind: "voltage", unit: "V", net: "n1", values: [1, 1], imag: null },
+        { name: "v(n2)", kind: "voltage", unit: "V", net: "n2", values: [2, 2], imag: null },
+        { name: "v(n3)", kind: "voltage", unit: "V", net: "n3", values: [3, 3], imag: null },
+        { name: "v(n4)", kind: "voltage", unit: "V", net: "n4", values: [4, 4], imag: null },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          component_id: "r1",
+          values: [0.1, 0.1],
+          imag: null,
+        },
+      ],
+    })!;
+    const unnamedNames = unnamedPlot.series.map((s) => s.name);
+    const unnamedDefaults = defaultVisibleTraceNames(unnamedPlot.series);
+    expect(selectLegendTraceNames(unnamedNames, unnamedDefaults, new Set())).toEqual([
+      "v(n1)",
+      "v(n2)",
+      "v(n3)",
+    ]);
   });
 });
 

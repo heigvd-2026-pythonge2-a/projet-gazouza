@@ -17,10 +17,12 @@ import {
   buildRawCsv,
   computeVisibleTraceNames,
   createInitialChartGroups,
+  defaultVisibleTraceNames,
   moveTraceToChart,
   pruneTraceChoices,
   reconcileChartGroups,
   removeChartGroup,
+  selectLegendTraceNames,
   slicePlotDataForGroup,
   splitChartGroups,
   ungraduatedSeries,
@@ -380,6 +382,7 @@ function CurveSection({
   gainUnit,
   onGainUnitChange,
   probedTraces,
+  probedHistory,
   userChoices,
   onUserChoice,
   onClearProbes,
@@ -400,6 +403,7 @@ function CurveSection({
   gainUnit: BodeGainUnit;
   onGainUnitChange: (unit: BodeGainUnit) => void;
   probedTraces: readonly string[];
+  probedHistory: ReadonlySet<string>;
   userChoices: ReadonlyMap<string, boolean>;
   onUserChoice: (name: string, nextVisible: boolean) => void;
   onClearProbes: () => void;
@@ -437,6 +441,22 @@ function CurveSection({
       }),
     [series, probedNames, labeledTraces, effectiveChoices, probeToggles],
   );
+
+  const defaultNames = useMemo(
+    () => defaultVisibleTraceNames(series, labeledTraces),
+    [series, labeledTraces],
+  );
+  const legendSeries = useMemo(() => {
+    const allowed = new Set(
+      selectLegendTraceNames(
+        series.map((s) => s.name),
+        defaultNames,
+        probedHistory,
+        equationNames,
+      ),
+    );
+    return series.filter((s) => allowed.has(s.name));
+  }, [series, defaultNames, probedHistory, equationNames]);
 
   // The chart layout survives re-simulations of the same analysis (traces are reconciled by
   // name) and language changes, restarting only when the X axis changes (e.g. .tran -> .dc).
@@ -527,7 +547,7 @@ function CurveSection({
   return (
     <>
       <TraceLegend
-        series={series}
+        series={legendSeries}
         visibleNames={visibleNames}
         probedNames={probedNames}
         ungraduatedNames={ungraduatedNames}
@@ -614,25 +634,54 @@ export function PlotPanel() {
   const probes = useEditorStore((s) => s.probes);
   const clearProbes = useEditorStore((s) => s.clearProbes);
   const [userChoices, setUserChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [probedHistory, setProbedHistory] = useState<ReadonlySet<string>>(
+    () => new Set(useEditorStore.getState().probes.map(probeName)),
+  );
   const [equations, setEquations] = useState<TraceEquationEntry[]>([]);
   const nextEquationIdRef = useRef(1);
 
-  // Preserve manual trace visibility choices across re-simulations while those traces still exist
-  // (keeping them across failed simulations with no traces, like `keptProbes`); reset only when
-  // clearing/opening a document (`simulation === null`).
+  // Preserve manual trace visibility choices and probed-signal legend history across re-simulations
+  // while those traces still exist (keeping them across failed simulations with no traces, like
+  // `keptProbes`); reset only when clearing/opening a document (`simulation === null`).
   useEffect(
     () =>
       useEditorStore.subscribe((state, prevState) => {
+        if (state.probes !== prevState.probes && state.probes.length > 0) {
+          setProbedHistory((prev) => {
+            let changed = false;
+            const next = new Set(prev);
+            for (const probe of state.probes) {
+              const name = probeName(probe);
+              if (!next.has(name)) {
+                next.add(name);
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        }
         if (state.simulation === prevState.simulation) return;
         if (state.simulation === null) {
           setUserChoices(new Map());
           setEquations([]);
+          setProbedHistory(new Set());
           return;
         }
         const nextTraces = state.simulation.result.traces ?? [];
         if (nextTraces.length === 0) return;
         const available = new Set(nextTraces.map((t) => t.name));
         setUserChoices((prev) => pruneTraceChoices(prev, available));
+        setProbedHistory((prev) => {
+          const next = new Set<string>();
+          for (const name of prev) {
+            if (available.has(name)) next.add(name);
+          }
+          for (const probe of state.probes) {
+            const name = probeName(probe);
+            if (available.has(name)) next.add(name);
+          }
+          return next.size === prev.size && [...next].every((name) => prev.has(name)) ? prev : next;
+        });
       }),
     [],
   );
@@ -661,6 +710,12 @@ export function PlotPanel() {
 
   const probedTraces = useMemo(() => probes.map(probeName), [probes]);
   const probedSet = useMemo(() => new Set(probedTraces), [probedTraces]);
+  const effectiveProbedHistory = useMemo(() => {
+    if (probedTraces.length === 0) return probedHistory;
+    const next = new Set(probedHistory);
+    for (const name of probedTraces) next.add(name);
+    return next;
+  }, [probedHistory, probedTraces]);
 
   const augmentedResult = useMemo(
     () => (result ? withDifferentialProbes(result, probes) : null),
@@ -824,6 +879,7 @@ export function PlotPanel() {
           gainUnit={bodeGainUnit}
           onGainUnitChange={handleBodeGainUnitChange}
           probedTraces={probedTraces}
+          probedHistory={effectiveProbedHistory}
           userChoices={userChoices}
           onUserChoice={handleUserChoice}
           onClearProbes={clearProbes}
