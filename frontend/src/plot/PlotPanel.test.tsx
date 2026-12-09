@@ -12,6 +12,7 @@ import {
   PLOT_EXPORT_BACKGROUND_KEY,
   PLOT_EXPORT_FORMAT_KEY,
   applyTheme,
+  useEditorStore,
   usePreferencesStore,
   useThemeStore,
 } from "../store";
@@ -227,7 +228,10 @@ describe("PlotPanel", () => {
 
   it("renders rc_tran traces, legend checkboxes, zoom controls, and cursor table", async () => {
     const user = userEvent.setup();
-    act(() => editorState().setSimulation(rcResult));
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(rcResult);
+    });
     render(<PlotPanel />);
 
     const legend = screen.getByRole("group", { name: "Traces affichées" });
@@ -235,7 +239,7 @@ describe("PlotPanel", () => {
       expect(within(legend).getByLabelText(name)).toBeChecked();
     }
     for (const name of ["i(V1)", "i(R1)", "i(C1)"]) {
-      expect(within(legend).getByLabelText(name)).not.toBeChecked();
+      expect(within(legend).queryByLabelText(name)).not.toBeInTheDocument();
     }
 
     await waitFor(() => expect(mockInstances).toHaveLength(1));
@@ -247,6 +251,13 @@ describe("PlotPanel", () => {
     expect(within(table).getByText("Temps (s)")).toBeInTheDocument();
     expect(within(table).getByText("v(out)")).toBeInTheDocument();
 
+    // Probe then unprobe R1 so i(R1) enters the legend history and can be toggled on/off.
+    const r1Id = rcResult.traces!.find((t) => t.name === "i(R1)")!.component_id!;
+    act(() => {
+      editorState().startProbe();
+      editorState().probeAt({ component: r1Id });
+      editorState().probeAt({ component: r1Id });
+    });
     await user.click(within(legend).getByLabelText("i(R1)"));
     expect(within(table).getByText("i(R1)")).toBeInTheDocument();
     await user.click(within(legend).getByLabelText("i(R1)"));
@@ -440,7 +451,7 @@ describe("PlotPanel", () => {
     const legend = screen.getByRole("group", { name: "Traces affichées" });
     expect(within(legend).getByLabelText("v(out)")).toBeChecked();
     expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
-    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+    expect(within(legend).queryByLabelText("i(R1)")).not.toBeInTheDocument();
 
     const table = screen.getByRole("table", { name: "Mesures des curseurs" });
     expect(within(table).getByText("v(out)")).toBeInTheDocument();
@@ -517,9 +528,18 @@ describe("PlotPanel", () => {
     expect(within(legend).getByLabelText("v(n1)")).toBeChecked();
     expect(within(legend).getByLabelText("v(n2)")).toBeChecked();
     expect(within(legend).getByLabelText("v(n3)")).toBeChecked();
-    expect(within(legend).getByLabelText("v(n4)")).not.toBeChecked();
-    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+    expect(within(legend).queryByLabelText("v(n4)")).not.toBeInTheDocument();
+    expect(within(legend).queryByLabelText("i(R1)")).not.toBeInTheDocument();
 
+    // Probe then unprobe R1 so i(R1) enters the legend history, then toggle v(n1) off and i(R1) on.
+    act(() => {
+      useEditorStore.setState({
+        probes: [{ trace: "i(R1)", kind: "current", at: { component: "c1" } }],
+      });
+    });
+    act(() => {
+      useEditorStore.setState({ probes: [] });
+    });
     await user.click(within(legend).getByLabelText("v(n1)"));
     await user.click(within(legend).getByLabelText("i(R1)"));
 
@@ -533,7 +553,7 @@ describe("PlotPanel", () => {
     expect(within(legend).getByLabelText("v(n1)")).not.toBeChecked();
     expect(within(legend).getByLabelText("v(n2)")).toBeChecked();
     expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
-    expect(within(legend).getByLabelText("i(R2)")).not.toBeChecked();
+    expect(within(legend).queryByLabelText("i(R2)")).not.toBeInTheDocument();
   });
 
   it("preserves user choices when a simulation returns empty traces and resets when simulation becomes null (#330)", async () => {
@@ -561,12 +581,20 @@ describe("PlotPanel", () => {
     render(<PlotPanel />);
 
     let legend = screen.getByRole("group", { name: "Traces affichées" });
+    act(() => {
+      useEditorStore.setState({
+        probes: [{ trace: "i(R1)", kind: "current", at: { component: "c1" } }],
+      });
+    });
+    act(() => {
+      useEditorStore.setState({ probes: [] });
+    });
     await user.click(within(legend).getByLabelText("v(n1)"));
     await user.click(within(legend).getByLabelText("i(R1)"));
     expect(within(legend).getByLabelText("v(n1)")).not.toBeChecked();
     expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
 
-    // Failed simulation returning empty traces must keep userChoices intact.
+    // Failed simulation returning empty traces must keep userChoices and probed history intact.
     act(() =>
       editorState().setSimulation({
         ...baseSim,
@@ -579,12 +607,12 @@ describe("PlotPanel", () => {
     expect(within(legend).getByLabelText("v(n1)")).not.toBeChecked();
     expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
 
-    // Clearing the simulation (e.g. opening/creating a document) resets userChoices to defaults.
+    // Clearing the simulation (e.g. opening/creating a document) resets userChoices and probed history.
     act(() => editorState().setSimulation(null));
     act(() => editorState().setSimulation(baseSim));
     legend = screen.getByRole("group", { name: "Traces affichées" });
     expect(within(legend).getByLabelText("v(n1)")).toBeChecked();
-    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+    expect(within(legend).queryByLabelText("i(R1)")).not.toBeInTheDocument();
   });
 
   it("leaves .u-select free of inline styles so CSS theme variables drive theme changes (#269)", async () => {
@@ -1098,8 +1126,7 @@ describe("PlotPanel", () => {
 
       const legend = screen.getByRole("group", { name: "Traces affichées" });
       for (const name of ["i(V1)", "i(R1)", "i(C1)"]) {
-        const box = within(legend).getByLabelText(name) as HTMLInputElement;
-        if (box.checked) await user.click(box);
+        expect(within(legend).queryByLabelText(name)).not.toBeInTheDocument();
       }
 
       const exportBtn = screen.getByRole("button", { name: "Exporter CSV" });
@@ -1485,11 +1512,20 @@ describe("PlotPanel", () => {
   it("supports adding charts, moving traces, syncing zoom/cursors, and closing secondary charts (#420)", async () => {
     const activeCharts = () => mockInstances.filter((c) => c.destroy.mock.calls.length === 0);
     const user = userEvent.setup();
-    act(() => editorState().setSimulation(rcResult));
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(rcResult);
+    });
     render(<PlotPanel />);
 
     await waitFor(() => expect(activeCharts()).toHaveLength(1));
-    // Currents are hidden by default: show i(R1) so it appears in the cursor readout.
+    // Currents are hidden by default: probe then unprobe R1 so i(R1) enters the legend and can be checked.
+    const r1Id = rcResult.traces!.find((t) => t.name === "i(R1)")!.component_id!;
+    act(() => {
+      editorState().startProbe();
+      editorState().probeAt({ component: r1Id });
+      editorState().probeAt({ component: r1Id });
+    });
     await user.click(
       within(screen.getByRole("group", { name: "Traces affichées" })).getByLabelText("i(R1)"),
     );
@@ -1819,12 +1855,21 @@ describe("PlotPanel", () => {
       };
     };
 
-    act(() => editorState().setSimulation(rcResult));
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(rcResult);
+    });
     render(<PlotPanel />);
     await waitFor(() => expect(mockInstances).toHaveLength(1));
     const chart = mockInstances[0]!;
 
-    // Show i(R1) so both V (left) and A (right) axes are active.
+    // Probe then unprobe R1 so i(R1) enters the legend, then check it so both V and A axes are active.
+    const r1Id = rcResult.traces!.find((t) => t.name === "i(R1)")!.component_id!;
+    act(() => {
+      editorState().startProbe();
+      editorState().probeAt({ component: r1Id });
+      editorState().probeAt({ component: r1Id });
+    });
     const legend = screen.getByRole("group", { name: "Traces affichées" });
     await user.click(within(legend).getByLabelText("i(R1)"));
 
@@ -2142,6 +2187,78 @@ describe("PlotPanel", () => {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it("limits legend checkboxes on large circuits to I/O signals and probed history (#580)", async () => {
+    const user = userEvent.setup();
+    const largeCircuit: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [0, 3, 5], imag: null },
+        ...Array.from({ length: 10 }, (_, idx) => ({
+          name: `v(n${idx + 1})`,
+          kind: "voltage" as const,
+          unit: "V" as const,
+          net: `n${idx + 1}`,
+          component_id: null,
+          values: [idx, idx + 1, idx + 2],
+          imag: null,
+        })),
+        ...Array.from({ length: 8 }, (_, idx) => ({
+          name: `i(L${idx + 10})`,
+          kind: "current" as const,
+          unit: "A" as const,
+          net: null,
+          component_id: `l${idx + 10}`,
+          values: [0.001 * idx, 0.002 * idx, 0.003 * idx],
+          imag: null,
+        })),
+      ],
+    };
+
+    act(() => editorState().setSimulation(largeCircuit, { in: ["w_in"], out: ["w_out"] }));
+    render(<PlotPanel />);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    // Only v(in) and v(out) appear by default; internal nodes and branch currents stay out of the bar.
+    expect(within(legend).getAllByRole("checkbox")).toHaveLength(2);
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).queryByLabelText("v(n5)")).not.toBeInTheDocument();
+    expect(within(legend).queryByLabelText("i(L13)")).not.toBeInTheDocument();
+
+    // Probing L13 adds i(L13) to the legend bar and checks it.
+    act(() => {
+      useEditorStore.setState({
+        probes: [{ trace: "i(L13)", kind: "current", at: { component: "l13" } }],
+      });
+    });
+    expect(within(legend).getAllByRole("checkbox")).toHaveLength(3);
+    expect(within(legend).getByLabelText("i(L13)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
+
+    // Unprobing L13 keeps i(L13) in the probed history so the user can toggle it on/off easily.
+    act(() => {
+      useEditorStore.setState({ probes: [] });
+    });
+    expect(within(legend).getByLabelText("i(L13)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+
+    await user.click(within(legend).getByLabelText("i(L13)"));
+    expect(within(legend).getByLabelText("i(L13)")).toBeChecked();
+    await user.click(within(legend).getByLabelText("i(L13)"));
+    expect(within(legend).getByLabelText("i(L13)")).not.toBeChecked();
+
+    // Clearing the simulation resets the probed history.
+    act(() => editorState().setSimulation(null));
+    act(() => editorState().setSimulation(largeCircuit, { in: ["w_in"], out: ["w_out"] }));
+    const resetLegend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(resetLegend).getAllByRole("checkbox")).toHaveLength(2);
+    expect(within(resetLegend).queryByLabelText("i(L13)")).not.toBeInTheDocument();
   });
 
   it("supports trackpad pinch-to-zoom and smooth two-finger scroll on TranChart (#579)", async () => {
