@@ -11,6 +11,7 @@ import {
   type EditorDoc,
   type GridPoint,
   type GridRect,
+  type Rotation,
 } from "./document";
 import {
   currentArrows,
@@ -359,6 +360,33 @@ describe("placing the arrows where they touch the least (#379)", () => {
     expect(direction(arrow(-0))).toEqual({ x: 0, y: -1 });
     expect(direction(arrow(-0.002))).toEqual({ x: 0, y: -1 });
     expect(direction(arrow(0.002))).toEqual({ x: 0, y: 1 });
+  });
+
+  it("turns zero currents the same way round the loop, however each part is turned", () => {
+    // V1 (+ at the top) -> R1 lying with its first pin on the right -> C1 down to the ground.
+    let doc = emptyDoc();
+    const place = (type: string, x: number, y: number, rotation: Rotation = 0) => {
+      doc = addComponent(doc, { type, position: p(x, y), rotation, mirror: false }).doc;
+      return doc.components[doc.components.length - 1]!;
+    };
+    const v = place("voltage_source", 0, 4);
+    const r = place("resistor", 4, 0, 90);
+    const c = place("capacitor", 8, 4);
+    const g1 = place("ground", 0, 8);
+    const g2 = place("ground", 8, 8);
+    const pin = (comp: { id: string }, name: string) => ({ comp: comp.id, pin: name });
+    const links: [ReturnType<typeof pin>, ReturnType<typeof pin>][] = [
+      [pin(v, "+"), pin(r, "2")],
+      [pin(r, "1"), pin(c, "1")],
+      [pin(v, "-"), pin(g1, "1")],
+      [pin(c, "2"), pin(g2, "1")],
+    ];
+    doc = { ...doc, wires: links.map(([from, to], i) => ({ id: `w${i}`, from, to, points: [] })) };
+    const result = opResult({}, { [v.id]: 0, [r.id]: 0, [c.id]: -0 });
+    const arrowOf = (id: string) => currentArrows(doc, result).find((a) => a.key === `i:${id}`)!;
+    expect(direction(arrowOf(v.id))).toEqual({ x: 0, y: -1 }); // up, out of +
+    expect(direction(arrowOf(r.id))).toEqual({ x: 1, y: 0 }); // right, not from its first pin
+    expect(direction(arrowOf(c.id))).toEqual({ x: 0, y: 1 }); // down to the ground
   });
 
   it("keeps the current of a voltage source off its + mark (#631)", () => {

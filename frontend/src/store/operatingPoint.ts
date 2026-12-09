@@ -174,6 +174,62 @@ function place(
 }
 
 /**
+ * Direction given to a zero current, so that the arrows of a circuit at rest (a sine source,
+ * whose operating point is 0 V everywhere) follow one another round the loop instead of
+ * depending on how each component is turned: the current enters a component by the pin nearer
+ * (in components crossed, voltage sources left out) to the + pin of a voltage source. Returns
+ * whether it flows from `first` to `second`; with no way to tell (no source, same distance), it
+ * does, as before.
+ */
+function zeroCurrentForward(
+  doc: EditorDoc,
+): (c: PlacedComponent, first: string, second: string) => boolean {
+  const index = nodeIndex(doc);
+  type Node = NonNullable<ReturnType<typeof index>>;
+  const nodesOf = (c: PlacedComponent) =>
+    getDef(c.type)
+      .pins.map((pin) => index({ comp: c.id, pin: pin.name }))
+      .filter((n): n is Node => n !== null);
+  // Nodes linked through each component (a voltage source fixes a voltage, not a path).
+  const links = new Map<Node, Set<Node>>();
+  for (const c of doc.components) {
+    if (c.type === "voltage_source") continue;
+    const nodes = nodesOf(c);
+    for (const a of nodes) {
+      const set = links.get(a) ?? new Set<Node>();
+      for (const b of nodes) if (b !== a) set.add(b);
+      links.set(a, set);
+    }
+  }
+  const distance = new Map<Node, number>();
+  let frontier: Node[] = [];
+  for (const c of doc.components) {
+    if (c.type !== "voltage_source") continue;
+    const plus = index({ comp: c.id, pin: "+" });
+    if (plus && !distance.has(plus)) {
+      distance.set(plus, 0);
+      frontier.push(plus);
+    }
+  }
+  while (frontier.length > 0) {
+    const next: Node[] = [];
+    for (const node of frontier) {
+      for (const other of links.get(node) ?? []) {
+        if (distance.has(other)) continue;
+        distance.set(other, (distance.get(node) ?? 0) + 1);
+        next.push(other);
+      }
+    }
+    frontier = next;
+  }
+  const distanceOf = (c: PlacedComponent, pin: string) => {
+    const node = index({ comp: c.id, pin });
+    return (node && distance.get(node)) ?? Infinity;
+  };
+  return (c, first, second) => !(distanceOf(c, second) < distanceOf(c, first));
+}
+
+/**
  * Current arrow of each two-pin component: a head on the lead of its first pin, in the actual
  * direction of the current, with the value without sign beside it (on the side away from the
  * caption). A positive SPICE current goes from the first pin to the second through the component.
@@ -186,6 +242,7 @@ export function currentArrows(
 ): ValueArrow[] {
   if (result.analysis !== "op") return [];
   const arrows: ValueArrow[] = [];
+  let zeroForward: ReturnType<typeof zeroCurrentForward> | undefined;
   for (const trace of result.traces ?? []) {
     const value = trace.values[0];
     if (trace.kind !== "current" || !trace.component_id || value === undefined) continue;
@@ -197,9 +254,13 @@ export function currentArrows(
     const p2 = pinPosition(c, second.name);
     const usual = freeSide(p1, p2);
     // Positive: from the first pin to the second through the component. A zero current has no
-    // direction: a voltage source then shows the one of a generator, out of its + pin, rather
-    // than the one of a receiver.
-    const forward = value > 0 || (value === 0 && c.type !== "voltage_source");
+    // direction: a voltage source then shows the one of a generator, out of its + pin, and any
+    // other component the one a current from the + pins would take (see `zeroCurrentForward`).
+    const forward =
+      value > 0 ||
+      (value === 0 &&
+        c.type !== "voltage_source" &&
+        (zeroForward ??= zeroCurrentForward(doc))(c, first.name, second.name));
     // On the lead of the first pin (the usual place) or of the second one, the text on either
     // side; the arrow keeps the real direction of the current wherever it is.
     const candidate = (onFirst: boolean, side: GridPoint): ValueArrow => {
