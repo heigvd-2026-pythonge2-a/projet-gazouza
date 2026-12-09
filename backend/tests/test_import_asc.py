@@ -206,6 +206,9 @@ def test_symbol_key_ignores_the_folder_and_the_case() -> None:
         ("schottky", "diode", [(16, 0), (16, 64)], "1N5817", "model", "D_SIGNAL"),
         ("Misc\\battery", "voltage_source", [(0, 16), (0, 96)], "9", "dc", "9"),
         ("res2", "resistor", [(16, 0), (16, 64)], "4.7k", "resistance", "4.7k"),
+        ("Misc\\EuropeanResistor", "resistor", [(16, 16), (16, 96)], "10k", "resistance", "10k"),
+        ("Misc\\EuropeanCap", "capacitor", [(16, 0), (16, 64)], "100n", "capacitance", "100n"),
+        ("Misc\\EuropeanPolcap", "capacitor", [(16, 0), (16, 64)], "10µ", "capacitance", "10u"),
     ],
 )
 def test_symbol_variants_are_imported(
