@@ -898,7 +898,7 @@ def test_real_parts_keep_their_library_model() -> None:
         "Q1 : le modèle LTspice « 2N2222 » est remplacé par le modèle Psice le plus proche, "
         "Q2N2222A."
     ]
-    assert {"variant": "model_replaced", "name": "Q1", "ltspice_model": "2N2222",
+    assert {"variant": "model_closest", "name": "Q1", "ltspice_model": "2N2222",
             "model": "Q2N2222A"} in result.warning_params  # fmt: skip
 
 

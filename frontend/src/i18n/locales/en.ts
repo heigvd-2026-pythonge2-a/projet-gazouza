@@ -343,6 +343,8 @@ export const en: Record<MessageKey, string> = {
     '{name}: the LTspice model "{ltspiceModel}" is replaced by the generic Psice model {model}.',
   "diag.IMPORT.modelReplaced":
     '{name}: the LTspice model "{ltspiceModel}" is replaced by the Psice model {model}.',
+  "diag.IMPORT.modelClosest":
+    '{name}: the LTspice model "{ltspiceModel}" is replaced by the closest Psice model, {model}.',
   "diag.IMPORT.noModel": "(none)",
   "diag.IMPORT.opampPinout.one":
     '{name}: pin {pins} is not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',

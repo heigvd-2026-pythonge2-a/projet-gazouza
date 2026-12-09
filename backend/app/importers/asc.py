@@ -594,7 +594,7 @@ def _matched(match: _Match, ltspice_model: str, name: str, result: AscImport) ->
         result.warn(
             f"{name} : le modèle LTspice « {ltspice_model} » est remplacé par le modèle Psice "
             f"le plus proche, {match.model}.",
-            "model_replaced",
+            "model_closest",
             name=name,
             ltspice_model=ltspice_model,
             model=match.model,
