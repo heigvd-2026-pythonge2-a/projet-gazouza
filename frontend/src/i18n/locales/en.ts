@@ -506,6 +506,12 @@ export const en: Record<MessageKey, string> = {
   "editor.palette.searchAria": "Search components",
   "editor.palette.searchTitle": "Filter components by name. Enter: pick the first, Esc: clear",
   "editor.palette.empty": "No components",
+  "editor.componentSearch.aria": "Search for a component or a model",
+  "editor.componentSearch.placeholder": "LT1055, BC547, resistor…",
+  "editor.componentSearch.hint":
+    "Type the name of a component or a real model, then Enter to place it.",
+  "editor.componentSearch.empty": "No component or model",
+  "editor.componentSearch.results": "Components and models found",
   "editor.palette.foldGroup": "Collapse this group",
   "editor.palette.unfoldGroup": "Expand this group",
   "editor.palette.dragHint": "Drag onto the schematic",
@@ -634,6 +640,8 @@ export const en: Record<MessageKey, string> = {
   "editor.shortcuts.components.digits.keys": "1 to 9",
   "editor.shortcuts.components.digits": "Pick one of the first nine palette tools",
   "editor.shortcuts.components.search": "Search for a component in the palette",
+  "editor.shortcuts.components.searchAll":
+    "Search for a component or a real model (LT1055…) and place it",
   "editor.shortcuts.components.searchEnter.keys": "Enter (search)",
   "editor.shortcuts.components.searchEnter": "Pick the first matching component",
   "editor.shortcuts.components.searchEsc.keys": "Esc (search)",
@@ -761,6 +769,7 @@ export const en: Record<MessageKey, string> = {
   "editor.toolbar.exportImage.submit": "Export…",
   "editor.toolbar.exportNetlist": "Export SPICE netlist (.cir), with the selected analysis",
   "editor.toolbar.text": "Add text to the schematic (T)",
+  "editor.toolbar.componentSearch": "Search for a component or a model (Ctrl+K)",
   "editor.toolbar.probe":
     "Probe: click a wire for its voltage, a component for its current, or Alt + click for its power (P)",
   "editor.toolbar.undo": "Undo (Ctrl+Z)",
