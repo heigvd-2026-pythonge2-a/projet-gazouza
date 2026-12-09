@@ -25,8 +25,8 @@ diagramme de Bode du `.ac` : voir [Courbes et sondes](/projet-gazouza/guide/cour
 1. Choisis l'analyse dans le menu **Analyse** de la barre d'outils, puis tape ses réglages sur la
    **ligne en dessous** (elle reste au même endroit quelle que soit l'analyse, et les boutons de la
    barre ne bougent pas), avec les suffixes habituels (`5m` = 5 ms, `10u` = 10 µs, `100k` = 100 kHz, `1Meg` = 1 MHz) :
-   - `.tran` : la **Durée**, le nombre de **Points** de la courbe (vide : 1000) et, en réglage
-     avancé, le **Pas max** (vide : automatique) ;
+   - `.tran` : la **Durée**, le nombre de **Points** de la courbe (vide : 1000) et, en réglages
+     avancés, le **Début** de l'enregistrement (vide : 0) et le **Pas max** (vide : automatique) ;
    - `.ac` : la source d'**Entrée**, les fréquences de début et de fin, et les **Points** par
      décade ;
    - `.dc` : la **Source** balayée, ses valeurs de début et de fin, et le **Pas**.
@@ -82,7 +82,14 @@ Passe la souris sur une ligne : le nœud ou le composant concerné s'allume sur 
 |---|---|---|
 | Durée | s | Fin de la simulation (obligatoire) |
 | Points | — | Finesse de la courbe : nombre entier, 1000 si le champ est vide ; au-delà de 200 000, un avertissement orange apparaît à côté des réglages (ça peut être long, Stop l'arrête) |
+| Début | s | Réglage avancé, facultatif : début de l'enregistrement (vide : 0), plus petit que la durée |
 | Pas max | s | Réglage avancé, facultatif : plus grand pas de calcul |
+
+Le **Début** sert à ne garder que la fin d'une simulation : le régime établi d'un oscillateur ou
+d'une alimentation, sans tout le démarrage. Avec une durée de `50.5m` et un début de `50m`,
+Psice simule bien les 50,5 ms (le circuit démarre toujours à *t* = 0), mais ne te renvoie que les
+0,5 dernières : la courbe commence à 50 ms, et ses points (ceux du champ **Points**) sont tous
+dans cet intervalle. C'est le `Tstart` de LTspice : `.tran 0.5u 50.5m 50m`.
 
 Psice calcule le pas à partir de la durée et du nombre de points, et l'affiche à côté du champ
 (« soit un pas de 5 µs »). Tu obtiens **au moins** ce nombre de points : ngspice en ajoute là où

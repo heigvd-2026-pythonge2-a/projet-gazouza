@@ -589,10 +589,14 @@ def _estimate_analysis_points(analysis: Analysis) -> int:
     if isinstance(analysis, OpAnalysis):
         return 1
     if isinstance(analysis, TranAnalysis):
-        estimates = [analysis.points] if analysis.points is not None else []
+        # ngspice computes the whole [0, stop_time] even with a tstart: count every step,
+        # not only the recorded ones (which are what `points` asks for).
+        recorded = analysis.recorded_time()
+        scale = analysis.stop_time / recorded if recorded > 0 else 1.0
+        estimates = [math.ceil(analysis.points * scale)] if analysis.points is not None else []
         if analysis.max_step is not None:
             estimates.append(math.ceil(analysis.stop_time / analysis.max_step))
-        return max(estimates, default=1000)
+        return max(estimates, default=math.ceil(1000 * scale))
     if isinstance(analysis, DcAnalysis):
         return int(abs(analysis.stop - analysis.start) / analysis.step) + 1
     return 100
@@ -703,6 +707,13 @@ def _validate_analysis_parameters(analysis: Analysis) -> str | None:
             )
         if analysis.max_step is not None and not _is_positive_finite(analysis.max_step):
             return "Le pas maximal de l'analyse transitoire doit être fini et strictement positif."
+        if analysis.start_time is not None and not (
+            _is_finite_number(analysis.start_time) and 0 <= analysis.start_time < analysis.stop_time
+        ):
+            return (
+                "Le début de l'enregistrement doit être fini, positif ou nul, "
+                "et avant la fin de la simulation."
+            )
         return None
 
     if isinstance(analysis, DcAnalysis):
@@ -778,15 +789,20 @@ def _format_analysis_directive(
         return ".op"
     if isinstance(analysis, TranAnalysis):
         tstop = _format_spice_number(analysis.stop_time)
+        tstart = _format_spice_number(analysis.start_time or 0.0)
         steps = [analysis.max_step] if analysis.max_step is not None else []
         if analysis.points is not None:
-            steps.append(analysis.stop_time / analysis.points)
+            steps.append(analysis.recorded_time() / analysis.points)
         max_step = min(steps, default=None)
         if max_step is None:
-            tstep = _format_spice_number(analysis.stop_time / 1000.0)
-            return f".tran {tstep} {tstop}"
+            tstep = _format_spice_number(analysis.recorded_time() / 1000.0)
+            return (
+                f".tran {tstep} {tstop} {tstart}"
+                if analysis.start_time
+                else f".tran {tstep} {tstop}"
+            )
         step = _format_spice_number(max_step)
-        return f".tran {step} {tstop} 0 {step}"
+        return f".tran {step} {tstop} {tstart} {step}"
     if isinstance(analysis, AcAnalysis):
         start = _format_spice_number(analysis.start_frequency)
         stop = _format_spice_number(analysis.stop_frequency)

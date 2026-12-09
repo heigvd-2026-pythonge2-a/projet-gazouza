@@ -418,7 +418,7 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 | `kind` | Champs | Exemple | Ligne SPICE |
 | --- | --- | --- | --- |
 | `op` | aucun | `{"kind": "op"}` | `.op` |
-| `tran` | `stop_time`, `points` (facultatif, entier), `max_step` (facultatif) | `{"kind": "tran", "stop_time": 0.01, "points": 500}` | `.tran 20u 10m 0 20u` |
+| `tran` | `stop_time`, `start_time` (facultatif, #654), `points` (facultatif, entier), `max_step` (facultatif) | `{"kind": "tran", "stop_time": 0.01, "points": 500}` | `.tran 20u 10m 0 20u` |
 | `ac` | `input_source_id`, `start_frequency`, `stop_frequency`, `points_per_decade` (**20 par défaut**) | `{"kind": "ac", "input_source_id": "c1", "start_frequency": 10, "stop_frequency": 1e5, "points_per_decade": 100}` | `.ac dec 100 10 100k` |
 | `dc` | `source_id`, `start`, `stop`, `step` | `{"kind": "dc", "source_id": "c1", "start": 0, "stop": 10, "step": 1}` | `.dc V1 0 10 1` |
 
@@ -430,6 +430,13 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
     assez pour les courbes) ;
   - sinon, avec le pas maximal `pas` = le plus petit de `stop_time / points` et `max_step` :
     `.tran {pas} {stop_time} 0 {pas}`.
+
+  **`start_time`** (#654) est le `tstart` de SPICE : ngspice simule depuis 0 mais ne garde que
+  les temps de `start_time` à `stop_time`. Toutes les règles ci-dessus comptent alors sur la
+  partie gardée, `stop_time - start_time` (`TranAnalysis.recorded_time()`) : pas par défaut,
+  `points`, estimations de points et de mémoire. Exemple :
+  `{"stop_time": 0.0505, "start_time": 0.05, "points": 1000}` → `.tran 500n 50.5m 50m 500n`.
+  `start_time ≥ stop_time` donne `BAD_VALUE` (`variant: "tran_start"`, `start`, `stop`).
 
   **`points` = au moins N points** (#334, choisi en équipe) : ngspice a un pas adaptatif, il peut
   en donner plus (autour des fronts, par exemple 508 pour 500 demandés), jamais moins. C'est le
