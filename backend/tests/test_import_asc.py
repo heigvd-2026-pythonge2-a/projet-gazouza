@@ -7,7 +7,7 @@ import pytest
 from pydantic import TypeAdapter
 
 from app.engines import NgspiceNotFoundError, locate_ngspice, run_simulation
-from app.importers.asc import AscFormatError, _touching, import_asc
+from app.importers.asc import AscFormatError, _library_model, _Match, _touching, import_asc
 from app.importers.asc_reader import AscWire, decode, read_asc
 from app.importers.asc_symbols import parse_orientation, place, symbol_key
 from app.models import (
@@ -528,8 +528,8 @@ def test_only_the_first_analysis_is_kept() -> None:
 
 def test_diode_models_are_replaced_by_psice_models() -> None:
     lines = [
-        "SYMBOL diode 0 0 R0", "SYMATTR InstName D1", "SYMATTR Value 1N4148",
-        "SYMBOL diode 0 0 R0", "SYMATTR InstName D2", "SYMATTR Value 1N4007",
+        "SYMBOL diode 0 0 R0", "SYMATTR InstName D1", "SYMATTR Value 1N914",
+        "SYMBOL diode 0 0 R0", "SYMATTR InstName D2", "SYMATTR Value 1N4004",
         "SYMBOL zener 0 0 R0", "SYMATTR InstName D3", "SYMATTR Value BZX84C3V3",
         "SYMBOL led 0 0 R0", "SYMATTR InstName D4", "SYMATTR Value LXHL-GREEN",
     ]  # fmt: skip
@@ -655,7 +655,11 @@ def test_real_supply_labels_stay_apart() -> None:
     nets = {c.params["net"] for c in result.schematic.components if c.type == "label"}
     assert {"P15", "M15", "OUT_P", "OUT_A1", "OUT_A2"} <= nets
     assert sum(c.type == "opamp_real" for c in result.schematic.components) == 2
-    assert any("LT1055" in w and "OA_GENERIC" in w for w in result.warnings)
+    # The library has the LT1055 (#636): the real model is kept, without a warning.
+    assert {c.params["model"] for c in result.schematic.components if c.type == "opamp_real"} == {
+        "LT1055"
+    }
+    assert not any("OA_GENERIC" in w for w in result.warnings)
     batteries = [c for c in result.schematic.components if c.name in ("V4", "V5")]
     assert [b.params["dc"] for b in batteries] == ["15", "15"]
 
@@ -779,6 +783,82 @@ def test_transistors_are_imported_with_the_generic_models() -> None:
     assert result.errors == []
     assert "Q1 : le modèle LTspice « 2N3904 » est remplacé" in result.warnings[0]
     assert not any(w.startswith("Q2") for w in result.warnings)  # already the Psice model
+
+
+# --- Real parts of the library (#636) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("psice_type", "ltspice_name", "model", "exact"),
+    [
+        ("opamp_real", "LT1055", "LT1055", True),
+        ("opamp_real", "lm358", "LM358", True),
+        ("diode", "1N4148", "D1N4148", True),  # the SPICE letter of Psice in front
+        ("diode", "D1N4148", "D1N4148", True),
+        ("npn", "2N2222A", "Q2N2222A", True),
+        ("npn", "BC337-40", "QBC337_40", True),  # punctuation ignored
+        ("npn", "2N2222", "Q2N2222A", False),  # one grade letter less
+        ("npn", "BC547", "QBC547B", False),
+        ("zener", "1N4728", "D1N4728A", False),
+        ("nmos", "IRF540", "MIRF540N", False),
+    ],
+)
+def test_library_model_is_found(
+    psice_type: str, ltspice_name: str, model: str, exact: bool
+) -> None:
+    assert _library_model(psice_type, ltspice_name) == _Match(model, exact)
+
+
+@pytest.mark.parametrize(
+    ("psice_type", "ltspice_name"),
+    [
+        ("npn", "2N3904"),  # not in the library
+        ("nmos", "2N7002"),  # one digit apart from M2N7000: another part
+        ("npn", "BC337"),  # BC337-40 is two characters more
+        ("diode", ""),
+        ("opamp_real", "LT1001"),
+    ],
+)
+def test_unknown_parts_have_no_library_model(psice_type: str, ltspice_name: str) -> None:
+    assert _library_model(psice_type, ltspice_name) is None
+
+
+def test_real_parts_keep_their_library_model() -> None:
+    lines = [
+        "SYMBOL LT1055 0 0 R0", "SYMATTR InstName U1",  # written without OpAmps\
+        r"SYMBOL OpAmps\AD820 200 0 R0", "SYMATTR InstName U2",
+        r"SYMBOL OpAmps\opamp2 400 0 R0", "SYMATTR InstName U3", "SYMATTR Value OP07",
+        "SYMBOL diode 600 0 R0", "SYMATTR InstName D1", "SYMATTR Value 1N4148",
+        "SYMBOL npn 800 0 R0", "SYMATTR InstName Q1", "SYMATTR Value 2N2222",
+        "SYMBOL pnp 1000 0 R0", "SYMATTR InstName Q2", "SYMATTR Value BC557B",
+    ]  # fmt: skip
+    result = import_asc(asc(*lines))
+    parts = [(c.type, c.name, c.params["model"]) for c in result.schematic.components]
+    assert parts == [
+        ("opamp_real", "U1", "LT1055"),
+        ("opamp_real", "U2", "AD820"),
+        ("opamp_real", "U3", "OP07"),
+        ("diode", "D1", "D1N4148"),
+        ("npn", "Q1", "Q2N2222A"),
+        ("pnp", "Q2", "QBC557B"),
+    ]
+    # Only the close variant is said; the other parts are exactly the library ones.
+    notes = [w for w in result.warnings if "modèle" in w]
+    assert notes == [
+        "Q1 : le modèle LTspice « 2N2222 » est remplacé par le modèle Psice le plus proche, "
+        "Q2N2222A."
+    ]
+    assert {"variant": "model_closest", "name": "Q1", "ltspice_model": "2N2222",
+            "model": "Q2N2222A"} in result.warning_params  # fmt: skip
+
+
+def test_comparator_symbols_are_not_taken_for_op_amps() -> None:
+    # LT1018 is in the library, but the comparator symbol has other pins than an op-amp.
+    result = import_asc(asc(r"SYMBOL Comparators\LT1018 0 0 R0", "SYMATTR InstName U1",
+                            "SYMBOL LT1011 200 0 R0", "SYMATTR InstName U2"))  # fmt: skip
+    assert result.schematic.components == []
+    assert len(result.errors) == 2
+    assert "n'est pas pris en charge" in result.errors[0]
 
 
 def test_pnp_is_turned_over() -> None:

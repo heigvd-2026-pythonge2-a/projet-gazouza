@@ -22,6 +22,7 @@ from app.importers.asc_reader import AscFile, AscFormatError, AscSymbol, AscWire
 from app.importers.asc_symbols import (
     GRID,
     PREFIXES,
+    REAL_OPAMP,
     SymbolDef,
     find_symbol,
     parse_orientation,
@@ -160,6 +161,8 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
     for symbol in asc.symbols:
         name = symbol.attributes.get("InstName", "?")
         definition = find_symbol(symbol.name)
+        if definition is None and _library_opamp(symbol.name):
+            definition = REAL_OPAMP
         if definition is None:
             result.skip(
                 f"Le symbole « {symbol.name} » ({name}) n'est pas pris en charge par Psice.",
@@ -427,8 +430,14 @@ def _values(
     elif definition.psice_type == "opamp":
         params["model"] = "OA_IDEAL"
     elif definition.psice_type == "opamp_real":
+        ltspice_symbol = symbol.name.replace("/", "\\").split("\\")[-1]
+        # The symbol names the part (OpAmps\LT1055); a generic symbol (opamp2) names it in
+        # its value. Keep the real model when the library has it (#636).
+        for candidate in (ltspice_symbol, value):
+            if match := _library_model("opamp_real", candidate):
+                params["model"] = _matched(match, candidate, name, result)
+                return params
         params["model"] = "OA_GENERIC"
-        ltspice_symbol = symbol.name.split("\\")[-1]
         result.warn(
             f"{name} : l'ampli-op LTspice « {ltspice_symbol} » est remplacé par "
             "le modèle générique Psice OA_GENERIC.",
@@ -532,8 +541,78 @@ LED_COLOURS = {
 TRANSISTOR_MODELS = {"npn": "Q_NPN_GP", "pnp": "Q_PNP_GP", "nmos": "M_NMOS_GP"}
 
 
+# Comparators of the library (opamp_real.json): LTspice resolves 'SYMBOL LT1018' to its
+# comparator symbol, not to an op-amp outline (checked in LTspice's lib\sym\Comparators).
+COMPARATORS = {"LT1011", "LT1018"}
+
+
+@dataclass(frozen=True)
+class _Match:
+    model: str
+    exact: bool  # False: a close variant (2N2222 -> Q2N2222A), said in a warning
+
+
+def _normalized(name: str) -> str:
+    """'BC337-40' -> 'BC33740': LTspice and Psice do not write the punctuation alike."""
+    return re.sub(r"[^A-Z0-9]", "", name.upper())
+
+
+def _library_model(psice_type: str, ltspice_name: str) -> _Match | None:
+    """The library model of a part named in LTspice, if Psice has it (#636).
+
+    Compared without case nor punctuation, in this order: the same name ('LT1055'), the same
+    name with the SPICE letter Psice puts first ('1N4148' -> 'D1N4148'), then a close variant
+    with one grade letter more or less ('2N2222' -> 'Q2N2222A', 'BC547' -> 'QBC547B'). The
+    user's own model files are in the library too, so they are found the same way.
+    """
+    wanted = _normalized(ltspice_name)
+    if not wanted:
+        return None
+    models = {_normalized(m): m for m in sorted(_models(psice_type))}
+    names = [wanted]
+    if (letter := PREFIXES[psice_type]) != SUBCIRCUIT_PREFIX:
+        names.append(letter + wanted)
+    for candidate in names:
+        if candidate in models:
+            return _Match(models[candidate], exact=True)
+    for candidate in names:
+        for key, model in models.items():
+            longer, shorter = (key, candidate) if len(key) > len(candidate) else (candidate, key)
+            if len(longer) == len(shorter) + 1 and longer[:-1] == shorter and longer[-1].isalpha():
+                return _Match(model, exact=False)
+    return None
+
+
+def _matched(match: _Match, ltspice_model: str, name: str, result: AscImport) -> str:
+    """The model found in the library; a close variant is not the same part: say so."""
+    if not match.exact:
+        result.warn(
+            f"{name} : le modèle LTspice « {ltspice_model} » est remplacé par le modèle Psice "
+            f"le plus proche, {match.model}.",
+            "model_closest",
+            name=name,
+            ltspice_model=ltspice_model,
+            model=match.model,
+        )
+    return match.model
+
+
+def _library_opamp(symbol_name: str) -> bool:
+    """A symbol written without its folder ('LT1055' instead of 'OpAmps\\LT1055') that is a
+    real op-amp of the library. Not the comparators: LTspice draws them with their own symbol
+    (Comparators\\LT1018), whose pins are not those of an op-amp."""
+    name = symbol_name.replace("/", "\\")
+    if "\\" in name or name.upper() in COMPARATORS:
+        return False
+    match = _library_model("opamp_real", name)
+    return bool(match and match.exact)
+
+
 def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: AscImport) -> str:
-    """The generic Psice model, with a warning unless the file already names it."""
+    """The library model of the part, or the generic one, with a warning unless the file
+    already names it."""
+    if match := _library_model(psice_type, ltspice_model):
+        return _matched(match, ltspice_model, name, result)
     chosen = TRANSISTOR_MODELS[psice_type]
     if ltspice_model.upper() != chosen:
         result.warn(
@@ -548,7 +627,10 @@ def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: As
 
 
 def _diode_model(psice_type: str, ltspice_model: str, name: str, result: AscImport) -> str:
-    """Psice has its own generic models: pick the closest one and say so."""
+    """The library model of the part ('1N4148' -> 'D1N4148'), or else the closest generic
+    model, with a warning."""
+    if match := _library_model(psice_type, ltspice_model):
+        return _matched(match, ltspice_model, name, result)
     upper = ltspice_model.upper()
     if psice_type == "zener":
         chosen = "D_Z3V3" if "3V3" in upper else "D_Z12" if "12" in upper else "D_Z5V1"
@@ -557,8 +639,6 @@ def _diode_model(psice_type: str, ltspice_model: str, name: str, result: AscImpo
         chosen = next(colours, "D_LED_RED")
     else:
         chosen = "D_RECT" if re.search(r"400[1-7]|RECT", upper) else "D_SIGNAL"
-    if upper in _models(psice_type):  # already a Psice model: keep it, no warning
-        return upper
     result.warn(
         f"{name} : le modèle LTspice « {ltspice_model or '(aucun)'} » est remplacé par le "
         f"modèle Psice {chosen}.",

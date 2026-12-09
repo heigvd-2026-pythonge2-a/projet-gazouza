@@ -45,6 +45,10 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
   `.param` : un avertissement donne les valeurs utilisées.
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, continu).
+- Les **composants réels** que la bibliothèque de Psice connaît, avec leur vrai modèle : un
+  `LT1055`, un `1N4148` ou un `2N2222A` de LTspice reste un LT1055, un 1N4148 ou un 2N2222A, sans
+  avertissement. Un ampli-op est reconnu par son nom même sans le dossier `OpAmps\`. Les modèles
+  que tu as ajoutés toi-même sont reconnus de la même façon.
 - La **résistance série** des bobines : `Rser=1m`, la valeur par défaut de LTspice, est
   justement celle que Psice met dans toutes les bobines, sans avertissement. Une autre valeur
   est remplacée par 1 mΩ, avec un avertissement.
@@ -69,11 +73,12 @@ d'être ignoré en silence. Par exemple :
 - une valeur absente : la valeur par défaut est utilisée ;
 - deux étiquettes différentes sur le même nœud : LTspice n'en fait qu'un nœud, Psice garde le
   nom de la première ; une étiquette reliée à la masse devient une masse ;
-- le modèle LTspice d'une diode (`1N4148`…) : il est remplacé par le modèle générique de Psice
-  le plus proche (signal, redressement, Zener, LED de la couleur indiquée dans le nom du modèle,
-  rouge sinon) ;
-- le modèle LTspice d'un transistor (`2N3904`, `BSS123`…) ou d'un ampli-op réel (`LT1055`…) :
-  il est remplacé par le modèle générique de Psice ;
+- un modèle LTspice que la bibliothèque de Psice n'a pas : celui d'une diode (`1N914`…) est
+  remplacé par le modèle générique de Psice le plus proche (signal, redressement, Zener, LED de
+  la couleur indiquée dans le nom du modèle, rouge sinon) ; celui d'un transistor (`2N3904`,
+  `BSS123`…) ou d'un ampli-op réel (`LT1001`…), par le modèle générique de Psice ;
+- un modèle proche de celui de la bibliothèque, à une lettre de gamme près (`2N2222` pour
+  `2N2222A`, `BC547` pour `BC547B`) : le modèle de Psice est pris, avec un avertissement ;
 - un ampli-op réel dont le symbole LTspice a son propre brochage (`LT1195`, `LT1784`…) : ses
   broches ne tombent pas sur les fils, l'avertissement les nomme pour que tu refasses les
   liaisons ;

@@ -352,6 +352,8 @@ export const fr = {
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle générique Psice {model}.",
   "diag.IMPORT.modelReplaced":
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice {model}.",
+  "diag.IMPORT.modelClosest":
+    "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice le plus proche, {model}.",
   "diag.IMPORT.noModel": "(aucun)",
   "diag.IMPORT.opampPinout.one":
     "{name} : la broche {pins} n'est reliée à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
