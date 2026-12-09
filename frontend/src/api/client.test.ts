@@ -222,6 +222,25 @@ describe("simulateStream (#242)", () => {
     timeout.mockRestore();
   });
 
+  it("joins a result line split over many chunks without a newline (#628)", async () => {
+    const progress = JSON.stringify({
+      type: "progress",
+      progress: { fraction: 0.5, value: 0.005, target: 0.01, unit: "s" },
+    });
+    const traces = [{ name: "V(out)", values: Array.from({ length: 200 }, (_, i) => i / 7) }];
+    const resultLine = JSON.stringify({ type: "result", result: { analysis: "tran", traces } });
+    // Progress line and the start of the result in one chunk, then the result in 13-char pieces.
+    const chunks = [`${progress}\n${resultLine.slice(0, 5)}`];
+    for (let i = 5; i < resultLine.length; i += 13) chunks.push(resultLine.slice(i, i + 13));
+    stubFetch(async () => streamResponse(chunks));
+
+    const onProgress = vi.fn();
+    const result = await simulateStream(request, { onProgress });
+
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ analysis: "tran", traces });
+  });
+
   it("handles a stream with only a result line", async () => {
     stubFetch(async () =>
       streamResponse([JSON.stringify({ type: "result", result: { analysis: "op" } })]),
