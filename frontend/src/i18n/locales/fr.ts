@@ -525,6 +525,7 @@ export const fr = {
   "editor.palette.searchTitle":
     "Filtrer les composants par nom. Entrée : choisir le premier, Échap : effacer",
   "editor.palette.empty": "Aucun composant",
+  "editor.palette.emptyModels": "Un modèle réel (LT1055, BC547…) ? Cherchez-le avec Ctrl+K.",
   "editor.componentSearch.aria": "Rechercher un composant ou un modèle",
   "editor.componentSearch.placeholder": "LT1055, BC547, résistance…",
   "editor.componentSearch.hint":

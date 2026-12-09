@@ -6,10 +6,6 @@ import { hitKey, hitParams, searchComponents, type ComponentHit } from "./compon
 import { SymbolIcon } from "./SymbolIcon";
 import { COLORS, UI } from "./theme";
 
-/** True for Ctrl+K (Cmd+K on a Mac), the shortcut of the component search (#655). */
-export const isComponentSearchShortcut = (e: KeyboardEvent) =>
-  (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k";
-
 const panelStyle: CSSProperties = {
   position: "absolute",
   top: "calc(100% + 4px)",

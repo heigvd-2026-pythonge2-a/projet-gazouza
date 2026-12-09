@@ -506,6 +506,7 @@ export const en: Record<MessageKey, string> = {
   "editor.palette.searchAria": "Search components",
   "editor.palette.searchTitle": "Filter components by name. Enter: pick the first, Esc: clear",
   "editor.palette.empty": "No components",
+  "editor.palette.emptyModels": "A real model (LT1055, BC547…)? Search for it with Ctrl+K.",
   "editor.componentSearch.aria": "Search for a component or a model",
   "editor.componentSearch.placeholder": "LT1055, BC547, resistor…",
   "editor.componentSearch.hint":

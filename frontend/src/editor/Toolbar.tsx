@@ -11,7 +11,8 @@ import {
   saveFile,
   saveFileAs,
 } from "./fileActions";
-import { ComponentSearchPanel, isComponentSearchShortcut } from "./ComponentSearch";
+import { isComponentSearchShortcut } from "./componentHits";
+import { ComponentSearchPanel } from "./ComponentSearch";
 import { examples, type Example } from "./examples";
 import { exportNetlist } from "./simulationActions";
 import { COLORS, UI } from "./theme";

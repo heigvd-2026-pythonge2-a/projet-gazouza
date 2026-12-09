@@ -16,6 +16,10 @@ export interface ComponentHit {
   model?: ParamOption;
 }
 
+/** True for Ctrl+K (Cmd+K on a Mac), the shortcut of the component search (#655). */
+export const isComponentSearchShortcut = (e: KeyboardEvent) =>
+  (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k";
+
 /** Most results shown at once: the list stays short enough to read. */
 export const MAX_HITS = 30;
 
