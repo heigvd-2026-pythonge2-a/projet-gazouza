@@ -55,7 +55,8 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 - La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`). Un balayage `.ac` par
   octave (`oct`) ou linéaire (`lin`) devient un nombre de points par décade, avec un
   avertissement. Pour `.dc`, seul le premier balayage d'une source est gardé (pas de balayage
-  en température ni logarithmique).
+  en température ni logarithmique). Le début de l'enregistrement d'une `.tran` (`Tstart`, son
+  3e nombre) est repris dans le réglage **Début**.
 
 Les positions sont ramenées sur la grille de Psice, et les noms de nœuds sont rendus sûrs pour
 SPICE. Les noms des composants sont gardés, y compris `U1`, `U2` pour les amplis-op ; un nom qui

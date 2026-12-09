@@ -903,7 +903,16 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
                 analysis = TranAnalysis(stop_time=values[0])
             elif len(values) >= 2 and values[1] > 0:
                 max_step = values[3] if len(values) >= 4 and values[3] > 0 else None
-                analysis = TranAnalysis(stop_time=values[1], max_step=max_step)
+                start = values[2] if len(values) >= 3 and values[2] > 0 else None
+                if start is not None and start >= values[1]:
+                    result.warn(
+                        f"Le début de l'enregistrement de « {directive} » n'est pas avant la "
+                        "fin de la simulation : il est ignoré.",
+                        "tran_start_ignored",
+                        directive=directive,
+                    )
+                    start = None
+                analysis = TranAnalysis(stop_time=values[1], start_time=start, max_step=max_step)
         elif command == ".ac":
             analysis = _ac(args, result)
         elif command == ".dc":
