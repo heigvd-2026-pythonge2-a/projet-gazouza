@@ -7,7 +7,14 @@ import pytest
 from pydantic import TypeAdapter
 
 from app.engines import NgspiceNotFoundError, locate_ngspice, run_simulation
-from app.importers.asc import AscFormatError, _library_model, _Match, _touching, import_asc
+from app.importers.asc import (
+    AscFormatError,
+    _library_model,
+    _Match,
+    _touching,
+    _zener_voltage,
+    import_asc,
+)
 from app.importers.asc_reader import AscWire, decode, read_asc
 from app.importers.asc_symbols import parse_orientation, place, symbol_key
 from app.models import (
@@ -537,6 +544,52 @@ def test_diode_models_are_replaced_by_psice_models() -> None:
     models = [c.params["model"] for c in result.schematic.components]
     assert models == ["D_SIGNAL", "D_RECT", "D_Z3V3", "D_LED_GREEN"]
     assert len(result.warnings) == 4
+
+
+@pytest.mark.parametrize(
+    ("value", "directive", "model"),
+    [
+        ("BZX84C3V3", "", "D_Z3V3"),  # voltage in the name
+        ("BZX84C12", "", "D_Z12"),
+        ("BZX55C15", "", "D1N4744A"),  # 15 V: only the real 1N4744A is close
+        ("BZX84C2V4", "", "D1N4728A"),
+        ("Zen12V", "", "D_Z12"),
+        ("Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=12)", "D_Z12"),
+        ("MyZener", ".model MyZener D(Is=1n BV=14.5 IBV=5m)", "D1N4744A"),
+        ("1N750", "", "D_Z5V1"),  # no voltage found: the default one
+        ("ZD-12", "", "D_Z12"),  # no voltage found, but "12": the rule before #647
+        # Names of LTspice's own library (standard.dio), a letter after the voltage.
+        ("BZX84C12L", "", "D_Z12"),
+        ("BZX84C15VLY", "", "D1N4744A"),
+        ("BZX84B8V2LY", "", "D_Z5V1"),
+        ("EDZV12B", "", "D_Z12"),
+        ("UDZV3_3B", "", "D_Z3V3"),
+        ("KDZLV150", "", "D1N4744A"),
+        ("DFLZ33", "", "D1N4744A"),
+        ("MMBZ15VALY", "", "D1N4744A"),
+        ("RSA6_1J4", "", "D_Z5V1"),
+    ],
+)
+def test_zener_gets_the_closest_voltage(value: str, directive: str, model: str) -> None:
+    lines = ["SYMBOL zener 0 0 R0", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    if directive:
+        lines.append(f"TEXT 0 200 Left 2 !{directive}")
+    result = import_asc(asc(*lines))
+    assert result.schematic.components[0].params["model"] == model
+    assert any(f"« {value} » est remplacé" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("name", "voltage"),
+    [
+        ("BZX84C6V2L", 6.2), ("BZX84B8V2LY", 8.2), ("BZX84C27VLY", 27), ("BZX55C15", 15),
+        ("EDZV6_2B", 6.2), ("TDZV16", 16), ("KDZLV130", 130), ("DFLZ33", 33), ("FTZ30E", 30),
+        ("UMZ6_8EN", 6.8), ("MMBZ27VCLY", 27), ("RSA6_1J4", 6.1), ("3V3", 3.3), ("Zen12V", 12),
+        ("1N5373B", None), ("D", None),
+    ],
+)  # fmt: skip
+def test_zener_voltage_is_read_in_the_name(name: str, voltage: float | None) -> None:
+    assert _zener_voltage(name, {}) == voltage
 
 
 def test_psice_model_name_is_kept_without_warning() -> None:

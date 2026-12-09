@@ -74,8 +74,10 @@ d'être ignoré en silence. Par exemple :
 - deux étiquettes différentes sur le même nœud : LTspice n'en fait qu'un nœud, Psice garde le
   nom de la première ; une étiquette reliée à la masse devient une masse ;
 - un modèle LTspice que la bibliothèque de Psice n'a pas : celui d'une diode (`1N914`…) est
-  remplacé par le modèle générique de Psice le plus proche (signal, redressement, Zener, LED de
-  la couleur indiquée dans le nom du modèle, rouge sinon) ; celui d'un transistor (`2N3904`,
+  remplacé par le modèle générique de Psice le plus proche (signal, redressement, LED de la
+  couleur indiquée dans le nom du modèle, rouge sinon). Une Zener prend celle de la bibliothèque
+  dont la tension est la plus proche : la tension du `.model` du fichier (`BV=` ou `Vrev=`), sinon
+  celle écrite dans son nom (`BZX84C6V2` : 6,2 V), sinon 5,1 V ; celui d'un transistor (`2N3904`,
   `BSS123`…) ou d'un ampli-op réel (`LT1001`…), par le modèle générique de Psice ;
 - un modèle proche de celui de la bibliothèque, à une lettre de gamme près (`2N2222` pour
   `2N2222A`, `BC547` pour `BC547B`) : le modèle de Psice est pris, avec un avertissement ;
