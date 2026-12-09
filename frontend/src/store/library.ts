@@ -347,11 +347,19 @@ const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
     type: "opamp_real",
     category: "amplifier",
     drivers: ["out"],
-    // Supply pins V+ (top) and V- (bottom), drawn to the triangle's edges.
+    // Supply pins V+ (top) and V- (bottom), drawn to the triangle's edges, with a "+" and a "-"
+    // mark outside the triangle, next to each lead (#637).
     symbol: [
       ...OPAMP_BODY,
       { kind: "line", points: [0, -2, 0, -0.86] },
       { kind: "line", points: [0, 0.86, 0, 2] },
+      { kind: "line", points: [0.5, -1.5, 0.9, -1.5] },
+      { kind: "line", points: [0.7, -1.7, 0.7, -1.3] },
+      { kind: "line", points: [0.5, 1.5, 0.9, 1.5] },
+    ],
+    keepClear: [
+      { min: { x: 0.45, y: -1.75 }, max: { x: 0.95, y: -1.25 } },
+      { min: { x: 0.45, y: 1.25 }, max: { x: 0.95, y: 1.75 } },
     ],
   },
 ];

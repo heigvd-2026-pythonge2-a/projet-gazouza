@@ -1360,6 +1360,64 @@ export function wheelZoomFactor(deltaY: number, deltaMode: number, ctrlKey: bool
 }
 
 /**
+ * Compute clean `[min, max]` bounds for a base-10 logarithmic X scale without snapping the upper
+ * bound up to the next full decade on floating-point overshoot (e.g. `100_000.0000001 Hz` stays at
+ * `~100 kHz` instead of expanding to `1 MHz`). Expands a single-point range (`min === max`) by one
+ * decade on each side so the scale remains non-degenerate.
+ */
+export function computeLogXRange(
+  min: number | null,
+  max: number | null,
+): [number | null, number | null] {
+  if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) {
+    return [null, null];
+  }
+  if (min <= 0 || max <= 0) {
+    return [min, max];
+  }
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  if (lo === hi) {
+    return [lo / 10, hi * 10];
+  }
+  return [lo, hi];
+}
+
+/**
+ * Generate base-10 logarithmic axis splits (`m * 10^k` for `m = 1..9`) strictly within
+ * `[scaleMin, scaleMax]` (with a tiny floating-point tolerance at the endpoints).
+ * Unlike uPlot's built-in `logAxisSplits`, this stays aligned to exact decades even when
+ * `scaleMin` is not a clean power-of-10 multiple (e.g. after zooming or non-decade sweeps).
+ */
+export function computeLogAxisSplits(scaleMin: number, scaleMax: number): number[] {
+  if (
+    !Number.isFinite(scaleMin) ||
+    !Number.isFinite(scaleMax) ||
+    scaleMin <= 0 ||
+    scaleMax <= scaleMin
+  ) {
+    return [];
+  }
+  const minExp = Math.floor(Math.log10(scaleMin));
+  const maxExp = Math.ceil(Math.log10(scaleMax));
+  const eps = 1e-9;
+  const loBound = scaleMin * (1 - eps);
+  const hiBound = scaleMax * (1 + eps);
+  const splits: number[] = [];
+
+  for (let exp = minExp; exp <= maxExp; exp++) {
+    for (let m = 1; m <= 9; m++) {
+      const val = Number(`${m}e${exp}`);
+      if (val >= loBound && val <= hiBound) {
+        splits.push(val);
+      }
+    }
+  }
+
+  return splits.length > 0 ? splits : [scaleMin, scaleMax];
+}
+
+/**
  * Compute new `[min, max]` X bounds when zooming by `factor` (< 1 zooms in, > 1 zooms out)
  * around `anchorX`, clamped to `[dataMin, dataMax]`. Works in log10 space when `log` is true.
  */
