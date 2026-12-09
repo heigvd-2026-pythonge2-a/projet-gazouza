@@ -51,6 +51,7 @@ import {
   seriesHasGraduatedAxis,
   slicePlotDataForGroup,
   splitChartGroups,
+  toggleIsolateTrace,
   ungraduatedSeries,
   valueToPixel,
   visibleYAxes,
@@ -1540,5 +1541,75 @@ describe("horizontal & cross cursor helpers (#270)", () => {
     // Sub-decade narrow zoom falls back to endpoints when no 1..9 * 10^k tick lies inside.
     expect(computeLogAxisSplits(1200, 1500)).toEqual([1200, 1500]);
     expect(computeLogAxisSplits(0, 100)).toEqual([]);
+  });
+});
+
+describe("toggleIsolateTrace (#607)", () => {
+  const all = ["v(in)", "v(out)", "i(R1)", "i(C1)"];
+
+  it("isolates a trace on first double-click and restores the exact previous subset on second", () => {
+    const initial = new Set(["v(in)", "v(out)"]);
+    const first = toggleIsolateTrace(initial, "v(out)", all, null);
+    expect([...first.visibleNames]).toEqual(["v(out)"]);
+    expect([...first.previousSnapshot!]).toEqual(["v(in)", "v(out)"]);
+
+    const second = toggleIsolateTrace(first.visibleNames, "v(out)", all, first.previousSnapshot);
+    expect([...second.visibleNames]).toEqual(["v(in)", "v(out)"]);
+    expect(second.previousSnapshot).toBeNull();
+  });
+
+  it("preserves the original snapshot when isolating another trace while already isolated", () => {
+    const initial = new Set(["v(in)", "v(out)", "i(R1)"]);
+    const iso1 = toggleIsolateTrace(initial, "v(in)", all, null);
+    expect([...iso1.visibleNames]).toEqual(["v(in)"]);
+
+    const iso2 = toggleIsolateTrace(iso1.visibleNames, "i(C1)", all, iso1.previousSnapshot);
+    expect([...iso2.visibleNames]).toEqual(["i(C1)"]);
+    expect([...iso2.previousSnapshot!]).toEqual(["v(in)", "v(out)", "i(R1)"]);
+
+    const restored = toggleIsolateTrace(iso2.visibleNames, "i(C1)", all, iso2.previousSnapshot);
+    expect([...restored.visibleNames]).toEqual(["v(in)", "v(out)", "i(R1)"]);
+    expect(restored.previousSnapshot).toBeNull();
+  });
+
+  it("filters restored snapshot to existing traces and falls back to all traces when identical or empty", () => {
+    // Snapshot contains a trace that disappeared on re-simulation; remaining subset is still restored.
+    const partial = toggleIsolateTrace(
+      new Set(["v(out)"]),
+      "v(out)",
+      ["v(out)", "i(R1)", "v(new)"],
+      new Set(["v(removed)", "v(out)", "i(R1)"]),
+    );
+    expect([...partial.visibleNames]).toEqual(["v(out)", "i(R1)"]);
+    expect(partial.previousSnapshot).toBeNull();
+
+    // Snapshot filtered to only the isolated trace falls back to all traces.
+    const identical = toggleIsolateTrace(
+      new Set(["v(out)"]),
+      "v(out)",
+      ["v(out)", "v(new)"],
+      new Set(["v(removed)", "v(out)"]),
+    );
+    expect([...identical.visibleNames]).toEqual(["v(out)", "v(new)"]);
+    expect(identical.previousSnapshot).toBeNull();
+
+    // Empty or missing snapshot falls back to all traces.
+    const empty = toggleIsolateTrace(new Set(["v(out)"]), "v(out)", all, new Set());
+    expect([...empty.visibleNames]).toEqual(all);
+    expect(empty.previousSnapshot).toBeNull();
+
+    const missing = toggleIsolateTrace(new Set(["v(out)"]), "v(out)", all, null);
+    expect([...missing.visibleNames]).toEqual(all);
+    expect(missing.previousSnapshot).toBeNull();
+  });
+
+  it("is a no-op on a single-trace circuit or unknown trace name", () => {
+    const single = toggleIsolateTrace(new Set(["v(out)"]), "v(out)", ["v(out)"], null);
+    expect([...single.visibleNames]).toEqual(["v(out)"]);
+    expect(single.previousSnapshot).toBeNull();
+
+    const unknown = toggleIsolateTrace(new Set(["v(in)", "v(out)"]), "v(missing)", all, null);
+    expect([...unknown.visibleNames]).toEqual(["v(in)", "v(out)"]);
+    expect(unknown.previousSnapshot).toBeNull();
   });
 });

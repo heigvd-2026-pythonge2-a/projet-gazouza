@@ -1043,6 +1043,7 @@ export const en: Record<MessageKey, string> = {
   "plot.panel.exportOpCsvTitle": "Export operating point as CSV",
   "plot.panel.tracesAria": "Displayed traces",
   "plot.panel.probedTitle": "Trace probed on the schematic",
+  "plot.panel.isolateTraceTitle": "Double-click to isolate this trace",
   "plot.panel.clearProbes": "Clear probes",
   "plot.panel.clearProbesTitle": "Remove all probes placed on the schematic",
   "plot.panel.empty": "Curves will appear here after a simulation.",

@@ -1074,6 +1074,7 @@ export const fr = {
   "plot.panel.exportOpCsvTitle": "Exporter le point de fonctionnement au format CSV",
   "plot.panel.tracesAria": "Traces affichées",
   "plot.panel.probedTitle": "Trace sondée sur le schéma",
+  "plot.panel.isolateTraceTitle": "Double-clic pour isoler cette courbe",
   "plot.panel.clearProbes": "Effacer les sondes",
   "plot.panel.clearProbesTitle": "Retirer toutes les sondes posées sur le schéma",
   "plot.panel.empty": "Les courbes s'afficheront ici après une simulation.",
