@@ -1470,6 +1470,64 @@ export function computeVisibleTraceNames(
   return visible;
 }
 
+export interface IsolateTraceResult {
+  visibleNames: Set<string>;
+  previousSnapshot: Set<string> | null;
+}
+
+/**
+ * Pure state transition for double-clicking a trace in the legend to isolate it or restore the
+ * previous visibility selection.
+ *
+ * - Unknown target: no-op, returning copies of `currentVisible` and `previousSnapshot`.
+ * - Single-trace circuit (`allNames.length <= 1`): ensures the sole trace is visible with no
+ *   isolation snapshot (`previousSnapshot: null`).
+ * - When `targetName` is already the only visible trace: restores `previousSnapshot` filtered to
+ *   `allNames`, falling back to all traces if the snapshot is missing, empty, or identical to
+ *   `[targetName]`.
+ * - Otherwise: isolates `targetName` alone, keeping an existing `previousSnapshot` (when switching
+ *   isolation from another trace) or snapshotting `currentVisible`.
+ */
+export function toggleIsolateTrace(
+  currentVisible: ReadonlySet<string>,
+  targetName: string,
+  allNames: readonly string[],
+  previousSnapshot: ReadonlySet<string> | null,
+): IsolateTraceResult {
+  const available = new Set(allNames);
+  if (!available.has(targetName)) {
+    return {
+      visibleNames: new Set(currentVisible),
+      previousSnapshot: previousSnapshot ? new Set(previousSnapshot) : null,
+    };
+  }
+  if (allNames.length <= 1) {
+    return {
+      visibleNames: new Set([targetName]),
+      previousSnapshot: null,
+    };
+  }
+
+  const isTargetIsolated = currentVisible.size === 1 && currentVisible.has(targetName);
+  if (isTargetIsolated) {
+    if (previousSnapshot) {
+      const restored = new Set<string>();
+      for (const name of previousSnapshot) {
+        if (available.has(name)) restored.add(name);
+      }
+      if (restored.size > 0 && !(restored.size === 1 && restored.has(targetName))) {
+        return { visibleNames: restored, previousSnapshot: null };
+      }
+    }
+    return { visibleNames: new Set(allNames), previousSnapshot: null };
+  }
+
+  return {
+    visibleNames: new Set([targetName]),
+    previousSnapshot: previousSnapshot ? new Set(previousSnapshot) : new Set(currentVisible),
+  };
+}
+
 export interface PlotChartGroup {
   id: number;
   traceNames: string[];

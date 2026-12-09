@@ -113,7 +113,9 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
 - **Légende interactive** : au départ (sans sonde posée), seuls les nœuds nommés par une
   étiquette (ou, à défaut, les 3 premières tensions) sont cochés ; les autres tensions et les
   courants restent disponibles dans la légende, et tes choix sont conservés par nom de trace
-  d'une simulation à l'autre tant que la trace existe. En **`.tran`** et **`.dc`**, les tensions
+  d'une simulation à l'autre tant que la trace existe. Double-clique sur le nom d'une trace dans
+  la légende pour l'**isoler** seule sur le graphique ; un second double-clic sur la même trace
+  restaure la sélection précédente. En **`.tran`** et **`.dc`**, les tensions
   utilisent l'axe gauche et les courants l'axe droit ; en **`.ac`**, les courants cochés
   partagent le même axe gauche que les tensions (en `dB` ou en `V/V`).
 - **Plusieurs graphiques (`.tran`, `.dc`)** : clique sur _Ajouter un graphique_ (ou _Séparer par

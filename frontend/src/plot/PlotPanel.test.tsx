@@ -2110,4 +2110,109 @@ describe("PlotPanel", () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it("isolates a trace on legend double-click and restores the previous subset on second double-click (#607)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    // Default visible subset on rc_tran: v(in), v(out) checked; i(V1), i(R1), i(C1) unchecked.
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+
+    // Also check i(R1) so the previous subset is a custom 3-trace subset: v(in), v(out), i(R1).
+    await user.click(within(legend).getByLabelText("i(R1)"));
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+
+    // Tooltip hints double-click isolation.
+    const vOutLabel = within(legend).getByText("v(out)").closest("label")!;
+    expect(vOutLabel).toHaveAttribute("title", "Double-clic pour isoler cette courbe");
+
+    // First double-click on v(out) isolates v(out) alone.
+    await user.dblClick(within(legend).getByText("v(out)"));
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(V1)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(C1)")).not.toBeChecked();
+
+    // Second double-click on v(out) restores the exact 3-trace subset.
+    await user.dblClick(within(legend).getByText("v(out)"));
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(V1)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("i(C1)")).not.toBeChecked();
+
+    // Switching isolation to another trace preserves the original snapshot until restored.
+    await user.dblClick(within(legend).getByText("v(in)"));
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
+
+    await user.dblClick(within(legend).getByText("i(C1)"));
+    expect(within(legend).getByLabelText("i(C1)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+
+    await user.dblClick(within(legend).getByText("i(C1)"));
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(R1)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(C1)")).not.toBeChecked();
+
+    // Manual checkbox toggle clears the isolation snapshot so a later double-click doesn't jump back.
+    await user.dblClick(within(legend).getByText("v(out)"));
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+
+    await user.click(within(legend).getByLabelText("i(V1)"));
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(V1)")).toBeChecked();
+
+    await user.dblClick(within(legend).getByText("i(V1)"));
+    expect(within(legend).getByLabelText("i(V1)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
+
+    await user.dblClick(within(legend).getByText("i(V1)"));
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).getByLabelText("i(V1)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+  });
+
+  it("isolates and restores traces in probed mode without breaking chart double-click zoom reset (#607)", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ wire: "w1" });
+      editorState().probeAt({ wire: "w2" });
+    });
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+
+    await user.dblClick(within(legend).getByText("v(out)"));
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+
+    await user.dblClick(within(legend).getByText("v(out)"));
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+
+    // Chart double-click still resets zoom without affecting legend selection.
+    fireEvent.wheel(chart.over, { deltaY: -100, clientX: 200 });
+    chart.setScale.mockClear();
+    fireEvent.dblClick(chart.over);
+    expect(chart.setScale).toHaveBeenLastCalledWith("x", {
+      min: 0,
+      max: expect.closeTo(0.005, 6),
+    });
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).toBeChecked();
+  });
 });
