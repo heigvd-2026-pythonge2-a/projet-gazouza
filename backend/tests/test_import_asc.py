@@ -536,6 +536,28 @@ def test_diode_models_are_replaced_by_psice_models() -> None:
     assert len(result.warnings) == 4
 
 
+@pytest.mark.parametrize(
+    ("value", "directive", "model"),
+    [
+        ("BZX84C3V3", "", "D_Z3V3"),  # voltage in the name
+        ("BZX84C12", "", "D_Z12"),
+        ("BZX55C15", "", "D1N4744A"),  # 15 V: only the real 1N4744A is close
+        ("BZX84C2V4", "", "D1N4728A"),
+        ("Zen12V", "", "D_Z12"),
+        ("Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=12)", "D_Z12"),
+        ("MyZener", ".model MyZener D(Is=1n BV=14.5 IBV=5m)", "D1N4744A"),
+        ("1N750", "", "D_Z5V1"),  # no voltage found: the default one
+    ],
+)
+def test_zener_gets_the_closest_voltage(value: str, directive: str, model: str) -> None:
+    lines = ["SYMBOL zener 0 0 R0", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    if directive:
+        lines.append(f"TEXT 0 200 Left 2 !{directive}")
+    result = import_asc(asc(*lines))
+    assert result.schematic.components[0].params["model"] == model
+    assert any(f"« {value} » est remplacé" in w for w in result.warnings)
+
+
 def test_psice_model_name_is_kept_without_warning() -> None:
     result = import_asc(asc("SYMBOL diode 0 0 R0", "SYMATTR InstName D1",
                             "SYMATTR Value D_RECT"))  # fmt: skip

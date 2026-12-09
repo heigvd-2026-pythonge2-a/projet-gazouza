@@ -158,6 +158,7 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
     # not take the name, or the netlist name, of a part placed before it.
     taken_by_file = {n.upper() for s in asc.symbols if (n := s.attributes.get("InstName"))}
     taken_in_netlist: set[str] = set()  # placed names and their netlist names ('XU1')
+    breakdowns = _file_breakdowns(asc.directives)
     for symbol in asc.symbols:
         name = symbol.attributes.get("InstName", "?")
         definition = find_symbol(symbol.name)
@@ -222,7 +223,7 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             position=Point(x=_grid(center_x), y=_grid(center_y)),
             rotation=rotation,
             mirror=mirror,
-            params=_values(definition, symbol, name, result),
+            params=_values(definition, symbol, name, result, breakdowns),
         )
         if definition.psice_type in ("voltage_source", "current_source") and _has_ac(
             symbol.attributes
@@ -408,7 +409,11 @@ def _inductor_spice_line(spice_line: str, name: str, result: AscImport) -> str:
 
 
 def _values(
-    definition: SymbolDef, symbol: AscSymbol, name: str, result: AscImport
+    definition: SymbolDef,
+    symbol: AscSymbol,
+    name: str,
+    result: AscImport,
+    breakdowns: dict[str, float] | None = None,
 ) -> dict[str, str]:
     """Like the editor, write every default first, then what the file says."""
     attributes = symbol.attributes
@@ -449,7 +454,7 @@ def _values(
     elif definition.psice_type in TRANSISTOR_MODELS:
         params["model"] = _transistor_model(definition.psice_type, value, name, result)
     elif definition.value_param == "model":
-        params["model"] = _diode_model(definition.psice_type, value, name, result)
+        params["model"] = _diode_model(definition.psice_type, value, name, result, breakdowns or {})
     elif definition.value_param is not None:
         if value:
             params[definition.value_param] = value
@@ -626,14 +631,81 @@ def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: As
     return chosen
 
 
-def _diode_model(psice_type: str, ltspice_model: str, name: str, result: AscImport) -> str:
+# A breakdown voltage in a diode model: 'BV=15' (SPICE) or 'Vrev=6.95' (LTspice's own diode).
+BREAKDOWN = re.compile(r"\b(?:BV|VREV)\s*=\s*(?P<value>[^\s()]+)", re.IGNORECASE)
+MODEL_DIRECTIVE = re.compile(r"^\.model\s+(?P<name>\S+)\s+D\b(?P<params>.*)$", re.IGNORECASE)
+# The voltage written in a Zener's name: '3V3', 'ZEN12V', and the BZX/BZV families, whose
+# name ends with C and the voltage ('BZX84C6V2' 6.2 V, 'BZX55C15' 15 V).
+VOLTAGE_IN_NAME = re.compile(
+    r"^BZ\w*C(?P<c_units>\d+)(?:V(?P<c_tenths>\d+))?$"
+    r"|(?P<units>\d+)V(?P<tenths>\d+)"
+    r"|(?P<whole>\d+(?:\.\d+)?)V\b"
+)
+
+
+def _breakdown(text: str) -> float | None:
+    """The breakdown voltage of a diode model text ('D(Ron=1 Vrev=6.95)' -> 6.95)."""
+    if (found := BREAKDOWN.search(text)) is None:
+        return None
+    try:
+        return parse_value(_spice_text(found["value"]))
+    except InvalidValueError:
+        return None
+
+
+def _file_breakdowns(directives: list[str]) -> dict[str, float]:
+    """The breakdown voltage of each diode `.model` of the file, by upper-case model name."""
+    voltages = {}
+    for directive in directives:
+        model = MODEL_DIRECTIVE.match(directive.strip())
+        if model is not None and (voltage := _breakdown(model["params"])) is not None:
+            voltages[model["name"].upper()] = voltage
+    return voltages
+
+
+def _zener_voltage(ltspice_model: str, breakdowns: dict[str, float]) -> float | None:
+    """The Zener voltage of an LTspice part: its `.model` in the file, else its name."""
+    upper = ltspice_model.upper()
+    if upper in breakdowns:
+        return breakdowns[upper]
+    found = VOLTAGE_IN_NAME.search(upper)
+    if found is None:
+        return None
+    if found["c_units"] is not None:
+        return float(f"{found['c_units']}.{found['c_tenths'] or 0}")
+    if found["units"] is not None:
+        return float(f"{found['units']}.{found['tenths']}")
+    return float(found["whole"])
+
+
+def _closest_zener(voltage: float | None) -> str:
+    """The Zener of the library whose breakdown voltage is the closest (#636). The library
+    holds the user's model files too. Without a known voltage: the 5.1 V one, the default."""
+    if voltage is None or voltage <= 0:
+        return "D_Z5V1"
+    entry = get_library()["zener"]
+    voltages = {
+        model: bv
+        for model in sorted(_models("zener"))
+        if (bv := _breakdown(entry.models.get(model, ""))) is not None
+    }
+    return min(voltages, key=lambda model: abs(voltages[model] - voltage), default="D_Z5V1")
+
+
+def _diode_model(
+    psice_type: str,
+    ltspice_model: str,
+    name: str,
+    result: AscImport,
+    breakdowns: dict[str, float] | None = None,
+) -> str:
     """The library model of the part ('1N4148' -> 'D1N4148'), or else the closest generic
     model, with a warning."""
     if match := _library_model(psice_type, ltspice_model):
         return _matched(match, ltspice_model, name, result)
     upper = ltspice_model.upper()
     if psice_type == "zener":
-        chosen = "D_Z3V3" if "3V3" in upper else "D_Z12" if "12" in upper else "D_Z5V1"
+        chosen = _closest_zener(_zener_voltage(ltspice_model, breakdowns or {}))
     elif psice_type == "led":
         colours = (model for word, model in LED_COLOURS.items() if word in upper)
         chosen = next(colours, "D_LED_RED")
