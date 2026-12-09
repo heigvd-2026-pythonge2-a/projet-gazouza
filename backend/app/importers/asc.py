@@ -634,13 +634,13 @@ def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: As
 # A breakdown voltage in a diode model: 'BV=15' (SPICE) or 'Vrev=6.95' (LTspice's own diode).
 BREAKDOWN = re.compile(r"\b(?:BV|VREV)\s*=\s*(?P<value>[^\s()]+)", re.IGNORECASE)
 MODEL_DIRECTIVE = re.compile(r"^\.model\s+(?P<name>\S+)\s+D\b(?P<params>.*)$", re.IGNORECASE)
-# The voltage written in a Zener's name: '3V3', 'ZEN12V', and the BZX/BZV families, whose
-# name ends with C and the voltage ('BZX84C6V2' 6.2 V, 'BZX55C15' 15 V).
-VOLTAGE_IN_NAME = re.compile(
-    r"^BZ\w*C(?P<c_units>\d+)(?:V(?P<c_tenths>\d+))?$"
-    r"|(?P<units>\d+)V(?P<tenths>\d+)"
-    r"|(?P<whole>\d+(?:\.\d+)?)V\b"
-)
+# The voltage written in a Zener's name, as the makers write it (names of LTspice's own
+# library): after the tolerance letter of a BZX/BZT ('BZX84C12L' 12 V, 'BZX84B8V2LY' 8.2 V)
+# or after the Z / ZV / ZLV of the family ('EDZV6_2B' 6.2 V, 'KDZLV130', 'DFLZ33', 'MMBZ15VALY'),
+# with V or _ as the decimal point.
+FAMILY_VOLTAGE = re.compile(r"(?:^BZ[A-Z]\d+[BC]|Z|ZV|ZLV)(?P<units>\d+)(?:[V_](?P<tenths>\d+))?")
+# Else anywhere: '3V3', 'RSA6_1J4', 'ZEN12V'.
+VOLTAGE_IN_NAME = re.compile(r"(?P<units>\d+)[V_](?P<tenths>\d+)|(?P<whole>\d+(?:\.\d+)?)V(?!\d)")
 
 
 def _breakdown(text: str) -> float | None:
@@ -668,13 +668,11 @@ def _zener_voltage(ltspice_model: str, breakdowns: dict[str, float]) -> float | 
     upper = ltspice_model.upper()
     if upper in breakdowns:
         return breakdowns[upper]
-    found = VOLTAGE_IN_NAME.search(upper)
+    found = FAMILY_VOLTAGE.search(upper) or VOLTAGE_IN_NAME.search(upper)
     if found is None:
-        return None
-    if found["c_units"] is not None:
-        return float(f"{found['c_units']}.{found['c_tenths'] or 0}")
+        return 12.0 if "12" in upper else None  # the rule before #647, kept as a last resort
     if found["units"] is not None:
-        return float(f"{found['units']}.{found['tenths']}")
+        return float(f"{found['units']}.{found['tenths'] or 0}")
     return float(found["whole"])
 
 
