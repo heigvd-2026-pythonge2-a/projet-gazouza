@@ -357,6 +357,8 @@ export const fr = {
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice le plus proche, {model}.",
   "diag.IMPORT.zenerIdeal":
     "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension de son .model.",
+  "diag.IMPORT.zenerIdealName":
+    "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension lue dans son nom.",
   "diag.IMPORT.noModel": "(aucun)",
   "diag.IMPORT.opampPinout.one":
     "{name} : la broche {pins} n'est reliée à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",

@@ -541,40 +541,58 @@ def test_diode_models_are_replaced_by_psice_models() -> None:
         "SYMBOL led 0 0 R0", "SYMATTR InstName D4", "SYMATTR Value LXHL-GREEN",
     ]  # fmt: skip
     result = import_asc(asc(*lines))
-    models = [c.params["model"] for c in result.schematic.components]
-    assert models == ["D_SIGNAL", "D_RECT", "D_Z3V3", "D_LED_GREEN"]
+    params = [c.params for c in result.schematic.components]
+    assert params == [{"model": "D_SIGNAL"}, {"model": "D_RECT"}, {"vz": "3.3"},
+                      {"model": "D_LED_GREEN"}]  # fmt: skip
     assert len(result.warnings) == 4
 
 
 @pytest.mark.parametrize(
-    ("value", "directive", "model"),
+    ("value", "vz"),
     [
-        ("BZX84C3V3", "", "D_Z3V3"),  # voltage in the name
-        ("BZX84C12", "", "D_Z12"),
-        ("BZX55C15", "", "D1N4744A"),  # 15 V: only the real 1N4744A is close
-        ("BZX84C2V4", "", "D1N4728A"),
-        ("Zen12V", "", "D_Z12"),
-        ("1N750", "", "D_Z5V1"),  # no voltage found: the default one
-        ("Zen0", ".model Zen0 D(Vrev=0)", "D_Z5V1"),  # no usable voltage in the .model
-        ("ZD-12", "", "D_Z12"),  # no voltage found, but "12": the rule before #647
+        ("BZX84C3V3", "3.3"),  # voltage in the name
+        ("BZX84C12", "12"),
+        ("BZX55C15", "15"),
+        ("BZX84C2V4", "2.4"),
+        ("Zen12V", "12"),
+        ("ZD-12", "12"),  # no voltage found, but "12": the rule before #647
         # Names of LTspice's own library (standard.dio), a letter after the voltage.
-        ("BZX84C12L", "", "D_Z12"),
-        ("BZX84C15VLY", "", "D1N4744A"),
-        ("BZX84B8V2LY", "", "D_Z5V1"),
-        ("EDZV12B", "", "D_Z12"),
-        ("UDZV3_3B", "", "D_Z3V3"),
-        ("KDZLV150", "", "D1N4744A"),
-        ("DFLZ33", "", "D1N4744A"),
-        ("MMBZ15VALY", "", "D1N4744A"),
-        ("RSA6_1J4", "", "D_Z5V1"),
+        ("BZX84C6V2L", "6.2"),
+        ("BZX84C15VLY", "15"),
+        ("BZX84B8V2LY", "8.2"),
+        ("EDZV12B", "12"),
+        ("UDZV3_3B", "3.3"),
+        ("KDZLV150", "150"),
+        ("DFLZ33", "33"),
+        ("MMBZ15VALY", "15"),
+        ("RSA6_1J4", "6.1"),
     ],
 )
-def test_zener_gets_the_closest_voltage(value: str, directive: str, model: str) -> None:
+def test_zener_named_with_its_voltage_gives_an_ideal_zener(value: str, vz: str) -> None:
+    lines = ["SYMBOL zener 0 0 R0", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    result = import_asc(asc(*lines))
+    component = result.schematic.components[0]
+    assert (component.type, component.params) == ("zener_ideal", {"vz": vz})
+    assert result.warnings == [
+        f"D1 : la diode LTspice « {value} » devient une diode Zener idéale de {vz} V, "
+        "la tension lue dans son nom."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "directive"),
+    [
+        ("1N750", ""),  # no voltage in the name
+        ("Zen0", ".model Zen0 D(Vrev=0)"),  # no usable voltage in the .model
+    ],
+)
+def test_zener_without_a_known_voltage_gets_the_default_model(value: str, directive: str) -> None:
     lines = ["SYMBOL zener 0 0 R0", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
     if directive:
         lines.append(f"TEXT 0 200 Left 2 !{directive}")
     result = import_asc(asc(*lines))
-    assert result.schematic.components[0].params["model"] == model
+    component = result.schematic.components[0]
+    assert (component.type, component.params) == ("zener", {"model": "D_Z5V1"})
     assert any(f"« {value} » est remplacé" in w for w in result.warnings)
 
 
@@ -588,7 +606,7 @@ def test_zener_gets_the_closest_voltage(value: str, directive: str, model: str) 
     ],
 )  # fmt: skip
 def test_zener_voltage_is_read_in_the_name(name: str, voltage: float | None) -> None:
-    assert _zener_voltage(name, {}) == voltage
+    assert _zener_voltage(name) == voltage
 
 
 @pytest.mark.parametrize(

@@ -57,6 +57,14 @@ GROUND_NAMES = {"0", "gnd"}
 Params = dict[str, str | float | int]
 
 
+@dataclass(frozen=True)
+class _IdealZener:
+    """A diode or Zener imported as Psice's ideal Zener: its voltage, and where it was read."""
+
+    voltage: float
+    from_model: bool  # True: the `.model` of the file; False: the part's name
+
+
 @dataclass
 class AscImport:
     schematic: Schematic
@@ -168,7 +176,8 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
         definition = find_symbol(symbol.name)
         if definition is None and _library_opamp(symbol.name):
             definition = REAL_OPAMP
-        if definition is not None and _ideal_zener(definition, symbol, breakdowns) is not None:
+        ideal = _ideal_zener(definition, symbol, breakdowns) if definition else None
+        if ideal is not None:
             definition = ZENER_IDEAL
         if definition is None:
             result.skip(
@@ -229,7 +238,7 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             position=Point(x=_grid(center_x), y=_grid(center_y)),
             rotation=rotation,
             mirror=mirror,
-            params=_values(definition, symbol, name, result, breakdowns),
+            params=_values(definition, symbol, name, result, ideal),
         )
         if definition.psice_type in ("voltage_source", "current_source") and _has_ac(
             symbol.attributes
@@ -419,9 +428,10 @@ def _values(
     symbol: AscSymbol,
     name: str,
     result: AscImport,
-    breakdowns: dict[str, float] | None = None,
+    ideal: _IdealZener | None = None,
 ) -> dict[str, str]:
-    """Like the editor, write every default first, then what the file says."""
+    """Like the editor, write every default first, then what the file says.
+    `ideal`: for an ideal Zener, its voltage (_ideal_zener)."""
     attributes = symbol.attributes
     params = _defaults(definition.psice_type)
     value = _spice_text(attributes.get("Value", "").strip('"'))
@@ -459,20 +469,29 @@ def _values(
         )
     elif definition.psice_type in TRANSISTOR_MODELS:
         params["model"] = _transistor_model(definition.psice_type, value, name, result)
-    elif definition.psice_type == "zener_ideal":
-        voltage = number_text((breakdowns or {})[value.upper()])
+    elif definition.psice_type == "zener_ideal" and ideal is not None:
+        voltage = number_text(ideal.voltage)
         params["vz"] = voltage
-        result.used_models.add(value.upper())
-        result.warn(
-            f"{name} : la diode LTspice « {value} » devient une diode Zener idéale de "
-            f"{voltage} V, la tension de son .model.",
-            "zener_ideal",
-            name=name,
-            ltspice_model=value,
-            voltage=voltage,
-        )
+        becomes = f"{name} : la diode LTspice « {value} » devient une diode Zener idéale de "
+        if ideal.from_model:
+            result.used_models.add(value.upper())
+            result.warn(
+                f"{becomes}{voltage} V, la tension de son .model.",
+                "zener_ideal",
+                name=name,
+                ltspice_model=value,
+                voltage=voltage,
+            )
+        else:
+            result.warn(
+                f"{becomes}{voltage} V, la tension lue dans son nom.",
+                "zener_ideal_name",
+                name=name,
+                ltspice_model=value,
+                voltage=voltage,
+            )
     elif definition.value_param == "model":
-        params["model"] = _diode_model(definition.psice_type, value, name, result, breakdowns or {})
+        params["model"] = _diode_model(definition.psice_type, value, name, result)
     elif definition.value_param is not None:
         if value:
             params[definition.value_param] = value
@@ -692,30 +711,32 @@ def _model_name(symbol: AscSymbol) -> str:
 
 def _ideal_zener(
     definition: SymbolDef, symbol: AscSymbol, breakdowns: dict[str, float]
-) -> float | None:
-    """The Zener voltage when the part becomes Psice's ideal Zener, else None.
+) -> _IdealZener | None:
+    """The ideal Zener the part becomes, if its Zener voltage is known, else None.
 
-    That is a diode or Zener whose `.model` is written in the file with a breakdown voltage
-    ('.model Zen_Ideal D(... Vrev=2V)'): its exact voltage is known, so the ideal Zener keeps
-    it, where a model of the library would only be close. Drawn as a plain diode, only up to
-    ZENER_MAX_BREAKDOWN: above, it is an ordinary diode. A model of the library is kept.
+    Its exact voltage is kept, where a Zener of the library would only be close (5.1 V for a
+    6.2 V one). It is read in the `.model` of the file ('.model Zen_Ideal D(... Vrev=2V)'), for
+    a diode or a Zener, else in the name of a Zener ('BZX84C6V2': 6.2 V). Drawn as a plain
+    diode, only up to ZENER_MAX_BREAKDOWN: above, it is an ordinary diode. A part the library
+    has (1N4728A) keeps its real model.
     """
     if definition.psice_type not in ("diode", "zener"):
         return None
     model = _model_name(symbol)
-    voltage = breakdowns.get(model.upper())
-    if voltage is None or voltage <= 0 or _library_model(definition.psice_type, model):
+    if _library_model(definition.psice_type, model):
         return None
-    if definition.psice_type == "diode" and voltage > ZENER_MAX_BREAKDOWN:
-        return None
-    return voltage
+    if (voltage := breakdowns.get(model.upper())) is not None:
+        if voltage <= 0 or (definition.psice_type == "diode" and voltage > ZENER_MAX_BREAKDOWN):
+            return None
+        return _IdealZener(voltage, from_model=True)
+    if definition.psice_type == "zener" and (voltage := _zener_voltage(model)) is not None:
+        return _IdealZener(voltage, from_model=False) if voltage > 0 else None
+    return None
 
 
-def _zener_voltage(ltspice_model: str, breakdowns: dict[str, float]) -> float | None:
-    """The Zener voltage of an LTspice part: its `.model` in the file, else its name."""
+def _zener_voltage(ltspice_model: str) -> float | None:
+    """The Zener voltage written in the name of an LTspice part, if any."""
     upper = ltspice_model.upper()
-    if upper in breakdowns:
-        return breakdowns[upper]
     found = FAMILY_VOLTAGE.search(upper) or VOLTAGE_IN_NAME.search(upper)
     if found is None:
         return 12.0 if "12" in upper else None  # the rule before #647, kept as a last resort
@@ -724,34 +745,14 @@ def _zener_voltage(ltspice_model: str, breakdowns: dict[str, float]) -> float | 
     return float(found["whole"])
 
 
-def _closest_zener(voltage: float | None) -> str:
-    """The Zener of the library whose breakdown voltage is the closest (#636). The library
-    holds the user's model files too. Without a known voltage: the 5.1 V one, the default."""
-    if voltage is None or voltage <= 0:
-        return "D_Z5V1"
-    entry = get_library()["zener"]
-    voltages = {
-        model: bv
-        for model in sorted(_models("zener"))
-        if (bv := _breakdown(entry.models.get(model, ""))) is not None
-    }
-    return min(voltages, key=lambda model: abs(voltages[model] - voltage), default="D_Z5V1")
-
-
-def _diode_model(
-    psice_type: str,
-    ltspice_model: str,
-    name: str,
-    result: AscImport,
-    breakdowns: dict[str, float] | None = None,
-) -> str:
+def _diode_model(psice_type: str, ltspice_model: str, name: str, result: AscImport) -> str:
     """The library model of the part ('1N4148' -> 'D1N4148'), or else the closest generic
     model, with a warning."""
     if match := _library_model(psice_type, ltspice_model):
         return _matched(match, ltspice_model, name, result)
     upper = ltspice_model.upper()
     if psice_type == "zener":
-        chosen = _closest_zener(_zener_voltage(ltspice_model, breakdowns or {}))
+        chosen = "D_Z5V1"  # no voltage known (with one, it is an ideal Zener): the default
     elif psice_type == "led":
         colours = (model for word, model in LED_COLOURS.items() if word in upper)
         chosen = next(colours, "D_LED_RED")
