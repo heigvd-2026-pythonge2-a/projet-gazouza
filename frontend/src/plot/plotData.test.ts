@@ -51,6 +51,7 @@ import {
   ungraduatedSeries,
   valueToPixel,
   visibleYAxes,
+  wheelZoomFactor,
   withDifferentialProbes,
 } from "./plotData";
 
@@ -242,6 +243,55 @@ describe("computeZoomBounds", () => {
     const logZoom = computeZoomBounds(10, 100_000, 10, 100_000, 1000, 0.5, true);
     expect(logZoom.min).toBeCloseTo(100, 4);
     expect(logZoom.max).toBeCloseTo(10_000, 4);
+  });
+});
+
+describe("wheelZoomFactor (#579)", () => {
+  it("matches classic 0.8 / 1.25 factors for discrete mouse wheel ticks", () => {
+    expect(wheelZoomFactor(-100, 0, false)).toBeCloseTo(0.8, 6);
+    expect(wheelZoomFactor(100, 0, false)).toBeCloseTo(1.25, 6);
+
+    // Line-mode mouse wheel (DOM_DELTA_LINE = 1, typically ±3 lines per notch).
+    const lineIn = wheelZoomFactor(-3, 1, false);
+    const lineOut = wheelZoomFactor(3, 1, false);
+    expect(lineIn).toBeLessThan(1);
+    expect(lineOut).toBeGreaterThan(1);
+    expect(lineIn * lineOut).toBeCloseTo(1, 6);
+    expect(lineIn).toBeCloseTo(0.8, 1);
+  });
+
+  it("scales smoothly for trackpad pinch-to-zoom (ctrlKey: true) with small deltas", () => {
+    const pinchIn = wheelZoomFactor(-4, 0, true);
+    const pinchOut = wheelZoomFactor(4, 0, true);
+    expect(pinchIn).toBeLessThan(1);
+    expect(pinchIn).toBeGreaterThan(0.9);
+    expect(pinchOut).toBeGreaterThan(1);
+    expect(pinchIn * pinchOut).toBeCloseTo(1, 6);
+    // Pinch zoom is more responsive per pixel than regular scroll.
+    expect(pinchIn).toBeLessThan(wheelZoomFactor(-4, 0, false));
+  });
+
+  it("scales smoothly for trackpad two-finger vertical scroll with fractional deltas", () => {
+    const scrollIn = wheelZoomFactor(-3.5, 0, false);
+    const scrollOut = wheelZoomFactor(3.5, 0, false);
+    expect(scrollIn).toBeLessThan(1);
+    expect(scrollIn).toBeGreaterThan(0.95);
+    expect(scrollOut).toBeGreaterThan(1);
+    expect(scrollIn * scrollOut).toBeCloseTo(1, 6);
+  });
+
+  it("returns 1 (no-op) for horizontal-only swipes (deltaY === 0) and non-finite deltas", () => {
+    expect(wheelZoomFactor(0, 0, false)).toBe(1);
+    expect(wheelZoomFactor(0, 0, true)).toBe(1);
+    expect(wheelZoomFactor(Number.NaN, 0, false)).toBe(1);
+    expect(wheelZoomFactor(Number.POSITIVE_INFINITY, 0, false)).toBe(1);
+  });
+
+  it("clamps extreme wheel deltas to a safe single-event range", () => {
+    expect(wheelZoomFactor(-10_000, 0, false)).toBe(0.25);
+    expect(wheelZoomFactor(10_000, 0, false)).toBe(4);
+    expect(wheelZoomFactor(-1, 2, false)).toBeGreaterThanOrEqual(0.25);
+    expect(wheelZoomFactor(1, 2, false)).toBeLessThanOrEqual(4);
   });
 });
 

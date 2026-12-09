@@ -2110,4 +2110,110 @@ describe("PlotPanel", () => {
       URL.revokeObjectURL = origRevoke;
     }
   });
+
+  it("supports trackpad pinch-to-zoom and smooth two-finger scroll on TranChart (#579)", async () => {
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances.length).toBeGreaterThan(0));
+    const chart = mockInstances[0]!;
+    const initialSpan = chart.scales.x!.max - chart.scales.x!.min;
+
+    // Trackpad pinch-to-zoom in (ctrlKey: true, small negative deltaY) prevents page zoom and narrows X span.
+    const pinchIn = new WheelEvent("wheel", {
+      deltaY: -4,
+      deltaMode: 0,
+      ctrlKey: true,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      chart.over.dispatchEvent(pinchIn);
+    });
+    expect(pinchIn.defaultPrevented).toBe(true);
+    const afterPinchInSpan = chart.scales.x!.max - chart.scales.x!.min;
+    expect(afterPinchInSpan).toBeLessThan(initialSpan);
+    expect(afterPinchInSpan).toBeGreaterThan(initialSpan * 0.9);
+
+    // Trackpad pinch-to-zoom out (ctrlKey: true, small positive deltaY) widens X span back.
+    const pinchOut = new WheelEvent("wheel", {
+      deltaY: 4,
+      deltaMode: 0,
+      ctrlKey: true,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      chart.over.dispatchEvent(pinchOut);
+    });
+    expect(pinchOut.defaultPrevented).toBe(true);
+    expect(chart.scales.x!.max - chart.scales.x!.min).toBeCloseTo(initialSpan, 6);
+
+    // Trackpad two-finger vertical scroll (ctrlKey: false, small fractional deltaY) zooms smoothly.
+    const smoothScroll = new WheelEvent("wheel", {
+      deltaY: -3.5,
+      deltaMode: 0,
+      ctrlKey: false,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      chart.over.dispatchEvent(smoothScroll);
+    });
+    expect(smoothScroll.defaultPrevented).toBe(true);
+    const afterSmoothSpan = chart.scales.x!.max - chart.scales.x!.min;
+    expect(afterSmoothSpan).toBeLessThan(initialSpan);
+    expect(afterSmoothSpan).toBeGreaterThan(initialSpan * 0.95);
+
+    // Horizontal-only trackpad swipe (deltaY === 0, ctrlKey: false) is a no-op and is not hijacked.
+    chart.setScale.mockClear();
+    const horizontalSwipe = new WheelEvent("wheel", {
+      deltaX: 24,
+      deltaY: 0,
+      deltaMode: 0,
+      ctrlKey: false,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      chart.over.dispatchEvent(horizontalSwipe);
+    });
+    expect(horizontalSwipe.defaultPrevented).toBe(false);
+    expect(chart.setScale).not.toHaveBeenCalled();
+  });
+
+  it("supports trackpad pinch-to-zoom synchronized across BodeChart panes (#579)", async () => {
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances.length).toBeGreaterThanOrEqual(2));
+    const gainChart = mockInstances[0]!;
+    const phaseChart = mockInstances[1]!;
+    const initialGainSpan = gainChart.scales.x!.max - gainChart.scales.x!.min;
+
+    phaseChart.setScale.mockClear();
+    const pinchEvent = new WheelEvent("wheel", {
+      deltaY: -6,
+      deltaMode: 0,
+      ctrlKey: true,
+      clientX: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      gainChart.over.dispatchEvent(pinchEvent);
+    });
+
+    expect(pinchEvent.defaultPrevented).toBe(true);
+    expect(gainChart.scales.x!.max - gainChart.scales.x!.min).toBeLessThan(initialGainSpan);
+    expect(phaseChart.setScale).toHaveBeenCalledWith(
+      "x",
+      expect.objectContaining({
+        min: gainChart.scales.x!.min,
+        max: gainChart.scales.x!.max,
+      }),
+    );
+  });
 });

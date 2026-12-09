@@ -1327,6 +1327,38 @@ export function hoverCursorForHit(hit: CursorHit | null): string {
   }
 }
 
+const WHEEL_ZOOM_BASE = 1.25;
+const WHEEL_PIXEL_STEP = 100;
+const WHEEL_LINE_TO_PIXEL = 32;
+const WHEEL_PAGE_TO_PIXEL = 400;
+const PINCH_ZOOM_MULTIPLIER = 3;
+const MIN_WHEEL_ZOOM_FACTOR = 0.25;
+const MAX_WHEEL_ZOOM_FACTOR = 4;
+
+/**
+ * Convert a `WheelEvent` delta into a multiplicative X-span zoom factor (`< 1` zooms in,
+ * `> 1` zooms out, `1` is a no-op).
+ *
+ * Scales smoothly with `deltaY` so both discrete mouse wheels (`±100` px or line mode) and
+ * fine-grained trackpad gestures (two-finger scroll and `ctrlKey` pinch-to-zoom) behave
+ * proportionally without overshooting or hijacking horizontal-only swipes (`deltaY === 0`).
+ */
+export function wheelZoomFactor(deltaY: number, deltaMode: number, ctrlKey: boolean): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 1;
+  const px =
+    deltaMode === 1
+      ? deltaY * WHEEL_LINE_TO_PIXEL
+      : deltaMode === 2
+        ? deltaY * WHEEL_PAGE_TO_PIXEL
+        : deltaY;
+  const effectivePx = ctrlKey ? px * PINCH_ZOOM_MULTIPLIER : px;
+  const raw = WHEEL_ZOOM_BASE ** (effectivePx / WHEEL_PIXEL_STEP);
+  if (!Number.isFinite(raw)) {
+    return effectivePx < 0 ? MIN_WHEEL_ZOOM_FACTOR : MAX_WHEEL_ZOOM_FACTOR;
+  }
+  return Math.min(MAX_WHEEL_ZOOM_FACTOR, Math.max(MIN_WHEEL_ZOOM_FACTOR, raw));
+}
+
 /**
  * Compute new `[min, max]` X bounds when zooming by `factor` (< 1 zooms in, > 1 zooms out)
  * around `anchorX`, clamped to `[dataMin, dataMax]`. Works in log10 space when `log` is true.

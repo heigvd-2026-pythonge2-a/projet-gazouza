@@ -63,6 +63,7 @@ export {
   ungraduatedSeries,
   valueToPixel,
   visibleYAxes,
+  wheelZoomFactor,
   withDifferentialProbes,
   type BodeGainUnit,
   type BodePlotData,
