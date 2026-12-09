@@ -271,6 +271,12 @@ export const fr = {
     "Il faudrait un nombre de points démesuré : réduis la durée de la simulation.",
   "diag.TRAN_STEP_TOO_LARGE":
     "{comp} ({source}) : un point toutes les {step}, la courbe sera mal dessinée. {advice}",
+  "diag.STEP_INVALID.componentNotFound":
+    "Le composant balayé n'existe pas : choisis-le à nouveau dans la fenêtre d'analyse.",
+  "diag.STEP_INVALID.notSteppable":
+    "{name} n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue.",
+  "diag.STEP_INVALID.tooManyValues":
+    "Le balayage donne {count} valeurs : {max} au plus. Réduis l'intervalle ou le nombre de points.",
   "diag.SIMULATION_TIMEOUT":
     "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
   "diag.SIMULATION_FAILED.manyPoints":

@@ -302,6 +302,7 @@ export interface components {
         | "MILLI_SUFFIX"
         | "SHORTED_COMPONENT"
         | "TRAN_STEP_TOO_LARGE"
+        | "STEP_INVALID"
         | "LED_OVERCURRENT"
         | "LED_REVERSE_VOLTAGE"
         | "SINGULAR_MATRIX"

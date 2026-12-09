@@ -163,3 +163,26 @@ describe("LTspice import diagnostics (#521)", () => {
     expect(keys("en")).toEqual(keys("fr"));
   });
 });
+
+describe("parameter sweep diagnostics (#608)", () => {
+  const message = "Message du backend.";
+  const step = (params: Record<string, string | number>) =>
+    translateDiagnostic({ code: "STEP_INVALID", message, params }, "en");
+
+  it("translates each case of STEP_INVALID in English", () => {
+    expect(step({ variant: "component_not_found", component_id: "c9" })).toBe(
+      "The swept component does not exist: choose it again in the analysis window.",
+    );
+    expect(step({ variant: "not_steppable", name: "D1" })).toBe(
+      "D1 has no value to sweep: choose a resistor, a capacitor, an inductor or a DC source.",
+    );
+    expect(step({ variant: "too_many_values", count: 250, max: 100 })).toBe(
+      "The sweep gives 250 values: 100 at most. Narrow the range or reduce the number of points.",
+    );
+  });
+
+  it("keeps the backend's message for the bounds and unknown cases", () => {
+    expect(step({ variant: "bad_values", detail: "x" })).toBe(message);
+    expect(step({ variant: "not_steppable" })).toBe(message);
+  });
+});

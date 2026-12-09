@@ -265,6 +265,12 @@ export const en: Record<MessageKey, string> = {
     "An excessive number of points would be required: reduce the simulation duration.",
   "diag.TRAN_STEP_TOO_LARGE":
     "{comp} ({source}): one point every {step}, the waveform will be poorly drawn. {advice}",
+  "diag.STEP_INVALID.componentNotFound":
+    "The swept component does not exist: choose it again in the analysis window.",
+  "diag.STEP_INVALID.notSteppable":
+    "{name} has no value to sweep: choose a resistor, a capacitor, an inductor or a DC source.",
+  "diag.STEP_INVALID.tooManyValues":
+    "The sweep gives {count} values: {max} at most. Narrow the range or reduce the number of points.",
   "diag.SIMULATION_TIMEOUT":
     "The ngspice simulation exceeded the {timeout} s timeout and was aborted.",
   "diag.SIMULATION_FAILED.manyPoints":
