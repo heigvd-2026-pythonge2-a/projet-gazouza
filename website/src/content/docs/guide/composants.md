@@ -9,26 +9,26 @@ de code. Les symboles suivent la norme **CEI 60617**.
 
 ## Disponibles
 
-| Composant         | Préfixe | Broches                     | Paramètres (valeur par défaut) |
-| ----------------- | ------- | --------------------------- | ------------------------------ |
-| Résistance        | `R`     | `1`, `2`                    | Résistance (`1k` Ω)            |
-| Condensateur      | `C`     | `1`, `2`                    | Capacité (`1u` F)              |
-| Bobine            | `L`     | `1`, `2`                    | Inductance (`1m` H)            |
-| Source de tension | `V`     | `+`, `-`                    | Forme d'onde (voir ci-dessous) |
-| Source de courant | `I`     | `+`, `-`                    | Forme d'onde (voir ci-dessous) |
-| Masse             | —       | `1`                         | —                              |
-| Étiquette de nœud | —       | `1`                         | Nom du nœud (`out`), direction |
-| Interrupteur      | `S`     | `1`, `2`                    | État (Ouvert)                  |
-| Bouton-poussoir   | `S`     | `1`, `2`                    | État (Ouvert)                  |
-| Diode             | `D`     | `A` (anode), `K` (cathode)  | Modèle (Signal)                |
-| Diode Zener       | `D`     | `A`, `K`                    | Tension Zener (`5,1 V`)        |
-| LED               | `D`     | `A`, `K`                    | Couleur (Rouge)                |
-| Ampli-op idéal    | `X`     | `+`, `-`, `out`             | Modèle (Idéal)                 |
-| Ampli-op réel     | `X`     | `+`, `-`, `out`, `V+`, `V-` | Modèle (Générique)             |
-| Transistor NPN    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
-| Transistor PNP    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
-| MOSFET canal N    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
-| MOSFET canal P    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
+| Composant         | Préfixe | Broches                     | Paramètres (valeur par défaut)                   |
+| ----------------- | ------- | --------------------------- | ------------------------------------------------ |
+| Résistance        | `R`     | `1`, `2`                    | Résistance (`1k` Ω)                              |
+| Condensateur      | `C`     | `1`, `2`                    | Capacité (`1u` F)                                |
+| Bobine            | `L`     | `1`, `2`                    | Inductance (`1m` H)                              |
+| Source de tension | `V`     | `+`, `-`                    | Forme d'onde (voir ci-dessous)                   |
+| Source de courant | `I`     | `+`, `-`                    | Forme d'onde (voir ci-dessous)                   |
+| Masse             | —       | `1`                         | —                                                |
+| Étiquette de nœud | —       | `1`                         | Nom du nœud (`out`), direction, tension initiale |
+| Interrupteur      | `S`     | `1`, `2`                    | État (Ouvert)                                    |
+| Bouton-poussoir   | `S`     | `1`, `2`                    | État (Ouvert)                                    |
+| Diode             | `D`     | `A` (anode), `K` (cathode)  | Modèle (Signal)                                  |
+| Diode Zener       | `D`     | `A`, `K`                    | Tension Zener (`5,1 V`)                          |
+| LED               | `D`     | `A`, `K`                    | Couleur (Rouge)                                  |
+| Ampli-op idéal    | `X`     | `+`, `-`, `out`             | Modèle (Idéal)                                   |
+| Ampli-op réel     | `X`     | `+`, `-`, `out`, `V+`, `V-` | Modèle (Générique)                               |
+| Transistor NPN    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)                           |
+| Transistor PNP    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)                           |
+| MOSFET canal N    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)                           |
+| MOSFET canal P    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)                           |
 
 Le **préfixe** est la première lettre du nom du composant (`R1`, `Rcharge`). Tu peux renommer
 un composant, mais son nom doit garder ce préfixe et rester unique. Seule exception, les
@@ -49,6 +49,16 @@ même sans fil dessiné entre eux.
 
 Un nom d'étiquette ne contient que des lettres, des chiffres et `_`, et commence par une lettre.
 Les majuscules ne comptent pas : `Out` et `out` désignent le même nœud.
+
+#### Tension initiale
+
+Le champ **Tension initiale** (vide par défaut) fixe la tension du nœud au début d'une simulation
+temporelle (`.tran`), par exemple `5` pour un condensateur chargé à 5 V (l'autre borne à la
+masse), ou `1u` pour donner à un oscillateur la petite impulsion qui le fait démarrer. Psice
+calcule quand même le point de repos du circuit, avec ce nœud tenu à cette tension, puis le
+laisse évoluer librement dès t = 0, comme LTspice avec `.ic`. Elle ne sert à rien dans les
+autres analyses (un avertissement le rappelle). Deux étiquettes du même nœud doivent avoir la
+même tension initiale, ou une seule en avoir une.
 
 L'étiquette se dessine comme un **drapeau rose**, rempli, pour qu'on ne la prenne pas pour une
 résistance (un rectangle vide). Son nom est écrit à côté de la pointe.

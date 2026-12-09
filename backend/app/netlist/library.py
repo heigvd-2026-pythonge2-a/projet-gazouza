@@ -172,7 +172,14 @@ class ComponentType(LibraryComponent):
                 raise ValueError(f"{param.name}: default {param.default!r} is not in {values}")
             if param.kind != "choice" and param.options:
                 raise ValueError(f"{param.name}: only a 'choice' parameter has options")
-            if param.kind == "value" and not SPICE_NUMBER.fullmatch(param.default):
+            if param.optional and param.kind != "value":
+                raise ValueError(f"{param.name}: only a 'value' parameter can be optional")
+            empty_allowed = param.optional and param.default == ""
+            if (
+                param.kind == "value"
+                and not empty_allowed
+                and not SPICE_NUMBER.fullmatch(param.default)
+            ):
                 raise ValueError(f"{param.name}: default {param.default!r} is not a SPICE number")
 
         pin_names = [p.name for p in self.pins]

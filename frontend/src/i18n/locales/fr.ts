@@ -141,6 +141,7 @@ export const fr = {
   "lib.param.current_source.i2": "Courant haut",
   "lib.param.led.model": "Couleur",
   "lib.param.zener.model": "Tension Zener",
+  "lib.param.label.ic": "Tension initiale",
 
   "lib.option.dc": "Continue",
   "lib.option.pulse": "Impulsion",
@@ -259,6 +260,10 @@ export const fr = {
     "{subject} est court-circuité : toutes ses broches sont reliées à la masse, il n'a aucun effet.",
   "diag.SHORTED_COMPONENT.node":
     "{subject} est court-circuité : toutes ses broches sont reliées au même nœud ({node}), il n'a aucun effet.",
+  "diag.INITIAL_VOLTAGE.notTran":
+    "La tension initiale de l'étiquette {net} ne sert qu'en simulation temporelle (.tran) : elle est ignorée.",
+  "diag.INITIAL_VOLTAGE.conflict":
+    "Le nœud {net} a plusieurs tensions initiales ({values}) : garde-en une.",
   "diag.LED_OVERCURRENT":
     "La LED {name} reçoit {current} mA : elle grillerait (max ~30 mA). Ajoute une résistance en série.",
   "diag.LED_REVERSE_VOLTAGE":
@@ -354,6 +359,10 @@ export const fr = {
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice {model}.",
   "diag.IMPORT.modelClosest":
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice le plus proche, {model}.",
+  "diag.IMPORT.icPartIgnored":
+    "« {item} » de la directive .ic est ignoré : Psice ne reprend que la tension d'un nœud par rapport à la masse.",
+  "diag.IMPORT.icUnknownNode":
+    "La tension initiale « {item} » est ignorée : le nœud « {node} » n'a pas d'étiquette dans le schéma pour la porter.",
   "diag.IMPORT.noModel": "(aucun)",
   "diag.IMPORT.opampPinout.one":
     "{name} : la broche {pins} n'est reliée à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",

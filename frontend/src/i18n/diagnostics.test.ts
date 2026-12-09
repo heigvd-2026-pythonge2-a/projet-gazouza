@@ -21,6 +21,8 @@ const IMPORT_VARIANTS = [
   "model_generic",
   "model_replaced",
   "model_closest",
+  "ic_part_ignored",
+  "ic_unknown_node",
   "opamp_pinout",
   "directive_ignored",
   "directive_unreadable",

@@ -52,6 +52,10 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 - La **résistance série** des bobines : `Rser=1m`, la valeur par défaut de LTspice, est
   justement celle que Psice met dans toutes les bobines, sans avertissement. Une autre valeur
   est remplacée par 1 mΩ, avec un avertissement.
+- Les **tensions initiales** `.ic V(nœud)=…` d'un nœud nommé : elles vont dans le champ
+  « Tension initiale » des étiquettes de ce nœud. Un nœud sans étiquette (`V(N001)`), un
+  courant (`I(L1)`) ou une tension entre deux nœuds (`V(a,b)`) ne sont pas repris, avec un
+  avertissement.
 - La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`). Un balayage `.ac` par
   octave (`oct`) ou linéaire (`lin`) devient un nombre de points par décade, avec un
   avertissement. Pour `.dc`, seul le premier balayage d'une source est gardé (pas de balayage

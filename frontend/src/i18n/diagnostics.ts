@@ -568,6 +568,16 @@ export function translateDiagnostic(
       }
       return diagnostic.message;
     }
+    case "INITIAL_VOLTAGE": {
+      const net = strParam(p, "net");
+      const variant = strParam(p, "variant");
+      if (net === undefined) return diagnostic.message;
+      if (variant === "not_tran") return translate(locale, "diag.INITIAL_VOLTAGE.notTran", { net });
+      const values = strParam(p, "values");
+      return variant === "conflict" && values !== undefined
+        ? translate(locale, "diag.INITIAL_VOLTAGE.conflict", { net, values })
+        : diagnostic.message;
+    }
     case "LED_OVERCURRENT": {
       const name = strParam(p, "name");
       const current = numParam(p, "current_ma");

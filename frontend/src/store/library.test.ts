@@ -53,7 +53,14 @@ describe("setLibrary", () => {
         prefix: "R",
         pins: [{ name: "1", x: 0, y: -2 }],
         params: [
-          { name: "resistance", label: "Résistance", unit: "Ω", default: "1k", kind: "value" },
+          {
+            name: "resistance",
+            label: "Résistance",
+            unit: "Ω",
+            default: "1k",
+            kind: "value",
+            optional: false,
+          },
         ],
       },
       { type: "ground", label: "Masse", prefix: null, pins: [{ name: "1", x: 0, y: 0 }] },

@@ -63,6 +63,8 @@ class AscImport:
     warnings: list[str] = field(default_factory=list)  # French, for the student
     errors: list[str] = field(default_factory=list)  # what could not be imported
     ac_sources: list[str] = field(default_factory=list)  # ids of the sources marked "AC ..."
+    # Ids of the labels of each LTspice node name, in lower case: `.ic V(name)` finds them.
+    labels_by_name: dict[str, list[str]] = field(default_factory=dict)
     # Same order as `warnings` / `errors`: the case of each message (`variant`) and its values,
     # so the editor can translate it (Diagnostic.params, #521).
     warning_params: list[Params] = field(default_factory=list)
@@ -105,6 +107,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     )
 
     _merge_labels(result.schematic, result)
+    _initial_conditions(asc, components, result)
     result.analysis = _analysis(asc, components, result)
     result.schematic.texts = _texts(asc)
     return result
@@ -292,6 +295,7 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
                 )
             params = {"net": net, "direction": directions.get((flag.x, flag.y), "auto")}
             component = Component(id=comp_id, type="label", position=position, params=params)
+            result.labels_by_name.setdefault(flag.name.lower(), []).append(comp_id)
         placed.append(_Placed(component, {"1": (flag.x, flag.y)}))
     return placed
 
@@ -872,6 +876,59 @@ def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImp
 
 # --- Directives (20d) -------------------------------------------------------------------------
 
+# One initial condition of an `.ic` directive: 'V(out)=5', 'v( bias ) = 1uV', 'I(L1)=10m'.
+IC_ITEM = re.compile(r"(?P<kind>[VI])\(\s*(?P<node>[^()]*?)\s*\)\s*=\s*(?P<value>[^\s()]+)", re.I)
+
+
+def _initial_conditions(asc: AscFile, components: list[Component], result: AscImport) -> None:
+    """`.ic V(name)=value` -> the initial voltage of the labels of that node (#653).
+
+    Psice keeps a node voltage only on a named node (a label): `V(N001)`, a node LTspice named
+    itself, has no label to carry it. Neither the currents (`I(L1)`) nor a voltage between two
+    nodes (`V(a,b)`, which ngspice does not accept) are kept: each such part is reported.
+    """
+    by_id = {c.id: c for c in components}
+    for directive in asc.directives:
+        command, _, rest = directive.partition(" ")
+        if command.lower() != ".ic":
+            continue
+        items = list(IC_ITEM.finditer(rest))
+        if not items:
+            result.warn(
+                f"La directive « {directive} » n'a pas pu être lue.",
+                "directive_unreadable",
+                directive=directive,
+            )
+        for item in items:
+            labels = [
+                by_id[i]
+                for i in result.labels_by_name.get(item["node"].lower(), [])
+                if by_id[i].type == "label"  # not one that became a ground
+            ]
+            try:
+                value = number_text(parse_value(_spice_text(item["value"])))
+            except InvalidValueError:
+                value = ""
+            if item["kind"].upper() != "V" or "," in item["node"] or not value:
+                result.warn(
+                    f"« {item[0]} » de la directive .ic est ignoré : Psice ne reprend que la "
+                    "tension d'un nœud par rapport à la masse.",
+                    "ic_part_ignored",
+                    item=item[0],
+                )
+            elif not labels:
+                result.warn(
+                    f"La tension initiale « {item[0]} » est ignorée : le nœud « {item['node']} » "
+                    "n'a pas d'étiquette dans le schéma pour la porter.",
+                    "ic_unknown_node",
+                    item=item[0],
+                    node=item["node"],
+                )
+            else:
+                for label in labels:
+                    label.params["ic"] = value
+
+
 TRAN_OPTIONS = {"startup", "uic", "steady", "nodiscard"}
 
 
@@ -916,6 +973,8 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
                 )
         elif command in (".param", ".params"):
             continue  # already written in the values (_apply_params)
+        elif command == ".ic":
+            continue  # on the labels (_initial_conditions)
         else:
             result.warn(
                 f"La directive « {directive} » est ignorée.",

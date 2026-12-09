@@ -141,6 +141,7 @@ export const en: Record<MessageKey, string> = {
   "lib.param.current_source.i2": "High current",
   "lib.param.led.model": "Colour",
   "lib.param.zener.model": "Zener voltage",
+  "lib.param.label.ic": "Initial voltage",
 
   "lib.option.dc": "DC",
   "lib.option.pulse": "Pulse",
@@ -253,6 +254,10 @@ export const en: Record<MessageKey, string> = {
     "{subject} is shorted: all its pins are connected to ground, so it has no effect.",
   "diag.SHORTED_COMPONENT.node":
     "{subject} is shorted: all its pins are connected to the same node ({node}), so it has no effect.",
+  "diag.INITIAL_VOLTAGE.notTran":
+    "The initial voltage of label {net} is only used in a transient simulation (.tran): it is ignored.",
+  "diag.INITIAL_VOLTAGE.conflict":
+    "Node {net} has several initial voltages ({values}): keep only one.",
   "diag.LED_OVERCURRENT":
     "LED {name} receives {current} mA: it would burn out (max ~30 mA). Add a series resistor.",
   "diag.LED_REVERSE_VOLTAGE":
@@ -345,6 +350,10 @@ export const en: Record<MessageKey, string> = {
     '{name}: the LTspice model "{ltspiceModel}" is replaced by the Psice model {model}.',
   "diag.IMPORT.modelClosest":
     '{name}: the LTspice model "{ltspiceModel}" is replaced by the closest Psice model, {model}.',
+  "diag.IMPORT.icPartIgnored":
+    "“{item}” in the .ic directive is ignored: Psice only keeps the voltage of a node to ground.",
+  "diag.IMPORT.icUnknownNode":
+    "The initial voltage “{item}” is ignored: node “{node}” has no label in the schematic to carry it.",
   "diag.IMPORT.noModel": "(none)",
   "diag.IMPORT.opampPinout.one":
     '{name}: pin {pins} is not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
