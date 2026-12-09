@@ -182,7 +182,7 @@ def test_diagnostics_for_param_b_k_pwl_and_controlled_loop() -> None:
     netlist_result = NetlistResult(
         netlist="* diag\nV1 in 0 DC 5\nE1 in 0 out 0 2\n.end\n",
         nets={"in": ["c1:1"], "out": ["c2:3"], "0": ["c1:2"]},
-        components={"V1": "c1", "E1": "c2"},
+        components={"V1": "c1", "E1": "c2", "K1": "c3", "K2": "c4", "K3": "c5"},
     )
 
     param_diag = runner_module._match_ngspice_diagnostic(
@@ -192,7 +192,10 @@ def test_diagnostics_for_param_b_k_pwl_and_controlled_loop() -> None:
     )
     assert param_diag is not None
     assert param_diag.code == "SIMULATION_FAILED"
-    assert "Undefined parameter [rbase]" in param_diag.message
+    assert param_diag.params == {"variant": "undefined_parameter", "name": "rbase"}
+    assert "Paramètre" in param_diag.message
+    assert "rbase" in param_diag.message
+    assert "Undefined parameter" not in param_diag.message
 
     b_diag = runner_module._match_ngspice_diagnostic(
         "",
@@ -201,18 +204,41 @@ def test_diagnostics_for_param_b_k_pwl_and_controlled_loop() -> None:
     )
     assert b_diag is not None
     assert b_diag.code == "SIMULATION_FAILED"
+    assert b_diag.params == {"variant": "unknown_function", "name": "unknownfunc"}
+    assert "Fonction" in b_diag.message
     assert "unknownfunc" in b_diag.message
+    assert "no such function" not in b_diag.message
 
     k_diag = runner_module._match_structural_ngspice_diagnostic(
         "",
-        "The Inductive System consisting of l1 l2 k1 is not positive definite\n"
+        "The Inductive System consisting of\n l1 l2\n k1\nis not positive definite\n |k1| > 1\n"
         "Warning: singular matrix: check node l1#branch",
         netlist_result,
     )
     assert k_diag is not None
     assert k_diag.code == "SIMULATION_FAILED"
-    assert k_diag.params.get("variant") == "non_positive_definite"
-    assert "K" in k_diag.message
+    assert k_diag.params == {"variant": "non_positive_definite", "name": "K1"}
+    assert k_diag.targets == [ComponentTarget(comp="c3")]
+    assert "K1" in k_diag.message
+    assert "|K|" in k_diag.message
+
+    k3_diag = runner_module._match_structural_ngspice_diagnostic(
+        "",
+        "The Inductive System consisting of\n l1 l2 l3\n k1 k2 k3\nis not positive definite\n"
+        "Warning: singular matrix: check node l1#branch",
+        netlist_result,
+    )
+    assert k3_diag is not None
+    assert k3_diag.code == "SIMULATION_FAILED"
+    assert k3_diag.params == {"variant": "non_positive_definite", "names": "K1, K2, K3"}
+    assert k3_diag.targets == [
+        ComponentTarget(comp="c3"),
+        ComponentTarget(comp="c4"),
+        ComponentTarget(comp="c5"),
+    ]
+    assert "K1, K2, K3" in k3_diag.message
+    assert "matrice" in k3_diag.message
+    assert "|K|" not in k3_diag.message
 
     pwl_diag = runner_module._match_structural_ngspice_diagnostic(
         "",
@@ -268,6 +294,8 @@ def test_ngspice_param_formulas_and_unknown_param() -> None:
     )
     bad_res = run_simulation(bad_netlist, OpAnalysis())
     assert bad_res.errors
+    assert bad_res.errors[0].params == {"variant": "undefined_parameter", "name": "rbase"}
+    assert "Paramètre" in bad_res.errors[0].message
     assert "rbase" in bad_res.errors[0].message.lower()
 
 
@@ -321,7 +349,44 @@ def test_ngspice_transformer_coupled_inductors_and_bad_k() -> None:
     )
     bad_res = run_simulation(bad_netlist, TranAnalysis(stop_time=0.01, max_step=0.001))
     assert bad_res.errors
-    assert bad_res.errors[0].params.get("variant") == "non_positive_definite"
+    assert bad_res.errors[0].params == {"variant": "non_positive_definite", "name": "K1"}
+    assert bad_res.errors[0].targets == [ComponentTarget(comp="c4")]
+    assert "|K|" in bad_res.errors[0].message
+
+    bad_3coil_netlist = NetlistResult(
+        netlist="\n".join(
+            [
+                "* #613 bad 3-coil k",
+                "V1 p1 0 SIN(0 10 50)",
+                "L1 p1 0 10",
+                "L2 s1 0 0.1",
+                "L3 s2 0 0.1",
+                "K1 L1 L2 0.8",
+                "K2 L1 L3 0.8",
+                "K3 L2 L3 -0.8",
+                "R1 s1 0 1k",
+                "R2 s2 0 1k",
+                ".end",
+            ]
+        ),
+        nets={"p1": ["c1:1"], "s1": ["c3:1"], "s2": ["c4:1"], "0": ["c1:2"]},
+        components={
+            "V1": "c1",
+            "L1": "c2",
+            "L2": "c3",
+            "L3": "c4",
+            "K1": "c5",
+            "K2": "c6",
+            "K3": "c7",
+            "R1": "c8",
+            "R2": "c9",
+        },
+    )
+    bad_3coil_res = run_simulation(bad_3coil_netlist, TranAnalysis(stop_time=0.01, max_step=0.001))
+    assert bad_3coil_res.errors
+    assert bad_3coil_res.errors[0].params.get("variant") == "non_positive_definite"
+    assert {t.comp for t in bad_3coil_res.errors[0].targets} == {"c5", "c6", "c7"}
+    assert "|K|" not in bad_3coil_res.errors[0].message
 
 
 @pytest.mark.ngspice
@@ -369,6 +434,8 @@ def test_ngspice_behavioral_b_sources_op_ac_and_bad_expr() -> None:
     )
     bad_res = run_simulation(bad_netlist, OpAnalysis())
     assert bad_res.errors
+    assert bad_res.errors[0].params == {"variant": "unknown_function", "name": "unknownfunc"}
+    assert "Fonction" in bad_res.errors[0].message
     assert "unknownfunc" in bad_res.errors[0].message.lower()
 
 
