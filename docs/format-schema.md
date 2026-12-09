@@ -470,8 +470,10 @@ Dans `SimulationResult` :
   `steps` affiche au moins une courbe juste.
 
 Sans `step`, `sweep` est `null` et `steps` est vide : rien ne change pour les analyses simples.
-Pendant un balayage, `SimulationProgress` donne aussi `step` (la valeur en cours, à partir de 1)
-et `step_count`.
+Pendant un balayage, `SimulationProgress` donnera aussi `step` (la valeur en cours, à partir de 1)
+et `step_count`. **Pas encore envoyés** : `run_parameter_sweep` (moteur) n'a pas encore de
+`on_progress` ; d'ici là, `POST /api/simulate/stream` n'envoie que la ligne `result` pour un
+`.step`.
 
 ## 7. Traduction en netlist
 
