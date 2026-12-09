@@ -63,6 +63,7 @@ import {
 } from "./document";
 import { moveCaption, releaseCoveredCaptions, resetCaptions, type CaptionKind } from "./captions";
 import { emptyHistory, record, redo, seal, undo, type History } from "./history";
+import { DEFAULT_STEP, type StepSettings } from "./parameterStep";
 import { routeAround } from "./routing";
 import {
   analysisSources,
@@ -174,6 +175,8 @@ interface EditorState {
   probes: Probe[];
   /** The analysis set in the toolbar, used by the Simulate button and the netlist export. */
   analysis: AnalysisSettings;
+  /** The parameter sweep (`.step`, #608) set with the analysis; sent only when it is on. */
+  parameterStep: StepSettings;
   /** A simulation is running (the Simulate button then stops it). */
   simulating: boolean;
   /** Live progress reported by the backend while a simulation runs (#242), or null. */
@@ -324,6 +327,7 @@ interface EditorState {
    */
   setSimulation: (result: SimulationResult | null, nets?: Record<string, string[]>) => void;
   setAnalysis: (patch: Partial<AnalysisSettings>) => void;
+  setParameterStep: (patch: Partial<StepSettings>) => void;
   /** Records that a simulation started (`true`), or ended with this error (or none). */
   setSimulating: (running: boolean, error?: string | null) => void;
   /** Updates live simulation progress while `simulating` is true (#242). */
@@ -419,6 +423,12 @@ const forgetSources = (s: Pick<EditorState, "analysis">): AnalysisSettings => ({
   dcSource: "",
 });
 
+/** The sweep kept for another document: its component may not exist there (the first is taken). */
+const forgetStepComponent = (s: Pick<EditorState, "parameterStep">): StepSettings => ({
+  ...s.parameterStep,
+  componentId: "",
+});
+
 /** True if the document has changes that were not saved. */
 export const isUnsaved = (s: Pick<EditorState, "doc" | "savedDoc">): boolean =>
   s.doc !== s.savedDoc;
@@ -462,6 +472,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   clipboard: null,
   animation: { on: false, electrons: false, playing: true, speed: 1 },
   analysis: DEFAULT_ANALYSIS,
+  parameterStep: DEFAULT_STEP,
   simulating: false,
   simulationProgress: null,
   simulationError: null,
@@ -740,6 +751,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   setAnalysis: (patch) => set((s) => ({ analysis: { ...s.analysis, ...patch } })),
 
+  setParameterStep: (patch) => set((s) => ({ parameterStep: { ...s.parameterStep, ...patch } })),
+
   setSimulating: (running, error = null) =>
     set({
       simulating: running,
@@ -754,7 +767,12 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   setReportHighlight: (highlight) => set({ reportHighlight: highlight }),
 
-  newDocument: () => set((s) => ({ ...freshDocument(emptyDoc()), analysis: forgetSources(s) })),
+  newDocument: () =>
+    set((s) => ({
+      ...freshDocument(emptyDoc()),
+      analysis: forgetSources(s),
+      parameterStep: forgetStepComponent(s),
+    })),
 
   // An older file may have pins touching without a wire: connect them, without marking it changed.
   openDocument: (doc, unsaved = false) =>
@@ -762,6 +780,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       ...freshDocument(tidy(doc)),
       ...(unsaved ? { savedDoc: emptyDoc() } : {}),
       analysis: forgetSources(s),
+      parameterStep: forgetStepComponent(s),
     })),
 
   markSaved: (doc) => set({ savedDoc: doc }),

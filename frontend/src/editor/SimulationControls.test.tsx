@@ -304,3 +304,82 @@ describe("simulation progress (#242)", () => {
     expect(screen.getByRole("progressbar")).toHaveTextContent("25 %");
   });
 });
+
+describe("parameter sweep (#608, #611)", () => {
+  it("chooses a component, offers values around its own and counts them", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+
+    await user.click(screen.getByRole("button", { name: "Balayage…" }));
+    const panel = screen.getByRole("dialog", { name: "Balayage d'un paramètre" });
+    await user.selectOptions(
+      within(panel).getByLabelText("Composant ou température à balayer"),
+      "c3",
+    );
+    expect(within(panel).getByLabelText("Valeurs à balayer, séparées par des espaces")).toHaveValue(
+      "500 1k 2k",
+    );
+    expect(within(panel).getByRole("status")).toHaveTextContent("3 valeurs");
+    expect(screen.getByRole("button", { name: "Balayage : R2, 3 valeurs" })).toBeInTheDocument();
+
+    await user.selectOptions(within(panel).getByLabelText("Façon de donner les valeurs"), "decade");
+    const start = within(panel).getByLabelText("Première valeur du balayage");
+    await user.clear(start);
+    await user.type(start, "1");
+    const stop = within(panel).getByLabelText("Dernière valeur du balayage");
+    await user.clear(stop);
+    await user.type(stop, "1meg");
+    const points = within(panel).getByLabelText("Nombre de valeurs par décade ou par octave");
+    await user.clear(points);
+    await user.type(points, "20");
+    expect(within(panel).getByRole("status")).toHaveTextContent("121 valeurs : 100 au plus");
+    expect(screen.getByRole("button", { name: "Balayage : à corriger" })).toBeInTheDocument();
+  });
+
+  it("sweeps the temperature by list or by step only, and turns the sweep off", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+
+    await user.click(screen.getByRole("button", { name: "Balayage…" }));
+    const target = screen.getByLabelText("Composant ou température à balayer");
+    await user.selectOptions(target, "@temperature");
+    const modes = within(screen.getByLabelText("Façon de donner les valeurs")).getAllByRole(
+      "option",
+    );
+    expect(modes.map((o) => o.textContent)).toEqual(["Liste", "De … à …, par pas"]);
+    expect(screen.getByLabelText("Valeurs à balayer, séparées par des espaces")).toHaveValue(
+      "-20 27 85",
+    );
+    expect(editorState().parameterStep).toMatchObject({ enabled: true, target: "temperature" });
+
+    await user.selectOptions(target, "");
+    expect(editorState().parameterStep.enabled).toBe(false);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Balayage…" })).toBeInTheDocument();
+  });
+});
+
+describe("report of a sweep (#608)", () => {
+  it("names the swept values, and which one the operating point shows", () => {
+    const result = fixtureResult("divider_op");
+    const swept: SimulationResult = {
+      ...result,
+      sweep: { target: "component", component_id: "c3", name: "R2", unit: "Ω" },
+      steps: [
+        { value: 1000, traces: result.traces },
+        { value: 2200, traces: result.traces },
+      ],
+    };
+    act(() => {
+      editorState().openDocument(fixtureDoc("divider_op"));
+      editorState().setSimulation(swept);
+    });
+    render(<SimulationReport />);
+    expect(
+      screen.getByText(/Balayage de R2 : 2 valeurs \(1 kΩ, 2,2 kΩ\)\. .*R2 = 1 kΩ\./),
+    ).toBeInTheDocument();
+  });
+});

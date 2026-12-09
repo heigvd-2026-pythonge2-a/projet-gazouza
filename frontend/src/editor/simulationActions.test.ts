@@ -4,7 +4,12 @@ import { freshSimulation, useEditorStore } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import { editorState, resetEditorStore } from "../test/editorStore";
-import { exportNetlist, resimulateOperatingPoint, runSimulation } from "./simulationActions";
+import {
+  exportNetlist,
+  resimulateOperatingPoint,
+  runSimulation,
+  stopSimulation,
+} from "./simulationActions";
 
 const NativeReadableStream = new Response("").body!.constructor as typeof globalThis.ReadableStream;
 
@@ -327,5 +332,41 @@ describe("switches and push buttons on an operating point (#43)", () => {
     await Promise.resolve();
     expect(editorState().simulating).toBe(true);
     answer(ndjsonResponse([{ type: "result", result: fixtureResult("divider_op") }]));
+  });
+});
+
+describe("parameter sweep in the request (#608)", () => {
+  // A test above leaves a run going: Simulate would only stop it.
+  beforeEach(stopSimulation);
+
+  it("sends no step while the sweep is off, and the step once it is on", async () => {
+    const fetch = stubBackend();
+    editorState().openDocument(fixtureDoc("divider_op"));
+    await runSimulation();
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).not.toHaveProperty("step");
+
+    fetch.mockClear();
+    editorState().setParameterStep({ enabled: true, componentId: "c3", list: "1k 2.2k" });
+    await runSimulation();
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string).step).toEqual({
+      target: "component",
+      component_id: "c3",
+      values: { kind: "list", values: [1000, 2200] },
+    });
+  });
+
+  it("sends nothing when the values of the sweep are wrong, and says why", async () => {
+    const fetch = stubBackend();
+    editorState().openDocument(fixtureDoc("divider_op"));
+    editorState().setParameterStep({ enabled: true, list: "1k 2,2k" });
+    await runSimulation();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(editorState().simulationError).toContain("2,2k");
+  });
+
+  it("forgets the swept component when another document is opened", () => {
+    editorState().setParameterStep({ enabled: true, componentId: "c3" });
+    editorState().newDocument();
+    expect(editorState().parameterStep).toMatchObject({ enabled: true, componentId: "" });
   });
 });
