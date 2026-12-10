@@ -90,6 +90,12 @@ def test_initial_voltage_must_be_a_number() -> None:
     assert [(e.code, e.params["param"]) for e in result.errors] == [("BAD_VALUE", "ic")]
 
 
+def test_invalid_initial_voltage_outside_a_tran_is_only_a_bad_value() -> None:
+    result = generate_netlist(rc("cinq"), OpAnalysis())
+    assert [(e.code, e.params["param"]) for e in result.errors] == [("BAD_VALUE", "ic")]
+    assert result.warnings == []
+
+
 def test_initial_voltage_outside_a_tran_is_ignored_with_a_warning() -> None:
     result = generate_netlist(rc("5"), OpAnalysis())
     assert result.errors == []

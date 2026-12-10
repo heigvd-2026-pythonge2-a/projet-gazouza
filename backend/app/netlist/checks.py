@@ -163,6 +163,8 @@ def check_structure(
     _check_analysis(report, analysis, components)
     if not isinstance(analysis, TranAnalysis):
         for label in initial_voltage_labels(schematic):
+            if not _valid_initial_voltage(label):
+                continue  # already a BAD_VALUE: one message is enough
             report.warning(
                 "INITIAL_VOLTAGE",
                 f"La tension initiale de l'étiquette {label.params.get('net', '')} ne sert "
@@ -518,6 +520,14 @@ def check_nodes(
 def initial_voltage_labels(schematic: Schematic) -> list[Component]:
     """The labels given an initial voltage (#653), in the order of the schematic."""
     return [c for c in schematic.components if c.type == "label" and c.params.get("ic", "").strip()]
+
+
+def _valid_initial_voltage(label: Component) -> bool:
+    try:
+        parse_value_and_suffix(label.params["ic"])
+    except InvalidValueError:
+        return False
+    return True
 
 
 def initial_voltages(schematic: Schematic, nodes: Nodes) -> dict[str, list[Component]]:
