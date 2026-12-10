@@ -277,6 +277,8 @@ export const fr = {
     "Le composant balayé n'existe pas : choisis-le à nouveau dans la fenêtre d'analyse.",
   "diag.STEP_INVALID.notSteppable":
     "{name} n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue.",
+  "diag.STEP_INVALID.dcSource":
+    "{name} est déjà la source balayée par l'analyse DC : balaie un autre composant, sinon toutes les courbes seraient identiques.",
   "diag.STEP_INVALID.tooManyValues":
     "Le balayage donne {count} valeurs : {max} au plus. Réduis l'intervalle ou le nombre de points.",
   "diag.SIMULATION_TIMEOUT":

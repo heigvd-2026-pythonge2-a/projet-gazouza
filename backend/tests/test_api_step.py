@@ -132,6 +132,13 @@ def test_source_with_a_waveform_is_not_swept() -> None:
     assert error.params["variant"] == "not_steppable"
 
 
+def test_the_dc_source_itself_is_not_swept() -> None:
+    # The .dc forces its own value at each point: every curve would be the same.
+    error = sweep_error("loaded_divider_dc", component_step("c1", 1, 2))
+    assert error.params == {"variant": "dc_source", "name": "V1"}
+    assert error.targets[0].comp == "c1"
+
+
 def diode_id() -> str:
     schematic = fixture("half_wave_rectifier", "schematic.json")
     return next(c["id"] for c in schematic["components"] if c["type"] == "diode")
@@ -185,11 +192,12 @@ def test_gather_keeps_one_result_per_value() -> None:
     assert result.sweep == INFO
 
 
-def test_failed_value_is_left_out_and_its_error_said_once() -> None:
+def test_one_failed_value_fails_the_whole_sweep_and_its_error_is_said_once() -> None:
+    # All or nothing, like a single run: a client never gets errors and curves together.
     error = Diagnostic(code="NO_CONVERGENCE", message="Pas de convergence.")
     steps = [run(1, 5.0, error), run(2, 6.0), run(3, 7.0, error)]
     result = gather(OpAnalysis(), INFO, StepSweepResult("component", "R2", "Ω", [], steps))
-    assert [s.value for s in result.steps] == [2]
+    assert (result.axis, result.traces, result.steps) == (None, [], [])
     assert result.errors == [error]
 
 

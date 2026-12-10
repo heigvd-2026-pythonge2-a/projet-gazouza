@@ -271,6 +271,8 @@ export const en: Record<MessageKey, string> = {
     "The swept component does not exist: choose it again in the analysis window.",
   "diag.STEP_INVALID.notSteppable":
     "{name} has no value to sweep: choose a resistor, a capacitor, an inductor or a DC source.",
+  "diag.STEP_INVALID.dcSource":
+    "{name} is already the source swept by the DC analysis: sweep another component, or every curve would be the same.",
   "diag.STEP_INVALID.tooManyValues":
     "The sweep gives {count} values: {max} at most. Narrow the range or reduce the number of points.",
   "diag.SIMULATION_TIMEOUT":

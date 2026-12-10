@@ -21,6 +21,7 @@ from app.engines import (
 from app.models import (
     Analysis,
     ComponentTarget,
+    DcAnalysis,
     Diagnostic,
     NetlistResult,
     ParameterStep,
@@ -61,7 +62,7 @@ def run_step(
         return SimulationResult(
             analysis=analysis.kind, errors=list(netlist.errors), warnings=list(netlist.warnings)
         )
-    target = _target(schematic, step, netlist)
+    target = _target(schematic, analysis, step, netlist)
     if isinstance(target, Diagnostic):
         return SimulationResult(analysis=analysis.kind, errors=[target], warnings=netlist.warnings)
     info, spice_name = target
@@ -80,17 +81,18 @@ def run_step(
 
 
 def gather(analysis: Analysis, info: SweepInfo, sweep: StepSweepResult) -> SimulationResult:
-    """The engine's steps -> the contract. A value that failed is left out; its errors are
-    kept once each (the same error for every value is said once)."""
+    """The engine's steps -> the contract. All or nothing: if one value fails, the whole sweep
+    fails with its errors (the same error for every value is said once), like a single run."""
     errors = list(sweep.errors)
     warnings = list(sweep.warnings)
     steps: list[StepResult] = []
     for run in sweep.steps:
-        _add_new(errors, run.result.errors)
-        _add_new(warnings, run.result.warnings)
-        if not run.result.errors:
-            result = run.result
-            steps.append(StepResult(value=run.value, axis=result.axis, traces=result.traces))
+        add_new(errors, run.result.errors)
+        add_new(warnings, run.result.warnings)
+        result = run.result
+        steps.append(StepResult(value=run.value, axis=result.axis, traces=result.traces))
+    if errors:
+        steps = []
     first = steps[0] if steps else None
     return SimulationResult(
         analysis=analysis.kind,
@@ -103,14 +105,16 @@ def gather(analysis: Analysis, info: SweepInfo, sweep: StepSweepResult) -> Simul
     )
 
 
-def _add_new(into: list[Diagnostic], items: Iterable[Diagnostic]) -> None:
+def add_new(into: list[Diagnostic], items: Iterable[Diagnostic]) -> None:
+    """Append the diagnostics of `items` that `into` does not have yet (same code and
+    message)."""
     for item in items:
         if all((d.code, d.message) != (item.code, item.message) for d in into):
             into.append(item)
 
 
 def _target(
-    schematic: Schematic, step: ParameterStep, netlist: NetlistResult
+    schematic: Schematic, analysis: Analysis, step: ParameterStep, netlist: NetlistResult
 ) -> tuple[SweepInfo, str] | Diagnostic:
     """What is swept, and its name in the netlist (the engine's `target`)."""
     if step.target == "temperature":
@@ -123,6 +127,15 @@ def _target(
             message="Le composant balayé n'existe pas : choisis-le à nouveau dans la fenêtre "
             "d'analyse.",
             params={"variant": "component_not_found", "component_id": step.component_id or ""},
+        )
+    if isinstance(analysis, DcAnalysis) and analysis.source_id == component.id:
+        name = component.name or spice_name
+        return Diagnostic(
+            code="STEP_INVALID",
+            message=f"{name} est déjà la source balayée par l'analyse DC : balaie un autre "
+            "composant, sinon toutes les courbes seraient identiques.",
+            targets=[ComponentTarget(comp=component.id)],
+            params={"variant": "dc_source", "name": name},
         )
     unit = STEPPABLE_UNITS.get(component.type)
     is_source = component.type in ("voltage_source", "current_source")

@@ -12,11 +12,10 @@ from starlette.concurrency import run_in_threadpool
 from app.api.imports import router as imports_router
 from app.api.library import router as library_router
 from app.api.models import router as models_router
-from app.api.step import run_step
+from app.api.step import add_new, run_step
 from app.engines import run_simulation
 from app.models import (
     Analysis,
-    Diagnostic,
     NetlistResult,
     SimulationEvent,
     SimulationProgress,
@@ -180,16 +179,12 @@ def _simulate(
         for step in result.steps:  # a LED may only burn out for some of the values
             one = SimulationResult(analysis=result.analysis, axis=step.axis, traces=step.traces)
             new = led_warnings(request.schematic, one, nodes=nodes)
-            result.warnings += [w for w in new if w.message not in _messages(result.warnings)]
+            add_new(result.warnings, new)
         return result
     result = _run_engine(netlist, request.analysis, cancel, on_progress)
     # A LED that would burn out is only known once the currents are computed (#293).
     result.warnings += led_warnings(request.schematic, result, nodes=nodes)
     return result
-
-
-def _messages(diagnostics: list[Diagnostic]) -> set[str]:
-    return {d.message for d in diagnostics}
 
 
 def _run_engine(

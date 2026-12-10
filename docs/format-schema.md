@@ -476,6 +476,11 @@ Dans `SimulationResult` :
 - `axis` et `traces` restent ceux de la **première** valeur : un client qui ne connaît pas
   `steps` affiche au moins une courbe juste.
 
+**Tout ou rien** : si la simulation échoue pour une seule valeur (ngspice ne converge pas…),
+tout le balayage échoue, comme une simulation simple : `errors` contient l'erreur (une seule
+fois si elle revient pour plusieurs valeurs), `steps` est vide, `axis` vaut `null` et `traces`
+est vide. Une réponse n'a donc jamais à la fois des `errors` et des courbes.
+
 Sans `step`, `sweep` est `null` et `steps` est vide : rien ne change pour les analyses simples.
 Pendant un balayage, `SimulationProgress` donnera aussi `step` (la valeur en cours, à partir de 1)
 et `step_count`. **Pas encore envoyés** : `run_parameter_sweep` (moteur) n'a pas encore de
@@ -561,7 +566,7 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `BAD_LABEL_NAME` | erreur | « « 2out » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques). » | l'étiquette |
 | `AC_SOURCE_NOT_FOUND` | erreur | « La source d'entrée de l'analyse AC n'existe pas ou n'est pas une source. » | aucune |
 | `DC_SOURCE_NOT_FOUND` | erreur | « La source balayée n'existe pas ou n'est pas une source. » | aucune |
-| `STEP_INVALID` | erreur | Balayage `.step` impossible (#608) : composant balayé introuvable (`component_not_found`), composant sans valeur à balayer comme une diode (`not_steppable` : « D1 n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue. »), plus de 100 valeurs (`too_many_values`), bornes impossibles (`bad_values`). `params.variant` dit lequel | le composant, s'il existe |
+| `STEP_INVALID` | erreur | Balayage `.step` impossible (#608) : composant balayé introuvable (`component_not_found`), composant sans valeur à balayer comme une diode (`not_steppable` : « D1 n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue. »), composant qui est déjà la source d'une analyse `.dc` (`dc_source` : toutes les courbes seraient identiques), plus de 100 valeurs (`too_many_values`), bornes impossibles (`bad_values`). `params.variant` dit lequel | le composant, s'il existe |
 | `WIRE_DANGLING` | avertissement | « Le fil w4 a un bout qui n'est relié à rien. » | le fil |
 | `JUNCTION_DANGLING` | avertissement | « La jonction j1 est reliée à moins de 2 fils. » | la jonction |
 | `MILLI_SUFFIX` | avertissement | « R1 : « 1M » se lit « milli » en SPICE. Pour « méga », écris « 1Meg ». » | le composant |
