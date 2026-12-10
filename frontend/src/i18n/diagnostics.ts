@@ -433,6 +433,16 @@ export function translateDiagnostic(
     case "BAD_VALUE": {
       const variant = strParam(p, "variant");
       if (variant === "analysis") return translate(locale, "diag.BAD_VALUE.analysis");
+      if (variant === "tran_start") {
+        const start = numParam(p, "start");
+        const stop = numParam(p, "stop");
+        return start !== undefined && stop !== undefined
+          ? translate(locale, "diag.BAD_VALUE.tranStart", {
+              start: formatDiagSi(start, "s", locale),
+              stop: formatDiagSi(stop, "s", locale),
+            })
+          : diagnostic.message;
+      }
       const subject = formatSubject(p, locale, true);
       const value = strParam(p, "value");
       if (!subject || value === undefined) return diagnostic.message;

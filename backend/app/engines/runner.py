@@ -60,7 +60,7 @@ _REFERENCE_VALUE_RE = re.compile(
     r"Reference\s+value\s*:\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)"
 )
 _LINE_BREAK_RE = re.compile(r"[\r\n]")
-_AC_SENSED_PREFIXES: tuple[str, ...] = ("r", "c", "d", "i", "s")
+_AC_SENSED_PREFIXES: tuple[str, ...] = ("r", "c", "d", "i", "s", "b", "f", "g")
 _ALWAYS_SENSED_PREFIXES: tuple[str, ...] = ("s",)
 _ALLOWED_DOT_DIRECTIVES: frozenset[str] = frozenset(
     {
@@ -85,7 +85,7 @@ _ALLOWED_MODEL_TYPES: frozenset[str] = frozenset(
     {"r", "c", "l", "d", "npn", "pnp", "nmos", "pmos", "njf", "pjf", "sw", "csw"}
 )
 _ALLOWED_ELEMENT_PREFIXES: frozenset[str] = frozenset(
-    {"r", "c", "l", "v", "i", "d", "q", "m", "j", "e", "f", "g", "h", "s", "w", "x"}
+    {"r", "c", "l", "v", "i", "d", "q", "m", "j", "b", "e", "f", "g", "h", "k", "s", "w", "x"}
 )
 _ANALYSIS_DIRECTIVES: frozenset[str] = frozenset({".op", ".tran", ".ac", ".dc", ".tf", ".noise"})
 _ANALYSIS_KIND_TO_DIRECTIVE: dict[str, str] = {
@@ -132,6 +132,17 @@ _CHECK_NODE_RE = re.compile(r"check\s+nodes?\s+([^\s,;]+)", re.IGNORECASE)
 _TROUBLE_INSTANCE_RE = re.compile(
     r"trouble\s+with\s+(?:[A-Za-z0-9_]+-)?instance\s+([A-Za-z0-9_]+)", re.IGNORECASE
 )
+_NON_INCREASING_PWL_RE = re.compile(
+    r"(?:voltage|current)\s+source\s+([A-Za-z0-9_]+)\s+has\s+non-increasing\s+pwl\s+time\s+points",
+    re.IGNORECASE,
+)
+_UNDEFINED_PARAM_RE = re.compile(r"undefined\s+parameter\s+\[([^\]]+)\]", re.IGNORECASE)
+_NO_SUCH_FUNCTION_RE = re.compile(r"no\s+such\s+function\s+['\"]([^'\"]+)['\"]", re.IGNORECASE)
+_NON_POSITIVE_DEFINITE_RE = re.compile(
+    r"the\s+inductive\s+system\s+consisting\s+of\s+(.*?)\s+is\s+not\s+positive\s+definite",
+    re.IGNORECASE | re.DOTALL,
+)
+_COUPLING_OUT_OF_RANGE_RE = re.compile(r"\|\s*([A-Za-z0-9_]+)\s*\|\s*>\s*1", re.IGNORECASE)
 _UNSAFE_SAVE_ID_RE = re.compile(r"[\s\x00-\x1f\x7f;()]")
 
 
@@ -181,7 +192,7 @@ def _non_vl_current_save_tokens(comp_lower: str) -> tuple[str, ...]:
     # 2-pin elements use their scalar ngspice current parameter, transistors (Q*, M*) emit one
     # token per schematic pin, subcircuits (X*) are excluded because `@x1[i]` is 0.0, and
     # switches (S*) use 0V sense sources because ngspice reports V/Roff for `@s[i]` in .op.
-    if comp_lower.startswith(("r", "c")):
+    if comp_lower.startswith(("r", "c", "b", "f", "g")):
         return (f"@{comp_lower}[i]",)
     if comp_lower.startswith("d"):
         return (f"@{comp_lower}[id]",)
@@ -205,7 +216,7 @@ def _estimate_saved_vector_count(netlist_result: NetlistResult) -> int:
     count = 1 + sum(1 for n in netlist_result.nets if n != "0")
     for spice_name in netlist_result.components:
         comp_lower = spice_name.strip().lower()
-        if comp_lower.startswith(("v", "l", "s")):
+        if comp_lower.startswith(("v", "l", "s", "e", "h")):
             count += 1
         else:
             count += len(_non_vl_current_save_tokens(comp_lower))
@@ -248,7 +259,7 @@ def _collect_save_tokens(
     for spice_name in components:
         _validate_save_component_name(spice_name)
         comp_lower = spice_name.lower()
-        if comp_lower.startswith(("v", "l")):
+        if comp_lower.startswith(("v", "l", "e", "h")):
             if has_explicit_nets:
                 _add(f"i({comp_lower})")
             continue
@@ -578,10 +589,14 @@ def _estimate_analysis_points(analysis: Analysis) -> int:
     if isinstance(analysis, OpAnalysis):
         return 1
     if isinstance(analysis, TranAnalysis):
-        estimates = [analysis.points] if analysis.points is not None else []
+        # ngspice computes the whole [0, stop_time] even with a tstart: count every step,
+        # not only the recorded ones (which are what `points` asks for).
+        recorded = analysis.recorded_time()
+        scale = analysis.stop_time / recorded if recorded > 0 else 1.0
+        estimates = [math.ceil(analysis.points * scale)] if analysis.points is not None else []
         if analysis.max_step is not None:
             estimates.append(math.ceil(analysis.stop_time / analysis.max_step))
-        return max(estimates, default=1000)
+        return max(estimates, default=math.ceil(1000 * scale))
     if isinstance(analysis, DcAnalysis):
         return int(abs(analysis.stop - analysis.start) / analysis.step) + 1
     return 100
@@ -692,6 +707,13 @@ def _validate_analysis_parameters(analysis: Analysis) -> str | None:
             )
         if analysis.max_step is not None and not _is_positive_finite(analysis.max_step):
             return "Le pas maximal de l'analyse transitoire doit être fini et strictement positif."
+        if analysis.start_time is not None and not (
+            _is_finite_number(analysis.start_time) and 0 <= analysis.start_time < analysis.stop_time
+        ):
+            return (
+                "Le début de l'enregistrement doit être fini, positif ou nul, "
+                "et avant la fin de la simulation."
+            )
         return None
 
     if isinstance(analysis, DcAnalysis):
@@ -767,15 +789,20 @@ def _format_analysis_directive(
         return ".op"
     if isinstance(analysis, TranAnalysis):
         tstop = _format_spice_number(analysis.stop_time)
+        tstart = _format_spice_number(analysis.start_time or 0.0)
         steps = [analysis.max_step] if analysis.max_step is not None else []
         if analysis.points is not None:
-            steps.append(analysis.stop_time / analysis.points)
+            steps.append(analysis.recorded_time() / analysis.points)
         max_step = min(steps, default=None)
         if max_step is None:
-            tstep = _format_spice_number(analysis.stop_time / 1000.0)
-            return f".tran {tstep} {tstop}"
+            tstep = _format_spice_number(analysis.recorded_time() / 1000.0)
+            return (
+                f".tran {tstep} {tstop} {tstart}"
+                if analysis.start_time
+                else f".tran {tstep} {tstop}"
+            )
         step = _format_spice_number(max_step)
-        return f".tran {step} {tstop} 0 {step}"
+        return f".tran {step} {tstop} {tstart} {step}"
     if isinstance(analysis, AcAnalysis):
         start = _format_spice_number(analysis.start_frequency)
         stop = _format_spice_number(analysis.stop_frequency)
@@ -1189,7 +1216,7 @@ def _find_vl_loop_components(
         if (
             tokens[0].startswith(".")
             or len(tokens) < 3
-            or not tokens[0].lower().startswith(("v", "l"))
+            or not tokens[0].lower().startswith(("v", "l", "e", "h"))
         ):
             continue
         resolved = _find_matching_component(
@@ -1314,13 +1341,19 @@ def _extract_error_summary(stderr: str, stdout: str) -> str | None:
                 continue
             lowered = stripped.lower()
             if any(marker in lowered for marker in error_markers):
-                if lowered.startswith("error on line") and stripped.endswith(":"):
+                if lowered.startswith(
+                    ("error on line", "error in netlist line")
+                ) and stripped.endswith(":"):
                     details = [stripped]
-                    for follow in lines[idx + 1 : idx + 3]:
+                    for follow in lines[idx + 1 : idx + 4]:
                         follow_stripped = follow.strip()
-                        if not follow_stripped or _is_ngspice_boilerplate_line(follow_stripped):
+                        if not follow_stripped:
+                            continue
+                        if _is_ngspice_boilerplate_line(follow_stripped):
                             break
                         details.append(follow_stripped)
+                        if len(details) >= 3:
+                            break
                     candidates.append(" ".join(details))
                 else:
                     candidates.append(stripped)
@@ -1522,6 +1555,10 @@ def _match_syntax_or_model_error(
         phrase in lowered
         for phrase in (
             "error on line",
+            "error in netlist line",
+            "undefined parameter",
+            "cannot compute substitute",
+            "no such function",
             "could not find a valid modelname",
             "unable to find definition of model",
             "unknown subckt",
@@ -1533,6 +1570,40 @@ def _match_syntax_or_model_error(
         )
     ):
         return None
+
+    combined = "\n".join(part for part in (stderr, stdout) if part)
+    if "undefined parameter" in lowered:
+        param_match = _UNDEFINED_PARAM_RE.search(combined)
+        if param_match is not None:
+            param_name = param_match.group(1).strip()
+            return Diagnostic(
+                code="SIMULATION_FAILED",
+                message=f"Paramètre « {param_name} » non défini dans le circuit.",
+                targets=[],
+                params={"variant": "undefined_parameter", "name": param_name},
+            )
+        return Diagnostic(
+            code="SIMULATION_FAILED",
+            message="Un paramètre utilisé dans le circuit n'est pas défini.",
+            targets=[],
+            params={"variant": "undefined_parameter"},
+        )
+    if "no such function" in lowered:
+        func_match = _NO_SUCH_FUNCTION_RE.search(combined)
+        if func_match is not None:
+            func_name = func_match.group(1).strip()
+            return Diagnostic(
+                code="SIMULATION_FAILED",
+                message=f"Fonction « {func_name} » inconnue dans l'expression.",
+                targets=[],
+                params={"variant": "unknown_function", "name": func_name},
+            )
+        return Diagnostic(
+            code="SIMULATION_FAILED",
+            message="Fonction inconnue dans une expression de la netlist.",
+            targets=[],
+            params={"variant": "unknown_function"},
+        )
 
     summary = _extract_error_summary(stderr, stdout)
     message = (
@@ -1546,6 +1617,85 @@ def _match_syntax_or_model_error(
     return Diagnostic(code="SIMULATION_FAILED", message=message, targets=[], params=params)
 
 
+def _match_non_positive_definite(
+    combined: str,
+    netlist_result: NetlistResult,
+    *,
+    component_index: Mapping[str, tuple[str, str]] | None = None,
+) -> Diagnostic:
+    """Build a French diagnostic for invalid magnetic couplings (`K*`)."""
+    resolved_index = (
+        _build_component_index(netlist_result.components)
+        if component_index is None
+        else component_index
+    )
+
+    def _resolve_tokens(tokens: list[str]) -> list[tuple[str, str]]:
+        seen_ids: set[str] = set()
+        resolved: list[tuple[str, str]] = []
+        for token in tokens:
+            match = _find_matching_component(
+                token,
+                netlist_result.components,
+                component_index=resolved_index,
+            )
+            if match is not None and match[1] not in seen_ids:
+                seen_ids.add(match[1])
+                resolved.append(match)
+        return resolved
+
+    out_of_range_tokens = _COUPLING_OUT_OF_RANGE_RE.findall(combined)
+    system_match = _NON_POSITIVE_DEFINITE_RE.search(combined)
+    system_k_tokens = (
+        [tok for tok in system_match.group(1).split() if tok.lower().startswith("k")]
+        if system_match is not None
+        else []
+    )
+
+    params: dict[str, str | float | int] = {"variant": "non_positive_definite"}
+    if out_of_range_tokens:
+        resolved = _resolve_tokens(out_of_range_tokens) or _resolve_tokens(system_k_tokens)
+        targets: list[Target] = [ComponentTarget(comp=cid) for _, cid in resolved]
+        names = [sname for sname, _ in resolved]
+        if len(names) == 1:
+            params["name"] = names[0]
+            message = (
+                f"Le couplage magnétique « {names[0]} » est invalide "
+                "(|K| doit être inférieur ou égal à 1)."
+            )
+        elif len(names) > 1:
+            params["names"] = ", ".join(names)
+            message = (
+                f"Les couplages magnétiques ({params['names']}) sont invalides "
+                "(|K| doit être inférieur ou égal à 1)."
+            )
+        else:
+            message = "Le couplage magnétique est invalide (|K| doit être inférieur ou égal à 1)."
+        return Diagnostic(code="SIMULATION_FAILED", message=message, targets=targets, params=params)
+
+    resolved = _resolve_tokens(system_k_tokens)
+    targets = [ComponentTarget(comp=cid) for _, cid in resolved]
+    names = [sname for sname, _ in resolved]
+    if len(names) == 1:
+        params["name"] = names[0]
+        message = (
+            f"Le couplage magnétique « {names[0]} » n'est pas physiquement réalisable "
+            "(matrice d'inductances non définie positive)."
+        )
+    elif len(names) > 1:
+        params["names"] = ", ".join(names)
+        message = (
+            f"Les couplages magnétiques ({params['names']}) ne sont pas physiquement réalisables "
+            "ensemble (matrice d'inductances non définie positive)."
+        )
+    else:
+        message = (
+            "Les couplages magnétiques ne sont pas physiquement réalisables "
+            "(matrice d'inductances non définie positive)."
+        )
+    return Diagnostic(code="SIMULATION_FAILED", message=message, targets=targets, params=params)
+
+
 def _match_structural_ngspice_diagnostic(
     stdout: str,
     stderr: str,
@@ -1557,6 +1707,37 @@ def _match_structural_ngspice_diagnostic(
     """Detect structural or default-parameter ngspice failures even on exit code 0."""
     combined = "\n".join(part for part in (stderr, stdout) if part)
     lowered = combined.lower()
+    if "non-increasing pwl time points" in lowered:
+        pwl_match = _NON_INCREASING_PWL_RE.search(combined)
+        targets: list[Target] = []
+        params: dict[str, str | float | int] = {"variant": "pwl_non_increasing"}
+        message = "Les instants de la source PWL doivent être strictement croissants."
+        if pwl_match is not None:
+            resolved_index = (
+                _build_component_index(netlist_result.components)
+                if component_index is None
+                else component_index
+            )
+            resolved_comp = _find_matching_component(
+                pwl_match.group(1),
+                netlist_result.components,
+                component_index=resolved_index,
+            )
+            if resolved_comp is not None:
+                spice_name, comp_id = resolved_comp
+                targets = [ComponentTarget(comp=comp_id)]
+                params["name"] = spice_name
+                message = (
+                    f"Les instants de la source PWL « {spice_name} » "
+                    "doivent être strictement croissants."
+                )
+        return Diagnostic(code="SIMULATION_FAILED", message=message, targets=targets, params=params)
+    if "is not positive definite" in lowered:
+        return _match_non_positive_definite(
+            combined,
+            netlist_result,
+            component_index=component_index,
+        )
     loop_diag = _match_voltage_loop(
         combined,
         lowered,

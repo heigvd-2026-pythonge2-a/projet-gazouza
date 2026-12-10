@@ -40,7 +40,7 @@ describe("setLibrary", () => {
       ["passive", ["resistor", "capacitor", "inductor"]],
       ["source", ["voltage_source", "current_source"]],
       ["connection", ["ground", "label", "switch", "push_button"]],
-      ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos", "pmos"]],
+      ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
     ]);
   });
@@ -93,7 +93,7 @@ describe("setLibrary", () => {
 // (backend/app/netlist/library/*.json). The editor draws the symbols, the backend owns the pins:
 // each pin must sit at the end of a lead of the symbol.
 const SEMICONDUCTORS: LibraryComponent[] = [
-  ...(["diode", "zener", "led"] as const).map((type): LibraryComponent => ({
+  ...(["diode", "zener", "zener_ideal", "led"] as const).map((type): LibraryComponent => ({
     type,
     label: type,
     prefix: "D",
@@ -174,7 +174,7 @@ describe("semiconductor and op-amp symbols", () => {
       ["passive", ["resistor", "capacitor", "inductor"]],
       ["source", ["voltage_source", "current_source"]],
       ["connection", ["ground", "label", "switch", "push_button"]],
-      ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos", "pmos"]],
+      ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
     ]);
   });

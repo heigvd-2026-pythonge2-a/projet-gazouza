@@ -24,7 +24,7 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   aussi dessinés avec les symboles européens de LTspice : `EuropeanResistor`, `EuropeanCap`…),
   bobines, sources de tension et de courant (y compris les piles et batteries), masses et
   étiquettes de nœud, diodes (une Schottky devient une diode générique), Zener et LED,
-  amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N.
+  amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N et P.
 - Les **fils**, avec leurs connexions : un fil qui touche le milieu d'un autre devient une
   jonction, et des fils qui passent l'un sur l'autre sur une longueur ne forment plus qu'un
   seul tracé, avec une jonction là où ils se séparent.
@@ -59,7 +59,8 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 - La **première analyse** du fichier (`.op`, `.tran`, `.ac` ou `.dc`). Un balayage `.ac` par
   octave (`oct`) ou linéaire (`lin`) devient un nombre de points par décade, avec un
   avertissement. Pour `.dc`, seul le premier balayage d'une source est gardé (pas de balayage
-  en température ni logarithmique).
+  en température ni logarithmique). Le début de l'enregistrement d'une `.tran` (`Tstart`, son
+  3e nombre) est repris dans le réglage **Début**.
 
 Les positions sont ramenées sur la grille de Psice, et les noms de nœuds sont rendus sûrs pour
 SPICE. Les noms des composants sont gardés, y compris `U1`, `U2` pour les amplis-op ; un nom qui
@@ -79,16 +80,23 @@ d'être ignoré en silence. Par exemple :
   nom de la première ; une étiquette reliée à la masse devient une masse ;
 - un modèle LTspice que la bibliothèque de Psice n'a pas : celui d'une diode (`1N914`…) est
   remplacé par le modèle générique de Psice le plus proche (signal, redressement, LED de la
-  couleur indiquée dans le nom du modèle, rouge sinon). Une Zener prend celle de la bibliothèque
-  dont la tension est la plus proche : la tension du `.model` du fichier (`BV=` ou `Vrev=`), sinon
-  celle écrite dans son nom (`BZX84C6V2` : 6,2 V), sinon 5,1 V ; celui d'un transistor (`2N3904`,
+  couleur indiquée dans le nom du modèle, rouge sinon) ; celui d'un transistor (`2N3904`,
   `BSS123`…) ou d'un ampli-op réel (`LT1001`…), par le modèle générique de Psice ;
+- une Zener que la bibliothèque n'a pas devient une
+  [diode Zener idéale](/projet-gazouza/guide/composants/#diodes) de sa tension : celle du
+  `.model` du fichier (`BV=` ou `Vrev=`, comme la diode idéale de LTspice
+  `.model Zen_Ideal D(... Vrev=2V)`), sinon celle écrite dans son nom (`BZX84C6V2` : 6,2 V).
+  Sans tension connue, elle prend la Zener de 5,1 V de la bibliothèque. Une diode dessinée avec
+  le symbole de diode normal (ou de Schottky) devient aussi une Zener idéale si son `.model` du
+  fichier est une diode idéale de LTspice avec `Vrev=` de 50 V au plus. Un `BV=` seul ne suffit
+  pas : presque toutes les diodes de redressement et Schottky en ont un, elle reste une diode
+  ordinaire ;
 - un modèle proche de celui de la bibliothèque, à une lettre de gamme près (`2N2222` pour
   `2N2222A`, `BC547` pour `BC547B`) : le modèle de Psice est pris, avec un avertissement ;
 - un ampli-op réel dont le symbole LTspice a son propre brochage (`LT1195`, `LT1784`…) : ses
   broches ne tombent pas sur les fils, l'avertissement les nomme pour que tu refasses les
   liaisons ;
-- un symbole que Psice ne connaît pas (MOSFET canal P, interrupteur commandé `sw`…) : il est
+- un symbole que Psice ne connaît pas (MOSFET à 4 broches `nmos4`/`pmos4`, interrupteur commandé `sw`…) : il est
   laissé de côté.
 
 ## Après l'import

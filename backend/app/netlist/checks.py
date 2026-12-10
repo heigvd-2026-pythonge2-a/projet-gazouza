@@ -30,13 +30,16 @@ from app.models import (
 )
 from app.netlist.connectivity import Nodes, touches
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, ComponentType, spice_name
-from app.netlist.timestep import tran_step_warnings
+from app.netlist.timestep import french_si, tran_step_warnings
 from app.netlist.values import InvalidValueError, as_mega, is_milli, parse_value_and_suffix
 from app.netlist.writer import tran_max_step
 
 AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
 SOURCE_TYPES = ("voltage_source", "current_source")
 MAX_SHOWN = 30  # characters of a typed value quoted in a message
+# Parameters that must be above zero, or ngspice stops with an unclear message: a breakdown
+# voltage of 0 V or less makes the operating point fail.
+POSITIVE_PARAMS = {("zener_ideal", "vz")}
 GROUND_NODE = "0"
 
 # Above this many points, a warning says the simulation may be slow (#409). Not a limit.
@@ -268,7 +271,9 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                 )
         else:
             try:
-                _, suffix = parse_value_and_suffix(value)
+                number, suffix = parse_value_and_suffix(value)
+                if number <= 0 and (comp.type, param.name) in POSITIVE_PARAMS:
+                    raise InvalidValueError(value)
             except InvalidValueError:
                 report.error(
                     "BAD_VALUE",
@@ -406,6 +411,22 @@ def _check_analysis(report: Report, analysis: Analysis, components: dict[str, Co
             params={"variant": "analysis"},
         )
         return
+    if (
+        isinstance(analysis, TranAnalysis)
+        and analysis.start_time is not None
+        and analysis.start_time >= analysis.stop_time
+    ):
+        report.error(
+            "BAD_VALUE",
+            f"Le début de l'enregistrement ({french_si(analysis.start_time, 's')}) doit être "
+            f"avant la fin de la simulation ({french_si(analysis.stop_time, 's')}).",
+            params={
+                "variant": "tran_start",
+                "start": analysis.start_time,
+                "stop": analysis.stop_time,
+            },
+        )
+        return
     _check_points(report, analysis)
 
 
@@ -414,9 +435,10 @@ def minimum_points(analysis: Analysis) -> float:
     `.tran` may give more, never fewer: refusing on this number never blocks a simulation that
     could have worked."""
     if isinstance(analysis, TranAnalysis):
-        # Without a maximum step, ngspice takes stop_time / 1000 (writer.analysis_line).
+        # Without a maximum step, ngspice takes 1000 points (writer.analysis_line). Only the
+        # recorded part counts (#654): ngspice keeps nothing before start_time.
         max_step = tran_max_step(analysis)
-        return analysis.stop_time / max_step if max_step else 1000
+        return analysis.recorded_time() / max_step if max_step else 1000
     if isinstance(analysis, DcAnalysis):
         return abs(analysis.stop - analysis.start) / analysis.step + 1
     if isinstance(analysis, AcAnalysis):
@@ -433,7 +455,7 @@ def _thousands(value: float) -> str:
 def _tran_advice(analysis: TranAnalysis) -> tuple[str, str]:
     """Name the setting that sets the step: the number of points (#334) or the maximum step."""
     by_points = analysis.points is not None and (
-        analysis.max_step is None or analysis.stop_time / analysis.points <= analysis.max_step
+        analysis.max_step is None or analysis.recorded_time() / analysis.points <= analysis.max_step
     )
     if by_points:
         return "réduis le nombre de points ou la durée", "tran_points"
