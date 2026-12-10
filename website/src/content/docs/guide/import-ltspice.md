@@ -82,8 +82,10 @@ d'être ignoré en silence. Par exemple :
   `.model` du fichier (`BV=` ou `Vrev=`, comme la diode idéale de LTspice
   `.model Zen_Ideal D(... Vrev=2V)`), sinon celle écrite dans son nom (`BZX84C6V2` : 6,2 V).
   Sans tension connue, elle prend la Zener de 5,1 V de la bibliothèque. Une diode dessinée avec
-  le symbole de diode normal devient aussi une Zener idéale si son `.model` du fichier a une
-  tension de claquage de 50 V au plus ; au-delà, c'est une diode ordinaire ;
+  le symbole de diode normal (ou de Schottky) devient aussi une Zener idéale si son `.model` du
+  fichier est une diode idéale de LTspice avec `Vrev=` de 50 V au plus. Un `BV=` seul ne suffit
+  pas : presque toutes les diodes de redressement et Schottky en ont un, elle reste une diode
+  ordinaire ;
 - un modèle proche de celui de la bibliothèque, à une lettre de gamme près (`2N2222` pour
   `2N2222A`, `BC547` pour `BC547B`) : le modèle de Psice est pris, avec un avertissement ;
 - un ampli-op réel dont le symbole LTspice a son propre brochage (`LT1195`, `LT1784`…) : ses

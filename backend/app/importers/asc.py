@@ -669,7 +669,7 @@ def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: As
 
 
 # A breakdown voltage in a diode model: 'BV=15' (SPICE) or 'Vrev=6.95' (LTspice's own diode).
-BREAKDOWN = re.compile(r"\b(?:BV|VREV)\s*=\s*(?P<value>[^\s()]+)", re.IGNORECASE)
+BREAKDOWN = re.compile(r"\b(?P<key>BV|VREV)\s*=\s*(?P<value>[^\s()]+)", re.IGNORECASE)
 MODEL_DIRECTIVE = re.compile(r"^\.model\s+(?P<name>\S+)\s+D\b(?P<params>.*)$", re.IGNORECASE)
 # The voltage written in a Zener's name, as the makers write it (names of LTspice's own
 # library): after the tolerance letter of a BZX/BZT ('BZX84C12L' 12 V, 'BZX84B8V2LY' 8.2 V)
@@ -680,28 +680,37 @@ FAMILY_VOLTAGE = re.compile(r"(?:^BZ[A-Z]\d+[BC]|Z|ZV|ZLV)(?P<units>\d+)(?:[V_](
 VOLTAGE_IN_NAME = re.compile(r"(?P<units>\d+)[V_](?P<tenths>\d+)|(?P<whole>\d+(?:\.\d+)?)V(?!\d)")
 
 
-def _breakdown(text: str) -> float | None:
-    """The breakdown voltage of a diode model text ('D(Ron=1 Vrev=6.95)' -> 6.95)."""
+@dataclass(frozen=True)
+class _Breakdown:
+    """The breakdown of a diode `.model` of the file."""
+
+    voltage: float
+    ideal_diode: bool  # written 'Vrev=', LTspice's ideal diode; False: 'BV=' (SPICE)
+
+
+def _breakdown(text: str) -> _Breakdown | None:
+    """The breakdown of a diode model text ('D(Ron=1 Vrev=6.95)' -> 6.95, ideal diode)."""
     if (found := BREAKDOWN.search(text)) is None:
         return None
     try:
-        return parse_value(_spice_text(found["value"]))
+        voltage = parse_value(_spice_text(found["value"]))
     except InvalidValueError:
         return None
+    return _Breakdown(voltage, ideal_diode=found["key"].upper() == "VREV")
 
 
-def _file_breakdowns(directives: list[str]) -> dict[str, float]:
-    """The breakdown voltage of each diode `.model` of the file, by upper-case model name."""
-    voltages = {}
+def _file_breakdowns(directives: list[str]) -> dict[str, _Breakdown]:
+    """The breakdown of each diode `.model` of the file, by upper-case model name."""
+    breakdowns = {}
     for directive in directives:
         model = MODEL_DIRECTIVE.match(directive.strip())
-        if model is not None and (voltage := _breakdown(model["params"])) is not None:
-            voltages[model["name"].upper()] = voltage
-    return voltages
+        if model is not None and (breakdown := _breakdown(model["params"])) is not None:
+            breakdowns[model["name"].upper()] = breakdown
+    return breakdowns
 
 
-# Above this breakdown voltage, a diode `.model` describes an ordinary diode (a 1N4148 has
-# BV=100), not a Zener.
+# Above this breakdown voltage, LTspice's ideal diode drawn as a plain diode is an ordinary
+# diode, not a Zener.
 ZENER_MAX_BREAKDOWN = 50.0
 
 
@@ -710,23 +719,28 @@ def _model_name(symbol: AscSymbol) -> str:
 
 
 def _ideal_zener(
-    definition: SymbolDef, symbol: AscSymbol, breakdowns: dict[str, float]
+    definition: SymbolDef, symbol: AscSymbol, breakdowns: dict[str, _Breakdown]
 ) -> _IdealZener | None:
     """The ideal Zener the part becomes, if its Zener voltage is known, else None.
 
     Its exact voltage is kept, where a Zener of the library would only be close (5.1 V for a
     6.2 V one). It is read in the `.model` of the file ('.model Zen_Ideal D(... Vrev=2V)'), for
     a diode or a Zener, else in the name of a Zener ('BZX84C6V2': 6.2 V). Drawn as a plain
-    diode, only up to ZENER_MAX_BREAKDOWN: above, it is an ordinary diode. A part the library
-    has (1N4728A) keeps its real model.
+    diode (or a Schottky), only with 'Vrev=' (LTspice's ideal diode) up to ZENER_MAX_BREAKDOWN:
+    a SPICE 'BV=' is in the model of almost every rectifier and Schottky diode, which are not
+    Zeners. A part the library has (1N4728A) keeps its real model.
     """
     if definition.psice_type not in ("diode", "zener"):
         return None
     model = _model_name(symbol)
     if _library_model(definition.psice_type, model):
         return None
-    if (voltage := breakdowns.get(model.upper())) is not None:
-        if voltage <= 0 or (definition.psice_type == "diode" and voltage > ZENER_MAX_BREAKDOWN):
+    if (breakdown := breakdowns.get(model.upper())) is not None:
+        voltage = breakdown.voltage
+        if voltage <= 0 or (
+            definition.psice_type == "diode"
+            and (not breakdown.ideal_diode or voltage > ZENER_MAX_BREAKDOWN)
+        ):
             return None
         return _IdealZener(voltage, from_model=True)
     if definition.psice_type == "zener" and (voltage := _zener_voltage(model)) is not None:

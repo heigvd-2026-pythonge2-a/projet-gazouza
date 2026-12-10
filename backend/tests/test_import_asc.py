@@ -614,7 +614,7 @@ def test_zener_voltage_is_read_in_the_name(name: str, voltage: float | None) -> 
     [
         # Osci_MFB_6V.asc: a plain diode symbol, LTspice's ideal diode with Vrev.
         ("diode", "Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=2V)", "2"),
-        ("diode", "MyZ", ".model MyZ D(Is=1n BV=6.8 IBV=5m)", "6.8"),
+        ("schottky", "Zen_Ideal", ".model Zen_Ideal D(Ron=1m Vfwd=0.3 Vrev=4.7)", "4.7"),
         ("zener", "Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=12)", "12"),
         ("zener", "MyZener", ".model MyZener D(Is=1n BV=14.5 IBV=5m)", "14.5"),
         ("zener", "HighZ", ".model HighZ D(BV=75)", "75"),  # drawn as a Zener: no limit
@@ -633,20 +633,27 @@ def test_model_of_the_file_with_a_breakdown_gives_an_ideal_zener(
 
 
 @pytest.mark.parametrize(
-    ("value", "directive", "model"),
+    ("symbol", "value", "directive", "model"),
     [
-        ("MyD", ".model MyD D(Is=1n Rs=1)", "D_SIGNAL"),  # no breakdown
-        ("MyD", ".model MyD D(Is=1n BV=100)", "D_SIGNAL"),  # an ordinary diode's breakdown
-        ("1N4148", ".model 1N4148 D(Is=2.5n BV=10)", "D1N4148"),  # a model of the library
+        ("diode", "MyD", ".model MyD D(Is=1n Rs=1)", "D_SIGNAL"),  # no breakdown
+        ("diode", "MyD", ".model MyD D(Is=1n BV=100)", "D_SIGNAL"),  # an ordinary diode's
+        ("diode", "1N4148", ".model 1N4148 D(Is=2.5n BV=10)", "D1N4148"),  # in the library
+        # A SPICE BV= alone, drawn as a diode: a rectifier or a Schottky, not a Zener.
+        ("diode", "MyRect", ".model MyRect D(Is=10n Rs=0.02 BV=30 IBV=5u)", "D_RECT"),
+        ("schottky", "MBR", ".model MBR D(Is=1u Rs=0.05 N=1.05 BV=40 IBV=1m)", None),
+        ("diode", "BigZ", ".model BigZ D(Ron=1m Vfwd=0.7 Vrev=75)", None),  # above 50 V
     ],
-)
+)  # fmt: skip
 def test_diode_without_zener_breakdown_stays_a_diode(
-    value: str, directive: str, model: str
+    symbol: str, value: str, directive: str, model: str | None
 ) -> None:
-    lines = ["SYMBOL diode 0 0 R90", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    lines = [f"SYMBOL {symbol} 0 0 R90", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
     result = import_asc(asc(*lines, f"TEXT 0 200 Left 2 !{directive}"))
     component = result.schematic.components[0]
-    assert (component.type, component.params["model"]) == ("diode", model)
+    assert component.type == "diode"
+    if model is not None:
+        assert component.params["model"] == model
+    assert not any("Zener idéale" in w for w in result.warnings)
 
 
 def test_psice_model_name_is_kept_without_warning() -> None:

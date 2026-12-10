@@ -142,6 +142,7 @@ export const en: Record<MessageKey, string> = {
   "lib.param.current_source.i2": "High current",
   "lib.param.led.model": "Colour",
   "lib.param.zener.model": "Zener voltage",
+  "lib.param.zener_ideal.vz": "Zener voltage",
 
   "lib.option.dc": "DC",
   "lib.option.pulse": "Pulse",

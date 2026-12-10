@@ -60,7 +60,7 @@ const PARAM_KEYS: Record<string, MessageKey> = {
   "current_source.i2": "lib.param.current_source.i2",
   "led.model": "lib.param.led.model",
   "zener.model": "lib.param.zener.model",
-  "zener_ideal.vz": "lib.param.zener.model",
+  "zener_ideal.vz": "lib.param.zener_ideal.vz",
 };
 
 const OPTION_KEYS: Record<string, MessageKey> = {

@@ -142,6 +142,7 @@ export const fr = {
   "lib.param.current_source.i2": "Courant haut",
   "lib.param.led.model": "Couleur",
   "lib.param.zener.model": "Tension Zener",
+  "lib.param.zener_ideal.vz": "Tension Zener",
 
   "lib.option.dc": "Continue",
   "lib.option.pulse": "Impulsion",

@@ -21,7 +21,7 @@ de code. Les symboles suivent la norme **CEI 60617**.
 | Interrupteur       | `S`     | `1`, `2`                    | État (Ouvert)                  |
 | Bouton-poussoir    | `S`     | `1`, `2`                    | État (Ouvert)                  |
 | Diode              | `D`     | `A` (anode), `K` (cathode)  | Modèle (Signal)                |
-| Diode Zener        | `D`     | `A`, `K`                    | Tension Zener (`5,1 V`)        |
+| Diode Zener        | `D`     | `A`, `K`                    | Tension Zener (5,1 V)          |
 | Diode Zener idéale | `D`     | `A`, `K`                    | Tension Zener (`5.1` V)        |
 | LED                | `D`     | `A`, `K`                    | Couleur (Rouge)                |
 | Ampli-op idéal     | `X`     | `+`, `-`, `out`             | Modèle (Idéal)                 |
