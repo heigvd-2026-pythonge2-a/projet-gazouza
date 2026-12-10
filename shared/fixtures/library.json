@@ -863,6 +863,53 @@
     ]
   },
   {
+    "type": "transformer",
+    "label": "Transformateur",
+    "prefix": "X",
+    "pins": [
+      {
+        "name": "P1",
+        "x": -2,
+        "y": -2
+      },
+      {
+        "name": "P2",
+        "x": -2,
+        "y": 2
+      },
+      {
+        "name": "S1",
+        "x": 2,
+        "y": -2
+      },
+      {
+        "name": "S2",
+        "x": 2,
+        "y": 2
+      }
+    ],
+    "params": [
+      {
+        "name": "ratio",
+        "label": "Rapport de transformation",
+        "unit": "",
+        "default": "10",
+        "kind": "value",
+        "options": [],
+        "waveforms": []
+      },
+      {
+        "name": "inductance",
+        "label": "Inductance du primaire",
+        "unit": "H",
+        "default": "10",
+        "kind": "value",
+        "options": [],
+        "waveforms": []
+      }
+    ]
+  },
+  {
     "type": "voltage_source",
     "label": "Source de tension",
     "prefix": "V",

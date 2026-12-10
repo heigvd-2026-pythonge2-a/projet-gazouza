@@ -39,6 +39,10 @@ SOURCE_TYPES = ("voltage_source", "current_source")
 MAX_SHOWN = 30  # characters of a typed value quoted in a message
 GROUND_NODE = "0"
 
+# Parameters that must be above zero, or ngspice stops with an unclear message: a transformer
+# ratio of 0 divides by zero ('inf unknown parameter').
+POSITIVE_PARAMS = {("transformer", "ratio"), ("transformer", "inductance")}
+
 # Above this many points, a warning says the simulation may be slow (#409). Not a limit.
 WARN_POINTS = 200_000
 
@@ -255,7 +259,9 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                 )
         else:
             try:
-                _, suffix = parse_value_and_suffix(value)
+                number, suffix = parse_value_and_suffix(value)
+                if number <= 0 and (comp.type, param.name) in POSITIVE_PARAMS:
+                    raise InvalidValueError(value)
             except InvalidValueError:
                 report.error(
                     "BAD_VALUE",

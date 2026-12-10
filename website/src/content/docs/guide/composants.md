@@ -9,26 +9,27 @@ de code. Les symboles suivent la norme **CEI 60617**.
 
 ## Disponibles
 
-| Composant         | Préfixe | Broches                     | Paramètres (valeur par défaut) |
-| ----------------- | ------- | --------------------------- | ------------------------------ |
-| Résistance        | `R`     | `1`, `2`                    | Résistance (`1k` Ω)            |
-| Condensateur      | `C`     | `1`, `2`                    | Capacité (`1u` F)              |
-| Bobine            | `L`     | `1`, `2`                    | Inductance (`1m` H)            |
-| Source de tension | `V`     | `+`, `-`                    | Forme d'onde (voir ci-dessous) |
-| Source de courant | `I`     | `+`, `-`                    | Forme d'onde (voir ci-dessous) |
-| Masse             | —       | `1`                         | —                              |
-| Étiquette de nœud | —       | `1`                         | Nom du nœud (`out`), direction |
-| Interrupteur      | `S`     | `1`, `2`                    | État (Ouvert)                  |
-| Bouton-poussoir   | `S`     | `1`, `2`                    | État (Ouvert)                  |
-| Diode             | `D`     | `A` (anode), `K` (cathode)  | Modèle (Signal)                |
-| Diode Zener       | `D`     | `A`, `K`                    | Tension Zener (`5,1 V`)        |
-| LED               | `D`     | `A`, `K`                    | Couleur (Rouge)                |
-| Ampli-op idéal    | `X`     | `+`, `-`, `out`             | Modèle (Idéal)                 |
-| Ampli-op réel     | `X`     | `+`, `-`, `out`, `V+`, `V-` | Modèle (Générique)             |
-| Transistor NPN    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
-| Transistor PNP    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
-| MOSFET canal N    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
-| MOSFET canal P    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
+| Composant         | Préfixe | Broches                                        | Paramètres (valeur par défaut)                                    |
+| ----------------- | ------- | ---------------------------------------------- | ----------------------------------------------------------------- |
+| Résistance        | `R`     | `1`, `2`                                       | Résistance (`1k` Ω)                                               |
+| Condensateur      | `C`     | `1`, `2`                                       | Capacité (`1u` F)                                                 |
+| Bobine            | `L`     | `1`, `2`                                       | Inductance (`1m` H)                                               |
+| Transformateur    | `X`     | `P1`, `P2` (primaire), `S1`, `S2` (secondaire) | Rapport de transformation (`10`), inductance du primaire (`10` H) |
+| Source de tension | `V`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
+| Source de courant | `I`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
+| Masse             | —       | `1`                                            | —                                                                 |
+| Étiquette de nœud | —       | `1`                                            | Nom du nœud (`out`), direction                                    |
+| Interrupteur      | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
+| Bouton-poussoir   | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
+| Diode             | `D`     | `A` (anode), `K` (cathode)                     | Modèle (Signal)                                                   |
+| Diode Zener       | `D`     | `A`, `K`                                       | Tension Zener (`5,1 V`)                                           |
+| LED               | `D`     | `A`, `K`                                       | Couleur (Rouge)                                                   |
+| Ampli-op idéal    | `X`     | `+`, `-`, `out`                                | Modèle (Idéal)                                                    |
+| Ampli-op réel     | `X`     | `+`, `-`, `out`, `V+`, `V-`                    | Modèle (Générique)                                                |
+| Transistor NPN    | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
+| Transistor PNP    | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
+| MOSFET canal N    | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
+| MOSFET canal P    | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
 
 Le **préfixe** est la première lettre du nom du composant (`R1`, `Rcharge`). Tu peux renommer
 un composant, mais son nom doit garder ce préfixe et rester unique. Seule exception, les
@@ -96,6 +97,24 @@ branchée directement sur une source de tension simule donc : le courant y croî
 seconde (5 V sur 10 mH : 0,5 A par ms) au lieu de donner l'erreur « boucle de sources ». En
 continu (`.op`), la bobine est presque un court-circuit : 5 V donnent 5000 A, comme dans
 LTspice. Pour voir la rampe, utilise une source **Impulsion** qui part de 0 V.
+
+### Transformateur
+
+Un transformateur idéal à deux enroulements : le primaire entre `P1` et `P2`, le secondaire entre
+`S1` et `S2`. Le **rapport de transformation** est le nombre de spires du primaire divisé par
+celui du secondaire : avec `10`, 230 V crête au primaire donnent 23 V crête au secondaire ; avec
+`0.5`, le transformateur élève la tension (460 V crête). `P1` et `S1` sont les bornes « point » :
+leurs tensions sont en phase.
+
+L'**inductance du primaire** (`10` H par défaut) fixe le petit courant qui le traverse même sans
+charge (courant magnétisant : 73 mA crête sous 230 V, 50 Hz) ; celle du secondaire s'en déduit
+(inductance du primaire divisée par le carré du rapport). Le couplage est parfait et, comme une
+bobine, chaque enroulement a 1 mΩ en série. Le rapport et l'inductance doivent être plus grands
+que 0.
+
+Le nom est libre (`T1`, `TR_ALIM`…) : dans la netlist, Psice écrit `XT1`, car en SPICE la lettre
+`T` désigne une ligne de transmission. Comme pour un ampli-op, ngspice ne donne pas de courant
+pour le transformateur lui-même : mesure le courant avec une résistance placée en série.
 
 ### Interrupteur et bouton-poussoir
 
