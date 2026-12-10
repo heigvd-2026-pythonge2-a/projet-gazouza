@@ -21,6 +21,8 @@ const IMPORT_VARIANTS = [
   "model_generic",
   "model_replaced",
   "model_closest",
+  "ic_part_ignored",
+  "ic_unknown_node",
   "zener_ideal",
   "zener_ideal_name",
   "tran_start_ignored",

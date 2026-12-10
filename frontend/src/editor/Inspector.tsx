@@ -8,8 +8,8 @@ import {
   nameProblem,
   netNameProblem,
   useEditorStore,
+  paramProblem,
   useLibraryRevision,
-  valueProblem,
   visibleParams,
   type EditorText,
   type ParamOption,
@@ -164,8 +164,8 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
   useLibraryRevision((s) => s.revision);
   const def = getDef(c.type);
   const params = visibleParams(def, c.params);
-  const mainValue = params.find((p) => p.kind === "value");
-  const hasValues = mainValue !== undefined;
+  const mainValue = params.find((p) => p.kind === "value" && !p.optional);
+  const hasValues = params.some((p) => p.kind === "value");
   const fields = params.length + (def.prefix !== null ? 1 : 0);
   // Two columns where there is room (a source in pulse mode has 9 fields); one when narrow.
   const layout: CSSProperties =
@@ -208,14 +208,12 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
               unit={p.unit}
               options={p.kind === "choice" ? p.options : undefined}
               valueField={p.name === mainValue?.name}
-              required={p.kind === "value"}
+              required={p.kind === "value" && !p.optional}
               wide={p.kind === "choice"}
               problem={
                 c.type === "label" && p.name === "net"
                   ? netNameProblem(value)
-                  : p.kind === "value"
-                    ? valueProblem(value, p.unit)
-                    : null
+                  : paramProblem(c.type, p, value)
               }
               onChange={(v) => setParam(c.id, p.name, v)}
             />

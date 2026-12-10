@@ -389,6 +389,7 @@ function rebuildLibrary(locale: Locale): void {
           label: translateOptionLabel(type, p.name, o.value, o.label, locale),
         })),
         waveforms: p.waveforms ?? [],
+        optional: p.optional ?? false,
       })),
       category,
       symbol,
@@ -478,7 +479,12 @@ export function visibleParams(def: ComponentDef, params: Record<string, string>)
  */
 export function mainParam(def: ComponentDef, params: Record<string, string>): ParamDef | null {
   const shown = visibleParams(def, params);
-  return shown.find((p) => p.kind === "value") ?? shown.find((p) => p.kind === "text") ?? null;
+  // Not an optional value: the initial voltage of a label is not its main field (#653).
+  return (
+    shown.find((p) => p.kind === "value" && !p.optional) ??
+    shown.find((p) => p.kind === "text") ??
+    null
+  );
 }
 
 /**
