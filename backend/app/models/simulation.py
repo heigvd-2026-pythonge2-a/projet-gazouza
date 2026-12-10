@@ -4,9 +4,9 @@ DRAFT — owners: Antoine (results), Damien (request/API). Consumer: Noémi (plo
 All numeric values are plain SI floats (seconds, hertz, volts, amperes).
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.netlist import Diagnostic
 from app.models.schematic import Schematic
@@ -19,12 +19,19 @@ class OpAnalysis(BaseModel):
 class TranAnalysis(BaseModel):
     kind: Literal["tran"] = "tran"
     stop_time: float = Field(gt=0, description="Simulation end, in seconds.")
+    start_time: float | None = Field(
+        default=None,
+        ge=0,
+        description="Optional advanced setting, in seconds (#654): the simulation still starts "
+        "at 0, but only the times from start_time to stop_time are kept (`tstart` of SPICE). "
+        "Must be smaller than stop_time (BAD_VALUE otherwise). None: from 0.",
+    )
     points: int | None = Field(
         default=None,
         gt=0,
-        description="Optional: at least this many time points (#334); the maximum step is "
-        "stop_time / points. ngspice may give more points (adaptive step), never fewer. "
-        "None: about 1000.",
+        description="Optional: at least this many time points (#334) between start_time and "
+        "stop_time; the maximum step is (stop_time - start_time) / points. ngspice may give "
+        "more points (adaptive step), never fewer. None: about 1000.",
     )
     max_step: float | None = Field(
         default=None,
@@ -32,6 +39,10 @@ class TranAnalysis(BaseModel):
         description="Optional advanced setting, in seconds. With `points` too, the smaller "
         "step of the two is used.",
     )
+
+    def recorded_time(self) -> float:
+        """Length of the part kept: stop_time - start_time (stop_time without a start)."""
+        return self.stop_time - (self.start_time or 0)
 
 
 class AcAnalysis(BaseModel):
@@ -101,9 +112,19 @@ class ParameterStep(BaseModel):
 
     target: Literal["component", "temperature"]
     component_id: str | None = Field(
-        default=None, description="Schematic id of the swept component; `component` only."
+        default=None,
+        description="Schematic id of the swept component: required for `component`, absent "
+        "for `temperature`.",
     )
     values: StepValues
+
+    @model_validator(mode="after")
+    def _component_id_matches_target(self) -> Self:
+        if self.target == "component" and not self.component_id:
+            raise ValueError("a component step needs component_id")
+        if self.target == "temperature" and self.component_id is not None:
+            raise ValueError("a temperature step takes no component_id")
+        return self
 
 
 class SimulationRequest(BaseModel):
