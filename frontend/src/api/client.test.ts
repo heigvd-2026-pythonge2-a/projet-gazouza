@@ -228,7 +228,8 @@ describe("simulateStream (#242)", () => {
       progress: { fraction: 0.5, value: 0.005, target: 0.01, unit: "s" },
     });
     const traces = [{ name: "V(out)", values: Array.from({ length: 200 }, (_, i) => i / 7) }];
-    const resultLine = JSON.stringify({ type: "result", result: { analysis: "tran", traces } });
+    // Ends with "\n" like the backend's lines: joined in the read loop, not at the end of the stream.
+    const resultLine = `${JSON.stringify({ type: "result", result: { analysis: "tran", traces } })}\n`;
     // Progress line and the start of the result in one chunk, then the result in 13-char pieces.
     const chunks = [`${progress}\n${resultLine.slice(0, 5)}`];
     for (let i = 5; i < resultLine.length; i += 13) chunks.push(resultLine.slice(i, i + 13));

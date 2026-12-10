@@ -244,9 +244,12 @@ export async function simulateStream(
       const lines = decoder.decode(value, { stream: true }).split("\n");
       const tail = lines.pop() ?? "";
       if (lines.length > 0) {
-        lines[0] = pending.join("") + (lines[0] ?? "");
-        for (const line of lines) consumeLine(line);
+        // Joined once into one flat string (`join() + x` would be copied again by `trim()`), and
+        // the pieces are let go before the line is parsed.
+        pending.push(lines[0] ?? "");
+        lines[0] = pending.join("");
         pending = [];
+        for (const line of lines) consumeLine(line);
       }
       pending.push(tail);
     }
