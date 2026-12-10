@@ -94,6 +94,7 @@ export const fr = {
   "lib.category.connection": "Connexions",
   "lib.category.semiconductor": "Semi-conducteurs",
   "lib.category.amplifier": "Amplificateurs",
+  "lib.category.transformer": "Transformateurs",
 
   "lib.component.capacitor": "Condensateur",
   "lib.component.current_source": "Source de courant",
@@ -111,6 +112,7 @@ export const fr = {
   "lib.component.push_button": "Bouton-poussoir",
   "lib.component.resistor": "Résistance",
   "lib.component.switch": "Interrupteur",
+  "lib.component.transformer": "Transformateur",
   "lib.component.voltage_source": "Source de tension",
   "lib.component.zener": "Diode Zener",
 
@@ -141,6 +143,8 @@ export const fr = {
   "lib.param.current_source.i2": "Courant haut",
   "lib.param.led.model": "Couleur",
   "lib.param.zener.model": "Tension Zener",
+  "lib.param.transformer.ratio": "Rapport de transformation",
+  "lib.param.transformer.inductance": "Inductance du primaire",
 
   "lib.option.dc": "Continue",
   "lib.option.pulse": "Impulsion",

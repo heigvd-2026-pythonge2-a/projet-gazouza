@@ -94,6 +94,7 @@ export const en: Record<MessageKey, string> = {
   "lib.category.connection": "Connections",
   "lib.category.semiconductor": "Semiconductors",
   "lib.category.amplifier": "Amplifiers",
+  "lib.category.transformer": "Transformers",
 
   "lib.component.capacitor": "Capacitor",
   "lib.component.current_source": "Current source",
@@ -111,6 +112,7 @@ export const en: Record<MessageKey, string> = {
   "lib.component.push_button": "Push button",
   "lib.component.resistor": "Resistor",
   "lib.component.switch": "Switch",
+  "lib.component.transformer": "Transformer",
   "lib.component.voltage_source": "Voltage source",
   "lib.component.zener": "Zener diode",
 
@@ -141,6 +143,8 @@ export const en: Record<MessageKey, string> = {
   "lib.param.current_source.i2": "High current",
   "lib.param.led.model": "Colour",
   "lib.param.zener.model": "Zener voltage",
+  "lib.param.transformer.ratio": "Turns ratio",
+  "lib.param.transformer.inductance": "Primary inductance",
 
   "lib.option.dc": "DC",
   "lib.option.pulse": "Pulse",

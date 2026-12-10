@@ -8,6 +8,7 @@ const CATEGORY_KEYS: Record<string, MessageKey> = {
   connection: "lib.category.connection",
   semiconductor: "lib.category.semiconductor",
   amplifier: "lib.category.amplifier",
+  transformer: "lib.category.transformer",
 };
 
 const COMPONENT_KEYS: Record<string, MessageKey> = {
@@ -27,6 +28,7 @@ const COMPONENT_KEYS: Record<string, MessageKey> = {
   push_button: "lib.component.push_button",
   resistor: "lib.component.resistor",
   switch: "lib.component.switch",
+  transformer: "lib.component.transformer",
   voltage_source: "lib.component.voltage_source",
   zener: "lib.component.zener",
 };
@@ -59,6 +61,8 @@ const PARAM_KEYS: Record<string, MessageKey> = {
   "current_source.i2": "lib.param.current_source.i2",
   "led.model": "lib.param.led.model",
   "zener.model": "lib.param.zener.model",
+  "transformer.ratio": "lib.param.transformer.ratio",
+  "transformer.inductance": "lib.param.transformer.inductance",
 };
 
 const OPTION_KEYS: Record<string, MessageKey> = {

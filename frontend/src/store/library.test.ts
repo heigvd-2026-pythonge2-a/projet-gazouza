@@ -42,6 +42,7 @@ describe("setLibrary", () => {
       ["connection", ["ground", "label", "switch", "push_button"]],
       ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
+      ["transformer", ["transformer"]],
     ]);
   });
 
@@ -169,6 +170,7 @@ describe("semiconductor and op-amp symbols", () => {
       ["connection", ["ground", "label", "switch", "push_button"]],
       ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
+      ["transformer", ["transformer"]],
     ]);
   });
 
