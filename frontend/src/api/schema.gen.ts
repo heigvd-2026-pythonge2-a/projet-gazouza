@@ -584,7 +584,7 @@ export interface components {
       target: "component" | "temperature";
       /**
        * Component Id
-       * @description Schematic id of the swept component; `component` only.
+       * @description Schematic id of the swept component: required for `component`, absent for `temperature`.
        */
       component_id?: string | null;
       /** Values */

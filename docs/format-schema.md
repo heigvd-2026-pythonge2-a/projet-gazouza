@@ -462,7 +462,7 @@ traces par valeur.
 
 | Champ | Contenu |
 | --- | --- |
-| `target` | `component` : la valeur principale du composant `component_id` (résistance, capacité, inductance, ou la valeur continue d'une source) ; `temperature` : la température du circuit, en °C (`component_id` absent) |
+| `target` | `component` : la valeur principale du composant `component_id` (résistance, capacité, inductance, ou la valeur continue d'une source) ; `temperature` : la température du circuit, en °C (`component_id` absent). Une requête où `target` et `component_id` ne vont pas ensemble est refusée (422) |
 | `values.kind` = `list` | `values` : les valeurs, dans l'ordre |
 | `values.kind` = `linear` | `start`, `stop`, `step` (> 0), les deux bouts compris |
 | `values.kind` = `decade` / `octave` | `start`, `stop` (> 0), `points` par décade / par octave |

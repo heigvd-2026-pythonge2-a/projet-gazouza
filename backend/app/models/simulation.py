@@ -4,9 +4,9 @@ DRAFT — owners: Antoine (results), Damien (request/API). Consumer: Noémi (plo
 All numeric values are plain SI floats (seconds, hertz, volts, amperes).
 """
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.netlist import Diagnostic
 from app.models.schematic import Schematic
@@ -112,9 +112,19 @@ class ParameterStep(BaseModel):
 
     target: Literal["component", "temperature"]
     component_id: str | None = Field(
-        default=None, description="Schematic id of the swept component; `component` only."
+        default=None,
+        description="Schematic id of the swept component: required for `component`, absent "
+        "for `temperature`.",
     )
     values: StepValues
+
+    @model_validator(mode="after")
+    def _component_id_matches_target(self) -> Self:
+        if self.target == "component" and not self.component_id:
+            raise ValueError("a component step needs component_id")
+        if self.target == "temperature" and self.component_id is not None:
+            raise ValueError("a temperature step takes no component_id")
+        return self
 
 
 class SimulationRequest(BaseModel):

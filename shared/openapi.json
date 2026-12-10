@@ -1021,7 +1021,7 @@
               }
             ],
             "title": "Component Id",
-            "description": "Schematic id of the swept component; `component` only."
+            "description": "Schematic id of the swept component: required for `component`, absent for `temperature`."
           },
           "values": {
             "oneOf": [

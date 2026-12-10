@@ -341,6 +341,20 @@ def test_temperature_step_needs_no_component() -> None:
     assert step.component_id is None
 
 
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"target": "component"},  # which component?
+        {"target": "component", "component_id": ""},
+        {"target": "temperature", "component_id": "r1"},  # nothing to choose
+    ],
+)
+def test_step_target_and_component_id_must_agree(step: dict) -> None:
+    values = {"kind": "list", "values": [1, 2]}
+    with pytest.raises(ValidationError):
+        ParameterStep.model_validate({**step, "values": values})
+
+
 def test_request_without_step_is_unchanged() -> None:
     request = SimulationRequest.model_validate(STEP_REQUEST)
     assert request.step is None
