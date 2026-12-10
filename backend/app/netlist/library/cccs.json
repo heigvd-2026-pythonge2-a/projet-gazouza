@@ -1,0 +1,15 @@
+{
+  "type": "cccs",
+  "label": "Source de courant commandée en courant (F)",
+  "prefix": "F",
+  "pins": [
+    { "name": "+", "x": 0, "y": -2 },
+    { "name": "-", "x": 0, "y": 2 },
+    { "name": "c+", "x": -2, "y": -1 },
+    { "name": "c-", "x": -2, "y": 1 }
+  ],
+  "params": [
+    { "name": "gain", "label": "Gain", "default": "10" }
+  ],
+  "spice": "{name} {pin:+} {pin:-} V__psice_{name} {gain}\nV__psice_{name} {pin:c+} {pin:c-} 0"
+}
