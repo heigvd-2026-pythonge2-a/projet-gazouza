@@ -9,26 +9,27 @@ de code. Les symboles suivent la norme **CEI 60617**.
 
 ## Disponibles
 
-| Composant         | Préfixe | Broches                     | Paramètres (valeur par défaut) |
-| ----------------- | ------- | --------------------------- | ------------------------------ |
-| Résistance        | `R`     | `1`, `2`                    | Résistance (`1k` Ω)            |
-| Condensateur      | `C`     | `1`, `2`                    | Capacité (`1u` F)              |
-| Bobine            | `L`     | `1`, `2`                    | Inductance (`1m` H)            |
-| Source de tension | `V`     | `+`, `-`                    | Forme d'onde (voir ci-dessous) |
-| Source de courant | `I`     | `+`, `-`                    | Forme d'onde (voir ci-dessous) |
-| Masse             | —       | `1`                         | —                              |
-| Étiquette de nœud | —       | `1`                         | Nom du nœud (`out`), direction |
-| Interrupteur      | `S`     | `1`, `2`                    | État (Ouvert)                  |
-| Bouton-poussoir   | `S`     | `1`, `2`                    | État (Ouvert)                  |
-| Diode             | `D`     | `A` (anode), `K` (cathode)  | Modèle (Signal)                |
-| Diode Zener       | `D`     | `A`, `K`                    | Tension Zener (`5,1 V`)        |
-| LED               | `D`     | `A`, `K`                    | Couleur (Rouge)                |
-| Ampli-op idéal    | `X`     | `+`, `-`, `out`             | Modèle (Idéal)                 |
-| Ampli-op réel     | `X`     | `+`, `-`, `out`, `V+`, `V-` | Modèle (Générique)             |
-| Transistor NPN    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
-| Transistor PNP    | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
-| MOSFET canal N    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
-| MOSFET canal P    | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
+| Composant          | Préfixe | Broches                     | Paramètres (valeur par défaut) |
+| ------------------ | ------- | --------------------------- | ------------------------------ |
+| Résistance         | `R`     | `1`, `2`                    | Résistance (`1k` Ω)            |
+| Condensateur       | `C`     | `1`, `2`                    | Capacité (`1u` F)              |
+| Bobine             | `L`     | `1`, `2`                    | Inductance (`1m` H)            |
+| Source de tension  | `V`     | `+`, `-`                    | Forme d'onde (voir ci-dessous) |
+| Source de courant  | `I`     | `+`, `-`                    | Forme d'onde (voir ci-dessous) |
+| Masse              | —       | `1`                         | —                              |
+| Étiquette de nœud  | —       | `1`                         | Nom du nœud (`out`), direction |
+| Interrupteur       | `S`     | `1`, `2`                    | État (Ouvert)                  |
+| Bouton-poussoir    | `S`     | `1`, `2`                    | État (Ouvert)                  |
+| Diode              | `D`     | `A` (anode), `K` (cathode)  | Modèle (Signal)                |
+| Diode Zener        | `D`     | `A`, `K`                    | Tension Zener (5,1 V)          |
+| Diode Zener idéale | `D`     | `A`, `K`                    | Tension Zener (`5.1` V)        |
+| LED                | `D`     | `A`, `K`                    | Couleur (Rouge)                |
+| Ampli-op idéal     | `X`     | `+`, `-`, `out`             | Modèle (Idéal)                 |
+| Ampli-op réel      | `X`     | `+`, `-`, `out`, `V+`, `V-` | Modèle (Générique)             |
+| Transistor NPN     | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
+| Transistor PNP     | `Q`     | `C`, `B`, `E`               | Modèle (Usage général)         |
+| MOSFET canal N     | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
+| MOSFET canal P     | `M`     | `D`, `G`, `S`               | Modèle (Usage général)         |
 
 Le **préfixe** est la première lettre du nom du composant (`R1`, `Rcharge`). Tu peux renommer
 un composant, mais son nom doit garder ce préfixe et rester unique. Seule exception, les
@@ -148,6 +149,12 @@ lorsqu'il y en a.
 | Diode       | Signal (type 1N4148), Redressement (type 1N4007) | Chute d'environ 0,6 à 0,7 V en direct                                                                         |
 | Diode Zener | 3,3 V, 5,1 V, 12 V                               | Montée en inverse, elle maintient sa tension Zener                                                            |
 | LED         | Rouge, Verte, Jaune, Bleue, Blanche              | Chute en direct à 15 mA : environ 1,9 V (rouge), 2,4 V (verte), 2,0 V (jaune), 3,0 V (bleue), 3,1 V (blanche) |
+
+La **diode Zener idéale** n'a pas de liste de modèles : tu tapes sa tension Zener (`2`, `6.8`,
+`24`…), comme la valeur d'une résistance. Elle suit le modèle du cours : environ 0,7 V en direct,
+et en inverse sa tension Zener, à quelques dizaines de millivolts près entre 1 et 20 mA. Prends
+une Zener de la liste pour voir l'effet de la résistance interne d'un vrai composant. La tension
+doit être plus grande que 0.
 
 Le courant passe de l'anode `A` vers la cathode `K`. Sur le symbole, la cathode est le côté de
 la barre.

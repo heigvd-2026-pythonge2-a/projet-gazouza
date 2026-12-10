@@ -37,6 +37,9 @@ from app.netlist.writer import tran_max_step
 AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
 SOURCE_TYPES = ("voltage_source", "current_source")
 MAX_SHOWN = 30  # characters of a typed value quoted in a message
+# Parameters that must be above zero, or ngspice stops with an unclear message: a breakdown
+# voltage of 0 V or less makes the operating point fail.
+POSITIVE_PARAMS = {("zener_ideal", "vz")}
 GROUND_NODE = "0"
 
 # Above this many points, a warning says the simulation may be slow (#409). Not a limit.
@@ -255,7 +258,9 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                 )
         else:
             try:
-                _, suffix = parse_value_and_suffix(value)
+                number, suffix = parse_value_and_suffix(value)
+                if number <= 0 and (comp.type, param.name) in POSITIVE_PARAMS:
+                    raise InvalidValueError(value)
             except InvalidValueError:
                 report.error(
                     "BAD_VALUE",

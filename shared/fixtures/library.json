@@ -1113,5 +1113,33 @@
         "waveforms": []
       }
     ]
+  },
+  {
+    "type": "zener_ideal",
+    "label": "Diode Zener idéale",
+    "prefix": "D",
+    "pins": [
+      {
+        "name": "A",
+        "x": 0,
+        "y": -2
+      },
+      {
+        "name": "K",
+        "x": 0,
+        "y": 2
+      }
+    ],
+    "params": [
+      {
+        "name": "vz",
+        "label": "Tension Zener",
+        "unit": "V",
+        "default": "5.1",
+        "kind": "value",
+        "options": [],
+        "waveforms": []
+      }
+    ]
   }
 ]

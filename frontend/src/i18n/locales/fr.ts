@@ -113,6 +113,7 @@ export const fr = {
   "lib.component.switch": "Interrupteur",
   "lib.component.voltage_source": "Source de tension",
   "lib.component.zener": "Diode Zener",
+  "lib.component.zener_ideal": "Diode Zener idéale",
 
   "lib.param.resistance": "Résistance",
   "lib.param.capacitance": "Capacité",
@@ -141,6 +142,7 @@ export const fr = {
   "lib.param.current_source.i2": "Courant haut",
   "lib.param.led.model": "Couleur",
   "lib.param.zener.model": "Tension Zener",
+  "lib.param.zener_ideal.vz": "Tension Zener",
 
   "lib.option.dc": "Continue",
   "lib.option.pulse": "Impulsion",
@@ -356,6 +358,10 @@ export const fr = {
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice {model}.",
   "diag.IMPORT.modelClosest":
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice le plus proche, {model}.",
+  "diag.IMPORT.zenerIdeal":
+    "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension de son .model.",
+  "diag.IMPORT.zenerIdealName":
+    "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension lue dans son nom.",
   "diag.IMPORT.tranStartIgnored":
     "Le début de l'enregistrement de « {directive} » n'est pas avant la fin de la simulation : il est ignoré.",
   "diag.IMPORT.noModel": "(aucun)",

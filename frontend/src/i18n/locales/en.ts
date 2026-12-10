@@ -113,6 +113,7 @@ export const en: Record<MessageKey, string> = {
   "lib.component.switch": "Switch",
   "lib.component.voltage_source": "Voltage source",
   "lib.component.zener": "Zener diode",
+  "lib.component.zener_ideal": "Ideal Zener diode",
 
   "lib.param.resistance": "Resistance",
   "lib.param.capacitance": "Capacitance",
@@ -141,6 +142,7 @@ export const en: Record<MessageKey, string> = {
   "lib.param.current_source.i2": "High current",
   "lib.param.led.model": "Colour",
   "lib.param.zener.model": "Zener voltage",
+  "lib.param.zener_ideal.vz": "Zener voltage",
 
   "lib.option.dc": "DC",
   "lib.option.pulse": "Pulse",
@@ -347,6 +349,10 @@ export const en: Record<MessageKey, string> = {
     '{name}: the LTspice model "{ltspiceModel}" is replaced by the Psice model {model}.',
   "diag.IMPORT.modelClosest":
     '{name}: the LTspice model "{ltspiceModel}" is replaced by the closest Psice model, {model}.',
+  "diag.IMPORT.zenerIdeal":
+    '{name}: the LTspice diode "{ltspiceModel}" becomes an ideal {voltage} V Zener diode, the voltage of its .model.',
+  "diag.IMPORT.zenerIdealName":
+    '{name}: the LTspice diode "{ltspiceModel}" becomes an ideal {voltage} V Zener diode, the voltage read in its name.',
   "diag.IMPORT.tranStartIgnored":
     "The recording start of “{directive}” is not before the end of the simulation: it is ignored.",
   "diag.IMPORT.noModel": "(none)",
