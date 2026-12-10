@@ -123,8 +123,9 @@ inductance ou valeur continue d'une source) ou `temperature` (en °C, sans `comp
 - `sweep` et `steps` : seulement avec un `step` dans la requête. `sweep` dit ce qui est balayé
   (`name` : `R1` ou `temp`, `unit` : `Ω`, `F`, `H`, `V`, `A` ou `°C`) ; `steps` a une entrée
   par valeur (`value`, `axis`, `traces`), car chaque valeur a ses propres instants en `.tran`.
-  `axis` et `traces` sont alors ceux de la première valeur. Sans `step` : `sweep` vaut `null`
-  et `steps` est vide.
+  `axis` et `traces` sont alors ceux de la première valeur. Si une seule valeur échoue, tout
+  le balayage échoue : `errors` est rempli et `steps` est vide. Sans `step` : `sweep` vaut
+  `null` et `steps` est vide.
 
 ### `POST /api/simulate/stream`
 

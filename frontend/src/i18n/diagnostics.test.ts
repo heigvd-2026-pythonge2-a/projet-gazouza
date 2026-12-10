@@ -178,6 +178,9 @@ describe("parameter sweep diagnostics (#608)", () => {
     expect(step({ variant: "not_steppable", name: "D1" })).toBe(
       "D1 has no value to sweep: choose a resistor, a capacitor, an inductor or a DC source.",
     );
+    expect(step({ variant: "dc_source", name: "V1" })).toBe(
+      "V1 is already the source swept by the DC analysis: sweep another component, or every curve would be the same.",
+    );
     expect(step({ variant: "too_many_values", count: 250, max: 100 })).toBe(
       "The sweep gives 250 values: 100 at most. Narrow the range or reduce the number of points.",
     );

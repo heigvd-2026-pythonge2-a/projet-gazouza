@@ -611,6 +611,8 @@ export function translateDiagnostic(
       const name = strParam(p, "name");
       if (variant === "not_steppable" && name)
         return translate(locale, "diag.STEP_INVALID.notSteppable", { name });
+      if (variant === "dc_source" && name)
+        return translate(locale, "diag.STEP_INVALID.dcSource", { name });
       const count = numParam(p, "count");
       const max = numParam(p, "max");
       if (variant === "too_many_values" && count !== undefined && max !== undefined)
