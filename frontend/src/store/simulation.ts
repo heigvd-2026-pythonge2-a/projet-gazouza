@@ -43,8 +43,13 @@ export interface AnalysisSettings {
   /** Transient: end of the simulation, in seconds ("10m"). */
   stopTime: string;
   /**
-   * Transient: number of time points, at least (#334); the step is stopTime / tranPoints. Empty:
-   * not sent, the backend takes `DEFAULT_TRAN_POINTS`.
+   * Transient, advanced: start of the recording, in seconds (#654). The simulation still starts
+   * at 0, only the end (startTime to stopTime) is kept. Empty: from 0, not sent.
+   */
+  startTime: string;
+  /**
+   * Transient: number of time points, at least (#334), in the recorded part; the step is
+   * (stopTime - startTime) / tranPoints. Empty: not sent, the backend takes `DEFAULT_TRAN_POINTS`.
    */
   tranPoints: string;
   /** Transient, advanced: largest time step, in seconds; empty for automatic. */
@@ -90,6 +95,7 @@ export const DEFAULT_TRAN_POINTS = 1000;
 export const DEFAULT_ANALYSIS: AnalysisSettings = {
   kind: "op",
   stopTime: "10m",
+  startTime: "",
   tranPoints: "",
   maxStep: "",
   acSource: "",
@@ -163,10 +169,21 @@ export function toAnalysis(s: AnalysisSettings, sources: AnalysisSource[] = []):
   if (stop === null || stop <= 0) {
     return { error: t("store.sim.tranStopInvalid") };
   }
+  let start: number | null = null;
+  if ((s.startTime ?? "").trim() !== "") {
+    start = parseSpiceNumber(s.startTime);
+    if (start === null || start < 0) return { error: t("store.sim.tranStartInvalid") };
+    if (start >= stop) return { error: t("store.sim.tranStartTooLate") };
+  }
   const points = tranPoints(s.tranPoints);
   if (typeof points === "string") return { error: points };
-  // Points left empty are not sent: the requests of the examples stay those of the fixtures.
-  const tran = { kind: "tran", stop_time: stop, ...(points ? { points } : {}) } as const;
+  // Empty settings are not sent: the requests of the examples stay those of the fixtures.
+  const tran = {
+    kind: "tran",
+    stop_time: stop,
+    ...(start ? { start_time: start } : {}),
+    ...(points ? { points } : {}),
+  } as const;
   if (s.maxStep.trim() === "") return { analysis: tran };
   const step = parseSpiceNumber(s.maxStep);
   if (step === null || step <= 0) {
@@ -189,15 +206,22 @@ function tranPoints(text: string): number | null | string {
 /**
  * The time step of a transient analysis, shown next to its settings (#334), as the backend
  * computes it (`tran_max_step` in `backend/app/netlist/writer.py`): the smaller of
- * `stopTime / tranPoints` and the maximum step, the one given if only one is, else
- * `stopTime / DEFAULT_TRAN_POINTS`. Null while a setting is invalid.
+ * `recorded / tranPoints` and the maximum step, the one given if only one is, else
+ * `recorded / DEFAULT_TRAN_POINTS`, `recorded` being the time kept (stop - start, #654). Null
+ * while a setting is invalid.
  */
 export function tranStep(s: AnalysisSettings): number | null {
   const result = toAnalysis({ ...s, kind: "tran" });
   if (!("analysis" in result) || result.analysis.kind !== "tran") return null;
-  const { stop_time, points, max_step } = result.analysis;
-  const steps = [max_step, points ? stop_time / points : null].filter((x) => x != null);
-  return steps.length > 0 ? Math.min(...steps) : stop_time / DEFAULT_TRAN_POINTS;
+  const recorded = recordedTime(result.analysis);
+  const { points, max_step } = result.analysis;
+  const steps = [max_step, points ? recorded / points : null].filter((x) => x != null);
+  return steps.length > 0 ? Math.min(...steps) : recorded / DEFAULT_TRAN_POINTS;
+}
+
+/** The time a transient analysis keeps: from its start (0 if none, #654) to its end. */
+function recordedTime(a: { stop_time: number; start_time?: number | null }): number {
+  return a.stop_time - (a.start_time ?? 0);
 }
 
 /**
@@ -219,7 +243,7 @@ export function estimatedPoints(
   const a = result.analysis;
   if (a.kind === "tran") {
     const step = tranStep(s);
-    return step === null ? null : a.stop_time / step;
+    return step === null ? null : recordedTime(a) / step;
   }
   if (a.kind === "dc") return Math.abs(a.stop - a.start) / a.step + 1;
   if (a.kind === "ac") {

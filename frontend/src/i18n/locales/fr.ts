@@ -233,6 +233,8 @@ export const fr = {
   "diag.MISSING_PARAM": "{subject} : « {param} » n'est pas renseigné.",
   "diag.BAD_VALUE.choice": "{subject} : « {value} » n'est pas un choix possible.",
   "diag.BAD_VALUE.param": "{subject} : « {value} » n'est pas une valeur valide pour « {param} ».",
+  "diag.BAD_VALUE.tranStart":
+    "Le début de l'enregistrement ({start}) doit être avant la fin de la simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
   "diag.BAD_LABEL_NAME":
     "« {value} » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques).",
@@ -360,6 +362,8 @@ export const fr = {
     "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension de son .model.",
   "diag.IMPORT.zenerIdealName":
     "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension lue dans son nom.",
+  "diag.IMPORT.tranStartIgnored":
+    "Le début de l'enregistrement de « {directive} » n'est pas avant la fin de la simulation : il est ignoré.",
   "diag.IMPORT.noModel": "(aucun)",
   "diag.IMPORT.opampPinout.one":
     "{name} : la broche {pins} n'est reliée à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
@@ -491,6 +495,10 @@ export const fr = {
     "Durée de la simulation invalide : par exemple 10m (10 millisecondes).",
   "store.sim.tranMaxStepInvalid":
     "Pas maximal invalide : par exemple 10u (10 microsecondes), ou vide.",
+  "store.sim.tranStartInvalid":
+    "Début de l'enregistrement invalide : par exemple 5m (5 millisecondes), ou vide.",
+  "store.sim.tranStartTooLate":
+    "Le début de l'enregistrement doit être avant la fin de la simulation.",
   "store.sim.tranMaxStepTooLarge": "Le pas maximal doit être plus petit que la durée.",
   "store.sim.tranPointsInvalid": "Nombre de points invalide : un nombre entier, par exemple 1000.",
   "store.sim.fewerPoints.tran": "réduis le nombre de points ou la durée",
@@ -832,6 +840,10 @@ export const fr = {
   "editor.sim.tran.stepHint": "soit un pas de {step}",
   "editor.sim.tran.stepHintTitle":
     "Écart entre deux points de la courbe (ngspice en ajoute autour des changements rapides)",
+  "editor.sim.tran.startCaption": "Début",
+  "editor.sim.tran.startLabel": "Début de l'enregistrement (s)",
+  "editor.sim.tran.startTitle":
+    "Réglage avancé : la simulation part de 0, mais ne garde que la fin, à partir de ce temps (le régime établi) ; vide : depuis 0",
   "editor.sim.tran.maxStepCaption": "Pas max",
   "editor.sim.tran.maxStepLabel": "Pas maximal (s)",
   "editor.sim.tran.maxStepTitle":

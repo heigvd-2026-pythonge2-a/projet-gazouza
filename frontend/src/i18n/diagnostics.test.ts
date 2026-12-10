@@ -23,6 +23,7 @@ const IMPORT_VARIANTS = [
   "model_closest",
   "zener_ideal",
   "zener_ideal_name",
+  "tran_start_ignored",
   "opamp_pinout",
   "directive_ignored",
   "directive_unreadable",

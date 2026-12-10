@@ -79,6 +79,7 @@ CHANGED_VARIANTS = {
     "label_on_ground", "labels_merged", "inductor_rser", "spice_line_ignored", "opamp_generic",
     "no_value", "cycles_ignored", "model_generic", "model_replaced", "model_closest",
     "zener_ideal", "zener_ideal_name",
+    "tran_start_ignored",
     "opamp_pinout", "directive_ignored", "directive_unreadable", "several_analyses",
     "dc_linear_only", "dc_temperature", "dc_first_sweep", "ac_sweep_unsupported", "ac_bad_range",
     "ac_per_decade", "ac_no_source", "ac_many_sources",
