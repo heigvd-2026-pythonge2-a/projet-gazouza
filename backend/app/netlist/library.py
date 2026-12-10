@@ -317,7 +317,7 @@ def get_library() -> dict[str, ComponentType]:
 # What the engine accepts inside a netlist (app/engines/runner.py, owned by Antoine): checked
 # here too so that a model file is refused when it is loaded, with a clear reason, and not at
 # the first simulation. Keep both lists in step.
-ENGINE_ELEMENTS = frozenset("rclvidqmjefghswx")
+ENGINE_ELEMENTS = frozenset("rclvidqmjbefghkswx")
 ENGINE_MODEL_TYPES = frozenset(
     {"r", "c", "l", "d", "npn", "pnp", "nmos", "pmos", "njf", "pjf", "sw", "csw"}
 )

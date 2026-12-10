@@ -35,12 +35,25 @@ describe("analysisSettings", () => {
     expect(analysisSettings({ kind: "tran", stop_time: 0.005 })).toEqual({
       kind: "tran",
       stopTime: "5m",
+      startTime: "",
       tranPoints: "",
       maxStep: "",
     });
     expect(
-      analysisSettings({ kind: "tran", stop_time: 0.005, points: 2000, max_step: 1e-6 }),
-    ).toEqual({ kind: "tran", stopTime: "5m", tranPoints: "2000", maxStep: "1u" });
+      analysisSettings({
+        kind: "tran",
+        stop_time: 0.005,
+        start_time: 0.004,
+        points: 2000,
+        max_step: 1e-6,
+      }),
+    ).toEqual({
+      kind: "tran",
+      stopTime: "5m",
+      startTime: "4m",
+      tranPoints: "2000",
+      maxStep: "1u",
+    });
     expect(
       analysisSettings({
         kind: "ac",

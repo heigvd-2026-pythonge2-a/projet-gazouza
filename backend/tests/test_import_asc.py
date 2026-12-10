@@ -7,7 +7,14 @@ import pytest
 from pydantic import TypeAdapter
 
 from app.engines import NgspiceNotFoundError, locate_ngspice, run_simulation
-from app.importers.asc import AscFormatError, _touching, import_asc
+from app.importers.asc import (
+    AscFormatError,
+    _library_model,
+    _Match,
+    _touching,
+    _zener_voltage,
+    import_asc,
+)
 from app.importers.asc_reader import AscWire, decode, read_asc
 from app.importers.asc_symbols import parse_orientation, place, symbol_key
 from app.models import (
@@ -528,8 +535,8 @@ def test_only_the_first_analysis_is_kept() -> None:
 
 def test_diode_models_are_replaced_by_psice_models() -> None:
     lines = [
-        "SYMBOL diode 0 0 R0", "SYMATTR InstName D1", "SYMATTR Value 1N4148",
-        "SYMBOL diode 0 0 R0", "SYMATTR InstName D2", "SYMATTR Value 1N4007",
+        "SYMBOL diode 0 0 R0", "SYMATTR InstName D1", "SYMATTR Value 1N914",
+        "SYMBOL diode 0 0 R0", "SYMATTR InstName D2", "SYMATTR Value 1N4004",
         "SYMBOL zener 0 0 R0", "SYMATTR InstName D3", "SYMATTR Value BZX84C3V3",
         "SYMBOL led 0 0 R0", "SYMATTR InstName D4", "SYMATTR Value LXHL-GREEN",
     ]  # fmt: skip
@@ -537,6 +544,52 @@ def test_diode_models_are_replaced_by_psice_models() -> None:
     models = [c.params["model"] for c in result.schematic.components]
     assert models == ["D_SIGNAL", "D_RECT", "D_Z3V3", "D_LED_GREEN"]
     assert len(result.warnings) == 4
+
+
+@pytest.mark.parametrize(
+    ("value", "directive", "model"),
+    [
+        ("BZX84C3V3", "", "D_Z3V3"),  # voltage in the name
+        ("BZX84C12", "", "D_Z12"),
+        ("BZX55C15", "", "D1N4744A"),  # 15 V: only the real 1N4744A is close
+        ("BZX84C2V4", "", "D1N4728A"),
+        ("Zen12V", "", "D_Z12"),
+        ("Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=12)", "D_Z12"),
+        ("MyZener", ".model MyZener D(Is=1n BV=14.5 IBV=5m)", "D1N4744A"),
+        ("1N750", "", "D_Z5V1"),  # no voltage found: the default one
+        ("ZD-12", "", "D_Z12"),  # no voltage found, but "12": the rule before #647
+        # Names of LTspice's own library (standard.dio), a letter after the voltage.
+        ("BZX84C12L", "", "D_Z12"),
+        ("BZX84C15VLY", "", "D1N4744A"),
+        ("BZX84B8V2LY", "", "D_Z5V1"),
+        ("EDZV12B", "", "D_Z12"),
+        ("UDZV3_3B", "", "D_Z3V3"),
+        ("KDZLV150", "", "D1N4744A"),
+        ("DFLZ33", "", "D1N4744A"),
+        ("MMBZ15VALY", "", "D1N4744A"),
+        ("RSA6_1J4", "", "D_Z5V1"),
+    ],
+)
+def test_zener_gets_the_closest_voltage(value: str, directive: str, model: str) -> None:
+    lines = ["SYMBOL zener 0 0 R0", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    if directive:
+        lines.append(f"TEXT 0 200 Left 2 !{directive}")
+    result = import_asc(asc(*lines))
+    assert result.schematic.components[0].params["model"] == model
+    assert any(f"« {value} » est remplacé" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("name", "voltage"),
+    [
+        ("BZX84C6V2L", 6.2), ("BZX84B8V2LY", 8.2), ("BZX84C27VLY", 27), ("BZX55C15", 15),
+        ("EDZV6_2B", 6.2), ("TDZV16", 16), ("KDZLV130", 130), ("DFLZ33", 33), ("FTZ30E", 30),
+        ("UMZ6_8EN", 6.8), ("MMBZ27VCLY", 27), ("RSA6_1J4", 6.1), ("3V3", 3.3), ("Zen12V", 12),
+        ("1N5373B", None), ("D", None),
+    ],
+)  # fmt: skip
+def test_zener_voltage_is_read_in_the_name(name: str, voltage: float | None) -> None:
+    assert _zener_voltage(name, {}) == voltage
 
 
 def test_psice_model_name_is_kept_without_warning() -> None:
@@ -655,7 +708,11 @@ def test_real_supply_labels_stay_apart() -> None:
     nets = {c.params["net"] for c in result.schematic.components if c.type == "label"}
     assert {"P15", "M15", "OUT_P", "OUT_A1", "OUT_A2"} <= nets
     assert sum(c.type == "opamp_real" for c in result.schematic.components) == 2
-    assert any("LT1055" in w and "OA_GENERIC" in w for w in result.warnings)
+    # The library has the LT1055 (#636): the real model is kept, without a warning.
+    assert {c.params["model"] for c in result.schematic.components if c.type == "opamp_real"} == {
+        "LT1055"
+    }
+    assert not any("OA_GENERIC" in w for w in result.warnings)
     batteries = [c for c in result.schematic.components if c.name in ("V4", "V5")]
     assert [b.params["dc"] for b in batteries] == ["15", "15"]
 
@@ -792,6 +849,82 @@ def test_pmos_is_imported_turned_over() -> None:
     assert result.errors == []
     assert [w for w in result.warnings if "FDC6306P" in w]  # generic model: said
     assert not any(w.startswith("M2") for w in result.warnings)
+
+
+# --- Real parts of the library (#636) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("psice_type", "ltspice_name", "model", "exact"),
+    [
+        ("opamp_real", "LT1055", "LT1055", True),
+        ("opamp_real", "lm358", "LM358", True),
+        ("diode", "1N4148", "D1N4148", True),  # the SPICE letter of Psice in front
+        ("diode", "D1N4148", "D1N4148", True),
+        ("npn", "2N2222A", "Q2N2222A", True),
+        ("npn", "BC337-40", "QBC337_40", True),  # punctuation ignored
+        ("npn", "2N2222", "Q2N2222A", False),  # one grade letter less
+        ("npn", "BC547", "QBC547B", False),
+        ("zener", "1N4728", "D1N4728A", False),
+        ("nmos", "IRF540", "MIRF540N", False),
+    ],
+)
+def test_library_model_is_found(
+    psice_type: str, ltspice_name: str, model: str, exact: bool
+) -> None:
+    assert _library_model(psice_type, ltspice_name) == _Match(model, exact)
+
+
+@pytest.mark.parametrize(
+    ("psice_type", "ltspice_name"),
+    [
+        ("npn", "2N3904"),  # not in the library
+        ("nmos", "2N7002"),  # one digit apart from M2N7000: another part
+        ("npn", "BC337"),  # BC337-40 is two characters more
+        ("diode", ""),
+        ("opamp_real", "LT1001"),
+    ],
+)
+def test_unknown_parts_have_no_library_model(psice_type: str, ltspice_name: str) -> None:
+    assert _library_model(psice_type, ltspice_name) is None
+
+
+def test_real_parts_keep_their_library_model() -> None:
+    lines = [
+        "SYMBOL LT1055 0 0 R0", "SYMATTR InstName U1",  # written without OpAmps\
+        r"SYMBOL OpAmps\AD820 200 0 R0", "SYMATTR InstName U2",
+        r"SYMBOL OpAmps\opamp2 400 0 R0", "SYMATTR InstName U3", "SYMATTR Value OP07",
+        "SYMBOL diode 600 0 R0", "SYMATTR InstName D1", "SYMATTR Value 1N4148",
+        "SYMBOL npn 800 0 R0", "SYMATTR InstName Q1", "SYMATTR Value 2N2222",
+        "SYMBOL pnp 1000 0 R0", "SYMATTR InstName Q2", "SYMATTR Value BC557B",
+    ]  # fmt: skip
+    result = import_asc(asc(*lines))
+    parts = [(c.type, c.name, c.params["model"]) for c in result.schematic.components]
+    assert parts == [
+        ("opamp_real", "U1", "LT1055"),
+        ("opamp_real", "U2", "AD820"),
+        ("opamp_real", "U3", "OP07"),
+        ("diode", "D1", "D1N4148"),
+        ("npn", "Q1", "Q2N2222A"),
+        ("pnp", "Q2", "QBC557B"),
+    ]
+    # Only the close variant is said; the other parts are exactly the library ones.
+    notes = [w for w in result.warnings if "modèle" in w]
+    assert notes == [
+        "Q1 : le modèle LTspice « 2N2222 » est remplacé par le modèle Psice le plus proche, "
+        "Q2N2222A."
+    ]
+    assert {"variant": "model_closest", "name": "Q1", "ltspice_model": "2N2222",
+            "model": "Q2N2222A"} in result.warning_params  # fmt: skip
+
+
+def test_comparator_symbols_are_not_taken_for_op_amps() -> None:
+    # LT1018 is in the library, but the comparator symbol has other pins than an op-amp.
+    result = import_asc(asc(r"SYMBOL Comparators\LT1018 0 0 R0", "SYMATTR InstName U1",
+                            "SYMBOL LT1011 200 0 R0", "SYMATTR InstName U2"))  # fmt: skip
+    assert result.schematic.components == []
+    assert len(result.errors) == 2
+    assert "n'est pas pris en charge" in result.errors[0]
 
 
 def test_pnp_is_turned_over() -> None:
