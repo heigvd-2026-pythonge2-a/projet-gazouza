@@ -33,11 +33,12 @@ export type SymbolShape =
   | { kind: "arc"; x: number; y: number; radius: number; start: number; sweep: number };
 
 /** Group of the palette a component is shown in. Frontend only: not part of the API contract. */
-export type Category = "passive" | "source" | "connection" | "semiconductor" | "amplifier";
+export type Category =
+  "passive" | "source" | "connection" | "semiconductor" | "amplifier" | "controlled";
 
 /**
- * Palette groups, in display order, with their French titles. The semiconductors and amplifiers
- * come last so the basic tools keep their digit keys (1 to 8).
+ * Palette groups, in display order, with their French titles. The semiconductors, amplifiers and
+ * controlled sources come last so the basic tools keep their digit keys (1 to 9).
  */
 export const CATEGORIES: readonly { id: Category; label: string }[] = [
   { id: "passive", label: "Passifs" },
@@ -45,6 +46,7 @@ export const CATEGORIES: readonly { id: Category; label: string }[] = [
   { id: "connection", label: "Connexions" },
   { id: "semiconductor", label: "Semi-conducteurs" },
   { id: "amplifier", label: "Amplificateurs" },
+  { id: "controlled", label: "Sources commandées" },
 ];
 
 /** What the editor adds to a library component: where it goes in the palette, how it looks. */
@@ -102,6 +104,53 @@ const OPAMP_BODY: SymbolShape[] = [
   { kind: "line", points: [-0.95, -1, -0.55, -1] },
   { kind: "line", points: [-0.95, 1, -0.55, 1] },
   { kind: "line", points: [-0.75, 0.8, -0.75, 1.2] },
+];
+
+/**
+ * Controlled sources (E, G, F, H, #615): a diamond (IEC 60617 dependent source), output pins
+ * + (0, -2) and - (0, 2), control pins c+ (-2, -1) and c- (-2, 1). Inside, the same line as the
+ * independent source of the same kind: along the leads for a voltage output (E, H), across them
+ * for a current output (G, F).
+ */
+const CONTROLLED_BODY: SymbolShape[] = [
+  ...leads(1),
+  { kind: "line", points: [0, -1, 1, 0, 0, 1, -1, 0, 0, -1] },
+];
+const VOLTAGE_OUTPUT: SymbolShape[] = [
+  { kind: "line", points: [0, -1, 0, 1] },
+  // "+" mark next to the + pin, as on the voltage source.
+  { kind: "line", points: [0.5, -1.5, 0.9, -1.5] },
+  { kind: "line", points: [0.7, -1.7, 0.7, -1.3] },
+];
+const VOLTAGE_OUTPUT_CLEAR: Bounds = { min: { x: 0.45, y: -1.75 }, max: { x: 0.95, y: -1.25 } };
+const CURRENT_OUTPUT: SymbolShape[] = [
+  { kind: "line", points: [-1, 0, 1, 0] },
+  // Arrow as on the current source: the current flows through the source from + to -.
+  { kind: "line", points: [1.4, -0.6, 1.4, 0.6] },
+  { kind: "line", points: [1.2, 0.3, 1.4, 0.6, 1.6, 0.3] },
+];
+/**
+ * Voltage control (E, G): two open leads, marked + and -, like the probes of a voltmeter; they
+ * take no current.
+ */
+const VOLTAGE_CONTROL: SymbolShape[] = [
+  { kind: "line", points: [-2, -1, -1.4, -1] },
+  { kind: "line", points: [-2, 1, -1.4, 1] },
+  { kind: "line", points: [-1.9, -1.45, -1.5, -1.45] },
+  { kind: "line", points: [-1.7, -1.65, -1.7, -1.25] },
+  { kind: "line", points: [-1.9, 1.45, -1.5, 1.45] },
+];
+const VOLTAGE_CONTROL_CLEAR: Bounds[] = [
+  { min: { x: -1.95, y: -1.7 }, max: { x: -1.45, y: -1.2 } },
+  { min: { x: -1.95, y: 1.2 }, max: { x: -1.45, y: 1.7 } },
+];
+/**
+ * Current control (F, H): a wire from c+ to c-, like an ammeter in series, with an arrow for the
+ * controlling current, which comes in by c+ and goes out by c-.
+ */
+const CURRENT_CONTROL: SymbolShape[] = [
+  { kind: "line", points: [-2, -1, -1.5, -1, -1.5, 1, -2, 1] },
+  { kind: "line", points: [-1.7, -0.15, -1.5, 0.15, -1.3, -0.15] },
 ];
 
 /**
@@ -361,6 +410,33 @@ const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
       { min: { x: 0.45, y: -1.75 }, max: { x: 0.95, y: -1.25 } },
       { min: { x: 0.45, y: 1.25 }, max: { x: 0.95, y: 1.75 } },
     ],
+  },
+  {
+    type: "vcvs",
+    category: "controlled",
+    drivers: ["+", "-"],
+    symbol: [...CONTROLLED_BODY, ...VOLTAGE_OUTPUT, ...VOLTAGE_CONTROL],
+    keepClear: [VOLTAGE_OUTPUT_CLEAR, ...VOLTAGE_CONTROL_CLEAR],
+  },
+  {
+    type: "vccs",
+    category: "controlled",
+    drivers: ["+", "-"],
+    symbol: [...CONTROLLED_BODY, ...CURRENT_OUTPUT, ...VOLTAGE_CONTROL],
+    keepClear: VOLTAGE_CONTROL_CLEAR,
+  },
+  {
+    type: "cccs",
+    category: "controlled",
+    drivers: ["+", "-"],
+    symbol: [...CONTROLLED_BODY, ...CURRENT_OUTPUT, ...CURRENT_CONTROL],
+  },
+  {
+    type: "ccvs",
+    category: "controlled",
+    drivers: ["+", "-"],
+    symbol: [...CONTROLLED_BODY, ...VOLTAGE_OUTPUT, ...CURRENT_CONTROL],
+    keepClear: [VOLTAGE_OUTPUT_CLEAR],
   },
 ];
 

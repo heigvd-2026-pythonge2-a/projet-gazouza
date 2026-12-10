@@ -94,6 +94,7 @@ export const fr = {
   "lib.category.connection": "Connexions",
   "lib.category.semiconductor": "Semi-conducteurs",
   "lib.category.amplifier": "Amplificateurs",
+  "lib.category.controlled": "Sources commandées",
 
   "lib.component.capacitor": "Condensateur",
   "lib.component.current_source": "Source de courant",
@@ -113,6 +114,10 @@ export const fr = {
   "lib.component.switch": "Interrupteur",
   "lib.component.voltage_source": "Source de tension",
   "lib.component.zener": "Diode Zener",
+  "lib.component.cccs": "Source de courant commandée en courant (F)",
+  "lib.component.ccvs": "Source de tension commandée en courant (H)",
+  "lib.component.vccs": "Source de courant commandée en tension (G)",
+  "lib.component.vcvs": "Source de tension commandée en tension (E)",
 
   "lib.param.resistance": "Résistance",
   "lib.param.capacitance": "Capacité",
@@ -133,6 +138,9 @@ export const fr = {
   "lib.param.direction": "Direction",
   "lib.param.state": "État",
   "lib.param.model": "Modèle",
+  "lib.param.gain": "Gain",
+  "lib.param.transconductance": "Transconductance",
+  "lib.param.transresistance": "Transrésistance",
   "lib.param.voltage_source.dc": "Tension continue",
   "lib.param.voltage_source.v1": "Tension basse",
   "lib.param.voltage_source.v2": "Tension haute",

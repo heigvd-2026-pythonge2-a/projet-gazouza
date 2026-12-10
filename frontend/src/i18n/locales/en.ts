@@ -94,6 +94,7 @@ export const en: Record<MessageKey, string> = {
   "lib.category.connection": "Connections",
   "lib.category.semiconductor": "Semiconductors",
   "lib.category.amplifier": "Amplifiers",
+  "lib.category.controlled": "Controlled sources",
 
   "lib.component.capacitor": "Capacitor",
   "lib.component.current_source": "Current source",
@@ -113,6 +114,10 @@ export const en: Record<MessageKey, string> = {
   "lib.component.switch": "Switch",
   "lib.component.voltage_source": "Voltage source",
   "lib.component.zener": "Zener diode",
+  "lib.component.cccs": "Current-controlled current source (F)",
+  "lib.component.ccvs": "Current-controlled voltage source (H)",
+  "lib.component.vccs": "Voltage-controlled current source (G)",
+  "lib.component.vcvs": "Voltage-controlled voltage source (E)",
 
   "lib.param.resistance": "Resistance",
   "lib.param.capacitance": "Capacitance",
@@ -133,6 +138,9 @@ export const en: Record<MessageKey, string> = {
   "lib.param.direction": "Direction",
   "lib.param.state": "State",
   "lib.param.model": "Model",
+  "lib.param.gain": "Gain",
+  "lib.param.transconductance": "Transconductance",
+  "lib.param.transresistance": "Transresistance",
   "lib.param.voltage_source.dc": "DC voltage",
   "lib.param.voltage_source.v1": "Low voltage",
   "lib.param.voltage_source.v2": "High voltage",
