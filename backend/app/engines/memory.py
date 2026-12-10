@@ -146,14 +146,14 @@ def estimate_rawfile_bytes(analysis: Analysis, num_vectors: int) -> int | None:
         return None
     if isinstance(analysis, TranAnalysis):
         if analysis.points is not None and analysis.max_step is not None:
-            step_points = _safe_ceil_ratio(analysis.stop_time, analysis.max_step)
+            step_points = _safe_ceil_ratio(analysis.recorded_time(), analysis.max_step)
             if step_points is None:
                 return MAX_ESTIMATED_BYTES
             points = max(analysis.points, step_points) + 1
         elif analysis.points is not None:
             points = analysis.points + 1
         elif analysis.max_step is not None:
-            step_points = _safe_ceil_ratio(analysis.stop_time, analysis.max_step)
+            step_points = _safe_ceil_ratio(analysis.recorded_time(), analysis.max_step)
             if step_points is None:
                 return MAX_ESTIMATED_BYTES
             points = step_points + 1

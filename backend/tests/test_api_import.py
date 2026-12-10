@@ -77,10 +77,11 @@ APP_DIR = Path(__file__).resolve().parents[1] / "app" / "importers"
 CHANGED_VARIANTS = {
     "param_unresolved", "params_replaced", "renamed_taken", "renamed_prefix", "node_renamed",
     "label_on_ground", "labels_merged", "inductor_rser", "spice_line_ignored", "opamp_generic",
-    "no_value", "cycles_ignored", "model_generic", "model_replaced", "opamp_pinout",
-    "directive_ignored", "directive_unreadable", "several_analyses", "dc_linear_only",
-    "dc_temperature", "dc_first_sweep", "ac_sweep_unsupported", "ac_bad_range", "ac_per_decade",
-    "ac_no_source", "ac_many_sources",
+    "no_value", "cycles_ignored", "model_generic", "model_replaced", "model_closest",
+    "tran_start_ignored",
+    "opamp_pinout", "directive_ignored", "directive_unreadable", "several_analyses",
+    "dc_linear_only", "dc_temperature", "dc_first_sweep", "ac_sweep_unsupported", "ac_bad_range",
+    "ac_per_decade", "ac_no_source", "ac_many_sources",
 }  # fmt: skip
 SKIPPED_VARIANTS = {"unknown_symbol", "bad_orientation", "unsupported_waveform"}
 UNREADABLE_VARIANTS = {

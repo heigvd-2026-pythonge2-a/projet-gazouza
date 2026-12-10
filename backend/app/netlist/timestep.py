@@ -18,7 +18,7 @@ POINTS_PER_PERIOD = 20
 # right whatever the step. What a large step spoils is the response of the circuit during the
 # flat parts: at least 10 points during the high and the low part.
 POINTS_PER_PLATEAU = 10
-# Without `points` nor `max_step`, the writer asks ngspice for stop_time / 1000.
+# Without `points` nor `max_step`, the writer asks ngspice for 1000 points (of the recorded part).
 DEFAULT_POINTS = 1000
 
 _PREFIXES = {-12: "p", -9: "n", -6: "µ", -3: "m", 0: "", 3: "k", 6: "M", 9: "G"}
@@ -47,7 +47,7 @@ def thousands(value: float) -> str:
 def tran_step(analysis: TranAnalysis) -> float:
     """The largest step ngspice may take (writer.analysis_line)."""
     step = tran_max_step(analysis)
-    return step if step is not None else analysis.stop_time / DEFAULT_POINTS
+    return step if step is not None else analysis.recorded_time() / DEFAULT_POINTS
 
 
 def _number(comp: Component, name: str) -> float | None:
@@ -112,7 +112,7 @@ def tran_step_warnings(schematic: Schematic, analysis: TranAnalysis) -> list[Dia
         # A float first: with extreme values (1e300 Hz over 1e10 s) the division overflows to
         # infinity, which math.ceil refuses, and a number of 300 digits says nothing anyway.
         # A limit of 0 (a plateau of 5e-324 s divided by 10 underflows): no number of points.
-        needed = analysis.stop_time / limit * (1 - 1e-9) if limit > 0 else math.inf
+        needed = analysis.recorded_time() / limit * (1 - 1e-9) if limit > 0 else math.inf
         params: dict[str, str | float | int] = {
             "comp": comp.name or comp.id,
             "step": step,

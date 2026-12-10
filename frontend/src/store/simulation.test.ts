@@ -105,6 +105,39 @@ describe("number of points of a transient analysis (#334)", () => {
   });
 });
 
+describe("start of the recording of a transient analysis (#654)", () => {
+  const tran = { ...DEFAULT_ANALYSIS, kind: "tran", stopTime: "50.5m" } as const;
+
+  it("sends the start typed, nothing when empty or 0", () => {
+    expect(toAnalysis({ ...tran, startTime: "50m" })).toEqual({
+      analysis: { kind: "tran", stop_time: 0.0505, start_time: 0.05 },
+    });
+    expect(toAnalysis({ ...tran, startTime: " " })).toEqual({
+      analysis: { kind: "tran", stop_time: 0.0505 },
+    });
+    expect(toAnalysis({ ...tran, startTime: "0" })).toEqual({
+      analysis: { kind: "tran", stop_time: 0.0505 },
+    });
+  });
+
+  it("refuses a start that is not a time before the end", () => {
+    expect(toAnalysis({ ...tran, startTime: "x" })).toEqual({
+      error: expect.stringMatching(/Début de l'enregistrement invalide/),
+    });
+    expect(toAnalysis({ ...tran, startTime: "-1m" })).toHaveProperty("error");
+    expect(toAnalysis({ ...tran, startTime: "50.5m" })).toEqual({
+      error: expect.stringMatching(/avant la fin/),
+    });
+  });
+
+  it("counts the points and the step in the recorded part only", () => {
+    const end = { ...tran, startTime: "50m" };
+    expect(tranStep(end)).toBeCloseTo(5e-7);
+    expect(tranStep({ ...end, tranPoints: "100" })).toBeCloseTo(5e-6);
+    expect(estimatedPoints({ ...end, maxStep: "100n" })).toBeCloseTo(5000);
+  });
+});
+
 describe("AC and DC analyses (#222)", () => {
   const sources = analysisSources(fixtureDoc("lowpass_ac"));
   const ac = { ...DEFAULT_ANALYSIS, kind: "ac" } as const;
