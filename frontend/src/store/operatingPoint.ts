@@ -176,8 +176,9 @@ function place(
 /**
  * Direction given to a zero current, so that the arrows of a circuit at rest (a sine source,
  * whose operating point is 0 V everywhere) follow one another round the loop instead of
- * depending on how each component is turned: the current enters a component by the pin nearer
- * (in components crossed, voltage sources left out) to the + pin of a voltage source. Returns
+ * depending on how each component is turned: the current enters a component by the pin that
+ * comes first on the way from the + pin of a voltage source to its - pin (counted in components
+ * crossed, voltage sources left out). Returns
  * whether it flows from `first` to `second`; with no way to tell (no source, same distance), it
  * does, as before.
  */
@@ -201,32 +202,45 @@ function zeroCurrentForward(
       links.set(a, set);
     }
   }
-  const distance = new Map<Node, number>();
-  let frontier: Node[] = [];
-  for (const c of doc.components) {
-    if (c.type !== "voltage_source") continue;
-    const plus = index({ comp: c.id, pin: "+" });
-    if (plus && !distance.has(plus)) {
-      distance.set(plus, 0);
-      frontier.push(plus);
-    }
-  }
-  while (frontier.length > 0) {
-    const next: Node[] = [];
-    for (const node of frontier) {
-      for (const other of links.get(node) ?? []) {
-        if (distance.has(other)) continue;
-        distance.set(other, (distance.get(node) ?? 0) + 1);
-        next.push(other);
+  // Breadth-first distance of each node from the given pin of every voltage source.
+  const distancesFrom = (sourcePin: "+" | "-") => {
+    const distance = new Map<Node, number>();
+    let frontier: Node[] = [];
+    for (const c of doc.components) {
+      if (c.type !== "voltage_source") continue;
+      const start = index({ comp: c.id, pin: sourcePin });
+      if (start && !distance.has(start)) {
+        distance.set(start, 0);
+        frontier.push(start);
       }
     }
-    frontier = next;
-  }
-  const distanceOf = (c: PlacedComponent, pin: string) => {
-    const node = index({ comp: c.id, pin });
-    return (node && distance.get(node)) ?? Infinity;
+    while (frontier.length > 0) {
+      const next: Node[] = [];
+      for (const node of frontier) {
+        for (const other of links.get(node) ?? []) {
+          if (distance.has(other)) continue;
+          distance.set(other, (distance.get(node) ?? 0) + 1);
+          next.push(other);
+        }
+      }
+      frontier = next;
+    }
+    return distance;
   };
-  return (c, first, second) => !(distanceOf(c, second) < distanceOf(c, first));
+  const fromPlus = distancesFrom("+");
+  const fromMinus = distancesFrom("-");
+  // Place of a node along the way from a + pin (0) to a - pin (1). The distance from the + pins
+  // alone is not enough: a part straight from + to the ground (a load on the source) brings the
+  // ground near the + pins, and the current would then climb out of the ground.
+  const rank = (c: PlacedComponent, pin: string) => {
+    const node = index({ comp: c.id, pin });
+    const plus = node ? fromPlus.get(node) : undefined;
+    if (plus === undefined) return Infinity;
+    const minus = fromMinus.get(node!);
+    if (minus === undefined) return plus;
+    return plus + minus === 0 ? 0 : plus / (plus + minus);
+  };
+  return (c, first, second) => !(rank(c, second) < rank(c, first));
 }
 
 /**
