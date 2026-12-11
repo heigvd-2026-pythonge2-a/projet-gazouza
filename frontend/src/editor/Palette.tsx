@@ -50,6 +50,8 @@ const keyStyle: CSSProperties = {
 
 function Tile(props: {
   label: string;
+  /** Shorter name shown under the icon; `label` stays its accessible name and tooltip. */
+  shortLabel?: string;
   active: boolean;
   onClick: () => void;
   dragType?: string;
@@ -57,13 +59,14 @@ function Tile(props: {
   shortcut?: string;
   children: ReactNode;
 }) {
-  const { label, active, onClick, dragType, shortcut, children } = props;
+  const { label, shortLabel, active, onClick, dragType, shortcut, children } = props;
   const t = useT();
   const help = dragType ? t("editor.palette.tileDragHelp", { label }) : label;
   return (
     <button
       type="button"
       title={shortcut ? t("editor.palette.tileShortcut", { help, shortcut }) : help}
+      aria-label={shortLabel ? label : undefined}
       aria-keyshortcuts={shortcut}
       style={tileStyle(active)}
       onClick={onClick}
@@ -80,7 +83,7 @@ function Tile(props: {
         </span>
       )}
       {children}
-      <span style={tileLabelStyle}>{label}</span>
+      <span style={tileLabelStyle}>{shortLabel ?? label}</span>
     </button>
   );
 }
@@ -267,6 +270,7 @@ export function Palette() {
                   <Tile
                     key={entry.def.type}
                     label={entry.def.label}
+                    shortLabel={entry.def.shortLabel}
                     active={tool.kind === "place" && tool.type === entry.def.type}
                     onClick={() => startPlacing(entry.def.type)}
                     dragType={entry.def.type}
