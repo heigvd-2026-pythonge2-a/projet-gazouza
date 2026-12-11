@@ -131,9 +131,10 @@ Une source commandée donne une tension ou un courant **proportionnel** à une a
 circuit : c'est ce qu'on dessine pour un schéma équivalent (modèle petit signal d'un transistor,
 ampli-op idéal, buffer). La sortie est entre `+` et `-`, la commande arrive sur `c+` et `c-`.
 
-Elles sont dans le groupe **Sources commandées** de la palette, dessinées en losange. Comme pour
-les sources indépendantes, un trait dans le sens des broches marque une sortie en tension (E, H),
-un trait en travers et une flèche une sortie en courant (G, F). Côté commande, E et G ont deux
+Elles sont dans le groupe **Sources commandées** de la palette, sous les noms courts **Source E**,
+**Source G**, **Source F** et **Source H** (le nom complet s'affiche au survol), dessinées en
+losange. Comme pour les sources indépendantes, un trait dans le sens des broches marque une sortie
+en tension (E, H), un trait en travers et une flèche une sortie en courant (G, F). Côté commande, E et G ont deux
 broches marquées `+` et `-`, F et H un fil avec une flèche, qui indique le sens du courant de
 commande.
 

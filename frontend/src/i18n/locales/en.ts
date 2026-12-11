@@ -119,6 +119,10 @@ export const en: Record<MessageKey, string> = {
   "lib.component.ccvs": "Current-controlled voltage source (H)",
   "lib.component.vccs": "Voltage-controlled current source (G)",
   "lib.component.vcvs": "Voltage-controlled voltage source (E)",
+  "lib.tile.cccs": "F source",
+  "lib.tile.ccvs": "H source",
+  "lib.tile.vccs": "G source",
+  "lib.tile.vcvs": "E source",
 
   "lib.param.resistance": "Resistance",
   "lib.param.capacitance": "Capacitance",

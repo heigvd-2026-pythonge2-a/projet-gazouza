@@ -37,6 +37,17 @@ const COMPONENT_KEYS: Record<string, MessageKey> = {
   zener_ideal: "lib.component.zener_ideal",
 };
 
+/**
+ * Short names for the palette tiles, for the components whose full name would be cut in the
+ * middle of a word there ("command-ée"); the full name stays in the tooltip and the inspector.
+ */
+const TILE_KEYS: Record<string, MessageKey> = {
+  cccs: "lib.tile.cccs",
+  ccvs: "lib.tile.ccvs",
+  vccs: "lib.tile.vccs",
+  vcvs: "lib.tile.vcvs",
+};
+
 const PARAM_KEYS: Record<string, MessageKey> = {
   resistance: "lib.param.resistance",
   capacitance: "lib.param.capacitance",
@@ -157,6 +168,15 @@ export function translateComponentLabel(
 ): string {
   const key = lookup(COMPONENT_KEYS, type);
   return key ? translate(locale, key) : fallback;
+}
+
+/** Short name of a component on its palette tile, or undefined to show its full name there. */
+export function translateTileLabel(
+  type: string,
+  locale: Locale = useLocaleStore.getState().locale,
+): string | undefined {
+  const key = lookup(TILE_KEYS, type);
+  return key ? translate(locale, key) : undefined;
 }
 
 /** Translates a component parameter label, checking `type.paramName` before `paramName`. */

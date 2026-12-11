@@ -8,6 +8,7 @@ import { getLibrary, type LibraryComponent } from "../api/client";
 import {
   translateCategory,
   translateComponentLabel,
+  translateTileLabel,
   translateOptionLabel,
   translateParamLabel,
   useLocaleStore,
@@ -69,6 +70,8 @@ interface EditorPart {
 export interface ComponentDef extends EditorPart {
   type: string;
   label: string;
+  /** Shorter name for its palette tile, when `label` would be cut there (#665). */
+  shortLabel?: string;
   /** SPICE prefix. `null` for ground and label, which have no SPICE line and no `name`. */
   prefix: string | null;
   pins: PinDef[];
@@ -446,6 +449,8 @@ let rawComponents: readonly LibraryComponent[] = [];
 let cachedLocale: Locale | null = null;
 let library: ReadonlyMap<string, ComponentDef> = new Map();
 
+const withShortLabel = (shortLabel: string | undefined) => (shortLabel ? { shortLabel } : {});
+
 function rebuildLibrary(locale: Locale): void {
   const byType = new Map(rawComponents.map((c) => [c.type, c]));
   const defs = new Map<string, ComponentDef>();
@@ -455,6 +460,7 @@ function rebuildLibrary(locale: Locale): void {
     defs.set(type, {
       type,
       label: translateComponentLabel(type, c.label, locale),
+      ...withShortLabel(translateTileLabel(type, locale)),
       prefix: c.prefix,
       pins: c.pins,
       params: (c.params ?? []).map((p) => ({

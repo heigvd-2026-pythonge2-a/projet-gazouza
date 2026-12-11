@@ -119,6 +119,10 @@ export const fr = {
   "lib.component.ccvs": "Source de tension commandée en courant (H)",
   "lib.component.vccs": "Source de courant commandée en tension (G)",
   "lib.component.vcvs": "Source de tension commandée en tension (E)",
+  "lib.tile.cccs": "Source F",
+  "lib.tile.ccvs": "Source H",
+  "lib.tile.vccs": "Source G",
+  "lib.tile.vcvs": "Source E",
 
   "lib.param.resistance": "Résistance",
   "lib.param.capacitance": "Capacité",
