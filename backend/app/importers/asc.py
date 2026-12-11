@@ -48,6 +48,7 @@ from app.models import (
 from app.models.schematic import TextAlign, TextSize
 from app.netlist.connectivity import UnionFind
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, get_library, spice_name
+from app.netlist.pwl import PointsError, format_points, parse_points
 from app.netlist.values import InvalidValueError, parse_value
 
 __all__ = ["AscFormatError", "AscImport", "import_asc"]
@@ -511,6 +512,8 @@ def _source(text: str, definition: SymbolDef, name: str, result: AscImport) -> d
     letter = "v" if definition.psice_type == "voltage_source" else "i"
     params: dict[str, str] = {}
     text = _strip_ac(text)  # .ac input: see _has_ac
+    if re.match(r"\s*PWL\b", text, re.IGNORECASE):
+        return _pwl(text, name, result)
     function = FUNCTION.search(text)
     if function is None:
         number = re.sub(r"^\s*DC\s+", "", text, flags=re.IGNORECASE).split()
@@ -523,7 +526,7 @@ def _source(text: str, definition: SymbolDef, name: str, result: AscImport) -> d
     if kind not in WAVEFORM_ARGS:
         result.skip(
             f"{name} : la forme d'onde {function['kind'].upper()} n'est pas prise en charge "
-            "(seulement DC, PULSE et SIN).",
+            "(seulement DC, PULSE, SIN et PWL).",
             "unsupported_waveform",
             name=name,
             waveform=function["kind"].upper(),
@@ -542,6 +545,41 @@ def _source(text: str, definition: SymbolDef, name: str, result: AscImport) -> d
             waveform=kind.upper(),
         )
     return params
+
+
+PWL_PLAIN = re.compile(r"\s*PWL\s*\((?P<args>[^()]*)\)\s*", re.IGNORECASE)
+
+
+def _pwl(text: str, name: str, result: AscImport) -> dict[str, str]:
+    """'PWL(0 0 1m 5)' -> points '0 0 1m 5' (#616). LTspice's '+1m' is a time relative to the
+    previous point: it becomes an absolute time. REPEAT, file=, scale factors: not taken."""
+    plain = PWL_PLAIN.fullmatch(text)
+    if plain is None:
+        words = text.split("(")[0].split()
+        variant = " ".join(words[:2]).upper() if len(words) > 1 else "PWL"
+        result.skip(
+            f"{name} : la forme d'onde {variant} n'est pas prise en charge "
+            "(seulement DC, PULSE, SIN et PWL).",
+            "unsupported_waveform",
+            name=name,
+            waveform=variant,
+        )
+        return {}
+    # '+ 10m' (seen in LTspice's own examples) is the relative time '+10m'.
+    tokens = re.sub(r"\+\s+", "+", plain["args"].replace(",", " ")).split()
+    try:
+        times: list[str] = []
+        for token in tokens[::2]:
+            if token.startswith("+") and times:  # relative to the previous point
+                times.append(repr(parse_value(times[-1]) + parse_value(token[1:])))
+            else:
+                times.append(token)
+        absolute = [x for pair in zip(times, tokens[1::2], strict=False) for x in pair]
+        absolute += tokens[len(absolute) :]  # an odd last number, reported by the checks
+        points = format_points(parse_points(" ".join(absolute)))
+    except (InvalidValueError, PointsError):
+        points = " ".join(tokens)  # kept as written: the checks will say what is wrong
+    return {"waveform": "pwl", "points": points}
 
 
 AC_SPEC = re.compile(r"\bAC\s+\S+(?P<phase>\s+\S+)?", re.IGNORECASE)

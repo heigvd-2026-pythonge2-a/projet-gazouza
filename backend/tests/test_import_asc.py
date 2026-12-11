@@ -407,8 +407,51 @@ def test_current_source_uses_i1_i2() -> None:
 
 def test_unsupported_waveform_is_an_error() -> None:
     result = import_asc(asc("SYMBOL voltage 0 0 R0", "SYMATTR InstName V1",
-                            "SYMATTR Value PWL(0 0 1m 5)"))  # fmt: skip
-    assert "PWL" in result.errors[0]
+                            "SYMATTR Value EXP(0 5 1m 1m 2m 1m)"))  # fmt: skip
+    assert "EXP" in result.errors[0]
+
+
+@pytest.mark.parametrize(
+    ("value", "points"),
+    [
+        ("PWL(0 0 1m 5)", "0 0 1m 5"),
+        ("pwl (0,0, 1ms,5V, 2m 5)", "0 0 1m 5 2m 5"),
+        ("PWL(0 0 +1m 5 +500u 0)", "0 0 1m 5 1.5m 0"),  # LTspice's relative times
+        ("PWL(0 0 300m 0 +100u 1 + 10m 1)", "0 0 300m 0 300.1m 1 310.1m 1"),
+        ("PWL(0 0 1m 5) AC 1", "0 0 1m 5"),  # also the .ac input
+    ],
+)
+def test_pwl_source(value: str, points: str) -> None:
+    params = source(value)
+    assert (params["waveform"], params["points"]) == ("pwl", points)
+
+
+def test_pwl_current_source() -> None:
+    assert source("PWL(0 0 1m 1m)", symbol="current")["points"] == "0 0 1m 1m"
+
+
+def test_wrong_pwl_points_are_kept_for_the_checks() -> None:
+    # Imported as written: the simulation then says, in French, which time is wrong.
+    assert source("PWL(0 0 2m 5 1m 0)")["points"] == "0 0 2m 5 1m 0"
+    assert source("PWL(0 0 1m)")["points"] == "0 0 1m"
+
+
+@pytest.mark.parametrize(
+    ("value", "waveform"),
+    [
+        ("PWL REPEAT FOREVER (0 0 1m 5) ENDREPEAT", "PWL REPEAT"),
+        ("PWL file=ramp.txt", "PWL FILE=RAMP.TXT"),
+        ("PWL TIME_SCALE_FACTOR=2 (0 0 1m 5)", "PWL TIME_SCALE_FACTOR=2"),
+    ],
+)
+def test_pwl_options_are_not_taken(value: str, waveform: str) -> None:
+    result = import_asc(asc("SYMBOL voltage 0 0 R0", "SYMATTR InstName V1",
+                            f"SYMATTR Value {value}"))  # fmt: skip
+    assert result.error_params[0] == {
+        "variant": "unsupported_waveform",
+        "name": "V1",
+        "waveform": waveform,
+    }
 
 
 def test_micro_sign_becomes_u() -> None:

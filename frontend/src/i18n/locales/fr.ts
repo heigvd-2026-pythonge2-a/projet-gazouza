@@ -411,7 +411,7 @@ export const fr = {
     "Le symbole « {symbol} » ({name}) n'est pas pris en charge par Psice.",
   "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
   "diag.IMPORT.unsupportedWaveform":
-    "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE et SIN).",
+    "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE, SIN et PWL).",
   "diag.IMPORT.tooLarge": "Le fichier est trop volumineux pour un schéma LTspice.",
   "diag.IMPORT.badCoordinates": "Ligne {line} : coordonnées invalides.",
   "diag.IMPORT.notAsc": "Ce fichier n'est pas un schéma LTspice (.asc) : « Version » attendu.",

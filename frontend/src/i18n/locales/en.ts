@@ -399,7 +399,7 @@ export const en: Record<MessageKey, string> = {
   "diag.IMPORT.unknownSymbol": 'The symbol "{symbol}" ({name}) is not supported by Psice.',
   "diag.IMPORT.badOrientation": '{name}: unknown orientation "{orientation}".',
   "diag.IMPORT.unsupportedWaveform":
-    "{name}: the {waveform} waveform is not supported (only DC, PULSE and SIN).",
+    "{name}: the {waveform} waveform is not supported (only DC, PULSE, SIN and PWL).",
   "diag.IMPORT.tooLarge": "The file is too large for an LTspice schematic.",
   "diag.IMPORT.badCoordinates": "Line {line}: invalid coordinates.",
   "diag.IMPORT.notAsc": 'This file is not an LTspice schematic (.asc): "Version" expected.',
