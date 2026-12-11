@@ -293,6 +293,10 @@ Un fichier JSON par type, par exemple `library/resistor.json`. Elle est servie �
     nombres SPICE séparés par des espaces, des virgules ou des retours à la ligne, temps en
     secondes (`"0 0 1m 5 2m 5"` : rampe de 0 à 5 en 1 ms, puis palier). Les temps commencent à 0
     ou plus et croissent strictement.
+  - `expression` : la formule d'une source B de ngspice (#614), par exemple `"2*v(in)"` ou
+    `"1m*sin(2*pi*50*time)"`. Elle lit la tension d'un nœud nommé par une étiquette (`v(in)`,
+    `v(in, out)` pour la différence), le courant d'une source de tension (`i(V1)`) et le temps
+    (`time`).
 - **Pas de champ `symbol`** : le dessin du symbole est dans l'éditeur
   (`frontend/src/store/library.ts`, liste de formes simples `line`, `rect`, `circle`, `arc`, `text`
   en unités de grille, à la rotation 0), avec le groupe de la palette. Le backend ne fournit que
