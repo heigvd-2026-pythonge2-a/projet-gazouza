@@ -153,6 +153,45 @@ describe("buildPlotSvg", () => {
     expect(docWithout.querySelector('g[data-cursor="C2"]')).toBeNull();
   });
 
+  it("places exported C1/C2 cursor badges above the plot area without clipping or overlapping (#660)", () => {
+    const plotData = buildPlotData(rcResult)!;
+    // Close cursors near the left edge to also verify horizontal separation stays above plotTop.
+    const specs: ExportChartSpec[] = [
+      {
+        id: "tran",
+        plotData,
+        visibleNames: new Set(["v(out)"]),
+        showCursors: true,
+        c1X: 0.0001,
+        c2X: 0.00015,
+      },
+    ];
+    const layout = buildPlotExportLayout(specs);
+    const chart = layout.charts[0]!;
+    expect(chart.cursors).toHaveLength(2);
+    const [c1, c2] = chart.cursors;
+    for (const cur of [c1!, c2!]) {
+      expect(cur.tagY).toBeGreaterThanOrEqual(0);
+      expect(cur.tagY + cur.tagHeight).toBeLessThanOrEqual(chart.plotTop);
+      expect(cur.tagX).toBeGreaterThanOrEqual(chart.plotLeft);
+      expect(cur.tagX + cur.tagWidth).toBeLessThanOrEqual(chart.plotLeft + chart.plotWidth);
+    }
+    expect(Math.abs(c2!.tagX - c1!.tagX)).toBeGreaterThanOrEqual(c1!.tagWidth);
+
+    // SVG cursor groups are outside the plot clip-path so badges above plotTop are never clipped.
+    const svg = buildPlotSvg(specs);
+    const doc = parseSvg(svg);
+    for (const label of ["C1", "C2"]) {
+      const group = doc.querySelector(`g[data-cursor="${label}"]`);
+      expect(group).not.toBeNull();
+      expect(group?.closest("[clip-path]")).toBeNull();
+      const rect = group?.querySelector("rect");
+      const y = Number(rect?.getAttribute("y"));
+      const h = Number(rect?.getAttribute("height"));
+      expect(y + h).toBeLessThanOrEqual(chart.plotTop);
+    }
+  });
+
   it("stacks Bode Gain and Phase vertically with aligned X plot boxes and supports partial selection", () => {
     const bode = buildBodePlotData(acResult, "db")!;
     const specs: ExportChartSpec[] = [

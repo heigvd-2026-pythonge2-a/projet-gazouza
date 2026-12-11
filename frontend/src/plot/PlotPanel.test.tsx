@@ -24,6 +24,7 @@ import { TranChart } from "./TranChart";
 import { buildPlotData, colorForTrace } from "./plotData";
 
 interface MockOpts {
+  padding?: [number, number, number, number];
   scales?: Record<
     string,
     {
@@ -103,6 +104,8 @@ vi.mock("uplot", () => {
     constructor(opts: MockOpts, data: ArrayLike<number | null | undefined>[], host: HTMLElement) {
       this.opts = opts;
       this.data = data;
+      const padTop = (opts.padding?.[0] ?? 0) * MockUPlot.pxRatio;
+      this.bbox = { left: 0, top: padTop, width: 400, height: 240 };
       const xVals = data[0] ?? [0, 1];
       this.axes = [{ show: true }, { show: true }, { show: true }];
       this.scales = {
@@ -179,10 +182,11 @@ vi.mock("uplot", () => {
       return min + (posCss / 400) * (max - min);
     }
 
-    valToPos(val: number, scaleKey = "x") {
+    valToPos(val: number, scaleKey = "x", canvasPixels = false) {
       if (scaleKey !== "x") {
         const { min, max } = this.scales[scaleKey] ?? { min: 0, max: 1 };
-        return max === min ? 0 : ((max - val) / (max - min)) * 240;
+        const offset = canvasPixels ? this.bbox.top : 0;
+        return offset + (max === min ? 0 : ((max - val) / (max - min)) * 240);
       }
       const { min, max } = this.scales.x ?? { min: 0, max: 1 };
       const isLog = this.opts.scales?.x?.distr === 3;
@@ -1106,6 +1110,85 @@ describe("PlotPanel", () => {
       expect(textCall.x + label.length * 6).toBeLessThanOrEqual(rectCall.x + rectCall.w);
     }
     expect(ctx.textAlign).toBe("right");
+  });
+
+  it("draws C1 and C2 cursor badges above the plot area so they never cover the top of the signal (#660)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+
+    // Top padding reserves a dedicated strip above u.bbox.top for the cursor badges.
+    expect(chart.opts.padding?.[0]).toBeGreaterThanOrEqual(22);
+    expect(chart.bbox.top).toBeGreaterThanOrEqual(22);
+
+    const fillRectCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
+    const makeCtx = () => ({
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      fillStyle: "",
+      textAlign: "left",
+      textBaseline: "middle",
+      save: vi.fn(),
+      restore: vi.fn(),
+      setLineDash: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      measureText: (text: string) => ({ width: text.length * 6 }),
+      fillRect(x: number, y: number, w: number, h: number) {
+        fillRectCalls.push({ x, y, w, h });
+      },
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+    });
+
+    // Vertical cursor mode: both C1 and C2 badges lie strictly above chart.bbox.top.
+    chart.ctx = makeCtx();
+    for (const hook of chart.opts.hooks?.draw ?? []) {
+      hook(chart);
+    }
+    expect(fillRectCalls).toHaveLength(2);
+    for (const rect of fillRectCalls) {
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.y + rect.h).toBeLessThanOrEqual(chart.bbox.top);
+      expect(rect.x).toBeGreaterThanOrEqual(chart.bbox.left);
+      expect(rect.x + rect.w).toBeLessThanOrEqual(chart.bbox.left + chart.bbox.width);
+    }
+
+    // Crosshair cursor mode: vertical C1/C2 badges also stay strictly above chart.bbox.top.
+    await user.click(screen.getByRole("button", { name: "Croix" }));
+    fillRectCalls.length = 0;
+    chart.ctx = makeCtx();
+    for (const hook of chart.opts.hooks?.draw ?? []) {
+      hook(chart);
+    }
+    const topBadges = fillRectCalls.filter((r) => r.y + r.h <= chart.bbox.top);
+    expect(topBadges).toHaveLength(2);
+    for (const rect of topBadges) {
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+    }
+
+    // Dragging C1 directly by its top badge above chart.over moves C1 horizontally.
+    await user.click(screen.getByRole("button", { name: "Vertical" }));
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 80 });
+    fireEvent.mouseUp(window);
+    await user.click(screen.getByRole("button", { name: "Zoom (glisser)" }));
+
+    const host = chart.over.parentElement!;
+    // C1 is now at x=80; top badge sits at clientY = -10 relative to over.top (0).
+    fireEvent.mouseDown(host, { button: 0, clientX: 80, clientY: -10 });
+    fireEvent.mouseMove(window, { clientX: 200, clientY: -10 });
+    fireEvent.mouseUp(window);
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText(/2[.,]498 ms|2[.,]5 ms/)).toBeInTheDocument();
   });
 
   it("exports visible curves to CSV and disables export when no trace is visible (#113)", async () => {

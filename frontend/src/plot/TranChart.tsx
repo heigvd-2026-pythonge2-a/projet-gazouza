@@ -156,6 +156,8 @@ function CursorInputBox({
 
 export const MIN_CHART_HEIGHT = 140;
 export const MAX_CHART_HEIGHT = 800;
+/** Top padding (CSS px) reserving a header strip above `u.bbox.top` for cursor badges. */
+export const CHART_TOP_PADDING = 24;
 const KEY_HEIGHT_STEP = 16;
 
 function clampChartHeight(height: number): number {
@@ -1057,7 +1059,7 @@ function drawCursors({
     ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
     const tagW = ctx.measureText(label).width + padX * 2;
     const tagX = Math.min(Math.max(xPos - tagW / 2, bbox.left), bbox.left + bbox.width - tagW);
-    const tagY = bbox.top + 2 * pxRatio;
+    const tagY = Math.max(0, bbox.top - tagH - 2 * pxRatio);
     drawBadge(ctx, pxRatio, label, tagX, tagY, color);
   };
 
@@ -1512,7 +1514,7 @@ export function TranChart({
         width,
         height: initialHeight,
         legend: { show: false },
-        padding: [10, 12, 0, 4],
+        padding: [CHART_TOP_PADDING, 12, 0, 4],
         cursor: {
           x: true,
           y: false,
@@ -1800,6 +1802,41 @@ export function TranChart({
         if (!dragging) over.style.cursor = "";
       };
 
+      const hitTopBadge = (e: MouseEvent) => {
+        const st = stateRef.current;
+        if (!st.showCursors || st.cursorMode === "horizontal") return null;
+        if (e.target === over || over.contains(e.target as Node)) return null;
+        const rect = over.getBoundingClientRect();
+        const leftCss = e.clientX - rect.left;
+        const topCss = e.clientY - rect.top;
+        if (topCss < -CHART_TOP_PADDING || topCss >= 0 || leftCss < 0 || leftCss > rect.width) {
+          return null;
+        }
+        const { c1, c2 } = getScreenPositions(rect);
+        return hitTestCursors(leftCss, 0, "vertical", c1, c2, 12);
+      };
+
+      const onHostMouseDown = (e: MouseEvent) => {
+        if (e.button !== 0) return;
+        const hit = hitTopBadge(e);
+        if (!hit) return;
+        const st = stateRef.current;
+        const yAxis = hit.which === "c1" ? st.c1YAxis : st.c2YAxis;
+        dragging = { which: hit.which, axis: "x", yAxis };
+        host.style.cursor = hoverCursorForHit(hit);
+        e.preventDefault();
+      };
+
+      const onHostMouseMove = (e: MouseEvent) => {
+        if (dragging) return;
+        const hit = hitTopBadge(e);
+        host.style.cursor = hit ? hoverCursorForHit(hit) : "";
+      };
+
+      const onHostMouseLeave = () => {
+        if (!dragging) host.style.cursor = "";
+      };
+
       const onMouseMove = (e: MouseEvent) => {
         if (!dragging) return;
         const st = stateRef.current;
@@ -1825,6 +1862,7 @@ export function TranChart({
         if (!dragging) return;
         dragging = null;
         over.style.cursor = "";
+        host.style.cursor = "";
       };
 
       const onWheel = (e: WheelEvent) => {
@@ -1870,6 +1908,9 @@ export function TranChart({
       over.addEventListener("mousedown", onMouseDown, true);
       over.addEventListener("mousemove", onOverMouseMove);
       over.addEventListener("mouseleave", onOverMouseLeave);
+      host.addEventListener("mousedown", onHostMouseDown);
+      host.addEventListener("mousemove", onHostMouseMove);
+      host.addEventListener("mouseleave", onHostMouseLeave);
       window.addEventListener("mousemove", onMouseMove);
       window.addEventListener("mouseup", onMouseUp);
       host.addEventListener("wheel", onWheel, { passive: false });
@@ -1879,6 +1920,9 @@ export function TranChart({
         over.removeEventListener("mousedown", onMouseDown, true);
         over.removeEventListener("mousemove", onOverMouseMove);
         over.removeEventListener("mouseleave", onOverMouseLeave);
+        host.removeEventListener("mousedown", onHostMouseDown);
+        host.removeEventListener("mousemove", onHostMouseMove);
+        host.removeEventListener("mouseleave", onHostMouseLeave);
         window.removeEventListener("mousemove", onMouseMove);
         window.removeEventListener("mouseup", onMouseUp);
         host.removeEventListener("wheel", onWheel);
