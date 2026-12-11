@@ -43,6 +43,7 @@ describe("setLibrary", () => {
       ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
       ["controlled", ["vcvs", "vccs", "cccs", "ccvs"]],
+      ["transformer", ["transformer"]],
     ]);
   });
 
@@ -178,6 +179,7 @@ describe("semiconductor and op-amp symbols", () => {
       ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
       ["controlled", ["vcvs", "vccs", "cccs", "ccvs"]],
+      ["transformer", ["transformer"]],
     ]);
   });
 

@@ -112,7 +112,8 @@ class Circuit:
     ) -> Part:
         """Place a component. Params are strings, as typed in the editor ('4.7k', '10u').
 
-        Without `name`, the next free one is used (R1, R2...; U1 for an op-amp, D1 for a LED).
+        Without `name`, the next free one is used (R1, R2...; U1 for an op-amp, T1 for a
+        transformer, D1 for a LED).
         """
         if ctype not in LIBRARY:
             raise KeyError(f"Unknown type {ctype!r} (types: {sorted(LIBRARY)})")
@@ -120,14 +121,14 @@ class Circuit:
         if prefix is None:
             name = None
         elif name is None:
-            name = self._free_name(prefix)
+            name = self._free_name(prefix, ctype)
         elif not LABEL_NAME.fullmatch(name) or (
             prefix != SUBCIRCUIT_PREFIX and not name.upper().startswith(prefix)
         ):
             raise ValueError(
                 f"Invalid name {name!r} for {ctype}: it must start with {prefix} "
-                "(R, C, L, V, I, D for diode/zener/led, Q, M, S; an op-amp's name is free, "
-                "U1 as in LTspice) and hold only letters, digits and _."
+                "(R, C, L, V, I, D for diode/zener/led, Q, M, S; an op-amp's or transformer's "
+                "name is free, U1 / T1 as in LTspice) and hold only letters, digits and _."
             )
         elif spice_name(name, prefix).upper() in self._spice_names():
             raise ValueError(f"Name {name!r} is already used (in the netlist, U1 is XU1).")
@@ -164,9 +165,12 @@ class Circuit:
             if p.data.get("name")
         }
 
-    def _free_name(self, prefix: str) -> str:
-        """R1, R2...; U1, U2... for an op-amp, as in LTspice and in the editor (#417)."""
-        letter = "U" if prefix == SUBCIRCUIT_PREFIX else prefix
+    def _free_name(self, prefix: str, ctype: str = "") -> str:
+        """R1, R2...; U1, U2... for an op-amp, as in LTspice and in the editor (#417); T1 for a
+        transformer (#613)."""
+        letter = prefix
+        if prefix == SUBCIRCUIT_PREFIX:
+            letter = "T" if ctype == "transformer" else "U"
         used = self._spice_names()
         n = 1
         while spice_name(f"{letter}{n}", prefix).upper() in used:

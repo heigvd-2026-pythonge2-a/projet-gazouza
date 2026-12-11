@@ -222,6 +222,7 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
       "Semiconductors",
       "Amplifiers",
       "Controlled sources",
+      "Transformers",
     ]);
 
     expect(translateCategory("unknown", "Custom")).toBe("Custom");

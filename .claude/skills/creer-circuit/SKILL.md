@@ -80,7 +80,8 @@ c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice")
   `D` pour **diode, zener et led** (pas `LED1`), `Q` npn/pnp, `M` nmos/pmos, `S` interrupteur et
   bouton, `E` `G` `F` `H` sources commandées. Un **ampli-op** a un nom libre, **`U1`** comme
   dans LTspice (nom par défaut) : la netlist écrit `XU1`, donc `U1` et `XU1` ne peuvent pas
-  exister ensemble.
+  exister ensemble. Pareil pour un **transformateur** : **`T1`** par défaut, `XT1` dans la
+  netlist.
 - **Nom de nœud** (`net` d'une étiquette) : lettres, chiffres et `_`, commence par une lettre,
   et **jamais `n1`, `n2`…** (réservés aux nœuds automatiques).
 
@@ -118,6 +119,7 @@ Broches à rotation 0, en unités de grille par rapport à `position` ; y vers l
 | `opamp_real` | idem + `V+` (0,−2), `V-` (0,2) | `model` (OA_GENERIC) |
 | `vcvs` (E), `ccvs` (H) | `+` (0,−2), `-` (0,2), `c+` (−2,−1), `c-` (−2,1) | `gain` (10) ; `transresistance` (1k) pour `ccvs` |
 | `vccs` (G), `cccs` (F) | idem | `transconductance` (1m) pour `vccs` ; `gain` (10) pour `cccs` |
+| `transformer` | `P1` (−2,−2), `P2` (−2,2), `S1` (2,−2), `S2` (2,2) | `ratio` (10, primaire/secondaire), `inductance` (10, primaire, en H) |
 | `switch`, `push_button` | `1` (0,−2), `2` (0,2) | `state` (SW_OPEN ou SW_CLOSED) |
 | `ground` | `1` (0,0) | — |
 | `label` | `1` (0,0) | `net` (nom du nœud), `direction` (auto) |

@@ -35,11 +35,17 @@ export type SymbolShape =
 
 /** Group of the palette a component is shown in. Frontend only: not part of the API contract. */
 export type Category =
-  "passive" | "source" | "connection" | "semiconductor" | "amplifier" | "controlled";
+  | "passive"
+  | "source"
+  | "connection"
+  | "semiconductor"
+  | "amplifier"
+  | "controlled"
+  | "transformer";
 
 /**
- * Palette groups, in display order, with their French titles. The semiconductors, amplifiers and
- * controlled sources come last so the basic tools keep their digit keys (1 to 9).
+ * Palette groups, in display order, with their French titles. The semiconductors, amplifiers,
+ * controlled sources and transformers come last so the basic tools keep their digit keys (1 to 9).
  */
 export const CATEGORIES: readonly { id: Category; label: string }[] = [
   { id: "passive", label: "Passifs" },
@@ -48,6 +54,7 @@ export const CATEGORIES: readonly { id: Category; label: string }[] = [
   { id: "semiconductor", label: "Semi-conducteurs" },
   { id: "amplifier", label: "Amplificateurs" },
   { id: "controlled", label: "Sources commandées" },
+  { id: "transformer", label: "Transformateurs" },
 ];
 
 /** What the editor adds to a library component: where it goes in the palette, how it looks. */
@@ -65,6 +72,11 @@ interface EditorPart {
    * own values must not cover, although they may touch the rest of its symbol (#631).
    */
   keepClear?: readonly Bounds[];
+  /**
+   * First letter of the default name (T1, T2…) of a subcircuit, whose SPICE prefix `X` would not
+   * say what it is; `U` (as for an op-amp) when not set. The netlist name keeps the `X` (XT1).
+   */
+  nameLetter?: string;
 }
 
 export interface ComponentDef extends EditorPart {
@@ -282,6 +294,25 @@ export const SWITCH_SYMBOLS = {
   },
 } as const satisfies Record<string, Record<string, SymbolShape[]>>;
 
+/** Centres of the four turns of a winding (inductor, transformer), from top to bottom. */
+const WINDING = [-0.9, -0.3, 0.3, 0.9];
+
+/** One turn of a winding at (x, y): a half circle, bulging right (start -90) or left (90). */
+const windingArc = (x: number, y: number, start: -90 | 90): SymbolShape => ({
+  kind: "arc",
+  x,
+  y,
+  radius: 0.3,
+  start,
+  sweep: 180,
+});
+
+/**
+ * The polarity dot of a transformer: a circle so small that its stroke fills it (`filled` is kept
+ * for the flag of a label, drawn in the label's colours).
+ */
+const dot = (x: number, y: number): SymbolShape => ({ kind: "circle", x, y, radius: 0.07 });
+
 // Symbols follow IEC 60617 (rectangle resistor, humped inductor, circle sources). The order of
 // this table is the order of the palette (and of its digit shortcuts), whatever the API order.
 const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
@@ -443,6 +474,29 @@ const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
     symbol: [...CONTROLLED_BODY, ...VOLTAGE_OUTPUT, ...CURRENT_CONTROL],
     keepClear: [VOLTAGE_OUTPUT_CLEAR],
   },
+  {
+    type: "transformer",
+    category: "transformer",
+    nameLetter: "T",
+    // Two windings facing an iron core (two bars), primary P1-P2 on the left, secondary S1-S2 on
+    // the right. The dots mark P1 and S1, whose voltages are in phase (#613).
+    symbol: [
+      { kind: "line", points: [-2, -2, -0.8, -2, -0.8, -1.2] },
+      { kind: "line", points: [-0.8, 1.2, -0.8, 2, -2, 2] },
+      { kind: "line", points: [2, -2, 0.8, -2, 0.8, -1.2] },
+      { kind: "line", points: [0.8, 1.2, 0.8, 2, 2, 2] },
+      ...WINDING.map((y) => windingArc(-0.8, y, -90)),
+      ...WINDING.map((y) => windingArc(0.8, y, 90)),
+      { kind: "line", points: [-0.15, -1.3, -0.15, 1.3] },
+      { kind: "line", points: [0.15, -1.3, 0.15, 1.3] },
+      dot(-1.3, -1.2),
+      dot(1.3, -1.2),
+    ],
+    keepClear: [
+      { min: { x: -1.5, y: -1.4 }, max: { x: -1.1, y: -1 } },
+      { min: { x: 1.1, y: -1.4 }, max: { x: 1.5, y: -1 } },
+    ],
+  },
 ];
 
 let rawComponents: readonly LibraryComponent[] = [];
@@ -454,7 +508,7 @@ const withShortLabel = (shortLabel: string | undefined) => (shortLabel ? { short
 function rebuildLibrary(locale: Locale): void {
   const byType = new Map(rawComponents.map((c) => [c.type, c]));
   const defs = new Map<string, ComponentDef>();
-  for (const { type, category, symbol, drivers, keepClear } of EDITOR_PARTS) {
+  for (const { type, category, symbol, drivers, keepClear, nameLetter } of EDITOR_PARTS) {
     const c = byType.get(type);
     if (!c) continue;
     defs.set(type, {
@@ -477,6 +531,7 @@ function rebuildLibrary(locale: Locale): void {
       symbol,
       ...(drivers ? { drivers } : {}),
       ...(keepClear ? { keepClear } : {}),
+      ...(nameLetter ? { nameLetter } : {}),
     });
   }
   library = defs;
