@@ -1,0 +1,19 @@
+{
+  "type": "transformer",
+  "label": "Transformateur",
+  "prefix": "X",
+  "pins": [
+    { "name": "P1", "x": -2, "y": -2 },
+    { "name": "P2", "x": -2, "y": 2 },
+    { "name": "S1", "x": 2, "y": -2 },
+    { "name": "S2", "x": 2, "y": 2 }
+  ],
+  "params": [
+    { "name": "ratio", "label": "Rapport de transformation", "default": "10" },
+    { "name": "inductance", "label": "Inductance du primaire", "unit": "H", "default": "10" }
+  ],
+  "spice": "{name} {pin:P1} {pin:P2} {pin:S1} {pin:S2} PSICE_TRANSFORMER n={ratio} lp={inductance}",
+  "models": {
+    "PSICE_TRANSFORMER": ".subckt PSICE_TRANSFORMER p1 p2 s1 s2 n=10 lp=10\nLp p1 a {lp}\nRp a p2 1m\nLs s1 b {lp/(n*n)}\nRs b s2 1m\nKps Lp Ls 1\n.ends PSICE_TRANSFORMER"
+  }
+}

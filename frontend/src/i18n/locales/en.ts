@@ -94,6 +94,8 @@ export const en: Record<MessageKey, string> = {
   "lib.category.connection": "Connections",
   "lib.category.semiconductor": "Semiconductors",
   "lib.category.amplifier": "Amplifiers",
+  "lib.category.controlled": "Controlled sources",
+  "lib.category.transformer": "Transformers",
 
   "lib.component.capacitor": "Capacitor",
   "lib.component.current_source": "Current source",
@@ -111,9 +113,19 @@ export const en: Record<MessageKey, string> = {
   "lib.component.push_button": "Push button",
   "lib.component.resistor": "Resistor",
   "lib.component.switch": "Switch",
+  "lib.component.transformer": "Transformer",
   "lib.component.voltage_source": "Voltage source",
   "lib.component.zener": "Zener diode",
   "lib.component.zener_ideal": "Ideal Zener diode",
+  "lib.component.cccs": "Current-controlled current source (F)",
+  "lib.component.ccvs": "Current-controlled voltage source (H)",
+  "lib.component.vccs": "Voltage-controlled current source (G)",
+  "lib.component.vcvs": "Voltage-controlled voltage source (E)",
+  "lib.tile.cccs": "F source",
+  "lib.tile.ccvs": "H source",
+  "lib.tile.transformer": "Transformer",
+  "lib.tile.vccs": "G source",
+  "lib.tile.vcvs": "E source",
 
   "lib.param.resistance": "Resistance",
   "lib.param.capacitance": "Capacitance",
@@ -134,6 +146,9 @@ export const en: Record<MessageKey, string> = {
   "lib.param.direction": "Direction",
   "lib.param.state": "State",
   "lib.param.model": "Model",
+  "lib.param.gain": "Gain",
+  "lib.param.transconductance": "Transconductance",
+  "lib.param.transresistance": "Transresistance",
   "lib.param.voltage_source.dc": "DC voltage",
   "lib.param.voltage_source.v1": "Low voltage",
   "lib.param.voltage_source.v2": "High voltage",
@@ -144,6 +159,8 @@ export const en: Record<MessageKey, string> = {
   "lib.param.zener.model": "Zener voltage",
   "lib.param.label.ic": "Initial voltage",
   "lib.param.zener_ideal.vz": "Zener voltage",
+  "lib.param.transformer.ratio": "Turns ratio",
+  "lib.param.transformer.inductance": "Primary inductance",
 
   "lib.option.dc": "DC",
   "lib.option.pulse": "Pulse",
@@ -274,6 +291,14 @@ export const en: Record<MessageKey, string> = {
     "An excessive number of points would be required: reduce the simulation duration.",
   "diag.TRAN_STEP_TOO_LARGE":
     "{comp} ({source}): one point every {step}, the waveform will be poorly drawn. {advice}",
+  "diag.STEP_INVALID.componentNotFound":
+    "The swept component does not exist: choose it again in the analysis window.",
+  "diag.STEP_INVALID.notSteppable":
+    "{name} has no value to sweep: choose a resistor, a capacitor, an inductor or a DC source.",
+  "diag.STEP_INVALID.dcSource":
+    "{name} is already the source swept by the DC analysis: sweep another component, or every curve would be the same.",
+  "diag.STEP_INVALID.tooManyValues":
+    "The sweep gives {count} values: {max} at most. Narrow the range or reduce the number of points.",
   "diag.SIMULATION_TIMEOUT":
     "The ngspice simulation exceeded the {timeout} s timeout and was aborted.",
   "diag.SIMULATION_FAILED.manyPoints":
@@ -497,6 +522,7 @@ export const en: Record<MessageKey, string> = {
   "store.sim.fewerPoints.ac": "reduce points per decade or the frequency range",
   "store.sim.fewerPoints.dc": "increase the sweep step",
   "store.sim.progressPercent": "{percent}%",
+  "store.sim.progressStep": "value {step}/{count}",
   "store.sim.slowWarning":
     "At least {points} points: the simulation may take a while (Stop interrupts it). To go faster, {advice}.",
   "store.sim.acNeedSource": "Frequency analysis requires a voltage or current source.",
@@ -511,6 +537,27 @@ export const en: Record<MessageKey, string> = {
   "store.sim.dcStepInvalid": "Invalid sweep step: a positive number, for example 100m.",
   "store.sim.dcStepTooLarge":
     "The sweep step must be smaller than the span between start and stop.",
+  "store.step.noComponent":
+    "Nothing to sweep: place a resistor, a capacitor, an inductor or a DC source.",
+  "store.step.componentGone":
+    "The swept component no longer exists or can no longer be swept: choose in Sweep what should vary.",
+  "store.step.dcSource":
+    "The source of the DC sweep cannot be swept as well: choose another component.",
+  "store.step.temperatureMode": "The temperature is swept by list or by step, not by decade.",
+  "store.step.tooMany":
+    "The sweep gives {count} values: {max} at most. Narrow the range or reduce the number of points.",
+  "store.step.listEmpty": "Type at least one value to sweep, for example 1k 2.2k 4.7k.",
+  "store.step.listComma":
+    "“{value}”: write decimals with a point (2.2k) and separate the values with spaces.",
+  "store.step.valueInvalid": "“{value}” is not a valid value: for example 2.2k.",
+  "store.step.valuePositive":
+    "The values of a resistor, a capacitor or an inductor must be positive.",
+  "store.step.startInvalid": "Invalid sweep start value: for example 1k.",
+  "store.step.stopInvalid": "Invalid sweep stop value: for example 10k.",
+  "store.step.stepInvalid": "Invalid sweep step: a positive number, for example 1k.",
+  "store.step.logPositive": "A sweep by decade or by octave needs positive values.",
+  "store.step.stopTooLow": "The stop value must be greater than the start value.",
+  "store.step.pointsInvalid": "Invalid number of points: a positive integer, for example 3.",
   "store.sim.op.supplies": "{name} supplies",
   "store.sim.op.receives": "{name} receives",
   "store.sim.op.currentIn": "Current in {name}",
@@ -528,6 +575,13 @@ export const en: Record<MessageKey, string> = {
   "editor.palette.searchAria": "Search components",
   "editor.palette.searchTitle": "Filter components by name. Enter: pick the first, Esc: clear",
   "editor.palette.empty": "No components",
+  "editor.palette.emptyModels": "A real model (LT1055, BC547…)? Search for it with Ctrl+K.",
+  "editor.componentSearch.aria": "Search for a component or a model",
+  "editor.componentSearch.placeholder": "LT1055, BC547, resistor…",
+  "editor.componentSearch.hint":
+    "Type the name of a component or a real model, then Enter to place it.",
+  "editor.componentSearch.empty": "No component or model",
+  "editor.componentSearch.results": "Components and models found",
   "editor.palette.foldGroup": "Collapse this group",
   "editor.palette.unfoldGroup": "Expand this group",
   "editor.palette.dragHint": "Drag onto the schematic",
@@ -656,6 +710,8 @@ export const en: Record<MessageKey, string> = {
   "editor.shortcuts.components.digits.keys": "1 to 9",
   "editor.shortcuts.components.digits": "Pick one of the first nine palette tools",
   "editor.shortcuts.components.search": "Search for a component in the palette",
+  "editor.shortcuts.components.searchAll":
+    "Search for a component or a real model (LT1055…) and place it",
   "editor.shortcuts.components.searchEnter.keys": "Enter (search)",
   "editor.shortcuts.components.searchEnter": "Pick the first matching component",
   "editor.shortcuts.components.searchEsc.keys": "Esc (search)",
@@ -783,6 +839,7 @@ export const en: Record<MessageKey, string> = {
   "editor.toolbar.exportImage.submit": "Export…",
   "editor.toolbar.exportNetlist": "Export SPICE netlist (.cir), with the selected analysis",
   "editor.toolbar.text": "Add text to the schematic (T)",
+  "editor.toolbar.componentSearch": "Search for a component or a model (Ctrl+K)",
   "editor.toolbar.probe":
     "Probe: click a wire for its voltage, a component for its current, or Alt + click for its power (P)",
   "editor.toolbar.undo": "Undo (Ctrl+Z)",
@@ -870,6 +927,43 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.report.failed": "Simulation failed:",
   "editor.sim.report.showValues": "Show all values",
   "editor.sim.report.done": "Simulation finished: {points} points, {traces} traces ({names}).",
+  "editor.sim.report.sweep.one": "Sweep of {name}: {count} value ({values}).",
+  "editor.sim.report.sweep.other": "Sweep of {name}: {count} values ({values}).",
+  "editor.sim.report.sweepFirst": "The values below are those for {name} = {value}.",
+  "editor.sim.step.button": "Sweep…",
+  "editor.sim.step.buttonOn": "Sweep: {what}, {values}",
+  "editor.sim.step.buttonInvalid": "Sweep: to fix",
+  "editor.sim.step.buttonTitle":
+    "Run the simulation again for several values of a component or of the temperature (.step)",
+  "editor.sim.step.panelLabel": "Parameter sweep",
+  "editor.sim.step.targetCaption": "Sweep",
+  "editor.sim.step.targetLabel": "Component or temperature to sweep",
+  "editor.sim.step.none": "Nothing (a single simulation)",
+  "editor.sim.step.componentOption": "{name} ({unit})",
+  "editor.sim.step.choose": "Choose what varies…",
+  "editor.sim.step.temperature": "The temperature (°C)",
+  "editor.sim.step.temperatureShort": "temperature",
+  "editor.sim.step.noComponents":
+    "Only a resistor, a capacitor, an inductor or a DC source can be swept.",
+  "editor.sim.step.modeCaption": "Values",
+  "editor.sim.step.modeLabel": "How the values are given",
+  "editor.sim.step.mode.list": "List",
+  "editor.sim.step.mode.linear": "From … to …, by step",
+  "editor.sim.step.mode.decade": "Per decade",
+  "editor.sim.step.mode.octave": "Per octave",
+  "editor.sim.step.listCaption": "Values",
+  "editor.sim.step.listLabel": "Values to sweep, separated by spaces",
+  "editor.sim.step.startCaption": "From",
+  "editor.sim.step.startLabel": "First value of the sweep",
+  "editor.sim.step.stopCaption": "to",
+  "editor.sim.step.stopLabel": "Last value of the sweep",
+  "editor.sim.step.stepCaption": "step",
+  "editor.sim.step.stepLabel": "Step of the sweep",
+  "editor.sim.step.pointsLabel": "Number of values per decade or per octave",
+  "editor.sim.step.perDecade": "values per decade",
+  "editor.sim.step.perOctave": "values per octave",
+  "editor.sim.step.count.one": "{count} value",
+  "editor.sim.step.count.other": "{count} values",
   "editor.sim.action.emptySchematic": "The schematic is empty: place components before simulating.",
   "editor.sim.action.unexpectedError": "Simulation failed unexpectedly.",
   "editor.sim.action.changedDuringSim": "The schematic changed during simulation: run it again.",

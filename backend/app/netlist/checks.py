@@ -38,8 +38,13 @@ AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
 SOURCE_TYPES = ("voltage_source", "current_source")
 MAX_SHOWN = 30  # characters of a typed value quoted in a message
 # Parameters that must be above zero, or ngspice stops with an unclear message: a breakdown
-# voltage of 0 V or less makes the operating point fail.
-POSITIVE_PARAMS = {("zener_ideal", "vz")}
+# voltage of 0 V or less makes the operating point fail; a transformer ratio of 0 divides by
+# zero ('inf unknown parameter').
+POSITIVE_PARAMS = {
+    ("zener_ideal", "vz"),
+    ("transformer", "ratio"),
+    ("transformer", "inductance"),
+}
 GROUND_NODE = "0"
 
 # Above this many points, a warning says the simulation may be slow (#409). Not a limit.
