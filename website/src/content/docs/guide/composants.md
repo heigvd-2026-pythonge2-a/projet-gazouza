@@ -192,6 +192,13 @@ Une source à formule (la source `B` de SPICE) donne une tension ou un courant c
 le sens sont ceux des sources indépendantes : la tension est celle de `+` par rapport à `-`, le
 courant circule dans la source de `+` vers `-`.
 
+Elles sont dans le groupe **Sources commandées** de la palette, sous les noms courts
+**Source B (V)** et **Source B (I)**. Elles ont le losange et la sortie des sources E et G (un
+trait dans le sens des broches pour la tension, un trait en travers et une flèche pour le
+courant), sans broches de commande : la formule lit le circuit par le nom des nœuds et des
+sources. Le schéma affiche la formule à côté de la source (`V=2*v(in)`) ; un double-clic sur la
+source permet de la modifier.
+
 Ce qu'une formule peut lire :
 
 | Écriture                                                                    | Sens                                                                                               |

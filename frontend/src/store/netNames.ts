@@ -60,6 +60,8 @@ const PIN_WORDING: Record<string, Record<string, PinWording>> = {
   vccs: TWO_TERMINAL_SOURCE,
   cccs: TWO_TERMINAL_SOURCE,
   ccvs: TWO_TERMINAL_SOURCE,
+  behavioral_voltage: TWO_TERMINAL_SOURCE,
+  behavioral_current: TWO_TERMINAL_SOURCE,
   diode: DIODE_PINS,
   led: DIODE_PINS,
   zener: DIODE_PINS,

@@ -79,9 +79,16 @@ export function captionTexts(c: PlacedComponent, def: ComponentDef = getDef(c.ty
     out.push({ kind: "value", text: selected.label });
     return out;
   }
-  const main = visibleParams(def, c.params).find((p) => p.kind === "value");
+  const shown = visibleParams(def, c.params);
+  const main = shown.find((p) => p.kind === "value");
   const value = main ? (c.params[main.name] ?? "") : "";
   if (value) out.push({ kind: "value", text: `${value}${main?.unit ?? ""}` });
+  // A B source shows its formula as SPICE writes it: "V=2*v(in)", "I=1m*time" (#614).
+  const formula = main ? undefined : shown.find((p) => p.kind === "expression");
+  const expression = formula ? (c.params[formula.name] ?? "").trim() : "";
+  if (formula && expression) {
+    out.push({ kind: "value", text: `${formula.unit === "A" ? "I" : "V"}=${expression}` });
+  }
   return out;
 }
 
