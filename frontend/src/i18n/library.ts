@@ -62,12 +62,15 @@ const PARAM_KEYS: Record<string, MessageKey> = {
   "zener.model": "lib.param.zener.model",
   "label.ic": "lib.param.label.ic",
   "zener_ideal.vz": "lib.param.zener_ideal.vz",
+  "voltage_source.points": "lib.param.voltage_source.points",
+  "current_source.points": "lib.param.current_source.points",
 };
 
 const OPTION_KEYS: Record<string, MessageKey> = {
   dc: "lib.option.dc",
   pulse: "lib.option.pulse",
   sin: "lib.option.sin",
+  pwl: "lib.option.pwl",
   D_SIGNAL: "lib.option.D_SIGNAL",
   D_RECT: "lib.option.D_RECT",
   auto: "lib.option.auto",

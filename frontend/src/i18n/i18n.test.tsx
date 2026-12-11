@@ -214,7 +214,7 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
       getDef("voltage_source")
         .params.find((p) => p.name === "waveform")
         ?.options.map((o) => o.label),
-    ).toEqual(["DC", "Pulse", "Sine"]);
+    ).toEqual(["DC", "Pulse", "Sine", "Piecewise linear (PWL)"]);
     expect(paletteGroups().map((g) => g.label)).toEqual([
       "Passive",
       "Sources",

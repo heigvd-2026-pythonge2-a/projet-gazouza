@@ -63,6 +63,10 @@
           {
             "value": "sin",
             "label": "Sinusoïde"
+          },
+          {
+            "value": "pwl",
+            "label": "Point par point (PWL)"
           }
         ],
         "waveforms": [],
@@ -233,6 +237,18 @@
         "options": [],
         "waveforms": [
           "sin"
+        ],
+        "optional": false
+      },
+      {
+        "name": "points",
+        "label": "Points (temps en s, courant en A)",
+        "unit": "",
+        "default": "0 0 1m 1m",
+        "kind": "points",
+        "options": [],
+        "waveforms": [
+          "pwl"
         ],
         "optional": false
       }
@@ -937,6 +953,10 @@
           {
             "value": "sin",
             "label": "Sinusoïde"
+          },
+          {
+            "value": "pwl",
+            "label": "Point par point (PWL)"
           }
         ],
         "waveforms": [],
@@ -1107,6 +1127,18 @@
         "options": [],
         "waveforms": [
           "sin"
+        ],
+        "optional": false
+      },
+      {
+        "name": "points",
+        "label": "Points (temps en s, tension en V)",
+        "unit": "",
+        "default": "0 0 1m 5",
+        "kind": "points",
+        "options": [],
+        "waveforms": [
+          "pwl"
         ],
         "optional": false
       }

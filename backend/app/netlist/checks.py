@@ -30,6 +30,7 @@ from app.models import (
 )
 from app.netlist.connectivity import Nodes, touches
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, ComponentType, spice_name
+from app.netlist.pwl import PointsError, parse_points
 from app.netlist.timestep import french_si, tran_step_warnings
 from app.netlist.values import InvalidValueError, as_mega, is_milli, parse_value_and_suffix
 from app.netlist.writer import tran_max_step
@@ -268,6 +269,16 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     "automatiques).",
                     target,
                     params={"value": shown(value)},
+                )
+        elif param.kind == "points":
+            try:
+                parse_points(value)
+            except PointsError as error:
+                report.error(
+                    "BAD_VALUE",
+                    f"{who} : {error}",
+                    target,
+                    params={**subject, "variant": error.variant, **error.params},
                 )
         else:
             try:

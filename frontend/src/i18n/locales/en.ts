@@ -144,10 +144,13 @@ export const en: Record<MessageKey, string> = {
   "lib.param.zener.model": "Zener voltage",
   "lib.param.label.ic": "Initial voltage",
   "lib.param.zener_ideal.vz": "Zener voltage",
+  "lib.param.voltage_source.points": "Points (time in s, voltage in V)",
+  "lib.param.current_source.points": "Points (time in s, current in A)",
 
   "lib.option.dc": "DC",
   "lib.option.pulse": "Pulse",
   "lib.option.sin": "Sine",
+  "lib.option.pwl": "Piecewise linear (PWL)",
   "lib.option.D_SIGNAL": "Signal (1N4148-like)",
   "lib.option.D_RECT": "Rectifier (1N4007-like)",
   "lib.option.auto": "Automatic",
@@ -235,6 +238,13 @@ export const en: Record<MessageKey, string> = {
   "diag.BAD_VALUE.tranStart":
     "The recording start ({start}) must come before the end of the simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "The analysis contains an infinite or invalid value.",
+  "diag.BAD_VALUE.pointsValue": '{subject}: "{value}" is not a number.',
+  "diag.BAD_VALUE.pointsOdd":
+    '{subject}: {count} numbers: points are "time value" pairs, so the count must be even.',
+  "diag.BAD_VALUE.pointsNegative":
+    '{subject}: the first time ("{value}") is negative: the simulation starts at 0.',
+  "diag.BAD_VALUE.pointsOrder": '{subject}: times must increase: "{after}" comes after "{before}".',
+  "diag.BAD_VALUE.pointsTooMany": "{subject}: {count} points, at most {max}.",
   "diag.BAD_LABEL_NAME":
     '"{value}" is not a valid node name: letters, digits, and _, starting with a letter, and not n1, n2… (reserved for automatic node names).',
   "diag.MILLI_SUFFIX": '{subject}: "{value}" means "milli" in SPICE. For "mega", write "{mega}".',
