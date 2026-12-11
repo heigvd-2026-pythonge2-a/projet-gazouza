@@ -9,6 +9,7 @@ const CATEGORY_KEYS: Record<string, MessageKey> = {
   semiconductor: "lib.category.semiconductor",
   amplifier: "lib.category.amplifier",
   controlled: "lib.category.controlled",
+  transformer: "lib.category.transformer",
 };
 
 const COMPONENT_KEYS: Record<string, MessageKey> = {
@@ -30,6 +31,7 @@ const COMPONENT_KEYS: Record<string, MessageKey> = {
   push_button: "lib.component.push_button",
   resistor: "lib.component.resistor",
   switch: "lib.component.switch",
+  transformer: "lib.component.transformer",
   vccs: "lib.component.vccs",
   vcvs: "lib.component.vcvs",
   voltage_source: "lib.component.voltage_source",
@@ -44,6 +46,7 @@ const COMPONENT_KEYS: Record<string, MessageKey> = {
 const TILE_KEYS: Record<string, MessageKey> = {
   cccs: "lib.tile.cccs",
   ccvs: "lib.tile.ccvs",
+  transformer: "lib.tile.transformer",
   vccs: "lib.tile.vccs",
   vcvs: "lib.tile.vcvs",
 };
@@ -81,6 +84,8 @@ const PARAM_KEYS: Record<string, MessageKey> = {
   "zener.model": "lib.param.zener.model",
   "label.ic": "lib.param.label.ic",
   "zener_ideal.vz": "lib.param.zener_ideal.vz",
+  "transformer.ratio": "lib.param.transformer.ratio",
+  "transformer.inductance": "lib.param.transformer.inductance",
 };
 
 const OPTION_KEYS: Record<string, MessageKey> = {

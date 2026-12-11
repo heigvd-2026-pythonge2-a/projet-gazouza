@@ -95,6 +95,7 @@ export const en: Record<MessageKey, string> = {
   "lib.category.semiconductor": "Semiconductors",
   "lib.category.amplifier": "Amplifiers",
   "lib.category.controlled": "Controlled sources",
+  "lib.category.transformer": "Transformers",
 
   "lib.component.capacitor": "Capacitor",
   "lib.component.current_source": "Current source",
@@ -112,6 +113,7 @@ export const en: Record<MessageKey, string> = {
   "lib.component.push_button": "Push button",
   "lib.component.resistor": "Resistor",
   "lib.component.switch": "Switch",
+  "lib.component.transformer": "Transformer",
   "lib.component.voltage_source": "Voltage source",
   "lib.component.zener": "Zener diode",
   "lib.component.zener_ideal": "Ideal Zener diode",
@@ -121,6 +123,7 @@ export const en: Record<MessageKey, string> = {
   "lib.component.vcvs": "Voltage-controlled voltage source (E)",
   "lib.tile.cccs": "F source",
   "lib.tile.ccvs": "H source",
+  "lib.tile.transformer": "Transformer",
   "lib.tile.vccs": "G source",
   "lib.tile.vcvs": "E source",
 
@@ -156,6 +159,8 @@ export const en: Record<MessageKey, string> = {
   "lib.param.zener.model": "Zener voltage",
   "lib.param.label.ic": "Initial voltage",
   "lib.param.zener_ideal.vz": "Zener voltage",
+  "lib.param.transformer.ratio": "Turns ratio",
+  "lib.param.transformer.inductance": "Primary inductance",
 
   "lib.option.dc": "DC",
   "lib.option.pulse": "Pulse",
