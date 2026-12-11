@@ -111,7 +111,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     _apply_params(asc, result)
     placed = _components(asc, result)
     placed += _flags(asc, len(placed), result)
-    placed = _controlled_sources(placed, result)
+    placed = _controlled_sources(asc, placed, result)
     components = [p.component for p in placed]
     junctions, wires = _connect(asc, placed)
     _check_opamp_pinout(placed, wires, result)
@@ -265,13 +265,14 @@ CONTROLLED_PARAM = {
 }
 
 
-def _controlled_sources(placed: list[_Placed], result: AscImport) -> list[_Placed]:
+def _controlled_sources(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_Placed]:
     """E and G keep a numeric gain. F and H ('V1 10') take the place of the voltage source
     they name, which must be a 0 V source (an ammeter): their c+ and c- go on its pins, and
     the source goes, since Psice's F and H have their own 0 V source between c+ and c-.
     Anything else (an expression, a table, POLY, another source) is left out, with a message.
     """
     by_name = {p.component.name.upper(): p for p in placed if p.component.name}
+    swept = _dc_swept(asc)
     replaced: set[str] = set()  # ids of the 0 V sources taken over by an F or H
     kept: list[_Placed] = []
     for item in placed:
@@ -295,12 +296,24 @@ def _controlled_sources(placed: list[_Placed], result: AscImport) -> list[_Place
             kept.append(item)
             continue
 
+        if not value:  # an F or H placed without its 'Vs 10'
+            result.skip(
+                f"{name} n'a pas de source de commande. Place le F ou le H de Psice à la main.",
+                "controlling_missing",
+                name=name,
+            )
+            continue
         words = value.split()
         if len(words) != 2 or not _is_number(words[1]):
             _skip_controlled_value(name, value, result)
             continue
         source = by_name.get(words[0].upper())
-        if source is None or not _is_zero_source(source, result) or source.component.id in replaced:
+        if (
+            source is None
+            or not _is_zero_source(source, result)
+            or source.component.id in replaced
+            or words[0].upper() in swept
+        ):
             result.skip(
                 f"{name} : la source de commande « {words[0]} » doit être une source de tension "
                 "de 0 V, utilisée par un seul F ou H. Place le F ou le H de Psice à la main.",
@@ -322,6 +335,18 @@ def _is_number(text: str) -> bool:
     except InvalidValueError:
         return False
     return True
+
+
+def _dc_swept(asc: AscFile) -> set[str]:
+    """Names (upper case) of the sources swept by a '.dc' directive: not ammeters."""
+    swept: set[str] = set()
+    for directive in asc.directives:
+        tokens = directive.split()
+        if not tokens or tokens[0].lower() != ".dc":
+            continue
+        args = [t for t in tokens[1:] if t.lower() not in ("lin", "dec", "oct")]
+        swept.update(t.upper() for t in args[::4])  # V1 start stop step [V2 start stop step]
+    return swept
 
 
 def _is_zero_source(item: _Placed, result: AscImport) -> bool:
@@ -592,6 +617,8 @@ def _values(
     elif definition.value_param is not None:
         if value:
             params[definition.value_param] = value
+        elif definition.psice_type in ("cccs", "ccvs"):
+            params[definition.value_param] = ""  # no controlling source: _controlled_sources
         else:
             result.warn(
                 f"{name} n'a pas de valeur : valeur par défaut utilisée.", "no_value", name=name

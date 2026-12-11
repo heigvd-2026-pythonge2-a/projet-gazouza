@@ -82,7 +82,7 @@ d'être ignoré en silence. Par exemple :
 - plusieurs analyses : seule la première est gardée ;
 - un nombre de cycles sur une source `PULSE` ou `SIN` ;
 - une source commandée décrite par une formule, une table, `Laplace=` ou `POLY`, ou un `F` / `H`
-  dont la source de commande n'est pas une source de tension de 0 V (ou sert déjà à un autre) :
+  sans source de commande, ou dont la source de commande n'est pas une source de tension de 0 V (sert déjà à un autre, ou est balayée par `.dc`) :
   elle n'est pas reprise ;
 - une source `PWL` qui se répète (`REPEAT`), lit ses points dans un fichier (`file=`) ou a un
   facteur d'échelle (`TIME_SCALE_FACTOR`, `VALUE_SCALE_FACTOR`) : la forme d'onde n'est pas reprise ;

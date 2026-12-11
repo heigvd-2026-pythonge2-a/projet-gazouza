@@ -87,7 +87,7 @@ CHANGED_VARIANTS = {
 }  # fmt: skip
 SKIPPED_VARIANTS = {
     "unknown_symbol", "bad_orientation", "unsupported_waveform", "controlled_value",
-    "controlling_source",
+    "controlling_source", "controlling_missing",
 }  # fmt: skip
 UNREADABLE_VARIANTS = {
     "too_large", "bad_coordinates", "not_asc", "incomplete_wire", "incomplete_flag",

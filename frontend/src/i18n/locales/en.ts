@@ -427,6 +427,8 @@ export const en: Record<MessageKey, string> = {
     "{name}: the {waveform} waveform is not supported (only DC, PULSE, SIN and PWL).",
   "diag.IMPORT.controlledValue":
     '{name}: the value "{value}" of a controlled source is not supported (only a gain, and for F or H the name of the controlling source).',
+  "diag.IMPORT.controllingMissing":
+    "{name} has no controlling source. Place the Psice F or H by hand.",
   "diag.IMPORT.controllingSource":
     '{name}: the controlling source "{source}" must be a 0 V voltage source used by a single F or H. Place the Psice F or H by hand.',
   "diag.IMPORT.tooLarge": "The file is too large for an LTspice schematic.",
