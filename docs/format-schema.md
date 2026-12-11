@@ -384,8 +384,12 @@ Une source a une **forme d'onde**, utilisée pour `.op`, `.tran` et `.dc` :
 ```
 
 Dans le schéma : `"params": { "waveform": "pulse", "v1": "0", "v2": "5", ... }`.
-La valeur de `waveform` s'écrit en **minuscules** (`dc`, `pulse`, `sin`), comme dans les fixtures de
-`main`.
+La valeur de `waveform` s'écrit en **minuscules** (`dc`, `pulse`, `sin`, `pwl`), comme dans les
+fixtures de `main`. Une source `pwl` (#616) a un seul paramètre, `points` (de type `points`) :
+`"params": { "waveform": "pwl", "points": "0 0 1m 5" }` donne `PWL(0 0 1m 5)` ; les nombres sont
+réécrits par le backend (`0,0 1ms 5V` devient `0 0 1m 5`), seuls des nombres atteignent la netlist.
+Des points faux donnent `BAD_VALUE` avec un `variant` `points_value`, `points_odd`,
+`points_negative`, `points_order` ou `points_too_many`.
 
 Dans la bibliothèque, chaque paramètre d'une source indique les formes d'onde qui l'utilisent,
 pour que l'éditeur n'affiche que les champs utiles :

@@ -159,12 +159,15 @@ export const fr = {
   "lib.param.zener.model": "Tension Zener",
   "lib.param.label.ic": "Tension initiale",
   "lib.param.zener_ideal.vz": "Tension Zener",
+  "lib.param.voltage_source.points": "Points (temps en s, tension en V)",
+  "lib.param.current_source.points": "Points (temps en s, courant en A)",
   "lib.param.transformer.ratio": "Rapport de transformation",
   "lib.param.transformer.inductance": "Inductance du primaire",
 
   "lib.option.dc": "Continue",
   "lib.option.pulse": "Impulsion",
   "lib.option.sin": "Sinusoïde",
+  "lib.option.pwl": "Point par point (PWL)",
   "lib.option.D_SIGNAL": "Signal (type 1N4148)",
   "lib.option.D_RECT": "Redressement (type 1N4007)",
   "lib.option.auto": "Automatique",
@@ -254,6 +257,14 @@ export const fr = {
   "diag.BAD_VALUE.tranStart":
     "Le début de l'enregistrement ({start}) doit être avant la fin de la simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
+  "diag.BAD_VALUE.pointsValue": "{subject} : « {value} » n'est pas un nombre.",
+  "diag.BAD_VALUE.pointsOdd":
+    "{subject} : {count} nombres : il faut des couples « temps valeur », donc un nombre pair.",
+  "diag.BAD_VALUE.pointsNegative":
+    "{subject} : le premier temps (« {value} ») est négatif : la simulation commence à 0.",
+  "diag.BAD_VALUE.pointsOrder":
+    "{subject} : les temps doivent croître : « {after} » vient après « {before} ».",
+  "diag.BAD_VALUE.pointsTooMany": "{subject} : {count} points, {max} au plus.",
   "diag.BAD_LABEL_NAME":
     "« {value} » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques).",
   "diag.MILLI_SUFFIX":
@@ -425,7 +436,7 @@ export const fr = {
     "Le symbole « {symbol} » ({name}) n'est pas pris en charge par Psice.",
   "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
   "diag.IMPORT.unsupportedWaveform":
-    "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE et SIN).",
+    "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE, SIN et PWL).",
   "diag.IMPORT.controlledValue":
     "{name} : la valeur « {value} » d'une source commandée n'est pas prise en charge (seulement un gain, et pour F ou H le nom de la source de commande).",
   "diag.IMPORT.controllingSource":

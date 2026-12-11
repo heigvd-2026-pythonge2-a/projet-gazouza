@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { translateDiagnostic, translateImportDiagnostic } from "./diagnostics";
-import { DICTIONARIES } from "./translate";
+import type { MessageKey } from "./locales/fr";
+import { DICTIONARIES, translate } from "./translate";
 
 // The `variant` of every message of the LTspice import, as listed in
 // backend/tests/test_api_import.py (CHANGED_VARIANTS, SKIPPED_VARIANTS, UNREADABLE_VARIANTS).
@@ -169,6 +170,55 @@ describe("LTspice import diagnostics (#521)", () => {
     const keys = (locale: "fr" | "en") =>
       Object.keys(DICTIONARIES[locale]).filter((key) => key.startsWith("diag.IMPORT."));
     expect(keys("en")).toEqual(keys("fr"));
+  });
+});
+
+describe("points of a PWL source (#616)", () => {
+  const subject = { subject_kind: "named", subject_name: "V1" };
+  const cases: [Record<string, string | number>, string, string][] = [
+    [
+      { variant: "points_value", value: "five" },
+      'V1: "five" is not a number.',
+      "V1 : « five » n'est pas un nombre.",
+    ],
+    [
+      { variant: "points_odd", count: 3 },
+      'V1: 3 numbers: points are "time value" pairs, so the count must be even.',
+      "V1 : 3 nombres : il faut des couples « temps valeur », donc un nombre pair.",
+    ],
+    [
+      { variant: "points_negative", value: "-1m" },
+      'V1: the first time ("-1m") is negative: the simulation starts at 0.',
+      "V1 : le premier temps (« -1m ») est négatif : la simulation commence à 0.",
+    ],
+    [
+      { variant: "points_order", before: "2m", after: "1m" },
+      'V1: times must increase: "1m" comes after "2m".',
+      "V1 : les temps doivent croître : « 1m » vient après « 2m ».",
+    ],
+    [
+      { variant: "points_too_many", count: 1001, max: 1000 },
+      "V1: 1001 points, at most 1000.",
+      "V1 : 1001 points, 1000 au plus.",
+    ],
+  ];
+
+  it("translates each case, and the French key is the backend's message", () => {
+    for (const [params, english, french] of cases) {
+      const diagnostic = { code: "BAD_VALUE", message: french, params: { ...subject, ...params } };
+      expect(translateDiagnostic(diagnostic, "en")).toBe(english);
+      const name = String(params.variant).replace(/^points_(\w)/, (_, c: string) =>
+        c.toUpperCase(),
+      );
+      const key = `diag.BAD_VALUE.points${name.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())}`;
+      expect(translate("fr", key as MessageKey, { subject: "V1", ...params })).toBe(french);
+    }
+  });
+
+  it("keeps the French message when a value is missing", () => {
+    const message = "V1 : les temps doivent croître.";
+    const params = { ...subject, variant: "points_order", before: "2m" };
+    expect(translateDiagnostic({ code: "BAD_VALUE", message, params }, "en")).toBe(message);
   });
 });
 
