@@ -1337,6 +1337,8 @@ export const en: Record<MessageKey, string> = {
   "api.unreachable": "The simulation server is unreachable.",
   "api.httpError": "The simulation server returned an error (HTTP {status}).",
   "api.invalid": "Unreadable response from the simulation server ({request}).",
+  "api.tooLarge":
+    "The simulation result is too large to display: reduce the number of points of the analysis.",
   "api.demoUnavailable":
     "The online demo only simulates the built-in example circuits as-is: install Psice to simulate your own.",
 };
