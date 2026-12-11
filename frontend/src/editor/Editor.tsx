@@ -1055,7 +1055,7 @@ export function SchematicCanvas() {
           position: pointer,
           rotation: tool.rotation,
           mirror: tool.mirror,
-          params: {},
+          params: { ...tool.params },
         }
       : null;
 

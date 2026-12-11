@@ -313,7 +313,10 @@ def test_stream_sends_progress_lines_then_the_result(monkeypatch: pytest.MonkeyP
     events = stream_events(fixture_request("rc_tran"))
 
     assert [e["type"] for e in events] == ["progress", "progress", "result"]
-    assert events[0]["progress"] == {"fraction": 0.25, "value": 1e-3, "target": 4e-3, "unit": "s"}
+    assert events[0]["progress"] == {
+        "fraction": 0.25, "value": 1e-3, "target": 4e-3, "unit": "s",
+        "step": None, "step_count": None,  # no .step (#608)
+    }  # fmt: skip
     assert events[1]["progress"]["fraction"] == 0.5
     assert events[2]["result"]["analysis"] == "tran"
 

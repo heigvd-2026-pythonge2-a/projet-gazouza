@@ -35,6 +35,7 @@ export {
 export {
   translateCategory,
   translateComponentLabel,
+  translateTileLabel,
   translateOptionLabel,
   translateParamLabel,
 } from "./library";

@@ -4,7 +4,8 @@
 
 import { useEffect, useId, useMemo, type CSSProperties } from "react";
 
-import { translateDiagnostic, useLocale, useT } from "../i18n";
+import type { SimulationResult } from "../api/client";
+import { tPlural, translateDiagnostic, useLocale, useT } from "../i18n";
 import {
   analysisSources,
   chosenSource,
@@ -25,6 +26,7 @@ import {
   type DiagnosticMark,
   type OperatingPointGroup,
 } from "../store";
+import { ParameterStepControls } from "./ParameterStepControls";
 import { runSimulation } from "./simulationActions";
 import { COLORS, UI } from "./theme";
 import { showArea } from "./viewCommands";
@@ -396,6 +398,7 @@ export function SimulationControls() {
             />
           </>
         )}
+        <ParameterStepControls />
         <SlowWarning />
       </div>
     </>
@@ -513,6 +516,31 @@ function OperatingPointGroups({ groups }: { groups: OperatingPointGroup[] }) {
   );
 }
 
+/**
+ * What a parameter sweep ran (#608): the swept name and its values. The values of an operating
+ * point shown below are those of the first value.
+ */
+function SweepSummary({ result }: { result: SimulationResult }) {
+  const t = useT();
+  const sweep = result.sweep;
+  const steps = result.steps ?? [];
+  const first = steps[0];
+  if (!sweep || !first) return null;
+  const values = steps.map((s) => formatSI(s.value, sweep.unit)).join(", ");
+  const name = sweep.target === "temperature" ? t("editor.sim.step.temperatureShort") : sweep.name;
+  return (
+    <p>
+      {tPlural(
+        steps.length,
+        { one: "editor.sim.report.sweep.one", other: "editor.sim.report.sweep.other" },
+        { name, count: steps.length, values },
+      )}
+      {result.analysis === "op" &&
+        ` ${t("editor.sim.report.sweepFirst", { name, value: formatSI(first.value, sweep.unit) })}`}
+    </p>
+  );
+}
+
 /** Errors and warnings of the last simulation, and the values of an operating point. */
 export function SimulationReport() {
   const t = useT();
@@ -582,6 +610,7 @@ export function SimulationReport() {
           ))}
         </ul>
       )}
+      {errors.length === 0 && <SweepSummary result={result} />}
       {errors.length === 0 && result.analysis === "op" && (
         <>
           <label style={{ display: "flex", alignItems: "center", gap: 6, margin: "6px 0" }}>

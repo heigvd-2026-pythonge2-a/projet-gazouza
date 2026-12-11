@@ -9,28 +9,32 @@ de code. Les symboles suivent la norme **CEI 60617**.
 
 ## Disponibles
 
-| Composant          | Préfixe | Broches                                        | Paramètres (valeur par défaut)                                    |
-| ------------------ | ------- | ---------------------------------------------- | ----------------------------------------------------------------- |
-| Résistance         | `R`     | `1`, `2`                                       | Résistance (`1k` Ω)                                               |
-| Condensateur       | `C`     | `1`, `2`                                       | Capacité (`1u` F)                                                 |
-| Bobine             | `L`     | `1`, `2`                                       | Inductance (`1m` H)                                               |
-| Source de tension  | `V`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
-| Source de courant  | `I`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
-| Transformateur     | `X`     | `P1`, `P2` (primaire), `S1`, `S2` (secondaire) | Rapport de transformation (`10`), inductance du primaire (`10` H) |
-| Masse              | —       | `1`                                            | —                                                                 |
-| Étiquette de nœud  | —       | `1`                                            | Nom du nœud (`out`), direction, tension initiale                  |
-| Interrupteur       | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
-| Bouton-poussoir    | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
-| Diode              | `D`     | `A` (anode), `K` (cathode)                     | Modèle (Signal)                                                   |
-| Diode Zener        | `D`     | `A`, `K`                                       | Tension Zener (5,1 V)                                             |
-| Diode Zener idéale | `D`     | `A`, `K`                                       | Tension Zener (`5.1` V)                                           |
-| LED                | `D`     | `A`, `K`                                       | Couleur (Rouge)                                                   |
-| Ampli-op idéal     | `X`     | `+`, `-`, `out`                                | Modèle (Idéal)                                                    |
-| Ampli-op réel      | `X`     | `+`, `-`, `out`, `V+`, `V-`                    | Modèle (Générique)                                                |
-| Transistor NPN     | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
-| Transistor PNP     | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
-| MOSFET canal N     | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
-| MOSFET canal P     | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
+| Composant                                  | Préfixe | Broches                                        | Paramètres (valeur par défaut)                                    |
+| ------------------------------------------ | ------- | ---------------------------------------------- | ----------------------------------------------------------------- |
+| Résistance                                 | `R`     | `1`, `2`                                       | Résistance (`1k` Ω)                                               |
+| Condensateur                               | `C`     | `1`, `2`                                       | Capacité (`1u` F)                                                 |
+| Bobine                                     | `L`     | `1`, `2`                                       | Inductance (`1m` H)                                               |
+| Source de tension                          | `V`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
+| Source de courant                          | `I`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
+| Source de tension commandée en tension (E) | `E`     | `+`, `-`, `c+`, `c-`                           | Gain (`10`)                                                       |
+| Source de courant commandée en tension (G) | `G`     | `+`, `-`, `c+`, `c-`                           | Transconductance (`1m` S)                                         |
+| Source de courant commandée en courant (F) | `F`     | `+`, `-`, `c+`, `c-`                           | Gain (`10`)                                                       |
+| Source de tension commandée en courant (H) | `H`     | `+`, `-`, `c+`, `c-`                           | Transrésistance (`1k` Ω)                                          |
+| Transformateur                             | `X`     | `P1`, `P2` (primaire), `S1`, `S2` (secondaire) | Rapport de transformation (`10`), inductance du primaire (`10` H) |
+| Masse                                      | —       | `1`                                            | —                                                                 |
+| Étiquette de nœud                          | —       | `1`                                            | Nom du nœud (`out`), direction, tension initiale                  |
+| Interrupteur                               | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
+| Bouton-poussoir                            | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
+| Diode                                      | `D`     | `A` (anode), `K` (cathode)                     | Modèle (Signal)                                                   |
+| Diode Zener                                | `D`     | `A`, `K`                                       | Tension Zener (5,1 V)                                             |
+| Diode Zener idéale                         | `D`     | `A`, `K`                                       | Tension Zener (`5.1` V)                                           |
+| LED                                        | `D`     | `A`, `K`                                       | Couleur (Rouge)                                                   |
+| Ampli-op idéal                             | `X`     | `+`, `-`, `out`                                | Modèle (Idéal)                                                    |
+| Ampli-op réel                              | `X`     | `+`, `-`, `out`, `V+`, `V-`                    | Modèle (Générique)                                                |
+| Transistor NPN                             | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
+| Transistor PNP                             | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
+| MOSFET canal N                             | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
+| MOSFET canal P                             | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
 
 Le **préfixe** est la première lettre du nom du composant (`R1`, `Rcharge`). Tu peux renommer
 un composant, mais son nom doit garder ce préfixe et rester unique. Seules exceptions, les
@@ -127,9 +131,10 @@ Comme la source sinus démarre à 0 V, ce courant ne se centre pas sur 0 : une s
 voit varier entre 0 et 146 mA, et non entre −73 et +73 mA (sans perte, rien ne l'amortit).
 
 Le secondaire n'est relié au primaire que par le champ magnétique, comme un vrai
-transformateur : aucun fil ne fixe sa tension par rapport à la masse. **Relie `S2`, ou un autre
-point du secondaire, à la masse**, sinon la simulation s'arrête sur une
-[matrice singulière](/projet-gazouza/guide/erreurs/) (`SINGULAR_MATRIX`).
+transformateur : aucun fil ne fixe sa tension par rapport à la masse. La simulation passe quand
+même, et ngspice garde le secondaire près de 0 V, mais ce point de départ est arbitraire.
+**Relie `S2`, ou un autre point du secondaire, à la masse** pour choisir toi-même la référence de
+ses tensions.
 
 Le nom est libre (`T1`, `TR_ALIM`…) : dans la netlist, Psice écrit `XT1`, car en SPICE la lettre
 `T` désigne une ligne de transmission. Comme pour un ampli-op, ngspice ne donne pas de courant
@@ -147,6 +152,35 @@ pour ses propriétés (dont l'**État**), fais un clic droit ou entoure-le d'une
 Si tu as déjà lancé un **point de fonctionnement** (`.op`), changer l'état relance la simulation :
 les tensions et courants affichés suivent l'interrupteur. Ouvert, il vaut 1 GΩ plutôt qu'une vraie
 coupure, pour qu'un nœud laissé « en l'air » ne donne pas d'erreur.
+
+### Sources commandées
+
+Une source commandée donne une tension ou un courant **proportionnel** à une autre grandeur du
+circuit : c'est ce qu'on dessine pour un schéma équivalent (modèle petit signal d'un transistor,
+ampli-op idéal, buffer). La sortie est entre `+` et `-`, la commande arrive sur `c+` et `c-`.
+
+Elles sont dans le groupe **Sources commandées** de la palette, sous les noms courts **Source E**,
+**Source G**, **Source F** et **Source H** (le nom complet s'affiche au survol), dessinées en
+losange. Comme pour les sources indépendantes, un trait dans le sens des broches marque une sortie
+en tension (E, H), un trait en travers et une flèche une sortie en courant (G, F). Côté commande, E et G ont deux
+broches marquées `+` et `-`, F et H un fil avec une flèche, qui indique le sens du courant de
+commande.
+
+| Source | Commandée par                                     | Sortie                     |
+| ------ | ------------------------------------------------- | -------------------------- |
+| **E**  | la tension entre `c+` et `c-`                     | tension = gain × v(c+, c-) |
+| **G**  | la tension entre `c+` et `c-`                     | courant = g × v(c+, c-)    |
+| **F**  | le courant qui entre par `c+` et ressort par `c-` | courant = gain × i         |
+| **H**  | le courant qui entre par `c+` et ressort par `c-` | tension = r × i            |
+
+- Pour **E** et **G**, les broches de commande ne tirent aucun courant, comme un voltmètre :
+  branche-les en parallèle sur la tension à suivre.
+- Pour **F** et **H**, les broches de commande sont un fil (0 V entre elles), comme un
+  ampèremètre : place-les **en série** dans la branche dont le courant commande la source.
+- Le courant de sortie de **G** et **F** suit le sens de la [source de courant](#formes-donde-des-sources) :
+  positif, il circule **dans la source** de `+` vers `-`. Avec la sortie `+` sur une résistance
+  de charge et `-` à la masse, la tension de charge est donc négative ; inverse `+` et `-` pour
+  l'avoir positive.
 
 ## Formes d'onde des sources
 

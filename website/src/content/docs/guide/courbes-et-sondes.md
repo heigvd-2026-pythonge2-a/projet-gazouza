@@ -73,11 +73,11 @@ une pile qui débite). Psice ne montre pas ce signe : le tableau du `.op` écrit
 Après une analyse `.op`, Psice écrit les résultats directement sur le schéma (la case
 **Afficher toutes les valeurs** du panneau Résultats les masque) :
 
-| Ce qui est affiché                                                | Comment le lire                                                                                                  |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Potentiel** d'un nœud (violet)                                  | Tension du nœud par rapport à la masse, écrite sur un de ses fils, ou à côté d'une broche pour un nœud sans fil. |
-| **Flèche de courant** (orange)                                    | Pointe de flèche sur une patte du composant, dans le **sens réel** du courant ; la valeur est donnée sans signe. |
-| **V_CE** d'un transistor bipolaire, **V_DS** d'un MOSFET (violet) | Flèche le long du transistor, du collecteur vers l'émetteur (du drain vers la source), avec la valeur.           |
+| Ce qui est affiché                                                | Comment le lire                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Potentiel** d'un nœud (violet)                                  | Tension du nœud par rapport à la masse, écrite sur un de ses fils, ou à côté d'une broche pour un nœud sans fil.                                                                                |
+| **Flèche de courant** (orange)                                    | Pointe de flèche sur une patte du composant, dans le **sens réel** du courant ; la valeur est donnée sans signe. Un courant nul (0 A) suit le sens de la boucle, en partant du `+` des sources. |
+| **V_CE** d'un transistor bipolaire, **V_DS** d'un MOSFET (violet) | Flèche le long du transistor, du collecteur vers l'émetteur (du drain vers la source), avec la valeur.                                                                                          |
 
 Survole un composant (ou sélectionne-le) pour voir en plus la **tension à ses bornes** : une
 flèche le long du composant, de la borne la plus positive vers l'autre : elle suit la **chute de

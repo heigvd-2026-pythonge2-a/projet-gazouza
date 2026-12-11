@@ -42,6 +42,7 @@ describe("setLibrary", () => {
       ["connection", ["ground", "label", "switch", "push_button"]],
       ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
+      ["controlled", ["vcvs", "vccs", "cccs", "ccvs"]],
       ["transformer", ["transformer"]],
     ]);
   });
@@ -177,6 +178,7 @@ describe("semiconductor and op-amp symbols", () => {
       ["connection", ["ground", "label", "switch", "push_button"]],
       ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
+      ["controlled", ["vcvs", "vccs", "cccs", "ccvs"]],
       ["transformer", ["transformer"]],
     ]);
   });
@@ -199,6 +201,21 @@ describe("semiconductor and op-amp symbols", () => {
       }
     },
   );
+
+  it("joins the control pins of F and H by a wire, not those of E and G (#615)", () => {
+    setLibrary(fixtureLibrary());
+    // A line that starts on c+ (-2, -1) and ends on c- (-2, 1): the 0 V sense source.
+    const joined = (type: string) =>
+      getDef(type).symbol.some(
+        (s) =>
+          s.kind === "line" &&
+          s.points[0] === -2 &&
+          s.points[1] === -1 &&
+          s.points.at(-2) === -2 &&
+          s.points.at(-1) === 1,
+      );
+    expect(["vcvs", "vccs", "cccs", "ccvs"].map(joined)).toEqual([false, false, true, true]);
+  });
 
   it("marks the supply pins of a real op-amp with + and - (#637)", () => {
     setLibrary([...fixtureLibrary(), ...SEMICONDUCTORS]);
