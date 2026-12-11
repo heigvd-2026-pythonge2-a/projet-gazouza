@@ -454,6 +454,47 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 
   La fixture `rc_tran` (`.tran 0 5m 0 10u` sur `main`) devient `.tran 10u 5m 0 10u` à la migration.
 
+### Balayage d'un paramètre (`.step`, #608, #611)
+
+`SimulationRequest` a un champ facultatif `step` : l'analyse est lancée une fois par valeur
+(100 valeurs au plus, limite du moteur `engines/sweep.py`), et le résultat contient une série de
+traces par valeur.
+
+```json
+"step": {
+  "target": "component",
+  "component_id": "c2",
+  "values": { "kind": "list", "values": [1000, 2200, 4700] }
+}
+```
+
+| Champ | Contenu |
+| --- | --- |
+| `target` | `component` : la valeur principale du composant `component_id` (résistance, capacité, inductance, ou la valeur continue d'une source) ; `temperature` : la température du circuit, en °C (`component_id` absent). Une requête où `target` et `component_id` ne vont pas ensemble est refusée (422) |
+| `values.kind` = `list` | `values` : les valeurs, dans l'ordre |
+| `values.kind` = `linear` | `start`, `stop`, `step` (> 0), les deux bouts compris |
+| `values.kind` = `decade` / `octave` | `start`, `stop` (> 0), `points` par décade / par octave |
+
+Dans `SimulationResult` :
+
+- `sweep` : ce qui a été balayé, pour nommer chaque courbe : `target`, `component_id`, `name`
+  (`R1`, ou `temp`) et `unit` (`Ω`, `F`, `H`, `V`, `A` ou `°C`) ;
+- `steps` : une entrée par valeur, dans l'ordre : `value`, son propre `axis` (les instants
+  d'une `.tran` changent d'une valeur à l'autre) et ses `traces` ;
+- `axis` et `traces` restent ceux de la **première** valeur : un client qui ne connaît pas
+  `steps` affiche au moins une courbe juste.
+
+**Tout ou rien** : si la simulation échoue pour une seule valeur (ngspice ne converge pas…),
+tout le balayage échoue, comme une simulation simple : `errors` contient l'erreur (une seule
+fois si elle revient pour plusieurs valeurs), `steps` est vide, `axis` vaut `null` et `traces`
+est vide. Une réponse n'a donc jamais à la fois des `errors` et des courbes.
+
+Sans `step`, `sweep` est `null` et `steps` est vide : rien ne change pour les analyses simples.
+Pendant un balayage, `SimulationProgress` donnera aussi `step` (la valeur en cours, à partir de 1)
+et `step_count`. **Pas encore envoyés** : `run_parameter_sweep` (moteur) n'a pas encore de
+`on_progress` ; d'ici là, `POST /api/simulate/stream` n'envoie que la ligne `result` pour un
+`.step`.
+
 ## 7. Traduction en netlist
 
 1. **Vérifier** le schéma (section 8) et collecter **toutes** les erreurs. S'il y en a, on s'arrête.
@@ -533,6 +574,7 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `BAD_LABEL_NAME` | erreur | « « 2out » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques). » | l'étiquette |
 | `AC_SOURCE_NOT_FOUND` | erreur | « La source d'entrée de l'analyse AC n'existe pas ou n'est pas une source. » | aucune |
 | `DC_SOURCE_NOT_FOUND` | erreur | « La source balayée n'existe pas ou n'est pas une source. » | aucune |
+| `STEP_INVALID` | erreur | Balayage `.step` impossible (#608) : composant balayé introuvable (`component_not_found`), composant sans valeur à balayer comme une diode (`not_steppable` : « D1 n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue. »), composant qui est déjà la source d'une analyse `.dc` (`dc_source` : toutes les courbes seraient identiques), plus de 100 valeurs (`too_many_values`), bornes impossibles (`bad_values`). `params.variant` dit lequel | le composant, s'il existe |
 | `WIRE_DANGLING` | avertissement | « Le fil w4 a un bout qui n'est relié à rien. » | le fil |
 | `JUNCTION_DANGLING` | avertissement | « La jonction j1 est reliée à moins de 2 fils. » | la jonction |
 | `MILLI_SUFFIX` | avertissement | « R1 : « 1M » se lit « milli » en SPICE. Pour « méga », écris « 1Meg ». » | le composant |
