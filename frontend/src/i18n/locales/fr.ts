@@ -515,7 +515,7 @@ export const fr = {
   "store.step.noComponent":
     "Aucun composant à balayer : pose une résistance, un condensateur, une bobine ou une source continue.",
   "store.step.componentGone":
-    "Le composant balayé n'existe plus : choisis dans Balayage ce qui doit varier.",
+    "Le composant balayé n'existe plus ou ne peut plus être balayé : choisis dans Balayage ce qui doit varier.",
   "store.step.dcSource":
     "La source du balayage DC ne peut pas être balayée aussi : choisis un autre composant.",
   "store.step.temperatureMode": "La température se balaie par liste ou par pas, pas par décade.",

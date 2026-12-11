@@ -497,7 +497,7 @@ export const en: Record<MessageKey, string> = {
   "store.step.noComponent":
     "Nothing to sweep: place a resistor, a capacitor, an inductor or a DC source.",
   "store.step.componentGone":
-    "The swept component no longer exists: choose in Sweep what should vary.",
+    "The swept component no longer exists or can no longer be swept: choose in Sweep what should vary.",
   "store.step.dcSource":
     "The source of the DC sweep cannot be swept as well: choose another component.",
   "store.step.temperatureMode": "The temperature is swept by list or by step, not by decade.",
