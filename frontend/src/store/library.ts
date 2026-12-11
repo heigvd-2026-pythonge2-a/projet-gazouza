@@ -86,6 +86,11 @@ const DIODE_BODY: SymbolShape[] = [
   { kind: "line", points: [-0.7, -0.6, 0.7, -0.6, 0, 0.6, -0.7, -0.6] },
 ];
 const DIODE_BAR: SymbolShape = { kind: "line", points: [-0.7, 0.6, 0.7, 0.6] };
+// The cathode bar has bent ends (IEC 60617 Zener / avalanche diode).
+const ZENER_SYMBOL: SymbolShape[] = [
+  ...DIODE_BODY,
+  { kind: "line", points: [-0.9, 0.8, -0.7, 0.6, 0.7, 0.6, 0.9, 0.4] },
+];
 
 /** Arrow pointing away from the diode, for the light of an LED; (x, y) is its tail. */
 const lightArrow = (x: number, y: number): SymbolShape[] => [
@@ -318,12 +323,9 @@ const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
   { type: "switch", category: "connection", symbol: SWITCH_SYMBOLS.switch.SW_OPEN },
   { type: "push_button", category: "connection", symbol: SWITCH_SYMBOLS.push_button.SW_OPEN },
   { type: "diode", category: "semiconductor", symbol: [...DIODE_BODY, DIODE_BAR] },
-  {
-    type: "zener",
-    category: "semiconductor",
-    // The cathode bar has bent ends (IEC 60617 Zener / avalanche diode).
-    symbol: [...DIODE_BODY, { kind: "line", points: [-0.9, 0.8, -0.7, 0.6, 0.7, 0.6, 0.9, 0.4] }],
-  },
+  { type: "zener", category: "semiconductor", symbol: ZENER_SYMBOL },
+  // Same drawing: only its model differs (a Zener voltage typed in, not a part chosen).
+  { type: "zener_ideal", category: "semiconductor", symbol: ZENER_SYMBOL },
   {
     type: "led",
     category: "semiconductor",
@@ -430,6 +432,7 @@ function rebuildLibrary(locale: Locale): void {
           label: translateOptionLabel(type, p.name, o.value, o.label, locale),
         })),
         waveforms: p.waveforms ?? [],
+        optional: p.optional ?? false,
       })),
       category,
       symbol,
@@ -519,7 +522,12 @@ export function visibleParams(def: ComponentDef, params: Record<string, string>)
  */
 export function mainParam(def: ComponentDef, params: Record<string, string>): ParamDef | null {
   const shown = visibleParams(def, params);
-  return shown.find((p) => p.kind === "value") ?? shown.find((p) => p.kind === "text") ?? null;
+  // Not an optional value: the initial voltage of a label is not its main field (#653).
+  return (
+    shown.find((p) => p.kind === "value" && !p.optional) ??
+    shown.find((p) => p.kind === "text") ??
+    null
+  );
 }
 
 /**

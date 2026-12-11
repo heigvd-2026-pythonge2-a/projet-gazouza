@@ -11,7 +11,7 @@ TRAN = TranAnalysis(stop_time=60e-3, max_step=50e-6)  # 3 periods of 50 Hz
 
 
 def mains(ratio: str = "10", inductance: str = "10", name: str = "T1") -> Schematic:
-    """230 V peak, 50 Hz on the primary; 1 kOhm on the secondary ('sec')."""
+    """230 V peak, 50 Hz on the primary ('pri'); 1 kOhm on the secondary ('sec')."""
     sine = {"offset": "0", "amplitude": "230", "frequency": "50", "sin_delay": "0",
             "damping": "0", "phase": "0"}  # fmt: skip
     components = [
@@ -20,6 +20,7 @@ def mains(ratio: str = "10", inductance: str = "10", name: str = "T1") -> Schema
         part("r", "resistor", "R1", resistance="1k"),
         part("g", "ground"),
         part("l", "label", net="sec"),
+        part("lp", "label", net="pri"),
     ]
     wires = [
         wire("w1", "v.+", "t.P1"),
@@ -29,6 +30,7 @@ def mains(ratio: str = "10", inductance: str = "10", name: str = "T1") -> Schema
         wire("w5", "r.2", "g.1"),
         wire("w6", "t.S2", "g.1"),
         wire("w7", "t.S1", "l.1"),
+        wire("w8", "t.P1", "lp.1"),
     ]
     return Schematic.model_validate({"components": components, "wires": wires})
 
@@ -37,7 +39,7 @@ def test_netlist_is_a_subcircuit_with_its_ratio() -> None:
     result = generate_netlist(mains(ratio="20", inductance="5"), TRAN)
     assert (result.errors, result.warnings) == ([], [])
     lines = result.netlist.splitlines()
-    assert "XT1 n1 0 sec 0 PSICE_TRANSFORMER n=20 lp=5" in lines
+    assert "XT1 pri 0 sec 0 PSICE_TRANSFORMER n=20 lp=5" in lines
     assert ".subckt PSICE_TRANSFORMER p1 p2 s1 s2 n=10 lp=10" in lines
     assert "Ls s1 b {lp/(n*n)}" in lines  # secondary inductance from the ratio
     assert lines.count(".ends PSICE_TRANSFORMER") == 1
@@ -68,7 +70,7 @@ def test_any_name_is_allowed_like_a_subcircuit() -> None:
     # 'T' is a transmission line in SPICE: the netlist writes XT1, like U1 -> XU1.
     result = generate_netlist(mains(name="TR_ALIM"), TRAN)
     assert result.errors == []
-    assert "XTR_ALIM n1 0 sec 0 PSICE_TRANSFORMER n=10 lp=10" in result.netlist.splitlines()
+    assert "XTR_ALIM pri 0 sec 0 PSICE_TRANSFORMER n=10 lp=10" in result.netlist.splitlines()
 
 
 @pytest.mark.parametrize(("param", "value"), [("ratio", "0"), ("ratio", "-10"),
@@ -98,7 +100,7 @@ def test_secondary_is_in_phase_with_the_primary() -> None:
     # P1 and S1 are the dotted ends: same sign at the same time.
     result = run_simulation(generate_netlist(mains(), TRAN), TRAN)
     sec = next(t for t in result.traces if t.net == "sec").values
-    primary = next(t for t in result.traces if t.name == "v(n1)").values
+    primary = next(t for t in result.traces if t.net == "pri").values
     assert all(s * p >= -1e-6 for s, p in zip(sec, primary, strict=True))
 
 

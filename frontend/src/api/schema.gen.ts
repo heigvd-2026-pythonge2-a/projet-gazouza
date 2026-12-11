@@ -302,6 +302,7 @@ export interface components {
         | "MILLI_SUFFIX"
         | "SHORTED_COMPONENT"
         | "TRAN_STEP_TOO_LARGE"
+        | "INITIAL_VOLTAGE"
         | "LED_OVERCURRENT"
         | "LED_REVERSE_VOLTAGE"
         | "SINGULAR_MATRIX"
@@ -551,6 +552,12 @@ export interface components {
        * @description Sources only: the waveforms that use this parameter (e.g. ['pulse', 'sin']). Empty: always shown.
        */
       waveforms?: string[];
+      /**
+       * Optional
+       * @description The value may be left empty, which means 'none' (the initial voltage of a label, #653). Its `default` is then ''. A parameter that is not optional must be filled.
+       * @default false
+       */
+      optional: boolean;
     };
     /**
      * ParamOption
