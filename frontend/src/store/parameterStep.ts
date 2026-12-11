@@ -4,7 +4,12 @@
 import type { SimulationRequest } from "../api/client";
 import { t } from "../i18n";
 import type { EditorDoc } from "./document";
-import { parseSpiceNumber } from "./simulation";
+import {
+  analysisSources,
+  chosenSource,
+  parseSpiceNumber,
+  type AnalysisSettings,
+} from "./simulation";
 
 /** The `step` of a `SimulationRequest` (docs/format-schema.md, section 6). */
 export type ParameterStep = NonNullable<SimulationRequest["step"]>;
@@ -19,7 +24,7 @@ export interface StepSettings {
   /** Off: the request has no `step`, a single simulation is run. */
   enabled: boolean;
   target: StepTarget;
-  /** Id of the swept component; empty or gone: the first one that can be swept. */
+  /** Id of the swept component; empty or gone: the sweep is to fix (no other one is taken). */
   componentId: string;
   mode: StepMode;
   /** `list`: the values, separated by spaces or ";" ("1k 2.2k 4.7k"). */
@@ -82,13 +87,24 @@ export interface SteppableComponent {
 }
 
 /**
- * The components of the document whose value can be swept, in drawing order. A source is offered
- * only with a DC waveform: a pulse or a sine has no single value to change.
+ * The source a `.dc` analysis sweeps: the engine cannot sweep it a second time (`dc_source` in
+ * `backend/app/api/step.py`), so it is not offered. Undefined for the other analyses.
  */
-export function steppableComponents(doc: EditorDoc): SteppableComponent[] {
+export function dcSweptSource(analysis: AnalysisSettings, doc: EditorDoc): string | undefined {
+  return analysis.kind === "dc"
+    ? chosenSource(analysisSources(doc), analysis.dcSource)?.id
+    : undefined;
+}
+
+/**
+ * The components of the document whose value can be swept, in drawing order. A source is offered
+ * only with a DC waveform: a pulse or a sine has no single value to change. `exclude`: the source
+ * of a `.dc` analysis (see `dcSweptSource`).
+ */
+export function steppableComponents(doc: EditorDoc, exclude?: string): SteppableComponent[] {
   return doc.components.flatMap((c) => {
     const kind = STEPPABLE[c.type];
-    if (!kind) return [];
+    if (!kind || c.id === exclude) return [];
     if (kind.param === "dc" && (c.params.waveform ?? "dc") !== "dc") return [];
     return [
       {
@@ -102,12 +118,15 @@ export function steppableComponents(doc: EditorDoc): SteppableComponent[] {
   });
 }
 
-/** The swept component: the one set if it can still be swept, else the first one. */
+/**
+ * The swept component, if it can still be swept. No other one is taken in its place: the values
+ * were chosen for it (1k for a resistor would be 1 kF for a capacitor).
+ */
 export function chosenStepComponent(
   components: SteppableComponent[],
   id: string,
 ): SteppableComponent | undefined {
-  return components.find((c) => c.id === id) ?? components[0];
+  return components.find((c) => c.id === id);
 }
 
 /** Powers of ten written with a SPICE suffix, from the largest. */
@@ -182,17 +201,30 @@ type StepOrError = { step: ParameterStep | null } | { error: string };
 /**
  * The `step` of the request (null when the sweep is off), or why it cannot be simulated.
  * Everything the backend would refuse (`STEP_INVALID`) is caught here first, with a message that
- * says which field to fix.
+ * says which field to fix. `analysis`: the analysis set with it, for the source of a `.dc`.
  */
-export function toParameterStep(s: StepSettings, doc: EditorDoc): StepOrError {
+export function toParameterStep(
+  s: StepSettings,
+  doc: EditorDoc,
+  analysis?: AnalysisSettings,
+): StepOrError {
   if (!s.enabled) return { step: null };
   if (s.target === "temperature") {
     if (!TEMPERATURE_MODES.includes(s.mode)) return { error: t("store.step.temperatureMode") };
     const values = stepValues(s, false);
     return "error" in values ? values : { step: { target: "temperature", values: values.values } };
   }
-  const component = chosenStepComponent(steppableComponents(doc), s.componentId);
-  if (!component) return { error: t("store.step.noComponent") };
+  const dcSource = analysis && dcSweptSource(analysis, doc);
+  if (dcSource !== undefined && s.componentId === dcSource) {
+    return { error: t("store.step.dcSource") };
+  }
+  const components = steppableComponents(doc, dcSource);
+  const component = chosenStepComponent(components, s.componentId);
+  if (!component) {
+    return {
+      error: t(components.length === 0 ? "store.step.noComponent" : "store.step.componentGone"),
+    };
+  }
   const values = stepValues(s, component.positive);
   if ("error" in values) return values;
   return { step: { target: "component", component_id: component.id, values: values.values } };

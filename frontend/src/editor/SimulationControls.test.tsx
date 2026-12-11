@@ -337,6 +337,44 @@ describe("parameter sweep (#608, #611)", () => {
     expect(screen.getByRole("button", { name: "Balayage : à corriger" })).toBeInTheDocument();
   });
 
+  it("asks to choose again when the swept component is deleted, instead of taking another", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+
+    await user.click(screen.getByRole("button", { name: "Balayage…" }));
+    const panel = screen.getByRole("dialog", { name: "Balayage d'un paramètre" });
+    const target = within(panel).getByLabelText("Composant ou température à balayer");
+    await user.selectOptions(target, "c3");
+    act(() => {
+      editorState().select(["c3"]);
+      editorState().deleteSelection();
+    });
+    expect(screen.getByRole("button", { name: "Balayage : à corriger" })).toBeInTheDocument();
+    expect(target).toHaveDisplayValue("Choisis ce qui varie…");
+    expect(within(panel).getByRole("status")).toHaveTextContent("n'existe plus");
+
+    await user.selectOptions(target, "c2");
+    expect(screen.getByRole("button", { name: "Balayage : R1, 3 valeurs" })).toBeInTheDocument();
+  });
+
+  it("leaves the source of a .dc analysis out of the components to sweep", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      editorState().openDocument(fixtureDoc("divider_op"));
+      editorState().setAnalysis({ kind: "dc", dcSource: "c1" });
+    });
+    render(<SimulationControls />);
+
+    await user.click(screen.getByRole("button", { name: "Balayage…" }));
+    const target = screen.getByLabelText("Composant ou température à balayer");
+    expect(
+      within(target)
+        .getAllByRole("option")
+        .map((o) => o.getAttribute("value")),
+    ).toEqual(["", "c2", "c3", "@temperature"]);
+  });
+
   it("sweeps the temperature by list or by step only, and turns the sweep off", async () => {
     const user = userEvent.setup();
     act(() => editorState().openDocument(fixtureDoc("divider_op")));

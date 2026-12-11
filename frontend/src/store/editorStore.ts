@@ -423,9 +423,13 @@ const forgetSources = (s: Pick<EditorState, "analysis">): AnalysisSettings => ({
   dcSource: "",
 });
 
-/** The sweep kept for another document: its component may not exist there (the first is taken). */
-const forgetStepComponent = (s: Pick<EditorState, "parameterStep">): StepSettings => ({
+/**
+ * The sweep for another document: turned off, since its values were chosen for a component of the
+ * old one (500 1k 2k for a resistor would be 500 F to 2 kF for a capacitor).
+ */
+const stopStep = (s: Pick<EditorState, "parameterStep">): StepSettings => ({
   ...s.parameterStep,
+  enabled: false,
   componentId: "",
 });
 
@@ -771,7 +775,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
     set((s) => ({
       ...freshDocument(emptyDoc()),
       analysis: forgetSources(s),
-      parameterStep: forgetStepComponent(s),
+      parameterStep: stopStep(s),
     })),
 
   // An older file may have pins touching without a wire: connect them, without marking it changed.
@@ -780,7 +784,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       ...freshDocument(tidy(doc)),
       ...(unsaved ? { savedDoc: emptyDoc() } : {}),
       analysis: forgetSources(s),
-      parameterStep: forgetStepComponent(s),
+      parameterStep: stopStep(s),
     })),
 
   markSaved: (doc) => set({ savedDoc: doc }),

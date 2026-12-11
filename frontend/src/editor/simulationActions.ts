@@ -25,7 +25,7 @@ function request(): { request: SimulationRequest } | { error: string } {
   }
   const analysis = toAnalysis(s.analysis, analysisSources(s.doc));
   if ("error" in analysis) return analysis;
-  const step = toParameterStep(s.parameterStep, s.doc);
+  const step = toParameterStep(s.parameterStep, s.doc, s.analysis);
   if ("error" in step) return step;
   // A push button held down is simulated closed (#43).
   const schematic = toSchematic(simulatedDoc(s.doc, s.pressedButton));

@@ -496,6 +496,10 @@ export const en: Record<MessageKey, string> = {
     "The sweep step must be smaller than the span between start and stop.",
   "store.step.noComponent":
     "Nothing to sweep: place a resistor, a capacitor, an inductor or a DC source.",
+  "store.step.componentGone":
+    "The swept component no longer exists: choose in Sweep what should vary.",
+  "store.step.dcSource":
+    "The source of the DC sweep cannot be swept as well: choose another component.",
   "store.step.temperatureMode": "The temperature is swept by list or by step, not by decade.",
   "store.step.tooMany":
     "The sweep gives {count} values: {max} at most. Narrow the range or reduce the number of points.",
@@ -879,6 +883,7 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.step.targetLabel": "Component or temperature to sweep",
   "editor.sim.step.none": "Nothing (a single simulation)",
   "editor.sim.step.componentOption": "{name} ({unit})",
+  "editor.sim.step.choose": "Choose what varies…",
   "editor.sim.step.temperature": "The temperature (°C)",
   "editor.sim.step.temperatureShort": "temperature",
   "editor.sim.step.noComponents":

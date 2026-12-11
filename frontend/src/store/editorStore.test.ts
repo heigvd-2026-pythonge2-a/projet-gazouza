@@ -358,6 +358,17 @@ describe("files and simulation", () => {
     expect(store().analysis.dcSource).toBe("");
   });
 
+  it("turns the parameter sweep off on New and Open: its values fit the old component", () => {
+    store().openDocument(fixtureDoc("divider_op"));
+    store().setParameterStep({ enabled: true, componentId: "c2", list: "500 1k 2k" });
+    // rc_tran has a capacitor: 500 1k 2k would be swept as 500 F to 2 kF.
+    store().openDocument(fixtureDoc("rc_tran"));
+    expect(store().parameterStep).toMatchObject({ enabled: false, componentId: "" });
+    store().setParameterStep({ enabled: true, target: "temperature" });
+    store().newDocument();
+    expect(store().parameterStep.enabled).toBe(false);
+  });
+
   it("only shows a result while the document it was run on is shown", () => {
     store().openDocument(fixtureDoc("divider_op"));
     const result: SimulationResult = fixtureResult("divider_op");

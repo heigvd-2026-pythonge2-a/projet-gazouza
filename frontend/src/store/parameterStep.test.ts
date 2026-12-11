@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  dcSweptSource,
   DEFAULT_STEP,
   MAX_STEP_VALUES,
   retarget,
@@ -12,7 +13,7 @@ import {
   type ParameterStep,
   type StepSettings,
 } from "./parameterStep";
-import { formatSimulationProgress } from "./simulation";
+import { DEFAULT_ANALYSIS, formatSimulationProgress } from "./simulation";
 import { fixtureDoc } from "./testFixtures";
 
 // V1 (DC 10 V, c1), R1 (1k, c2), R2 (1k, c3), two grounds and two labels.
@@ -63,7 +64,7 @@ describe("toParameterStep (#608)", () => {
     expect(toParameterStep(DEFAULT_STEP, doc)).toEqual({ step: null });
   });
 
-  it("sweeps the chosen component, or the first one when it is gone", () => {
+  it("sweeps the chosen component, and no other one when it is gone", () => {
     expect(toParameterStep(on({ componentId: "c3", list: "1k 2.2k; 4.7k" }), doc)).toEqual({
       step: {
         target: "component",
@@ -71,8 +72,25 @@ describe("toParameterStep (#608)", () => {
         values: { kind: "list", values: [1000, 2200, 4700] },
       },
     });
-    const gone = toParameterStep(on({ componentId: "c99" }), doc);
-    expect("step" in gone && gone.step?.component_id).toBe("c1");
+    // Deleted: its values (500 1k 2k) would not fit another component, so none is taken.
+    expect(toParameterStep(on({ componentId: "c99" }), doc)).toEqual({
+      error: expect.stringContaining("n'existe plus"),
+    });
+    expect(toParameterStep(on({ componentId: "" }), doc)).toEqual({
+      error: expect.stringContaining("n'existe plus"),
+    });
+  });
+
+  it("does not sweep the source of a .dc analysis a second time", () => {
+    const dc = { ...DEFAULT_ANALYSIS, kind: "dc" as const, dcSource: "c1" };
+    expect(steppableComponents(doc, dcSweptSource(dc, doc)).map((c) => c.id)).toEqual(["c2", "c3"]);
+    expect(toParameterStep(on({ componentId: "c1", list: "1 2" }), doc, dc)).toEqual({
+      error: expect.stringContaining("balayage DC"),
+    });
+    // Another analysis: the source can be swept.
+    const op = { ...DEFAULT_ANALYSIS, kind: "op" as const };
+    expect(dcSweptSource(op, doc)).toBeUndefined();
+    expect("step" in toParameterStep(on({ componentId: "c1", list: "1 2" }), doc, op)).toBe(true);
   });
 
   it("sweeps the temperature without a component, negative values included", () => {

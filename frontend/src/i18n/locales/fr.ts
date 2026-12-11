@@ -514,6 +514,10 @@ export const fr = {
     "Le pas du balayage doit être plus petit que l'écart entre début et fin.",
   "store.step.noComponent":
     "Aucun composant à balayer : pose une résistance, un condensateur, une bobine ou une source continue.",
+  "store.step.componentGone":
+    "Le composant balayé n'existe plus : choisis dans Balayage ce qui doit varier.",
+  "store.step.dcSource":
+    "La source du balayage DC ne peut pas être balayée aussi : choisis un autre composant.",
   "store.step.temperatureMode": "La température se balaie par liste ou par pas, pas par décade.",
   "store.step.tooMany":
     "Le balayage donne {count} valeurs : {max} au plus. Réduis l'intervalle ou le nombre de points.",
@@ -906,6 +910,7 @@ export const fr = {
   "editor.sim.step.targetLabel": "Composant ou température à balayer",
   "editor.sim.step.none": "Rien (une seule simulation)",
   "editor.sim.step.componentOption": "{name} ({unit})",
+  "editor.sim.step.choose": "Choisis ce qui varie…",
   "editor.sim.step.temperature": "La température (°C)",
   "editor.sim.step.temperatureShort": "température",
   "editor.sim.step.noComponents":

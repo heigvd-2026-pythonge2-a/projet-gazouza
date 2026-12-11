@@ -358,15 +358,30 @@ describe("parameter sweep in the request (#608)", () => {
   it("sends nothing when the values of the sweep are wrong, and says why", async () => {
     const fetch = stubBackend();
     editorState().openDocument(fixtureDoc("divider_op"));
-    editorState().setParameterStep({ enabled: true, list: "1k 2,2k" });
+    editorState().setParameterStep({ enabled: true, componentId: "c3", list: "1k 2,2k" });
     await runSimulation();
     expect(fetch).not.toHaveBeenCalled();
     expect(editorState().simulationError).toContain("2,2k");
   });
 
-  it("forgets the swept component when another document is opened", () => {
-    editorState().setParameterStep({ enabled: true, componentId: "c3" });
-    editorState().newDocument();
-    expect(editorState().parameterStep).toMatchObject({ enabled: true, componentId: "" });
+  it("turns the sweep off when another document is opened, and sends no step then", async () => {
+    const fetch = stubBackend();
+    editorState().openDocument(fixtureDoc("divider_op"));
+    editorState().setParameterStep({ enabled: true, componentId: "c2", list: "500 1k 2k" });
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    expect(editorState().parameterStep).toMatchObject({ enabled: false, componentId: "" });
+    await runSimulation();
+    expect(JSON.parse(fetch.mock.calls[0]![1]!.body as string)).not.toHaveProperty("step");
+  });
+
+  it("does not sweep another component when the swept one is deleted", async () => {
+    const fetch = stubBackend();
+    editorState().openDocument(fixtureDoc("divider_op"));
+    editorState().setParameterStep({ enabled: true, componentId: "c3", list: "500 1k 2k" });
+    editorState().select(["c3"]);
+    editorState().deleteSelection();
+    await runSimulation();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(editorState().simulationError).toContain("n'existe plus");
   });
 });

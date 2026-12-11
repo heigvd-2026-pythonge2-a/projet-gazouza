@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { tPlural, useT } from "../i18n";
 import {
   chosenStepComponent,
+  dcSweptSource,
   retarget,
   stepValueCount,
   steppableComponents,
@@ -32,6 +33,8 @@ const LABEL: CSSProperties = { display: "inline-flex", alignItems: "center", gap
 
 /** Value of the "Sweep" menu for the temperature (component ids never start with "@"). */
 const TEMPERATURE = "@temperature";
+/** Value of the "Sweep" menu while the swept component is gone: something is to be chosen. */
+const MISSING = "@missing";
 
 const MODES: { mode: StepMode; labelKey: `editor.sim.step.mode.${StepMode}` }[] = [
   { mode: "list", labelKey: "editor.sim.step.mode.list" },
@@ -84,15 +87,19 @@ function StepPanel({ unit }: { unit: string }) {
   const simulating = useEditorStore((s) => s.simulating);
   const setParameterStep = useEditorStore((s) => s.setParameterStep);
   const doc = useEditorStore((s) => s.doc);
-  const components = useMemo(() => steppableComponents(doc), [doc]);
+  const analysis = useEditorStore((s) => s.analysis);
+  const components = useMemo(
+    () => steppableComponents(doc, dcSweptSource(analysis, doc)),
+    [doc, analysis],
+  );
   const chosen = chosenStepComponent(components, settings.componentId);
-  const built = useMemo(() => toParameterStep(settings, doc), [settings, doc]);
+  const built = useMemo(() => toParameterStep(settings, doc, analysis), [settings, doc, analysis]);
 
   const target = !settings.enabled
     ? ""
     : settings.target === "temperature"
       ? TEMPERATURE
-      : (chosen?.id ?? "");
+      : (chosen?.id ?? MISSING);
   const modes = settings.target === "temperature" ? TEMPERATURE_MODES : MODES.map((m) => m.mode);
 
   return (
@@ -118,6 +125,11 @@ function StepPanel({ unit }: { unit: string }) {
           style={CONTROL}
         >
           <option value="">{t("editor.sim.step.none")}</option>
+          {target === MISSING && (
+            <option value={MISSING} disabled>
+              {t("editor.sim.step.choose")}
+            </option>
+          )}
           {components.map((c) => (
             <option key={c.id} value={c.id}>
               {t("editor.sim.step.componentOption", { name: c.name, unit: c.unit })}
@@ -214,7 +226,8 @@ export function ParameterStepControls() {
   const t = useT();
   const settings = useEditorStore((s) => s.parameterStep);
   const doc = useEditorStore((s) => s.doc);
-  const built = useMemo(() => toParameterStep(settings, doc), [settings, doc]);
+  const analysis = useEditorStore((s) => s.analysis);
+  const built = useMemo(() => toParameterStep(settings, doc, analysis), [settings, doc, analysis]);
   const chosen = chosenStepComponent(steppableComponents(doc), settings.componentId);
   const unit = settings.target === "temperature" ? "°C" : (chosen?.unit ?? "");
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
