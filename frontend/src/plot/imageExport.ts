@@ -53,6 +53,9 @@ const RIGHT_AXIS_MARGIN = 84;
 const CHART_GAP = 24;
 const HEADER_TITLE_HEIGHT = 20;
 const LEGEND_ROW_HEIGHT = 20;
+const CURSOR_TAG_HEIGHT = 16;
+const CURSOR_TAG_GAP = 4;
+const CURSOR_HEADER_HEIGHT = CURSOR_TAG_HEIGHT + CURSOR_TAG_GAP;
 const X_AXIS_HEIGHT = 44;
 const READOUT_LINE_HEIGHT = 16;
 
@@ -492,6 +495,10 @@ export function buildPlotExportLayout(
       }
     }
 
+    if (spec.showCursors && plotData.xValues.length > 0) {
+      cursorY += CURSOR_HEADER_HEIGHT;
+    }
+
     const plotTop = cursorY;
     const plotBottom = plotTop + chartHeight;
     const xBounds = resolveXRange(plotData, spec.xRange);
@@ -614,7 +621,7 @@ export function buildPlotExportLayout(
       const c1X = resolveCursorX(plotData, spec.c1Index, spec.c1X);
       const c2X = resolveCursorX(plotData, spec.c2Index, spec.c2X);
 
-      const addCursor = (xVal: number | null, label: string, color: string, offsetY: number) => {
+      const addCursor = (xVal: number | null, label: string, color: string) => {
         if (xVal === null) return;
         if (
           !Number.isFinite(xVal) ||
@@ -626,7 +633,7 @@ export function buildPlotExportLayout(
         }
         const xPos = mapX(xVal);
         const tagWidth = 24;
-        const tagHeight = 16;
+        const tagHeight = CURSOR_TAG_HEIGHT;
         const tagX = Math.min(
           Math.max(xPos - tagWidth / 2, plotLeft),
           plotLeft + plotWidth - tagWidth,
@@ -644,26 +651,32 @@ export function buildPlotExportLayout(
           color,
           xPos,
           tagX,
-          tagY: plotTop + offsetY,
+          tagY: plotTop - tagHeight - CURSOR_TAG_GAP,
           tagWidth,
           tagHeight,
           dots,
         });
       };
 
-      addCursor(c1X, "C1", CURSOR_COLORS.c1, 4);
-      const c1TagX = cursors[0]?.tagX;
-      let c2OffsetY = 4;
-      if (c2X !== null && c1TagX !== undefined) {
-        if (c2X >= xBounds.min && c2X <= xBounds.max) {
-          const x2Pos = mapX(c2X);
-          const tentativeTagX = Math.min(Math.max(x2Pos - 12, plotLeft), plotLeft + plotWidth - 24);
-          if (Math.abs(tentativeTagX - c1TagX) < 26) {
-            c2OffsetY = 23;
+      addCursor(c1X, "C1", CURSOR_COLORS.c1);
+      addCursor(c2X, "C2", CURSOR_COLORS.c2);
+
+      // When C1 and C2 badges overlap horizontally in the top strip, separate them side by side
+      // inside [plotLeft, plotLeft + plotWidth - tagWidth] so neither badge enters the plot area.
+      if (cursors.length === 2) {
+        const [first, second] = cursors as [CursorVisual, CursorVisual];
+        const minSpacing = first.tagWidth + 2;
+        if (Math.abs(second.tagX - first.tagX) < minSpacing) {
+          const maxTagX = plotLeft + plotWidth - second.tagWidth;
+          if (second.xPos >= first.xPos) {
+            second.tagX = Math.min(maxTagX, first.tagX + minSpacing);
+            first.tagX = Math.max(plotLeft, second.tagX - minSpacing);
+          } else {
+            second.tagX = Math.max(plotLeft, first.tagX - minSpacing);
+            first.tagX = Math.min(maxTagX, second.tagX + minSpacing);
           }
         }
       }
-      addCursor(c2X, "C2", CURSOR_COLORS.c2, c2OffsetY);
 
       const readoutStartY = plotBottom + X_AXIS_HEIGHT + 12;
       if (c1X !== null) {
@@ -829,8 +842,14 @@ export function buildPlotSvg(
         }
       }
 
+      lines.push(`<g clip-path="url(#plot-clip-${idx})">${clipped.join("")}</g>`);
+
+      lines.push(
+        `<rect data-role="plot-frame" x="${fmt(c.plotLeft)}" y="${fmt(c.plotTop)}" width="${fmt(c.plotWidth)}" height="${fmt(c.plotHeight)}" fill="none" stroke="${LIGHT.inputBorder}" stroke-width="1"/>`,
+      );
+
       for (const cur of c.cursors) {
-        clipped.push(
+        lines.push(
           `<g data-cursor="${escapeXml(cur.label)}">` +
             `<line x1="${fmt(cur.xPos)}" y1="${fmt(c.plotTop)}" x2="${fmt(cur.xPos)}" y2="${fmt(plotBottom)}" stroke="${cur.color}" stroke-width="1.5" stroke-dasharray="4 3"/>` +
             `<rect x="${fmt(cur.tagX)}" y="${fmt(cur.tagY)}" width="${fmt(cur.tagWidth)}" height="${fmt(cur.tagHeight)}" rx="3" fill="${cur.color}"/>` +
@@ -844,12 +863,6 @@ export function buildPlotSvg(
             `</g>`,
         );
       }
-
-      lines.push(`<g clip-path="url(#plot-clip-${idx})">${clipped.join("")}</g>`);
-
-      lines.push(
-        `<rect data-role="plot-frame" x="${fmt(c.plotLeft)}" y="${fmt(c.plotTop)}" width="${fmt(c.plotWidth)}" height="${fmt(c.plotHeight)}" fill="none" stroke="${LIGHT.inputBorder}" stroke-width="1"/>`,
-      );
 
       for (const xt of c.xTicks) {
         lines.push(
@@ -1020,6 +1033,12 @@ export function renderPlotPng(
       }
     }
 
+    ctx.restore();
+
+    ctx.strokeStyle = LIGHT.inputBorder;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(c.plotLeft, c.plotTop, c.plotWidth, c.plotHeight);
+
     for (const cur of c.cursors) {
       ctx.save();
       ctx.strokeStyle = cur.color;
@@ -1050,11 +1069,6 @@ export function renderPlotPng(
       }
       ctx.restore();
     }
-    ctx.restore();
-
-    ctx.strokeStyle = LIGHT.inputBorder;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(c.plotLeft, c.plotTop, c.plotWidth, c.plotHeight);
 
     ctx.font = `400 11px ${EXPORT_FONT}`;
     ctx.fillStyle = LIGHT.text;

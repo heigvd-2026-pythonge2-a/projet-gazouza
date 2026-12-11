@@ -30,6 +30,7 @@ import {
   hitTestCursors,
   hoverCursorForHit,
   interpolateAt,
+  layoutTopCursorBadges,
   nearestIndex,
   pixelToValue,
   valueToPixel,
@@ -37,6 +38,7 @@ import {
   type CrossingEdge,
   type CrossCursorReadout,
   type CursorDragAxis,
+  type CursorHit,
   type CursorMode,
   type CursorReadout,
   type CursorScreenPosition,
@@ -164,6 +166,8 @@ function CursorInputBox({
 
 export const MIN_CHART_HEIGHT = 140;
 export const MAX_CHART_HEIGHT = 800;
+/** Top padding (CSS px) reserving a header strip above `u.bbox.top` for cursor badges. */
+export const CHART_TOP_PADDING = 24;
 const KEY_HEIGHT_STEP = 16;
 
 function clampChartHeight(height: number): number {
@@ -983,6 +987,29 @@ function yValToCssPos(
   return valueToPixel(yVal, range.min, range.max, 0, heightCss, { invert: true });
 }
 
+const TOP_BADGE_FONT_SIZE = 11;
+const TOP_BADGE_PAD_X = 4;
+const TOP_BADGE_HEIGHT = 16;
+const TOP_BADGE_GAP = 2;
+const TOP_BADGE_FALLBACK_WIDTH = 24;
+
+function measureTopBadgeWidthPx(
+  ctx: CanvasRenderingContext2D | null | undefined,
+  label: string,
+  pxRatio: number,
+): number {
+  if (ctx && typeof ctx.measureText === "function") {
+    const canSave = typeof ctx.save === "function" && typeof ctx.restore === "function";
+    if (canSave) ctx.save();
+    const fontSize = Math.round(TOP_BADGE_FONT_SIZE * pxRatio);
+    ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+    const width = ctx.measureText(label).width + TOP_BADGE_PAD_X * 2 * pxRatio;
+    if (canSave) ctx.restore();
+    return width;
+  }
+  return TOP_BADGE_FALLBACK_WIDTH * pxRatio;
+}
+
 function drawBadge(
   ctx: CanvasRenderingContext2D,
   pxRatio: number,
@@ -992,11 +1019,11 @@ function drawBadge(
   color: string,
   outlineColor?: string,
 ) {
-  const fontSize = Math.round(11 * pxRatio);
+  const fontSize = Math.round(TOP_BADGE_FONT_SIZE * pxRatio);
   ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
-  const padX = 4 * pxRatio;
+  const padX = TOP_BADGE_PAD_X * pxRatio;
   const tagW = ctx.measureText(text).width + padX * 2;
-  const tagH = Math.round(16 * pxRatio);
+  const tagH = Math.round(TOP_BADGE_HEIGHT * pxRatio);
   ctx.fillStyle = color;
   ctx.fillRect(tagX, tagY, tagW, tagH);
   if (outlineColor) {
@@ -1050,11 +1077,32 @@ function drawCursors({
   const { ctx, bbox } = u;
   const lineWidth = Math.max(1, Math.round(1.5 * pxRatio));
   const dashPattern = [4 * pxRatio, 3 * pxRatio];
-  const fontSize = Math.round(11 * pxRatio);
-  const padX = 4 * pxRatio;
-  const tagH = Math.round(16 * pxRatio);
+  const fontSize = Math.round(TOP_BADGE_FONT_SIZE * pxRatio);
+  const padX = TOP_BADGE_PAD_X * pxRatio;
+  const tagH = Math.round(TOP_BADGE_HEIGHT * pxRatio);
 
-  const drawVerticalLine = (xPos: number, color: string, label: string) => {
+  const visibleCanvasX = (xVal: number): number | null => {
+    if (!Number.isFinite(xVal)) return null;
+    const xPos = u.valToPos(xVal, "x", true);
+    return Number.isFinite(xPos) && xPos >= bbox.left && xPos <= bbox.left + bbox.width
+      ? xPos
+      : null;
+  };
+
+  const c1XPos = cursorMode === "horizontal" ? null : visibleCanvasX(c1X);
+  const c2XPos = cursorMode === "horizontal" ? null : visibleCanvasX(c2X);
+  const topBadges =
+    cursorMode === "horizontal"
+      ? { c1: null, c2: null }
+      : layoutTopCursorBadges(
+          { xPos: c1XPos, width: measureTopBadgeWidthPx(ctx, "C1", pxRatio) },
+          { xPos: c2XPos, width: measureTopBadgeWidthPx(ctx, "C2", pxRatio) },
+          bbox.left,
+          bbox.width,
+          TOP_BADGE_GAP * pxRatio,
+        );
+
+  const drawVerticalLine = (xPos: number, color: string, label: string, badgeX: number) => {
     ctx.strokeStyle = color;
     ctx.lineWidth = lineWidth;
     ctx.setLineDash(dashPattern);
@@ -1064,11 +1112,8 @@ function drawCursors({
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
-    const tagW = ctx.measureText(label).width + padX * 2;
-    const tagX = Math.min(Math.max(xPos - tagW / 2, bbox.left), bbox.left + bbox.width - tagW);
-    const tagY = bbox.top + 2 * pxRatio;
-    drawBadge(ctx, pxRatio, label, tagX, tagY, color);
+    const tagY = Math.max(0, bbox.top - tagH - 2 * pxRatio);
+    drawBadge(ctx, pxRatio, label, badgeX, tagY, color);
   };
 
   const drawHorizontalLine = (
@@ -1098,13 +1143,17 @@ function drawCursors({
     drawBadge(ctx, pxRatio, text, tagX, tagY, color, surfaceColor);
   };
 
-  const drawOneVertical = (xVal: number, color: string, label: string) => {
-    if (!Number.isFinite(xVal)) return;
-    const xPos = u.valToPos(xVal, "x", true);
-    if (xPos < bbox.left || xPos > bbox.left + bbox.width) return;
+  const drawOneVertical = (
+    xVal: number,
+    xPos: number | null,
+    badgeX: number | undefined,
+    color: string,
+    label: string,
+  ) => {
+    if (xPos === null || badgeX === undefined) return;
 
     ctx.save();
-    drawVerticalLine(xPos, color, label);
+    drawVerticalLine(xPos, color, label, badgeX);
     for (const s of plotData.series) {
       if (!visibleNames.has(s.name)) continue;
       const yArr = plotData.data[s.seriesIndex];
@@ -1135,14 +1184,14 @@ function drawCursors({
   };
 
   const drawOneCross = (
-    xVal: number,
+    xPos: number | null,
+    badgeX: number | undefined,
     yVal: number,
     yAxis: PlotUnit,
     color: string,
     label: string,
   ) => {
-    const xPos = Number.isFinite(xVal) ? u.valToPos(xVal, "x", true) : null;
-    const hasX = xPos !== null && xPos >= bbox.left && xPos <= bbox.left + bbox.width;
+    const hasX = xPos !== null && badgeX !== undefined;
 
     const placement = chartAxisPlacement(plotData, yAxis, hasVisibleLeft, hasVisibleRight);
     const yPos = placement.visible ? yValToCanvasPos(u, plotData, visibleNames, yVal, yAxis) : null;
@@ -1150,8 +1199,8 @@ function drawCursors({
 
     if (!hasX && !hasY) return;
     ctx.save();
-    if (hasX && xPos !== null) {
-      drawVerticalLine(xPos, color, label);
+    if (hasX && xPos !== null && badgeX !== undefined) {
+      drawVerticalLine(xPos, color, label, badgeX);
     }
     if (hasY && yPos !== null) {
       drawHorizontalLine(yPos, yVal, yAxis, placement.isRightSide, color, label);
@@ -1174,14 +1223,14 @@ function drawCursors({
   };
 
   if (cursorMode === "vertical") {
-    drawOneVertical(c1X, CURSOR_COLORS.c1, "C1");
-    drawOneVertical(c2X, CURSOR_COLORS.c2, "C2");
+    drawOneVertical(c1X, c1XPos, topBadges.c1?.x, CURSOR_COLORS.c1, "C1");
+    drawOneVertical(c2X, c2XPos, topBadges.c2?.x, CURSOR_COLORS.c2, "C2");
   } else if (cursorMode === "horizontal") {
     drawOneHorizontal(c1Y, c1YAxis, CURSOR_COLORS.c1, "H1");
     drawOneHorizontal(c2Y, c2YAxis, CURSOR_COLORS.c2, "H2");
   } else {
-    drawOneCross(c1X, c1Y, c1YAxis, CURSOR_COLORS.c1, "C1");
-    drawOneCross(c2X, c2Y, c2YAxis, CURSOR_COLORS.c2, "C2");
+    drawOneCross(c1XPos, topBadges.c1?.x, c1Y, c1YAxis, CURSOR_COLORS.c1, "C1");
+    drawOneCross(c2XPos, topBadges.c2?.x, c2Y, c2YAxis, CURSOR_COLORS.c2, "C2");
   }
 }
 
@@ -1597,7 +1646,7 @@ export function TranChart({
         width,
         height: initialHeight,
         legend: { show: false },
-        padding: [10, 12, 0, 4],
+        padding: [CHART_TOP_PADDING, 12, 0, 4],
         cursor: {
           x: true,
           y: false,
@@ -1895,6 +1944,55 @@ export function TranChart({
         if (!dragging) over.style.cursor = "";
       };
 
+      const hitTopBadge = (e: MouseEvent): CursorHit | null => {
+        const st = stateRef.current;
+        if (!st.showCursors || st.cursorMode === "horizontal") return null;
+        if (e.target === over || over.contains(e.target as Node)) return null;
+        const rect = over.getBoundingClientRect();
+        const leftCss = e.clientX - rect.left;
+        const topCss = e.clientY - rect.top;
+        if (topCss < -CHART_TOP_PADDING || topCss >= 0 || leftCss < 0 || leftCss > rect.width) {
+          return null;
+        }
+        const { c1, c2 } = getScreenPositions(rect);
+        const pxRatio = UPlot.pxRatio || 1;
+        const badges = layoutTopCursorBadges(
+          { xPos: c1.xPos, width: measureTopBadgeWidthPx(instance.ctx, "C1", pxRatio) / pxRatio },
+          { xPos: c2.xPos, width: measureTopBadgeWidthPx(instance.ctx, "C2", pxRatio) / pxRatio },
+          0,
+          rect.width,
+          TOP_BADGE_GAP,
+        );
+        if (badges.c2 && leftCss >= badges.c2.x && leftCss <= badges.c2.x + badges.c2.width) {
+          return { which: "c2", axis: "x" };
+        }
+        if (badges.c1 && leftCss >= badges.c1.x && leftCss <= badges.c1.x + badges.c1.width) {
+          return { which: "c1", axis: "x" };
+        }
+        return null;
+      };
+
+      const onHostMouseDown = (e: MouseEvent) => {
+        if (e.button !== 0) return;
+        const hit = hitTopBadge(e);
+        if (!hit) return;
+        const st = stateRef.current;
+        const yAxis = hit.which === "c1" ? st.c1YAxis : st.c2YAxis;
+        dragging = { which: hit.which, axis: "x", yAxis };
+        host.style.cursor = hoverCursorForHit(hit);
+        e.preventDefault();
+      };
+
+      const onHostMouseMove = (e: MouseEvent) => {
+        if (dragging) return;
+        const hit = hitTopBadge(e);
+        host.style.cursor = hit ? hoverCursorForHit(hit) : "";
+      };
+
+      const onHostMouseLeave = () => {
+        if (!dragging) host.style.cursor = "";
+      };
+
       const onMouseMove = (e: MouseEvent) => {
         if (!dragging) return;
         const st = stateRef.current;
@@ -1920,6 +2018,7 @@ export function TranChart({
         if (!dragging) return;
         dragging = null;
         over.style.cursor = "";
+        host.style.cursor = "";
       };
 
       const onWheel = (e: WheelEvent) => {
@@ -1965,6 +2064,9 @@ export function TranChart({
       over.addEventListener("mousedown", onMouseDown, true);
       over.addEventListener("mousemove", onOverMouseMove);
       over.addEventListener("mouseleave", onOverMouseLeave);
+      host.addEventListener("mousedown", onHostMouseDown);
+      host.addEventListener("mousemove", onHostMouseMove);
+      host.addEventListener("mouseleave", onHostMouseLeave);
       window.addEventListener("mousemove", onMouseMove);
       window.addEventListener("mouseup", onMouseUp);
       host.addEventListener("wheel", onWheel, { passive: false });
@@ -1974,6 +2076,9 @@ export function TranChart({
         over.removeEventListener("mousedown", onMouseDown, true);
         over.removeEventListener("mousemove", onOverMouseMove);
         over.removeEventListener("mouseleave", onOverMouseLeave);
+        host.removeEventListener("mousedown", onHostMouseDown);
+        host.removeEventListener("mousemove", onHostMouseMove);
+        host.removeEventListener("mouseleave", onHostMouseLeave);
         window.removeEventListener("mousemove", onMouseMove);
         window.removeEventListener("mouseup", onMouseUp);
         host.removeEventListener("wheel", onWheel);

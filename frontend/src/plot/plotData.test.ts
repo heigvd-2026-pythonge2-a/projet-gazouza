@@ -38,6 +38,7 @@ import {
   hitTestCursors,
   hoverCursorForHit,
   interpolateAt,
+  layoutTopCursorBadges,
   linearToDb,
   moveTraceToChart,
   nearestIndex,
@@ -2046,5 +2047,76 @@ describe("computeBodeMeasurements (#606)", () => {
     expect(flat!.maxGainDb).toBeCloseTo(0, 6);
     expect(flat!.cutoffFreqsHz).toEqual([]);
     expect(flat!.bandwidthHz).toBeNull();
+  });
+});
+
+describe("layoutTopCursorBadges (#660)", () => {
+  it("centers well-separated badges on their cursor X and clamps single/edge badges inside plot bounds", () => {
+    const mid = layoutTopCursorBadges({ xPos: 100, width: 24 }, { xPos: 300, width: 24 }, 0, 400);
+    expect(mid.c1).toEqual({ x: 88, width: 24 });
+    expect(mid.c2).toEqual({ x: 288, width: 24 });
+
+    const edges = layoutTopCursorBadges({ xPos: 2, width: 24 }, { xPos: 398, width: 24 }, 0, 400);
+    expect(edges.c1).toEqual({ x: 0, width: 24 });
+    expect(edges.c2).toEqual({ x: 376, width: 24 });
+
+    const single = layoutTopCursorBadges(
+      { xPos: null, width: 24 },
+      { xPos: 65, width: 24 },
+      60,
+      400,
+    );
+    expect(single.c1).toBeNull();
+    expect(single.c2).toEqual({ x: 60, width: 24 });
+  });
+
+  it("separates close C1 and C2 badges symmetrically side by side without overlapping", () => {
+    const close = layoutTopCursorBadges(
+      { xPos: 100, width: 24 },
+      { xPos: 102, width: 24 },
+      0,
+      400,
+      2,
+    );
+    expect(close.c1).toEqual({ x: 76, width: 24 });
+    expect(close.c2).toEqual({ x: 102, width: 24 });
+    expect(close.c1!.x + close.c1!.width).toBeLessThanOrEqual(close.c2!.x);
+
+    // When C2 is to the left of C1, C2 stays on the left and C1 moves to the right.
+    const reversed = layoutTopCursorBadges(
+      { xPos: 102, width: 24 },
+      { xPos: 100, width: 24 },
+      0,
+      400,
+      2,
+    );
+    expect(reversed.c2).toEqual({ x: 76, width: 24 });
+    expect(reversed.c1).toEqual({ x: 102, width: 24 });
+    expect(reversed.c2!.x + reversed.c2!.width).toBeLessThanOrEqual(reversed.c1!.x);
+  });
+
+  it("keeps separated close badges inside [left, left + plotWidth] at both edges", () => {
+    const leftEdge = layoutTopCursorBadges(
+      { xPos: 60, width: 24 },
+      { xPos: 62, width: 24 },
+      60,
+      400,
+      2,
+    );
+    expect(leftEdge.c1).toEqual({ x: 60, width: 24 });
+    expect(leftEdge.c2).toEqual({ x: 86, width: 24 });
+    expect(leftEdge.c1!.x + leftEdge.c1!.width).toBeLessThanOrEqual(leftEdge.c2!.x);
+
+    const rightEdge = layoutTopCursorBadges(
+      { xPos: 458, width: 24 },
+      { xPos: 460, width: 24 },
+      60,
+      400,
+      2,
+    );
+    expect(rightEdge.c1).toEqual({ x: 410, width: 24 });
+    expect(rightEdge.c2).toEqual({ x: 436, width: 24 });
+    expect(rightEdge.c1!.x + rightEdge.c1!.width).toBeLessThanOrEqual(rightEdge.c2!.x);
+    expect(rightEdge.c2!.x + rightEdge.c2!.width).toBeLessThanOrEqual(460);
   });
 });

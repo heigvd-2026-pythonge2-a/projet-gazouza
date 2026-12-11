@@ -1455,6 +1455,89 @@ export function hoverCursorForHit(hit: CursorHit | null): string {
   }
 }
 
+export interface TopCursorBadgeInput {
+  xPos: number | null;
+  width: number;
+}
+
+export interface TopCursorBadgeRect {
+  x: number;
+  width: number;
+}
+
+export interface TopCursorBadgesLayout {
+  c1: TopCursorBadgeRect | null;
+  c2: TopCursorBadgeRect | null;
+}
+
+/**
+ * Compute horizontal `{ x, width }` positions for the `C1` and `C2` top cursor badges inside
+ * `[left, left + plotWidth]`. Each visible badge is centered on its cursor X and clamped to the
+ * plot bounds; when both badges are visible and would be closer than `gap`, they are pushed apart
+ * symmetrically side by side while remaining inside `[left, left + plotWidth]`.
+ */
+export function layoutTopCursorBadges(
+  c1: TopCursorBadgeInput,
+  c2: TopCursorBadgeInput,
+  left: number,
+  plotWidth: number,
+  gap = 2,
+): TopCursorBadgesLayout {
+  if (!Number.isFinite(left) || !Number.isFinite(plotWidth) || plotWidth < 0) {
+    return { c1: null, c2: null };
+  }
+  const right = left + plotWidth;
+  const safeGap = Number.isFinite(gap) ? Math.max(0, gap) : 0;
+
+  const isVisible = (xPos: number | null): xPos is number =>
+    xPos !== null && Number.isFinite(xPos) && xPos >= left && xPos <= right;
+
+  const clampX = (x: number, width: number): number =>
+    Math.min(Math.max(x, left), Math.max(left, right - width));
+
+  const w1 = Number.isFinite(c1.width) ? Math.max(0, c1.width) : 0;
+  const w2 = Number.isFinite(c2.width) ? Math.max(0, c2.width) : 0;
+  const x1Pos = isVisible(c1.xPos) ? c1.xPos : null;
+  const x2Pos = isVisible(c2.xPos) ? c2.xPos : null;
+
+  if (x1Pos === null && x2Pos === null) return { c1: null, c2: null };
+  if (x1Pos !== null && x2Pos === null) {
+    return { c1: { x: clampX(x1Pos - w1 / 2, w1), width: w1 }, c2: null };
+  }
+  if (x1Pos === null && x2Pos !== null) {
+    return { c1: null, c2: { x: clampX(x2Pos - w2 / 2, w2), width: w2 } };
+  }
+
+  let x1 = clampX(x1Pos! - w1 / 2, w1);
+  let x2 = clampX(x2Pos! - w2 / 2, w2);
+
+  const c1OnLeft = x1Pos! <= x2Pos!;
+  const leftW = c1OnLeft ? w1 : w2;
+  const rightW = c1OnLeft ? w2 : w1;
+  let leftX = c1OnLeft ? x1 : x2;
+  let rightX = c1OnLeft ? x2 : x1;
+
+  if (leftX + leftW + safeGap > rightX) {
+    const totalW = leftW + safeGap + rightW;
+    const mid = (x1Pos! + x2Pos!) / 2;
+    leftX = Math.min(Math.max(mid - totalW / 2, left), Math.max(left, right - totalW));
+    rightX = clampX(leftX + leftW + safeGap, rightW);
+  }
+
+  if (c1OnLeft) {
+    x1 = leftX;
+    x2 = rightX;
+  } else {
+    x2 = leftX;
+    x1 = rightX;
+  }
+
+  return {
+    c1: { x: x1, width: w1 },
+    c2: { x: x2, width: w2 },
+  };
+}
+
 const WHEEL_ZOOM_BASE = 1.25;
 const WHEEL_PIXEL_STEP = 100;
 const WHEEL_LINE_TO_PIXEL = 32;
