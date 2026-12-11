@@ -2190,6 +2190,65 @@ describe("PlotPanel", () => {
     }
   });
 
+  it("displays automatic Bode -3 dB cutoff measurements and draws cutoff markers on the gain chart (#606)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const [gainChart] = mockInstances;
+
+    const bodeTable = screen.getByRole("table", { name: "Mesures de Bode" });
+    expect(
+      within(bodeTable).getByRole("columnheader", { name: "Gain max (dB)" }),
+    ).toBeInTheDocument();
+    expect(
+      within(bodeTable).getByRole("columnheader", { name: "Coupure (−3 dB)" }),
+    ).toBeInTheDocument();
+    expect(
+      within(bodeTable).getByRole("columnheader", { name: "Bande passante" }),
+    ).toBeInTheDocument();
+
+    // v(out) on lowpass_ac has -3 dB cutoff near 1 kHz (998,9 Hz .. 1 kHz).
+    const vOutRow = within(bodeTable).getByText("v(out)").closest("tr")!;
+    expect(within(vOutRow).getByText(/99\d[.,]\d+ Hz|1 kHz/)).toBeInTheDocument();
+
+    // v(in) is flat at 0 dB -> no cutoff, no bandwidth.
+    const vInRow = within(bodeTable).getByText("v(in)").closest("tr")!;
+    expect(within(vInRow).getAllByText("—")).toHaveLength(2);
+
+    // Hide cursors: the Bode measurements table and -3 dB cutoff markers stay active.
+    await user.click(screen.getByRole("button", { name: "Masquer les curseurs" }));
+    expect(screen.getByRole("table", { name: "Mesures de Bode" })).toBeInTheDocument();
+
+    const fillText = vi.fn();
+    const arc = vi.fn();
+    gainChart!.ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      arc,
+      fill: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText,
+      measureText: vi.fn(() => ({ width: 40 })),
+      setLineDash: vi.fn(),
+    };
+    for (const hook of gainChart!.opts.hooks?.draw ?? []) {
+      hook(gainChart);
+    }
+    expect(arc).toHaveBeenCalled();
+    expect(fillText).toHaveBeenCalledWith(
+      expect.stringMatching(/99\d[.,]\d+ Hz|1 kHz/),
+      expect.any(Number),
+      expect.any(Number),
+    );
+  });
+
   it("plots power probes (p(R1)) with W axis, colorForTrace, measurements, and duplicate equation check (#604)", async () => {
     const user = userEvent.setup();
     const powerProbe = {

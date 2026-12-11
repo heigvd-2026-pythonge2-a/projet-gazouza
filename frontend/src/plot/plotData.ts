@@ -2023,6 +2023,160 @@ export interface TraceMeasurement {
   riseTime: number | null;
 }
 
+export interface BodeTraceMeasurement {
+  name: string;
+  color: string;
+  /** Peak gain across the simulated frequency sweep, in dB. */
+  maxGainDb: number | null;
+  /** Frequencies (Hz) where gain crosses `maxGainDb - 3 dB`, interpolated in `log10(f)`. */
+  cutoffFreqsHz: number[];
+  /** Bandwidth `f_high - f_low` (Hz) when at least two −3 dB cutoffs exist, otherwise `null`. */
+  bandwidthHz: number | null;
+}
+
+function findLogCrossings(
+  xValues: readonly number[],
+  yValues: readonly (number | null)[],
+  target: number,
+): number[] {
+  const n = Math.min(xValues.length, yValues.length);
+  if (n === 0 || !Number.isFinite(target)) return [];
+
+  const crossings: number[] = [];
+  const pushCrossing = (freq: number) => {
+    if (!Number.isFinite(freq) || freq <= 0) return;
+    const prev = crossings[crossings.length - 1];
+    if (prev !== undefined && Math.abs(freq - prev) <= Math.max(freq, prev) * 1e-9) return;
+    crossings.push(freq);
+  };
+
+  let i = 0;
+  while (i < n) {
+    const f0 = finiteNumber(xValues[i]);
+    const g0 = finiteNumber(yValues[i]);
+    if (f0 === null || f0 <= 0 || g0 === null) {
+      i++;
+      continue;
+    }
+
+    const d0 = g0 - target;
+    if (d0 === 0) {
+      let j = i;
+      while (j + 1 < n) {
+        const fNext = finiteNumber(xValues[j + 1]);
+        const gNext = finiteNumber(yValues[j + 1]);
+        if (fNext === null || fNext <= 0 || gNext !== target) break;
+        j++;
+      }
+
+      const prevG = i > 0 ? finiteNumber(yValues[i - 1]) : null;
+      const nextG = j + 1 < n ? finiteNumber(yValues[j + 1]) : null;
+      const prevD = prevG !== null ? prevG - target : null;
+      const nextD = nextG !== null ? nextG - target : null;
+
+      if (
+        (prevD !== null &&
+          nextD !== null &&
+          ((prevD < 0 && nextD > 0) || (prevD > 0 && nextD < 0))) ||
+        (prevD !== null && prevD > 0 && nextD === null) ||
+        (prevD === null && nextD !== null && nextD > 0)
+      ) {
+        pushCrossing(f0);
+      }
+
+      i = j + 1;
+      continue;
+    }
+
+    if (i + 1 < n) {
+      const f1 = finiteNumber(xValues[i + 1]);
+      const g1 = finiteNumber(yValues[i + 1]);
+      if (f1 !== null && f1 > f0 && g1 !== null) {
+        const d1 = g1 - target;
+        if ((d0 > 0 && d1 < 0) || (d0 < 0 && d1 > 0)) {
+          const t = (target - g0) / (g1 - g0);
+          const fCross = Math.pow(10, Math.log10(f0) + t * (Math.log10(f1) - Math.log10(f0)));
+          pushCrossing(fCross);
+        }
+      }
+    }
+
+    i++;
+  }
+
+  return crossings;
+}
+
+/**
+ * Compute automatic Bode diagram measurements (`maxGainDb`, −3 dB `cutoffFreqsHz`, and
+ * `bandwidthHz`) for visible traces (or all traces when `visibleNames` is omitted). Works with
+ * both dB and linear (`V/V`) Bode datasets.
+ */
+export function computeBodeMeasurements(
+  bodeData: BodePlotData,
+  visibleNames?: ReadonlySet<string>,
+): BodeTraceMeasurement[] {
+  const xValues = bodeData.gain.xValues;
+
+  return bodeData.gain.series
+    .filter((s) => !visibleNames || visibleNames.has(s.name))
+    .map((s) => {
+      const rawGain = bodeData.gain.data[s.seriesIndex];
+      if (!rawGain || xValues.length === 0) {
+        return {
+          name: s.name,
+          color: s.color,
+          maxGainDb: null,
+          cutoffFreqsHz: [],
+          bandwidthHz: null,
+        };
+      }
+
+      const isLinear = s.unit === "V/V";
+      const n = Math.min(xValues.length, rawGain.length);
+      const gainsDb = new Array<number | null>(n);
+      let maxGainDb = -Infinity;
+
+      for (let i = 0; i < n; i++) {
+        const f = finiteNumber(xValues[i]);
+        const v = finiteNumber(rawGain[i]);
+        if (f === null || f <= 0 || v === null) {
+          gainsDb[i] = null;
+          continue;
+        }
+        const db = isLinear ? linearToDb(v) : v;
+        gainsDb[i] = db;
+        if (db !== null && db > maxGainDb) {
+          maxGainDb = db;
+        }
+      }
+
+      if (!Number.isFinite(maxGainDb)) {
+        return {
+          name: s.name,
+          color: s.color,
+          maxGainDb: null,
+          cutoffFreqsHz: [],
+          bandwidthHz: null,
+        };
+      }
+
+      const cutoffFreqsHz = findLogCrossings(xValues, gainsDb, maxGainDb - 3);
+      const bandwidthHz =
+        cutoffFreqsHz.length >= 2
+          ? cutoffFreqsHz[cutoffFreqsHz.length - 1]! - cutoffFreqsHz[0]!
+          : null;
+
+      return {
+        name: s.name,
+        color: s.color,
+        maxGainDb,
+        cutoffFreqsHz,
+        bandwidthHz,
+      };
+    });
+}
+
 function firstIndexGt(arr: readonly number[], target: number): number {
   let lo = 0;
   let hi = arr.length;

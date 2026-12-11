@@ -14,6 +14,7 @@ export {
   TranChart,
   type ControlledCursors,
   type InteractionMode,
+  type PlotMarker,
   type XRange,
   type YAxisCursorControls,
 } from "./TranChart";
@@ -30,6 +31,7 @@ export {
   buildRawCsv,
   colorForTrace,
   computeAxisDataBounds,
+  computeBodeMeasurements,
   computeCrossCursorReadout,
   computeCursorReadout,
   computeDefaultHorizontalPositions,
@@ -70,6 +72,7 @@ export {
   withDerivedProbes,
   type BodeGainUnit,
   type BodePlotData,
+  type BodeTraceMeasurement,
   type ComputedTraceInput,
   type CrossingDirection,
   type CrossingEdge,
