@@ -220,6 +220,56 @@ describe("points of a PWL source (#616)", () => {
   });
 });
 
+describe("formula of a B source (#614)", () => {
+  const subject = { subject_kind: "named", subject_name: "B1" };
+  const cases: [Record<string, string>, string, string][] = [
+    [
+      { variant: "expression_char", char: "{" },
+      'B1: the character "{" has no place in a formula.',
+      "B1 : le caractère « { » n'a pas sa place dans une formule.",
+    ],
+    [
+      { variant: "expression_parens" },
+      "B1: the parentheses do not pair up.",
+      "B1 : les parenthèses ne vont pas par paires.",
+    ],
+    [
+      { variant: "expression_probe", probe: "v(a, b, c)" },
+      'B1: "v(a, b, c)": v() takes one or two nodes.',
+      "B1 : « v(a, b, c) » : v() prend un ou deux nœuds.",
+    ],
+    [
+      { variant: "expression_node", node: "sortie" },
+      'B1: the node "sortie" does not exist: name it with a label.',
+      "B1 : le nœud « sortie » n'existe pas : nomme-le avec une étiquette.",
+    ],
+    [
+      { variant: "expression_source", probe: "i(R1)" },
+      'B1: "i(R1)": i() takes the name of a voltage source of the schematic.',
+      "B1 : « i(R1) » : i() prend le nom d'une source de tension du schéma.",
+    ],
+    [
+      { variant: "expression_name", name: "x" },
+      'B1: "x" is not known in a formula.',
+      "B1 : « x » n'est pas connu dans une formule.",
+    ],
+  ];
+
+  it.each(cases)("translates %o", (params, english, french) => {
+    const diagnostic = { code: "BAD_VALUE", message: french, params: { ...subject, ...params } };
+    expect(translateDiagnostic(diagnostic, "en")).toBe(english);
+    expect(translateDiagnostic(diagnostic, "fr")).toBe(french);
+  });
+
+  it("keeps the French message when a value is missing or the variant is unknown", () => {
+    const message = "B1 : le nœud n'existe pas.";
+    for (const variant of ["expression_node", "expression_other"]) {
+      const params = { ...subject, variant };
+      expect(translateDiagnostic({ code: "BAD_VALUE", message, params }, "en")).toBe(message);
+    }
+  });
+});
+
 describe("parameter sweep diagnostics (#608)", () => {
   const message = "Message du backend.";
   const step = (params: Record<string, string | number>) =>

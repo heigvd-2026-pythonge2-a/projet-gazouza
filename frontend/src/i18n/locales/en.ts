@@ -97,6 +97,8 @@ export const en: Record<MessageKey, string> = {
   "lib.category.controlled": "Controlled sources",
   "lib.category.transformer": "Transformers",
 
+  "lib.component.behavioral_current": "Current source given by a formula (B)",
+  "lib.component.behavioral_voltage": "Voltage source given by a formula (B)",
   "lib.component.capacitor": "Capacitor",
   "lib.component.current_source": "Current source",
   "lib.component.diode": "Diode",
@@ -121,6 +123,8 @@ export const en: Record<MessageKey, string> = {
   "lib.component.ccvs": "Current-controlled voltage source (H)",
   "lib.component.vccs": "Voltage-controlled current source (G)",
   "lib.component.vcvs": "Voltage-controlled voltage source (E)",
+  "lib.tile.behavioral_current": "B source (I)",
+  "lib.tile.behavioral_voltage": "B source (V)",
   "lib.tile.cccs": "F source",
   "lib.tile.ccvs": "H source",
   "lib.tile.transformer": "Transformer",
@@ -159,6 +163,8 @@ export const en: Record<MessageKey, string> = {
   "lib.param.zener.model": "Zener voltage",
   "lib.param.label.ic": "Initial voltage",
   "lib.param.zener_ideal.vz": "Zener voltage",
+  "lib.param.behavioral_voltage.expression": "Voltage formula",
+  "lib.param.behavioral_current.expression": "Current formula",
   "lib.param.voltage_source.points": "Points (time in s, voltage in V)",
   "lib.param.current_source.points": "Points (time in s, current in A)",
   "lib.param.transformer.ratio": "Turns ratio",
@@ -255,6 +261,14 @@ export const en: Record<MessageKey, string> = {
   "diag.BAD_VALUE.tranStart":
     "The recording start ({start}) must come before the end of the simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "The analysis contains an infinite or invalid value.",
+  "diag.BAD_VALUE.expressionChar": '{subject}: the character "{char}" has no place in a formula.',
+  "diag.BAD_VALUE.expressionParens": "{subject}: the parentheses do not pair up.",
+  "diag.BAD_VALUE.expressionProbe": '{subject}: "{probe}": v() takes one or two nodes.',
+  "diag.BAD_VALUE.expressionNode":
+    '{subject}: the node "{node}" does not exist: name it with a label.',
+  "diag.BAD_VALUE.expressionSource":
+    '{subject}: "{probe}": i() takes the name of a voltage source of the schematic.',
+  "diag.BAD_VALUE.expressionName": '{subject}: "{name}" is not known in a formula.',
   "diag.BAD_VALUE.pointsValue": '{subject}: "{value}" is not a number.',
   "diag.BAD_VALUE.pointsOdd":
     '{subject}: {count} numbers: points are "time value" pairs, so the count must be even.',

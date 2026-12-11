@@ -97,6 +97,8 @@ export const fr = {
   "lib.category.controlled": "Sources commandées",
   "lib.category.transformer": "Transformateurs",
 
+  "lib.component.behavioral_current": "Source de courant à formule (B)",
+  "lib.component.behavioral_voltage": "Source de tension à formule (B)",
   "lib.component.capacitor": "Condensateur",
   "lib.component.current_source": "Source de courant",
   "lib.component.diode": "Diode",
@@ -121,6 +123,8 @@ export const fr = {
   "lib.component.ccvs": "Source de tension commandée en courant (H)",
   "lib.component.vccs": "Source de courant commandée en tension (G)",
   "lib.component.vcvs": "Source de tension commandée en tension (E)",
+  "lib.tile.behavioral_current": "Source B (I)",
+  "lib.tile.behavioral_voltage": "Source B (V)",
   "lib.tile.cccs": "Source F",
   "lib.tile.ccvs": "Source H",
   "lib.tile.transformer": "Transfo",
@@ -159,6 +163,8 @@ export const fr = {
   "lib.param.zener.model": "Tension Zener",
   "lib.param.label.ic": "Tension initiale",
   "lib.param.zener_ideal.vz": "Tension Zener",
+  "lib.param.behavioral_voltage.expression": "Formule de la tension",
+  "lib.param.behavioral_current.expression": "Formule du courant",
   "lib.param.voltage_source.points": "Points (temps en s, tension en V)",
   "lib.param.current_source.points": "Points (temps en s, courant en A)",
   "lib.param.transformer.ratio": "Rapport de transformation",
@@ -257,6 +263,15 @@ export const fr = {
   "diag.BAD_VALUE.tranStart":
     "Le début de l'enregistrement ({start}) doit être avant la fin de la simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
+  "diag.BAD_VALUE.expressionChar":
+    "{subject} : le caractère « {char} » n'a pas sa place dans une formule.",
+  "diag.BAD_VALUE.expressionParens": "{subject} : les parenthèses ne vont pas par paires.",
+  "diag.BAD_VALUE.expressionProbe": "{subject} : « {probe} » : v() prend un ou deux nœuds.",
+  "diag.BAD_VALUE.expressionNode":
+    "{subject} : le nœud « {node} » n'existe pas : nomme-le avec une étiquette.",
+  "diag.BAD_VALUE.expressionSource":
+    "{subject} : « {probe} » : i() prend le nom d'une source de tension du schéma.",
+  "diag.BAD_VALUE.expressionName": "{subject} : « {name} » n'est pas connu dans une formule.",
   "diag.BAD_VALUE.pointsValue": "{subject} : « {value} » n'est pas un nombre.",
   "diag.BAD_VALUE.pointsOdd":
     "{subject} : {count} nombres : il faut des couples « temps valeur », donc un nombre pair.",

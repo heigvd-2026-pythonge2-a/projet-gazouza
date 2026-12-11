@@ -353,6 +353,28 @@ export function translateImportDiagnostic(
   return translate(locale, key as MessageKey, values);
 }
 
+/** The formula of a B source that ngspice would refuse (#614); undefined: keep the French. */
+function translateExpression(
+  variant: string,
+  p: DiagnosticParams | undefined,
+  subject: string | undefined,
+  locale: Locale,
+): string | undefined {
+  const names = ["char", "probe", "node", "name"] as const;
+  const values: Record<string, string> = {};
+  for (const name of names) {
+    const value = strParam(p, name);
+    if (value !== undefined) values[name] = value;
+  }
+  const key = `diag.BAD_VALUE.${camelCase(variant)}`;
+  if (!subject || !Object.hasOwn(DICTIONARIES.fr, key)) return undefined;
+  const template = DICTIONARIES.fr[key as MessageKey];
+  for (const [, name = ""] of template.matchAll(/\{(\w+)\}/g)) {
+    if (name !== "subject" && !Object.hasOwn(values, name)) return undefined;
+  }
+  return translate(locale, key as MessageKey, { subject, ...values });
+}
+
 /** The points of a PWL source that ngspice would refuse (#616); undefined: keep the French. */
 function translatePoints(
   variant: string,
@@ -470,6 +492,9 @@ export function translateDiagnostic(
           : diagnostic.message;
       }
       const subject = formatSubject(p, locale, true);
+      if (variant?.startsWith("expression_")) {
+        return translateExpression(variant, p, subject, locale) ?? diagnostic.message;
+      }
       if (variant?.startsWith("points_")) {
         return translatePoints(variant, p, subject, locale) ?? diagnostic.message;
       }

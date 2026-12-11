@@ -20,6 +20,8 @@ de code. Les symboles suivent la norme **CEI 60617**.
 | Source de courant commandée en tension (G) | `G`     | `+`, `-`, `c+`, `c-`                           | Transconductance (`1m` S)                                         |
 | Source de courant commandée en courant (F) | `F`     | `+`, `-`, `c+`, `c-`                           | Gain (`10`)                                                       |
 | Source de tension commandée en courant (H) | `H`     | `+`, `-`, `c+`, `c-`                           | Transrésistance (`1k` Ω)                                          |
+| Source de tension à formule (B)            | `B`     | `+`, `-`                                       | Formule de la tension (`5*sin(2*pi*50*time)`)                     |
+| Source de courant à formule (B)            | `B`     | `+`, `-`                                       | Formule du courant (`1m*sin(2*pi*50*time)`)                       |
 | Transformateur                             | `X`     | `P1`, `P2` (primaire), `S1`, `S2` (secondaire) | Rapport de transformation (`10`), inductance du primaire (`10` H) |
 | Masse                                      | —       | `1`                                            | —                                                                 |
 | Étiquette de nœud                          | —       | `1`                                            | Nom du nœud (`out`), direction, tension initiale                  |
@@ -181,6 +183,37 @@ commande.
   positif, il circule **dans la source** de `+` vers `-`. Avec la sortie `+` sur une résistance
   de charge et `-` à la masse, la tension de charge est donc négative ; inverse `+` et `-` pour
   l'avoir positive.
+
+### Sources à formule
+
+Une source à formule (la source `B` de SPICE) donne une tension ou un courant calculé par une
+**formule**, recalculée à chaque instant : `2*v(in)` donne le double de la tension du nœud `in`,
+`v(in)^2` son carré, `1m*sin(2*pi*50*time)` un courant sinusoïdal de 1 mA à 50 Hz. Les broches et
+le sens sont ceux des sources indépendantes : la tension est celle de `+` par rapport à `-`, le
+courant circule dans la source de `+` vers `-`.
+
+Elles sont dans le groupe **Sources commandées** de la palette, sous les noms courts
+**Source B (V)** et **Source B (I)**. Elles ont le losange et la sortie des sources E et G (un
+trait dans le sens des broches pour la tension, un trait en travers et une flèche pour le
+courant), sans broches de commande : la formule lit le circuit par le nom des nœuds et des
+sources. Le schéma affiche la formule à côté de la source (`V=2*v(in)`) ; un double-clic sur la
+source permet de la modifier.
+
+Ce qu'une formule peut lire :
+
+| Écriture                                                                    | Sens                                                                                               |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `v(in)`                                                                     | la tension du nœud `in` par rapport à la masse : nomme-le avec une [étiquette](#étiquette-de-nœud) |
+| `v(in, out)`                                                                | la tension entre les nœuds `in` et `out`                                                           |
+| `i(V1)`                                                                     | le courant qui traverse la source de tension `V1`, de `+` vers `-` dans la source                  |
+| `time`, `pi`                                                                | le temps de la simulation (en s) et π                                                              |
+| `+ - * / ^`, `( )`                                                          | les opérations ; les nombres s'écrivent comme les valeurs (`1k`, `10u`)                            |
+| `sin`, `cos`, `exp`, `ln`, `log10`, `sqrt`, `abs`, `min`, `max`, `pow`, `u` | les fonctions (`u(x)` : 1 si x > 0, sinon 0)                                                       |
+| `a > b ? x : y`                                                             | une condition : `x` si `a > b`, sinon `y`                                                          |
+
+Psice vérifie la formule avant la simulation : un caractère interdit, des parenthèses qui ne vont
+pas par paires, un nom inconnu ou un nœud sans étiquette donnent une erreur `BAD_VALUE` sur la
+source, avec la cause.
 
 ## Formes d'onde des sources
 
