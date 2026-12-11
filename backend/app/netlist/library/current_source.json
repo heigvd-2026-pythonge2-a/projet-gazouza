@@ -15,7 +15,8 @@
       "options": [
         { "value": "dc", "label": "Continue" },
         { "value": "pulse", "label": "Impulsion" },
-        { "value": "sin", "label": "Sinusoïde" }
+        { "value": "sin", "label": "Sinusoïde" },
+        { "value": "pwl", "label": "Point par point (PWL)" }
       ]
     },
     { "name": "dc", "label": "Courant continu", "unit": "A", "default": "1m", "waveforms": ["dc"] },
@@ -31,12 +32,20 @@
     { "name": "frequency", "label": "Fréquence", "unit": "Hz", "default": "1k", "waveforms": ["sin"] },
     { "name": "sin_delay", "label": "Retard", "unit": "s", "default": "0", "waveforms": ["sin"] },
     { "name": "damping", "label": "Amortissement", "unit": "1/s", "default": "0", "waveforms": ["sin"] },
-    { "name": "phase", "label": "Phase", "unit": "°", "default": "0", "waveforms": ["sin"] }
+    { "name": "phase", "label": "Phase", "unit": "°", "default": "0", "waveforms": ["sin"] },
+    {
+      "name": "points",
+      "label": "Points (temps en s, courant en A)",
+      "default": "0 0 1m 1m",
+      "kind": "points",
+      "waveforms": ["pwl"]
+    }
   ],
   "spice": "{name} {pin:+} {pin:-} {waveform}",
   "waveforms": {
     "dc": "DC {dc}",
     "pulse": "PULSE({i1} {i2} {delay} {rise} {fall} {width} {period})",
-    "sin": "SIN({offset} {amplitude} {frequency} {sin_delay} {damping} {phase})"
+    "sin": "SIN({offset} {amplitude} {frequency} {sin_delay} {damping} {phase})",
+    "pwl": "PWL({points})"
   }
 }

@@ -9,6 +9,7 @@ from app.models import (
     TranAnalysis,
 )
 from app.netlist.library import PLACEHOLDER, ComponentType, spice_name
+from app.netlist.pwl import format_points, parse_points
 from app.netlist.values import format_value
 
 
@@ -32,6 +33,9 @@ def component_line(
     """
     assert ctype.spice is not None and comp.name is not None
     params = {p.name: comp.params[p.name].strip() for p in ctype.used_params(comp.params)}
+    for param in ctype.used_params(comp.params):
+        if param.kind == "points":  # rewritten from the parsed numbers: '0,0 1ms 5V' -> '0 0 1m 5'
+            params[param.name] = format_points(parse_points(params[param.name]))
     values = dict(params)
     if ctype.waveforms:
         values["waveform"] = fill(ctype.waveforms[params["waveform"]], params)

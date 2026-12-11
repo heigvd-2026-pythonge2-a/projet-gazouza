@@ -187,11 +187,25 @@ commande.
 Une source de tension ou de courant a une **forme d'onde**. L'inspecteur n'affiche que les
 paramètres de celle que tu as choisie.
 
-| Forme d'onde  | Paramètres                                                                                   | Usage typique                             |
-| ------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| **Continue**  | Tension (ou courant) continue                                                                | Alimentation, polarisation                |
-| **Impulsion** | Valeur basse, valeur haute, retard, temps de montée, temps de descente, durée haute, période | Échelon, signal carré, réponse indicielle |
-| **Sinusoïde** | Offset (décalage continu), amplitude, fréquence, retard, amortissement, phase                | Signal alternatif, redressement           |
+| Forme d'onde              | Paramètres                                                                                   | Usage typique                             |
+| ------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Continue**              | Tension (ou courant) continue                                                                | Alimentation, polarisation                |
+| **Impulsion**             | Valeur basse, valeur haute, retard, temps de montée, temps de descente, durée haute, période | Échelon, signal carré, réponse indicielle |
+| **Sinusoïde**             | Offset (décalage continu), amplitude, fréquence, retard, amortissement, phase                | Signal alternatif, redressement           |
+| **Point par point (PWL)** | Liste de points « temps valeur »                                                             | Rampe, échelon décalé, suite de niveaux   |
+
+Pour **Point par point**, écris les points comme dans LTspice : un temps (en secondes) puis la
+valeur (en volts ou en ampères), et ainsi de suite, séparés par des espaces, des virgules ou des
+retours à la ligne. Les suffixes marchent (`1m`, `10u`). Entre deux points, la valeur varie en
+ligne droite ; après le dernier, elle reste constante.
+
+- `0 0 1m 5` : rampe de 0 à 5 V en 1 ms, puis 5 V ;
+- `0 0 1m 0 1.001m 5` : 0 V jusqu'à 1 ms, puis un échelon de 5 V (montée en 1 µs) ;
+- `0 1 2m 1 2.001m 3 4m 3 4.001m -2` : une suite de niveaux 1 V, 3 V, −2 V.
+
+Les temps commencent à 0 ou plus et doivent **croître** : deux points au même instant ne sont pas
+permis (un échelon vertical), décale le second d'un temps très court. 1000 points au plus. En
+point de fonctionnement (`.op`), la source vaut sa première valeur.
 
 :::note[Analyse fréquentielle]
 Il n'y a pas d'amplitude « AC » à régler sur la source. Pour une analyse `.ac`, tu choisis la

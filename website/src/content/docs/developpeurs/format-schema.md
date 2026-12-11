@@ -143,8 +143,9 @@ Chaque type de composant est décrit **une seule fois**, dans
 ```
 
 - `spice` est le modèle de ligne : `{name}`, `{pin:X}` (nœud de la broche X), `{param}`.
-- Les sources ont en plus des `waveforms` (`dc`, `pulse`, `sin`), et chaque paramètre indique les
-  formes d'onde qui l'utilisent.
+- Les sources ont en plus des `waveforms` (`dc`, `pulse`, `sin`, `pwl`), et chaque paramètre
+  indique les formes d'onde qui l'utilisent. La forme d'onde `pwl` a un seul paramètre, `points`,
+  de type (`kind`) `points` : des couples « temps valeur » (`"0 0 1m 5"`).
 - Un paramètre `optional` peut rester vide, ce qui veut dire « aucun » : la tension initiale
   d'une étiquette (`ic`, écrite en `.ic v(nœud)=…` dans une analyse `.tran`).
 - Les modèles SPICE (`.model`, `.subckt`) sont écrits **dans** la bibliothèque (`models`) :

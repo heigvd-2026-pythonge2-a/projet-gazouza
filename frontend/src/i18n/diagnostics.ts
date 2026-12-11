@@ -353,6 +353,32 @@ export function translateImportDiagnostic(
   return translate(locale, key as MessageKey, values);
 }
 
+/** The points of a PWL source that ngspice would refuse (#616); undefined: keep the French. */
+function translatePoints(
+  variant: string,
+  p: DiagnosticParams | undefined,
+  subject: string | undefined,
+  locale: Locale,
+): string | undefined {
+  if (!subject) return undefined;
+  const value = strParam(p, "value");
+  const count = numParam(p, "count");
+  const max = numParam(p, "max");
+  const before = strParam(p, "before");
+  const after = strParam(p, "after");
+  if (variant === "points_value" && value !== undefined)
+    return translate(locale, "diag.BAD_VALUE.pointsValue", { subject, value });
+  if (variant === "points_odd" && count !== undefined)
+    return translate(locale, "diag.BAD_VALUE.pointsOdd", { subject, count });
+  if (variant === "points_negative" && value !== undefined)
+    return translate(locale, "diag.BAD_VALUE.pointsNegative", { subject, value });
+  if (variant === "points_order" && before !== undefined && after !== undefined)
+    return translate(locale, "diag.BAD_VALUE.pointsOrder", { subject, before, after });
+  if (variant === "points_too_many" && count !== undefined && max !== undefined)
+    return translate(locale, "diag.BAD_VALUE.pointsTooMany", { subject, count, max });
+  return undefined;
+}
+
 /**
  * Translates a backend diagnostic using `code` and structured `params`, falling back to the
  * backend's French `message` when expected parameters are absent (e.g. a backend too old to
@@ -444,6 +470,9 @@ export function translateDiagnostic(
           : diagnostic.message;
       }
       const subject = formatSubject(p, locale, true);
+      if (variant?.startsWith("points_")) {
+        return translatePoints(variant, p, subject, locale) ?? diagnostic.message;
+      }
       const value = strParam(p, "value");
       if (!subject || value === undefined) return diagnostic.message;
       if (variant === "choice") {
