@@ -2,11 +2,15 @@
 
 import asyncio
 import contextlib
+import math
 import threading
 from collections.abc import AsyncIterator, Callable
+from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.api.imports import router as imports_router
@@ -32,6 +36,25 @@ app = FastAPI(title="Psice API", version="0.1.0")
 app.include_router(library_router)
 app.include_router(imports_router)
 app.include_router(models_router)
+
+
+def _finite(value: Any) -> Any:
+    """`value` with every infinite or NaN float written as text ('inf'), which JSON can carry."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _finite(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_finite(item) for item in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
+    """FastAPI's usual 422, but one that can echo `1e999` or NaN back (its own answers 500)."""
+    return JSONResponse(
+        status_code=422, content={"detail": _finite(jsonable_encoder(error.errors()))}
+    )
 
 
 @app.get("/api/health")

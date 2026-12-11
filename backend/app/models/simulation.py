@@ -6,7 +6,7 @@ All numeric values are plain SI floats (seconds, hertz, volts, amperes).
 
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.netlist import Diagnostic
 from app.models.schematic import Schematic
@@ -69,12 +69,16 @@ Analysis = Annotated[
 class StepList(BaseModel):
     """`.step` values given one by one (R1 = 1k, 2.2k, 4.7k)."""
 
+    model_config = ConfigDict(allow_inf_nan=False)  # 1e999 or NaN: 422, not a crash
+
     kind: Literal["list"] = "list"
     values: list[float] = Field(min_length=1, description="In SI units, in this order.")
 
 
 class StepLinear(BaseModel):
     """`.step` from `start` to `stop` by `step` (both ends included)."""
+
+    model_config = ConfigDict(allow_inf_nan=False)  # 1e999 or NaN: 422, not a crash
 
     kind: Literal["linear"] = "linear"
     start: float
@@ -85,6 +89,8 @@ class StepLinear(BaseModel):
 class StepDecade(BaseModel):
     """`.step dec`: `points` values per decade from `start` to `stop`."""
 
+    model_config = ConfigDict(allow_inf_nan=False)  # 1e999 or NaN: 422, not a crash
+
     kind: Literal["decade"] = "decade"
     start: float = Field(gt=0)
     stop: float = Field(gt=0)
@@ -93,6 +99,8 @@ class StepDecade(BaseModel):
 
 class StepOctave(BaseModel):
     """`.step oct`: `points` values per octave from `start` to `stop`."""
+
+    model_config = ConfigDict(allow_inf_nan=False)  # 1e999 or NaN: 422, not a crash
 
     kind: Literal["octave"] = "octave"
     start: float = Field(gt=0)
@@ -189,8 +197,8 @@ class SimulationResult(BaseModel):
     sweep: SweepInfo | None = Field(default=None, description="Set only with a `.step`.")
     steps: list[StepResult] = Field(
         default_factory=list,
-        description="One entry per swept value, in order; empty without a `.step`. A value "
-        "that failed is left out and explained in `errors`.",
+        description="One entry per swept value, in order; empty without a `.step`. All or "
+        "nothing: if one value fails, `steps` is empty and `errors` explains why.",
     )
     errors: list[Diagnostic] = Field(default_factory=list)
     warnings: list[Diagnostic] = Field(default_factory=list)

@@ -162,12 +162,16 @@ def _label(psice_type: str) -> str:
 def step_values(values: StepValues) -> tuple[float, ...] | Diagnostic:
     """The swept values, in order, or STEP_INVALID (too many values, impossible bounds)."""
     count = _count(values)
-    if count > MAX_SWEEP_STEPS:
+    if count is None or count > MAX_SWEEP_STEPS:
+        given = "beaucoup trop de" if count is None else str(count)
+        params: dict[str, str | int] = {"variant": "too_many_values", "max": MAX_SWEEP_STEPS}
+        if count is not None:  # without a count, the frontend shows this message as is
+            params["count"] = count
         return Diagnostic(
             code="STEP_INVALID",
-            message=f"Le balayage donne {count} valeurs : {MAX_SWEEP_STEPS} au plus. Réduis "
+            message=f"Le balayage donne {given} valeurs : {MAX_SWEEP_STEPS} au plus. Réduis "
             "l'intervalle ou le nombre de points.",
-            params={"variant": "too_many_values", "count": count, "max": MAX_SWEEP_STEPS},
+            params=params,
         )
     try:
         if isinstance(values, StepList):
@@ -185,13 +189,24 @@ def step_values(values: StepValues) -> tuple[float, ...] | Diagnostic:
         )
 
 
-def _count(values: StepValues) -> int:
-    """How many values the sweep gives, without building them (a typo can ask for 10⁹)."""
+def _count(values: StepValues) -> int | None:
+    """How many values the sweep gives, without building them (a typo can ask for 10⁹).
+
+    None when the count is too large for a float (a step of 1e-320): more than any limit.
+    """
     if isinstance(values, StepList):
         return len(values.values)
-    if isinstance(values, StepLinear):
-        return math.floor(abs(values.stop - values.start) / values.step + 1e-9) + 1
-    if values.stop <= values.start:
-        return 1  # refused by the generator, with its own message
-    per = math.log10 if isinstance(values, StepDecade) else math.log2
-    return math.floor(per(values.stop / values.start) * values.points + 1e-9) + 1
+    try:
+        if isinstance(values, StepLinear):
+            ratio = abs(values.stop - values.start) / values.step
+        elif values.stop <= values.start:
+            return 1  # refused by the generator, with its own message
+        else:
+            # A difference of logs, not the log of a ratio: 1e300 / 1e-300 overflows.
+            per = math.log10 if isinstance(values, StepDecade) else math.log2
+            ratio = (per(values.stop) - per(values.start)) * values.points
+    except OverflowError:  # an int `points` too large for a float
+        return None
+    if not math.isfinite(ratio):
+        return None
+    return math.floor(ratio + 1e-9) + 1

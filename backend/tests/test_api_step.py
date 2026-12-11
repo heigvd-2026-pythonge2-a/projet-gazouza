@@ -91,6 +91,44 @@ def test_too_many_values(values, count: int) -> None:
     assert error.params == {"variant": "too_many_values", "count": count, "max": 100}
 
 
+@pytest.mark.parametrize(
+    ("values", "count"),
+    [
+        (StepLinear(start=0, stop=1, step=1e-320), None),  # 1 / 1e-320 is infinite
+        (StepLinear(start=-1e308, stop=1e308, step=1), None),  # the span itself overflows
+        (StepDecade(start=1e-300, stop=1e300, points=1_000_000), 600_000_001),
+        (StepOctave(start=1, stop=2, points=10**400), None),  # too large for a float
+    ],
+)
+def test_huge_sweeps_are_refused_without_crashing(values, count: int | None) -> None:
+    error = step_values(values)
+    assert isinstance(error, Diagnostic)
+    assert error.params.get("count") == count
+    assert error.params["variant"] == "too_many_values"
+    assert ("beaucoup trop de" in error.message) == (count is None)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"kind": "list", "values": [1e999]},
+        {"kind": "list", "values": ["NaN"]},
+        {"kind": "linear", "start": 0, "stop": 1e999, "step": 1},
+        {"kind": "linear", "start": "NaN", "stop": 1, "step": 1},
+        {"kind": "decade", "start": 1, "stop": "Infinity", "points": 3},
+        {"kind": "octave", "start": 1, "stop": 1e999, "points": 3},
+    ],
+)
+def test_infinite_or_nan_values_are_a_422(values: dict) -> None:
+    step = {"target": "temperature", "values": values}
+    # Written by hand: httpx refuses to encode an infinite float, Python's json writes Infinity.
+    body = json.dumps(request("divider_op", step))
+    response = client.post(
+        "/api/simulate", content=body, headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 422
+
+
 def test_impossible_bounds_keep_the_engine_reason() -> None:
     error = step_values(StepDecade(start=100, stop=10, points=3))
     assert isinstance(error, Diagnostic)
