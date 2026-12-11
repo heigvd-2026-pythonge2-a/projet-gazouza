@@ -94,6 +94,8 @@ export const fr = {
   "lib.category.connection": "Connexions",
   "lib.category.semiconductor": "Semi-conducteurs",
   "lib.category.amplifier": "Amplificateurs",
+  "lib.category.controlled": "Sources commandées",
+  "lib.category.transformer": "Transformateurs",
 
   "lib.component.capacitor": "Condensateur",
   "lib.component.current_source": "Source de courant",
@@ -111,9 +113,19 @@ export const fr = {
   "lib.component.push_button": "Bouton-poussoir",
   "lib.component.resistor": "Résistance",
   "lib.component.switch": "Interrupteur",
+  "lib.component.transformer": "Transformateur",
   "lib.component.voltage_source": "Source de tension",
   "lib.component.zener": "Diode Zener",
   "lib.component.zener_ideal": "Diode Zener idéale",
+  "lib.component.cccs": "Source de courant commandée en courant (F)",
+  "lib.component.ccvs": "Source de tension commandée en courant (H)",
+  "lib.component.vccs": "Source de courant commandée en tension (G)",
+  "lib.component.vcvs": "Source de tension commandée en tension (E)",
+  "lib.tile.cccs": "Source F",
+  "lib.tile.ccvs": "Source H",
+  "lib.tile.transformer": "Transfo",
+  "lib.tile.vccs": "Source G",
+  "lib.tile.vcvs": "Source E",
 
   "lib.param.resistance": "Résistance",
   "lib.param.capacitance": "Capacité",
@@ -134,6 +146,9 @@ export const fr = {
   "lib.param.direction": "Direction",
   "lib.param.state": "État",
   "lib.param.model": "Modèle",
+  "lib.param.gain": "Gain",
+  "lib.param.transconductance": "Transconductance",
+  "lib.param.transresistance": "Transrésistance",
   "lib.param.voltage_source.dc": "Tension continue",
   "lib.param.voltage_source.v1": "Tension basse",
   "lib.param.voltage_source.v2": "Tension haute",
@@ -144,10 +159,15 @@ export const fr = {
   "lib.param.zener.model": "Tension Zener",
   "lib.param.label.ic": "Tension initiale",
   "lib.param.zener_ideal.vz": "Tension Zener",
+  "lib.param.voltage_source.points": "Points (temps en s, tension en V)",
+  "lib.param.current_source.points": "Points (temps en s, courant en A)",
+  "lib.param.transformer.ratio": "Rapport de transformation",
+  "lib.param.transformer.inductance": "Inductance du primaire",
 
   "lib.option.dc": "Continue",
   "lib.option.pulse": "Impulsion",
   "lib.option.sin": "Sinusoïde",
+  "lib.option.pwl": "Point par point (PWL)",
   "lib.option.D_SIGNAL": "Signal (type 1N4148)",
   "lib.option.D_RECT": "Redressement (type 1N4007)",
   "lib.option.auto": "Automatique",
@@ -237,6 +257,14 @@ export const fr = {
   "diag.BAD_VALUE.tranStart":
     "Le début de l'enregistrement ({start}) doit être avant la fin de la simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
+  "diag.BAD_VALUE.pointsValue": "{subject} : « {value} » n'est pas un nombre.",
+  "diag.BAD_VALUE.pointsOdd":
+    "{subject} : {count} nombres : il faut des couples « temps valeur », donc un nombre pair.",
+  "diag.BAD_VALUE.pointsNegative":
+    "{subject} : le premier temps (« {value} ») est négatif : la simulation commence à 0.",
+  "diag.BAD_VALUE.pointsOrder":
+    "{subject} : les temps doivent croître : « {after} » vient après « {before} ».",
+  "diag.BAD_VALUE.pointsTooMany": "{subject} : {count} points, {max} au plus.",
   "diag.BAD_LABEL_NAME":
     "« {value} » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques).",
   "diag.MILLI_SUFFIX":
@@ -280,6 +308,14 @@ export const fr = {
     "Il faudrait un nombre de points démesuré : réduis la durée de la simulation.",
   "diag.TRAN_STEP_TOO_LARGE":
     "{comp} ({source}) : un point toutes les {step}, la courbe sera mal dessinée. {advice}",
+  "diag.STEP_INVALID.componentNotFound":
+    "Le composant balayé n'existe pas : choisis-le à nouveau dans la fenêtre d'analyse.",
+  "diag.STEP_INVALID.notSteppable":
+    "{name} n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue.",
+  "diag.STEP_INVALID.dcSource":
+    "{name} est déjà la source balayée par l'analyse DC : balaie un autre composant, sinon toutes les courbes seraient identiques.",
+  "diag.STEP_INVALID.tooManyValues":
+    "Le balayage donne {count} valeurs : {max} au plus. Réduis l'intervalle ou le nombre de points.",
   "diag.SIMULATION_TIMEOUT":
     "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
   "diag.SIMULATION_FAILED.manyPoints":
@@ -400,7 +436,7 @@ export const fr = {
     "Le symbole « {symbol} » ({name}) n'est pas pris en charge par Psice.",
   "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
   "diag.IMPORT.unsupportedWaveform":
-    "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE et SIN).",
+    "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE, SIN et PWL).",
   "diag.IMPORT.tooLarge": "Le fichier est trop volumineux pour un schéma LTspice.",
   "diag.IMPORT.badCoordinates": "Ligne {line} : coordonnées invalides.",
   "diag.IMPORT.notAsc": "Ce fichier n'est pas un schéma LTspice (.asc) : « Version » attendu.",
@@ -514,6 +550,7 @@ export const fr = {
   "store.sim.fewerPoints.ac": "réduis les points par décade ou la plage de fréquences",
   "store.sim.fewerPoints.dc": "augmente le pas du balayage",
   "store.sim.progressPercent": "{percent} %",
+  "store.sim.progressStep": "valeur {step}/{count}",
   "store.sim.slowWarning":
     "Au moins {points} points : la simulation peut être longue (Stop l'arrête). Pour aller plus vite, {advice}.",
   "store.sim.acNeedSource":
@@ -530,6 +567,28 @@ export const fr = {
   "store.sim.dcStepInvalid": "Pas du balayage invalide : un nombre positif, par exemple 100m.",
   "store.sim.dcStepTooLarge":
     "Le pas du balayage doit être plus petit que l'écart entre début et fin.",
+  "store.step.noComponent":
+    "Aucun composant à balayer : pose une résistance, un condensateur, une bobine ou une source continue.",
+  "store.step.componentGone":
+    "Le composant balayé n'existe plus ou ne peut plus être balayé : choisis dans Balayage ce qui doit varier.",
+  "store.step.dcSource":
+    "La source du balayage DC ne peut pas être balayée aussi : choisis un autre composant.",
+  "store.step.temperatureMode": "La température se balaie par liste ou par pas, pas par décade.",
+  "store.step.tooMany":
+    "Le balayage donne {count} valeurs : {max} au plus. Réduis l'intervalle ou le nombre de points.",
+  "store.step.listEmpty": "Écris au moins une valeur à balayer, par exemple 1k 2.2k 4.7k.",
+  "store.step.listComma":
+    "« {value} » : écris les décimales avec un point (2.2k) et sépare les valeurs par des espaces.",
+  "store.step.valueInvalid": "« {value} » n'est pas une valeur valide : par exemple 2.2k.",
+  "store.step.valuePositive":
+    "Les valeurs d'une résistance, d'un condensateur ou d'une bobine doivent être positives.",
+  "store.step.startInvalid": "Valeur de début du balayage invalide : par exemple 1k.",
+  "store.step.stopInvalid": "Valeur de fin du balayage invalide : par exemple 10k.",
+  "store.step.stepInvalid": "Pas du balayage invalide : un nombre positif, par exemple 1k.",
+  "store.step.logPositive": "Un balayage par décade ou par octave va de valeurs positives.",
+  "store.step.stopTooLow": "La valeur de fin doit être plus grande que celle de début.",
+  "store.step.pointsInvalid":
+    "Nombre de points invalide : un nombre entier positif, par exemple 3.",
   "store.sim.op.supplies": "{name} fournit",
   "store.sim.op.receives": "{name} reçoit",
   "store.sim.op.currentIn": "Courant dans {name}",
@@ -548,6 +607,13 @@ export const fr = {
   "editor.palette.searchTitle":
     "Filtrer les composants par nom. Entrée : choisir le premier, Échap : effacer",
   "editor.palette.empty": "Aucun composant",
+  "editor.palette.emptyModels": "Un modèle réel (LT1055, BC547…) ? Cherchez-le avec Ctrl+K.",
+  "editor.componentSearch.aria": "Rechercher un composant ou un modèle",
+  "editor.componentSearch.placeholder": "LT1055, BC547, résistance…",
+  "editor.componentSearch.hint":
+    "Tapez le nom d'un composant ou d'un modèle réel, puis Entrée pour le poser.",
+  "editor.componentSearch.empty": "Aucun composant ni modèle",
+  "editor.componentSearch.results": "Composants et modèles trouvés",
   "editor.palette.foldGroup": "Replier ce groupe",
   "editor.palette.unfoldGroup": "Déplier ce groupe",
   "editor.palette.dragHint": "Glisser sur le schéma",
@@ -679,6 +745,8 @@ export const fr = {
   "editor.shortcuts.components.digits.keys": "1 à 9",
   "editor.shortcuts.components.digits": "Choisir l'un des neuf premiers outils de la palette",
   "editor.shortcuts.components.search": "Rechercher un composant dans la palette",
+  "editor.shortcuts.components.searchAll":
+    "Rechercher un composant ou un modèle réel (LT1055…) et le poser",
   "editor.shortcuts.components.searchEnter.keys": "Entrée (recherche)",
   "editor.shortcuts.components.searchEnter": "Choisir le premier composant trouvé",
   "editor.shortcuts.components.searchEsc.keys": "Échap (recherche)",
@@ -810,6 +878,7 @@ export const fr = {
   "editor.toolbar.exportImage.submit": "Exporter…",
   "editor.toolbar.exportNetlist": "Exporter la netlist SPICE (.cir), avec l'analyse choisie",
   "editor.toolbar.text": "Ajouter un texte sur le schéma (T)",
+  "editor.toolbar.componentSearch": "Rechercher un composant ou un modèle (Ctrl+K)",
   "editor.toolbar.probe":
     "Sonder : clic sur un fil pour sa tension, sur un composant pour son courant, Alt + clic pour sa puissance (P)",
   "editor.toolbar.undo": "Annuler (Ctrl+Z)",
@@ -897,6 +966,43 @@ export const fr = {
   "editor.sim.report.failed": "La simulation n'a pas pu aboutir :",
   "editor.sim.report.showValues": "Afficher toutes les valeurs",
   "editor.sim.report.done": "Simulation terminée : {points} points, {traces} courbes ({names}).",
+  "editor.sim.report.sweep.one": "Balayage de {name} : {count} valeur ({values}).",
+  "editor.sim.report.sweep.other": "Balayage de {name} : {count} valeurs ({values}).",
+  "editor.sim.report.sweepFirst": "Les valeurs ci-dessous sont celles de {name} = {value}.",
+  "editor.sim.step.button": "Balayage…",
+  "editor.sim.step.buttonOn": "Balayage : {what}, {values}",
+  "editor.sim.step.buttonInvalid": "Balayage : à corriger",
+  "editor.sim.step.buttonTitle":
+    "Relancer la simulation pour plusieurs valeurs d'un composant ou de la température (.step)",
+  "editor.sim.step.panelLabel": "Balayage d'un paramètre",
+  "editor.sim.step.targetCaption": "Balayer",
+  "editor.sim.step.targetLabel": "Composant ou température à balayer",
+  "editor.sim.step.none": "Rien (une seule simulation)",
+  "editor.sim.step.componentOption": "{name} ({unit})",
+  "editor.sim.step.choose": "Choisis ce qui varie…",
+  "editor.sim.step.temperature": "La température (°C)",
+  "editor.sim.step.temperatureShort": "température",
+  "editor.sim.step.noComponents":
+    "Seules une résistance, un condensateur, une bobine ou une source continue peuvent être balayés.",
+  "editor.sim.step.modeCaption": "Valeurs",
+  "editor.sim.step.modeLabel": "Façon de donner les valeurs",
+  "editor.sim.step.mode.list": "Liste",
+  "editor.sim.step.mode.linear": "De … à …, par pas",
+  "editor.sim.step.mode.decade": "Par décade",
+  "editor.sim.step.mode.octave": "Par octave",
+  "editor.sim.step.listCaption": "Valeurs",
+  "editor.sim.step.listLabel": "Valeurs à balayer, séparées par des espaces",
+  "editor.sim.step.startCaption": "De",
+  "editor.sim.step.startLabel": "Première valeur du balayage",
+  "editor.sim.step.stopCaption": "à",
+  "editor.sim.step.stopLabel": "Dernière valeur du balayage",
+  "editor.sim.step.stepCaption": "pas",
+  "editor.sim.step.stepLabel": "Pas du balayage",
+  "editor.sim.step.pointsLabel": "Nombre de valeurs par décade ou par octave",
+  "editor.sim.step.perDecade": "valeurs par décade",
+  "editor.sim.step.perOctave": "valeurs par octave",
+  "editor.sim.step.count.one": "{count} valeur",
+  "editor.sim.step.count.other": "{count} valeurs",
   "editor.sim.action.emptySchematic": "Le schéma est vide : pose des composants avant de simuler.",
   "editor.sim.action.unexpectedError": "La simulation a échoué de façon inattendue.",
   "editor.sim.action.changedDuringSim": "Le schéma a changé pendant la simulation : relance-la.",

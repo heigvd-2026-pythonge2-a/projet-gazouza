@@ -14,6 +14,7 @@ from app.models import (
     DcAnalysis,
     JunctionEnd,
     NetlistResult,
+    ParameterStep,
     PinEnd,
     Schematic,
     SimulationResult,
@@ -110,3 +111,15 @@ def test_library_fixture_is_the_route_answer() -> None:
     expected = TestClient(app).get("/api/library").json()
     fixture = json.loads((FIXTURES_DIR / "library.json").read_text(encoding="utf-8"))
     assert fixture == expected, "shared/fixtures/library.json is out of date"
+
+
+def test_step_fixture_matches_contract() -> None:
+    # lowpass_ac/step.json and result_step.json: the .step example (#608).
+    step = ParameterStep.model_validate_json(read("lowpass_ac", "step.json"))
+    result = SimulationResult.model_validate_json(read("lowpass_ac", "result_step.json"))
+    assert result.sweep is not None and result.sweep.component_id == step.component_id
+    assert [s.value for s in result.steps] == step.values.values
+    assert result.traces == result.steps[0].traces
+    for one in result.steps:
+        for trace in one.traces:
+            assert len(trace.values) == len(one.axis.values)

@@ -50,6 +50,20 @@ describe("default names", () => {
     expect(names(doc)).toEqual(["XU1", "U2"]);
   });
 
+  it("proposes T1, T2 for transformers, apart from the op-amps (#613)", () => {
+    let doc = place(emptyDoc(), "transformer", 0);
+    doc = place(doc, "opamp", 10);
+    doc = place(doc, "transformer", 20);
+    expect(names(doc)).toEqual(["T1", "U1", "T2"]);
+    expect(spiceName("T1", "X")).toBe("XT1");
+  });
+
+  it("gives pasted transformers new free names", () => {
+    const doc = place(emptyDoc(), "transformer", 0);
+    const clip = copyItems(doc, new Set(doc.components.map((c) => c.id)));
+    expect(names(pasteClip(doc, clip, { x: 0, y: 6 }).doc)).toEqual(["T1", "T2"]);
+  });
+
   it("gives pasted op-amps new free names", () => {
     let doc = place(emptyDoc(), "opamp", 0);
     doc = place(doc, "resistor", 10);

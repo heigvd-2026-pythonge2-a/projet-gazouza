@@ -1,0 +1,15 @@
+{
+  "type": "ccvs",
+  "label": "Source de tension commandée en courant (H)",
+  "prefix": "H",
+  "pins": [
+    { "name": "+", "x": 0, "y": -2 },
+    { "name": "-", "x": 0, "y": 2 },
+    { "name": "c+", "x": -2, "y": -1 },
+    { "name": "c-", "x": -2, "y": 1 }
+  ],
+  "params": [
+    { "name": "transresistance", "label": "Transrésistance", "unit": "Ω", "default": "1k" }
+  ],
+  "spice": "{name} {pin:+} {pin:-} V__psice_{name} {transresistance}\nV__psice_{name} {pin:c+} {pin:c-} 0"
+}

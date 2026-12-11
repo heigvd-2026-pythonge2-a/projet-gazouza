@@ -11,6 +11,8 @@ import {
   saveFile,
   saveFileAs,
 } from "./fileActions";
+import { isComponentSearchShortcut } from "./componentHits";
+import { ComponentSearchPanel } from "./ComponentSearch";
 import { examples, type Example } from "./examples";
 import { exportNetlist } from "./simulationActions";
 import { COLORS, UI } from "./theme";
@@ -36,6 +38,7 @@ const ICONS = {
   copy: "M5.5 5.5h8v8h-8z M10.5 5.5v-3h-8v8h3",
   paste: "M5 2.5H2.5v12h11v-12H11 M5.5 1.5h5v2.5h-5z",
   duplicate: "M2.5 2.5h8v8h-8z M13.5 5.5v8h-8 M6.5 4.5v4 M4.5 6.5h4",
+  search: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.2 10.2l3.8 3.8",
   text: "M3 4.5V2.5h10v2 M8 2.5v11 M6 13.5h4",
   probe: "M9.5 2l4.5 4.5-5 5-4.5-4.5z M7 9l-5.5 5.5 M11 3.5l1.5 1.5",
   zoomIn: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9z M10.2 10.2l3.8 3.8 M5 7h4 M7 5v4",
@@ -408,6 +411,69 @@ function ExamplesButton() {
   );
 }
 
+/**
+ * "Rechercher un composant" button and Ctrl+K (#655): a panel to find any component, ideal type
+ * or real model (LT1055…), and place it with that model. Closes on Escape, on a choice, or on a
+ * press outside.
+ */
+function ComponentSearchButton() {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  // Changes on each Ctrl+K, so that pressing it again with the panel open starts a new search.
+  const [session, setSession] = useState(0);
+  const ref = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (!isComponentSearchShortcut(e)) return;
+      e.preventDefault();
+      setOpen(true);
+      setSession((n) => n + 1);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("pointerdown", outside, true);
+    return () => window.removeEventListener("pointerdown", outside, true);
+  }, [open]);
+
+  const close = (chosen: boolean) => {
+    setOpen(false);
+    const button = ref.current?.querySelector<HTMLButtonElement>("button[aria-haspopup]");
+    // After a choice, the keys (R, M, Escape) go to the schematic again; else back to the button.
+    if (chosen) button?.blur();
+    else button?.focus();
+  };
+
+  return (
+    <span
+      ref={ref}
+      style={{ position: "relative", display: "inline-flex" }}
+      // Tab out of the panel closes it, like a press outside.
+      onBlur={(e) => {
+        if (open && !ref.current?.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
+      <ToolButton
+        label={t("editor.toolbar.componentSearch")}
+        icon="search"
+        expanded={open}
+        onClick={() => {
+          setOpen((o) => !o);
+          setSession((n) => n + 1);
+        }}
+      />
+      {open && <ComponentSearchPanel key={session} onClose={close} />}
+    </span>
+  );
+}
+
 /** Buttons of one kind of action, separated from the next group by a thin line. */
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -483,6 +549,7 @@ export function EditorToolbar({
         />
       </Group>
       <Group label={t("editor.toolbar.group.edit")}>
+        <ComponentSearchButton />
         <ToolButton
           label={t("editor.toolbar.text")}
           icon="text"

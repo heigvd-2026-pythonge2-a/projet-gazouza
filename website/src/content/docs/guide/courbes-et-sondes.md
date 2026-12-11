@@ -42,9 +42,15 @@ composant pour un courant (le sens où il est compté positif), et un losange au
 
 Garde <kbd>Alt</kbd> enfoncé avec l'outil sonde (le curseur devient un thermomètre) et clique sur un
 composant pour sonder sa puissance instantanée `p(R1)` en watts (`v · i`, en transitoire `.tran` et
-en balayage DC `.dc`). Une puissance positive suit la convention récepteur (puissance absorbée ou
-dissipée dans le composant) ; un nouveau <kbd>Alt</kbd> + clic sur le composant retire la sonde, sans
-toucher aux éventuelles sondes de tension ou de courant déjà posées.
+en balayage DC `.dc`, y compris pour un composant à plusieurs broches comme un transistor `p(Q1)`).
+La courbe s'affiche sur un axe gradué en watts (`W`) quand un axe est libre : si des tensions et
+des courants sont déjà affichés sur le même graphique, leurs deux axes sont pris et la courbe en
+watts n'a pas d'axe gradué (déplace-la sur un second graphique, ou clique sur _Séparer par
+grandeur_, pour afficher son axe). La colonne **Moyenne** du tableau
+**Mesures** donne directement la puissance moyenne dissipée (sur toute la courbe ou entre `C1` et
+`C2`). Une puissance positive suit la convention récepteur (puissance absorbée ou dissipée dans le
+composant) ; un nouveau <kbd>Alt</kbd> + clic sur le composant retire la sonde, sans toucher aux
+éventuelles sondes de tension ou de courant déjà posées.
 
 ### La différence de deux sondes
 
@@ -73,11 +79,11 @@ une pile qui débite). Psice ne montre pas ce signe : le tableau du `.op` écrit
 Après une analyse `.op`, Psice écrit les résultats directement sur le schéma (la case
 **Afficher toutes les valeurs** du panneau Résultats les masque) :
 
-| Ce qui est affiché                                                | Comment le lire                                                                                                  |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **Potentiel** d'un nœud (violet)                                  | Tension du nœud par rapport à la masse, écrite sur un de ses fils, ou à côté d'une broche pour un nœud sans fil. |
-| **Flèche de courant** (orange)                                    | Pointe de flèche sur une patte du composant, dans le **sens réel** du courant ; la valeur est donnée sans signe. |
-| **V_CE** d'un transistor bipolaire, **V_DS** d'un MOSFET (violet) | Flèche le long du transistor, du collecteur vers l'émetteur (du drain vers la source), avec la valeur.           |
+| Ce qui est affiché                                                | Comment le lire                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Potentiel** d'un nœud (violet)                                  | Tension du nœud par rapport à la masse, écrite sur un de ses fils, ou à côté d'une broche pour un nœud sans fil.                                                                                |
+| **Flèche de courant** (orange)                                    | Pointe de flèche sur une patte du composant, dans le **sens réel** du courant ; la valeur est donnée sans signe. Un courant nul (0 A) suit le sens de la boucle, en partant du `+` des sources. |
+| **V_CE** d'un transistor bipolaire, **V_DS** d'un MOSFET (violet) | Flèche le long du transistor, du collecteur vers l'émetteur (du drain vers la source), avec la valeur.                                                                                          |
 
 Survole un composant (ou sélectionne-le) pour voir en plus la **tension à ses bornes** : une
 flèche le long du composant, de la borne la plus positive vers l'autre : elle suit la **chute de
@@ -244,7 +250,8 @@ grandeurs pour chaque trace affichée (en interpolant sur l'échelle logarithmiq
     complet du `.op`).
   - **Toutes les valeurs brutes** (via le menu **▾** à droite de **Exporter CSV**) : exporte
     **toutes** les traces calculées par la simulation, même celles masquées dans la légende (sans
-    inclure les sondes différentielles ni d'éventuelles formules personnalisées). En `.dc`
+    inclure les sondes différentielles, les sondes de puissance ni d'éventuelles formules
+    personnalisées). En `.dc`
     décroissant, les lignes sont triées par abscisse croissante comme sur les courbes ; en `.ac`,
     chaque trace est exportée avec ses parties réelle et imaginaire (`Re` et `Im`) afin de pouvoir
     refaire n'importe quel calcul complexe dans Excel, LibreOffice Calc ou Python

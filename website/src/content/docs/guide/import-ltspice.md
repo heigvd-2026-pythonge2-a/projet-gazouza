@@ -44,7 +44,8 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 - Les **valeurs**, converties au format de Psice. Une valeur écrite avec un paramètre
   (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
   `.param` : un avertissement donne les valeurs utilisées.
-- Les **formes d'onde** des sources (`PULSE`, `SIN`, continu).
+- Les **formes d'onde** des sources (`PULSE`, `SIN`, `PWL`, continu). Les temps relatifs d'une
+  `PWL` (`+1m` : 1 ms après le point précédent) deviennent des temps absolus.
 - Les **composants réels** que la bibliothèque de Psice connaît, avec leur vrai modèle : un
   `LT1055`, un `1N4148` ou un `2N2222A` de LTspice reste un LT1055, un 1N4148 ou un 2N2222A, sans
   avertissement. Un ampli-op est reconnu par son nom même sans le dossier `OpAmps\`. Les modèles
@@ -75,6 +76,8 @@ d'être ignoré en silence. Par exemple :
 - une directive inconnue (`.meas`, `.step`…) : « La directive … est ignorée » ;
 - plusieurs analyses : seule la première est gardée ;
 - un nombre de cycles sur une source `PULSE` ou `SIN` ;
+- une source `PWL` qui se répète (`REPEAT`), lit ses points dans un fichier (`file=`) ou a un
+  facteur d'échelle (`TIME_SCALE_FACTOR`, `VALUE_SCALE_FACTOR`) : la forme d'onde n'est pas reprise ;
 - une valeur absente : la valeur par défaut est utilisée ;
 - deux étiquettes différentes sur le même nœud : LTspice n'en fait qu'un nœud, Psice garde le
   nom de la première ; une étiquette reliée à la masse devient une masse ;

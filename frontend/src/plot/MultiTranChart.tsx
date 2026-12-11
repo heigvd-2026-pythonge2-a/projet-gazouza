@@ -17,7 +17,8 @@ import type { ExportChartSpec } from "./imageExport";
 import {
   buildPlotCsv,
   computeTraceMeasurements,
-  slicePlotDataForGroup,
+  groupAxesKey,
+  slicePlotDataForGroupAxes,
   type MeasurementRange,
   type PlotChartGroup,
   type PlotSeriesMeta,
@@ -158,16 +159,25 @@ export function MultiTranChart({
   rawExportHint,
 }: MultiTranChartProps) {
   const t = useT();
-  const cursors = usePlotCursors({ plotData, visibleNames });
+  const groupAxesSignature = groups
+    .map((g) => groupAxesKey(plotData, g.traceNames, visibleNames))
+    .join("\u0002");
+  const groupPlots = useMemo(() => {
+    const keys = groupAxesSignature.split("\u0002");
+    return groups.map((g, idx) => slicePlotDataForGroupAxes(plotData, g.traceNames, keys[idx]));
+  }, [plotData, groups, groupAxesSignature]);
+
+  const allSeriesNames = useMemo(() => plotData.series.map((s) => s.name), [plotData.series]);
+  const cursorAxesKey = groupAxesKey(plotData, allSeriesNames, visibleNames);
+  const cursorPlotData = useMemo(
+    () => slicePlotDataForGroupAxes(plotData, allSeriesNames, cursorAxesKey) ?? plotData,
+    [plotData, allSeriesNames, cursorAxesKey],
+  );
+  const cursors = usePlotCursors({ plotData: cursorPlotData, visibleNames });
   const [xRange, setXRange] = useState<XRange>({
     min: plotData.xMin,
     max: plotData.xMax,
   });
-
-  const groupPlots = useMemo(
-    () => groups.map((g) => slicePlotDataForGroup(plotData, g.traceNames)),
-    [plotData, groups],
-  );
 
   // One image panel per non-empty chart, with the shared X range and cursors.
   const getExportCharts = useCallback((): readonly ExportChartSpec[] => {

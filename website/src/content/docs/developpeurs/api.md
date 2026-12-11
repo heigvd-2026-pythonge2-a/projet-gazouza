@@ -66,6 +66,22 @@ Le corps de `POST /api/netlist`, `POST /api/simulate` et `POST /api/simulate/str
 | `ac`   | `input_source_id`, `start_frequency`, `stop_frequency`, `points_per_decade` (20 par défaut)                                          |
 | `dc`   | `source_id`, `start`, `stop`, `step`                                                                                                 |
 
+Champ facultatif `step` : relancer l'analyse pour plusieurs valeurs d'un composant ou de la
+température (`.step`, 100 valeurs au plus) :
+
+```json
+"step": {
+  "target": "component",
+  "component_id": "c2",
+  "values": { "kind": "list", "values": [1000, 2200, 4700] }
+}
+```
+
+`target` vaut `component` (la valeur principale de `component_id` : résistance, capacité,
+inductance ou valeur continue d'une source) ou `temperature` (en °C, sans `component_id`).
+`values.kind` vaut `list` (`values`), `linear` (`start`, `stop`, `step`), `decade` ou `octave`
+(`start`, `stop`, `points` par décade ou par octave).
+
 ### `NetlistResult`
 
 ```json
@@ -104,6 +120,12 @@ Le corps de `POST /api/netlist`, `POST /api/simulate` et `POST /api/simulate/str
 - `pin` : pour un composant à plus de deux broches (transistor), une trace par broche, nommée
   `i(Q1:C)`, `i(Q1:B)`, `i(Q1:E)` : le courant **entrant** dans cette broche (la somme des
   courants d'un transistor vaut 0). Absent pour un composant à deux broches.
+- `sweep` et `steps` : seulement avec un `step` dans la requête. `sweep` dit ce qui est balayé
+  (`name` : `R1` ou `temp`, `unit` : `Ω`, `F`, `H`, `V`, `A` ou `°C`) ; `steps` a une entrée
+  par valeur (`value`, `axis`, `traces`), car chaque valeur a ses propres instants en `.tran`.
+  `axis` et `traces` sont alors ceux de la première valeur. Si une seule valeur échoue, tout
+  le balayage échoue : `errors` est rempli et `steps` est vide. Sans `step` : `sweep` vaut
+  `null` et `steps` est vide.
 
 ### `POST /api/simulate/stream`
 
@@ -119,7 +141,9 @@ pendant la simulation, pour afficher sa progression (#242, #548). Le type est
 
 - 0 ou plusieurs lignes `progress` pendant que ngspice calcule, au plus une toutes les 0,2 s.
   `fraction` (0 à 1), `value` et `target` (dans l'unité `unit`) peuvent être `null` quand ils ne
-  sont pas connus. Pas de ligne `progress` pour une simulation rapide ni pour `.op`.
+  sont pas connus. Pas de ligne `progress` pour une simulation rapide ni pour `.op`. Les
+  champs `step` (la valeur en cours, à partir de 1) et `step_count` sont prévus pour un
+  `.step`, mais pas encore envoyés : pour l'instant, un `.step` ne donne que la ligne `result`.
 - Exactement **1** ligne `result`, la dernière : le même `SimulationResult` que
   `POST /api/simulate`, erreurs comprises (toujours HTTP 200). Un JSON mal formé donne toujours
   **422**, avant le début du flux.
