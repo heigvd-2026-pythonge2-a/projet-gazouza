@@ -56,7 +56,7 @@ import {
   valueToPixel,
   visibleYAxes,
   wheelZoomFactor,
-  withDifferentialProbes,
+  withDerivedProbes,
 } from "./plotData";
 
 const opResult = dividerOpResult as SimulationResult;
@@ -1121,7 +1121,7 @@ describe("buildRawCsv (#487)", () => {
   });
 });
 
-describe("withDifferentialProbes and colorForTrace (#167)", () => {
+describe("withDerivedProbes (differential) and colorForTrace (#167)", () => {
   const diffVoltageProbe: Probe = {
     trace: "v(in)",
     kind: "voltage",
@@ -1130,7 +1130,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
   };
 
   it("computes point-by-point v(in) - v(out) in .tran and integrates with buildPlotData", () => {
-    const augmented = withDifferentialProbes(rcResult, [diffVoltageProbe]);
+    const augmented = withDerivedProbes(rcResult, [diffVoltageProbe]);
     const baseLen = rcResult.traces!.length;
     expect(augmented.traces).toHaveLength(baseLen + 1);
 
@@ -1162,7 +1162,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
       at: { wire: "w1" },
       minus: { trace: "v(n2)", at: { wire: "w2" } },
     };
-    const dcAug = withDifferentialProbes(dcResult, [dcProbe]);
+    const dcAug = withDerivedProbes(dcResult, [dcProbe]);
     const v1 = dcResult.traces!.find((t) => t.name === "v(n1)")!;
     const v2 = dcResult.traces!.find((t) => t.name === "v(n2)")!;
     const dcDiff = dcAug.traces!.find((t) => t.name === "v(n1) - v(n2)")!;
@@ -1172,8 +1172,8 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
       10,
     );
 
-    expect(withDifferentialProbes(acResult, [diffVoltageProbe])).toBe(acResult);
-    expect(withDifferentialProbes(opResult, [diffVoltageProbe])).toBe(opResult);
+    expect(withDerivedProbes(acResult, [diffVoltageProbe])).toBe(acResult);
+    expect(withDerivedProbes(opResult, [diffVoltageProbe])).toBe(opResult);
   });
 
   it("skips missing or mismatched traces and safely handles unequal value lengths", () => {
@@ -1189,7 +1189,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
       at: { wire: "w1" },
       minus: { trace: "i(R1)", at: { component: "c2" } },
     };
-    expect(withDifferentialProbes(rcResult, [missingMinus, wrongKind])).toBe(rcResult);
+    expect(withDerivedProbes(rcResult, [missingMinus, wrongKind])).toBe(rcResult);
 
     const uneven: SimulationResult = {
       analysis: "tran",
@@ -1205,7 +1205,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
       at: { wire: "w1" },
       minus: { trace: "v(b)", at: { wire: "w2" } },
     };
-    const aug = withDifferentialProbes(uneven, [probe, probe]);
+    const aug = withDerivedProbes(uneven, [probe, probe]);
     expect(aug.traces).toHaveLength(3);
     expect(aug.traces![2]!.values[0]).toBe(9);
     expect(Number.isNaN(aug.traces![2]!.values[1])).toBe(true);
@@ -1214,7 +1214,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
 
   it("colorForTrace matches buildPlotData and buildBodePlotData colors for raw and diff probes", () => {
     const probes: Probe[] = [diffVoltageProbe];
-    const plot = buildPlotData(withDifferentialProbes(rcResult, probes))!;
+    const plot = buildPlotData(withDerivedProbes(rcResult, probes))!;
 
     for (const s of plot.series) {
       expect(colorForTrace(rcResult, probes, s.name)).toBe(s.color);
@@ -1227,6 +1227,187 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
 
     expect(colorForTrace(null, probes, "v(in)")).toBe(TRACE_COLORS[0]);
     expect(colorForTrace(rcResult, probes, "v(unknown)")).toBe(TRACE_COLORS[0]);
+  });
+});
+
+describe("withDerivedProbes and power probes (#604)", () => {
+  const powerR1: Probe = {
+    trace: "p(R1)",
+    kind: "power",
+    at: { component: "c2" },
+    componentName: "R1",
+    terms: [
+      { voltage: "v(in)", current: "i(R1)", sign: 1 },
+      { voltage: "v(out)", current: "i(R1)", sign: -1 },
+    ],
+  };
+
+  it("computes dipole power p(R1) in .tran, preserves unit W, and computes mean power", () => {
+    const augmented = withDerivedProbes(rcResult, [powerR1]);
+    const baseLen = rcResult.traces!.length;
+    expect(augmented.traces).toHaveLength(baseLen + 1);
+
+    const pTrace = augmented.traces![baseLen]!;
+    expect(pTrace.name).toBe("p(R1)");
+    expect(pTrace.kind).toBe("computed");
+    expect(pTrace.unit).toBe("W");
+
+    const vIn = rcResult.traces!.find((t) => t.name === "v(in)")!;
+    const vOut = rcResult.traces!.find((t) => t.name === "v(out)")!;
+    const iR1 = rcResult.traces!.find((t) => t.name === "i(R1)")!;
+    expect(pTrace.values).toHaveLength(iR1.values.length);
+    for (let i = 0; i < pTrace.values.length; i++) {
+      const expected = (vIn.values[i]! - vOut.values[i]!) * iR1.values[i]!;
+      expect(pTrace.values[i]).toBeCloseTo(expected, 12);
+    }
+
+    const plot = buildPlotData(augmented)!;
+    const pSeries = plot.series.find((s) => s.name === "p(R1)")!;
+    expect(pSeries).toBeDefined();
+    expect(pSeries.unit).toBe("W");
+    expect(pSeries.kind).toBe("computed");
+    expect(pSeries.isEquation).toBeUndefined();
+    expect(pSeries.color).toBe(colorForTrace(rcResult, [powerR1], "p(R1)"));
+
+    // When only p(R1) is visible, slicing with visibleNames promotes W to leftAxis.
+    const visible = new Set(["p(R1)"]);
+    const sliced = slicePlotDataForGroup(
+      plot,
+      plot.series.map((s) => s.name),
+      visible,
+    )!;
+    expect(sliced.leftAxis).toEqual({ scale: "W", label: "Puissance (W)" });
+    expect(sliced.rightAxis).toBeNull();
+    expect(ungraduatedSeries(sliced, visible)).toEqual([]);
+
+    // Measurements report average dissipated power in W.
+    const meas = computeTraceMeasurements(plot, visible);
+    expect(meas).toHaveLength(1);
+    expect(meas[0]!.name).toBe("p(R1)");
+    expect(meas[0]!.unit).toBe("W");
+    expect(meas[0]!.mean).not.toBeNull();
+    expect(meas[0]!.mean!).toBeGreaterThan(0);
+
+    // Visible CSV includes p(R1) (W), while raw CSV excludes synthetic probes.
+    const visibleCsv = buildPlotCsv(plot, visible)!;
+    expect(visibleCsv.split("\n")[0]).toBe("Temps (s),p(R1) (W)");
+    const rawCsv = buildRawCsv(rcResult)!;
+    expect(rawCsv.split("\n")[0]).not.toContain("p(R1)");
+  });
+
+  it("supports power probes in .dc sweeps and ignores .ac and .op", () => {
+    const dcPower: Probe = {
+      trace: "p(R1)",
+      kind: "power",
+      at: { component: "c2" },
+      componentName: "R1",
+      terms: [
+        { voltage: "v(n1)", current: "i(R1)", sign: 1 },
+        { voltage: "v(n2)", current: "i(R1)", sign: -1 },
+      ],
+    };
+    const dcAug = withDerivedProbes(dcResult, [dcPower]);
+    const v1 = dcResult.traces!.find((t) => t.name === "v(n1)")!;
+    const v2 = dcResult.traces!.find((t) => t.name === "v(n2)")!;
+    const iR1 = dcResult.traces!.find((t) => t.name === "i(R1)")!;
+    const pDc = dcAug.traces!.find((t) => t.name === "p(R1)")!;
+    expect(pDc).toBeDefined();
+    expect(pDc.unit).toBe("W");
+    const last = pDc.values.length - 1;
+    expect(pDc.values[last]).toBeCloseTo(
+      (v1.values[last]! - v2.values[last]!) * iR1.values[last]!,
+      12,
+    );
+
+    expect(withDerivedProbes(acResult, [powerR1])).toBe(acResult);
+    expect(withDerivedProbes(opResult, [powerR1])).toBe(opResult);
+  });
+
+  it("sums multi-terminal transistor terms and ignores missing or empty terms", () => {
+    const bjtResult: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1e-3, 2e-3] },
+      traces: [
+        { name: "v(c)", kind: "voltage", unit: "V", net: "c", values: [10, 8, 6] },
+        { name: "v(b)", kind: "voltage", unit: "V", net: "b", values: [0.7, 0.7, 0.7] },
+        {
+          name: "i(Q1:C)",
+          kind: "current",
+          unit: "A",
+          component_id: "q1",
+          pin: "C",
+          values: [0.01, 0.02, 0.03],
+        },
+        {
+          name: "i(Q1:B)",
+          kind: "current",
+          unit: "A",
+          component_id: "q1",
+          pin: "B",
+          values: [0.0001, 0.0002, 0.0003],
+        },
+      ],
+    };
+
+    // Grounded emitter pin is omitted by powerProbeFor in store/probes.ts.
+    const powerQ1: Probe = {
+      trace: "p(Q1)",
+      kind: "power",
+      at: { component: "q1" },
+      componentName: "Q1",
+      terms: [
+        { voltage: "v(c)", current: "i(Q1:C)", sign: 1 },
+        { voltage: "v(b)", current: "i(Q1:B)", sign: 1 },
+      ],
+    };
+    const missingTerm: Probe = {
+      trace: "p(R99)",
+      kind: "power",
+      at: { component: "r99" },
+      componentName: "R99",
+      terms: [{ voltage: "v(c)", current: "i(R99)", sign: 1 }],
+    };
+    const emptyTerms: Probe = {
+      trace: "p(Empty)",
+      kind: "power",
+      at: { component: "e1" },
+      componentName: "Empty",
+      terms: [],
+    };
+
+    const aug = withDerivedProbes(bjtResult, [powerQ1, powerQ1, missingTerm, emptyTerms]);
+    expect(aug.traces).toHaveLength(bjtResult.traces!.length + 1);
+    const pQ1 = aug.traces![bjtResult.traces!.length]!;
+    expect(pQ1.name).toBe("p(Q1)");
+    expect(pQ1.unit).toBe("W");
+    expect(pQ1.values[0]).toBeCloseTo(10 * 0.01 + 0.7 * 0.0001, 12);
+    expect(pQ1.values[1]).toBeCloseTo(8 * 0.02 + 0.7 * 0.0002, 12);
+    expect(pQ1.values[2]).toBeCloseTo(6 * 0.03 + 0.7 * 0.0003, 12);
+  });
+
+  it("assigns consistent colorForTrace across differential and power probes and parses watt cursor inputs", () => {
+    const diffProbe: Probe = {
+      trace: "v(in)",
+      kind: "voltage",
+      at: { wire: "w1" },
+      minus: { trace: "v(out)", at: { wire: "w6" } },
+    };
+    const probes: Probe[] = [diffProbe, powerR1];
+    const plot = buildPlotData(withDerivedProbes(rcResult, probes))!;
+    for (const s of plot.series) {
+      expect(colorForTrace(rcResult, probes, s.name)).toBe(s.color);
+    }
+
+    expect(parseCursorInput("10mW", { xUnit: "s", yUnits: ["W"] })).toEqual({
+      kind: "y",
+      value: 0.01,
+      unit: "W",
+    });
+    expect(parseCursorInput("2,5 W", { xUnit: "s", yUnits: ["V", "W"] })).toEqual({
+      kind: "y",
+      value: 2.5,
+      unit: "W",
+    });
   });
 });
 

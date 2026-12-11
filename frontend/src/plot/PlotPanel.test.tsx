@@ -42,6 +42,7 @@ interface MockOpts {
   axes?: Array<{
     scale?: string;
     label?: string;
+    show?: boolean;
     splits?: (u: unknown, axisIdx: number, scaleMin: number, scaleMax: number) => number[];
     values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
   }>;
@@ -2187,6 +2188,132 @@ describe("PlotPanel", () => {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it("plots power probes (p(R1)) with W axis, colorForTrace, measurements, and duplicate equation check (#604)", async () => {
+    const user = userEvent.setup();
+    const powerProbe = {
+      trace: "p(R1)",
+      kind: "power" as const,
+      at: { component: "c2" },
+      componentName: "R1",
+      terms: [
+        { voltage: "v(in)", current: "i(R1)", sign: 1 as const },
+        { voltage: "v(out)", current: "i(R1)", sign: -1 as const },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(rcResult, { in: ["w1"], out: ["w2"] });
+      useEditorStore.setState({ probes: [powerProbe] });
+    });
+    render(<PlotPanel />);
+
+    const expectedColor = colorForTrace(rcResult, [powerProbe], "p(R1)");
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("p(R1)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(out)")).not.toBeChecked();
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+    const pSeriesIndex = chart.opts.series!.findIndex(
+      (s) => typeof s === "object" && s !== null && "label" in s && s.label === "p(R1)",
+    );
+    expect(pSeriesIndex).toBeGreaterThan(0);
+    const pSeries = chart.opts.series![pSeriesIndex]!;
+    expect(pSeries.show).toBe(true);
+    expect(pSeries.stroke).toBe(expectedColor);
+    expect(pSeries.scale).toBe("W");
+
+    // Chart Y axis displays Puissance (W) when only p(R1) is visible.
+    const yAxis = chart.opts.axes!.find((a) => a.scale === "W");
+    expect(yAxis).toBeDefined();
+    expect(yAxis!.label).toBe("Puissance (W)");
+    expect(yAxis!.show).toBe(true);
+
+    // Underlying data equals (v(in) - v(out)) * i(R1).
+    const vIn = rcResult.traces!.find((t) => t.name === "v(in)")!.values;
+    const vOut = rcResult.traces!.find((t) => t.name === "v(out)")!.values;
+    const iR1 = rcResult.traces!.find((t) => t.name === "i(R1)")!.values;
+    const pData = (chart.data as number[][])[pSeriesIndex]!;
+    expect(pData).toHaveLength(iR1.length);
+    expect(pData[0]).toBeCloseTo((vIn[0]! - vOut[0]!) * iR1[0]!, 10);
+    expect(pData[pData.length - 1]).toBeCloseTo(
+      (vIn[vIn.length - 1]! - vOut[vOut.length - 1]!) * iR1[iR1.length - 1]!,
+      10,
+    );
+
+    // Cursors and measurements tables display p(R1) in watts (W).
+    const cursorTable = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(cursorTable).getByText("p(R1)")).toBeInTheDocument();
+    const measTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+    expect(within(measTable).getByText("p(R1)")).toBeInTheDocument();
+    expect(within(measTable).getAllByText(/W$/).length).toBeGreaterThan(0);
+
+    // Duplicate equation check rejects "p(R1)".
+    const eqInput = screen.getByRole("combobox", { name: /Équation/i });
+    await user.type(eqInput, "p(R1){enter}");
+    expect(screen.getByRole("alert")).toHaveTextContent(/p\(R1\)/);
+
+    // Clearing probes removes p(R1) and restores default voltage traces.
+    await user.click(screen.getByRole("button", { name: "Effacer les sondes" }));
+    expect(within(legend).queryByLabelText("p(R1)")).not.toBeInTheDocument();
+    expect(within(legend).getByLabelText("v(in)")).toBeChecked();
+  });
+
+  it("does not add power probes in .ac or .op analyses (#604)", () => {
+    const powerProbe = {
+      trace: "p(R1)",
+      kind: "power" as const,
+      at: { component: "c2" },
+      componentName: "R1",
+      terms: [{ voltage: "v(out)", current: "i(R1)", sign: 1 as const }],
+    };
+
+    act(() => {
+      editorState().setSimulation(acResult);
+      useEditorStore.setState({ probes: [powerProbe] });
+    });
+    const { unmount } = render(<PlotPanel />);
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).queryByLabelText("p(R1)")).not.toBeInTheDocument();
+    unmount();
+
+    act(() => {
+      editorState().setSimulation(opResult);
+      useEditorStore.setState({ probes: [powerProbe] });
+    });
+    render(<PlotPanel />);
+    const opTable = screen.getByRole("table", { name: "Point de fonctionnement" });
+    expect(within(opTable).queryByText("p(R1)")).not.toBeInTheDocument();
+  });
+
+  it("does not rebuild uPlot instances when toggling legend checkboxes leaves Y axes unchanged (#604)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    const countBeforeSingleToggle = mockInstances.length;
+
+    // Single-chart mode: toggling v(in) off and back on must not rebuild uPlot.
+    await user.click(within(legend).getByLabelText("v(in)"));
+    expect(mockInstances).toHaveLength(countBeforeSingleToggle);
+    await user.click(within(legend).getByLabelText("v(in)"));
+    expect(mockInstances).toHaveLength(countBeforeSingleToggle);
+
+    // Split mode (« Séparer par grandeur »): toggling v(in) off and back on must not rebuild uPlot.
+    await user.click(screen.getByRole("button", { name: "Séparer par grandeur" }));
+    await waitFor(() => expect(mockInstances.length).toBeGreaterThan(countBeforeSingleToggle));
+    const countAfterSplit = mockInstances.length;
+
+    await user.click(within(legend).getByLabelText("v(in)"));
+    expect(mockInstances).toHaveLength(countAfterSplit);
+    await user.click(within(legend).getByLabelText("v(in)"));
+    expect(mockInstances).toHaveLength(countAfterSplit);
   });
 
   it("isolates a trace on legend double-click and restores the previous subset on second double-click (#607)", async () => {
