@@ -46,6 +46,8 @@ const COMPONENT_KEYS: Record<string, MessageKey> = {
  * middle of a word there ("command-ée"); the full name stays in the tooltip and the inspector.
  */
 const TILE_KEYS: Record<string, MessageKey> = {
+  behavioral_current: "lib.tile.behavioral_current",
+  behavioral_voltage: "lib.tile.behavioral_voltage",
   cccs: "lib.tile.cccs",
   ccvs: "lib.tile.ccvs",
   transformer: "lib.tile.transformer",

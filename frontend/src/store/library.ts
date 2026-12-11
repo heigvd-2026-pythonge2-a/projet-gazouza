@@ -474,6 +474,21 @@ const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
     symbol: [...CONTROLLED_BODY, ...VOLTAGE_OUTPUT, ...CURRENT_CONTROL],
     keepClear: [VOLTAGE_OUTPUT_CLEAR],
   },
+  // Sources given by a formula (B, #614): the diamond and output of E and G, with no control
+  // pins, since the formula reads the circuit by node and source names.
+  {
+    type: "behavioral_voltage",
+    category: "controlled",
+    drivers: ["+", "-"],
+    symbol: [...CONTROLLED_BODY, ...VOLTAGE_OUTPUT],
+    keepClear: [VOLTAGE_OUTPUT_CLEAR],
+  },
+  {
+    type: "behavioral_current",
+    category: "controlled",
+    drivers: ["+", "-"],
+    symbol: [...CONTROLLED_BODY, ...CURRENT_OUTPUT],
+  },
   {
     type: "transformer",
     category: "transformer",
@@ -612,13 +627,15 @@ export function visibleParams(def: ComponentDef, params: Record<string, string>)
 
 /**
  * The parameter edited by a double-click on the component (#197): its main value (resistance,
- * capacitance, voltage…), else its first text (the node name of a label). Null when it has none.
+ * capacitance, voltage…), else its formula (a B source, #614), else its first text (the node name
+ * of a label). Null when it has none.
  */
 export function mainParam(def: ComponentDef, params: Record<string, string>): ParamDef | null {
   const shown = visibleParams(def, params);
   // Not an optional value: the initial voltage of a label is not its main field (#653).
   return (
     shown.find((p) => p.kind === "value" && !p.optional) ??
+    shown.find((p) => p.kind === "expression") ??
     shown.find((p) => p.kind === "text") ??
     null
   );

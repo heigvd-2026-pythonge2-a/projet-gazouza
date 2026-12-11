@@ -208,8 +208,8 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
               unit={p.unit}
               options={p.kind === "choice" ? p.options : undefined}
               valueField={p.name === mainValue?.name}
-              required={p.kind === "value" && !p.optional}
-              wide={p.kind === "choice"}
+              required={(p.kind === "value" && !p.optional) || p.kind === "expression"}
+              wide={p.kind === "choice" || p.kind === "expression"}
               problem={
                 c.type === "label" && p.name === "net"
                   ? netNameProblem(value)

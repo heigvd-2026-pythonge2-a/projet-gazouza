@@ -180,6 +180,8 @@ describe("folding the groups of the palette (#331)", () => {
     expect(button).not.toHaveTextContent("commandée");
     expect(button.title).toContain("Source de tension commandée en tension (E)");
     expect(tile("Transformateur")).toHaveTextContent("Transfo");
+    expect(tile("Source de tension à formule \\(B\\)")).toHaveTextContent("Source B (V)");
+    expect(tile("Source de courant à formule \\(B\\)")).toHaveTextContent("Source B (I)");
     // A name that fits keeps its full name on the tile.
     expect(tile("Résistance")).toHaveTextContent("Résistance");
   });
