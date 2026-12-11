@@ -173,12 +173,31 @@ function place(
   return best;
 }
 
+/** Sources that fix a voltage between their + and - pins: the zero currents start from them. */
+const VOLTAGE_SOURCES = new Set(["voltage_source", "vcvs", "ccvs"]);
+
+/**
+ * Pins a current can go through, for the components that do not join all of theirs. The output of
+ * a voltage source fixes a voltage, not a path; the control pins of E and G draw no current, like
+ * a voltmeter, while those of F and H are a wire, like an ammeter.
+ */
+const CURRENT_PATHS: Record<string, [string, string][]> = {
+  voltage_source: [],
+  vcvs: [],
+  ccvs: [["c+", "c-"]],
+  vccs: [["+", "-"]],
+  cccs: [
+    ["+", "-"],
+    ["c+", "c-"],
+  ],
+};
+
 /**
  * Direction given to a zero current, so that the arrows of a circuit at rest (a sine source,
  * whose operating point is 0 V everywhere) follow one another round the loop instead of
  * depending on how each component is turned: the current enters a component by the pin that
  * comes first on the way from the + pin of a voltage source to its - pin (counted in components
- * crossed, voltage sources left out). Returns
+ * crossed, voltage sources left out, E and H counted as voltage sources). Returns
  * whether it flows from `first` to `second`; with no way to tell (no source, same distance), it
  * does, as before.
  */
@@ -187,19 +206,22 @@ function zeroCurrentForward(
 ): (c: PlacedComponent, first: string, second: string) => boolean {
   const index = nodeIndex(doc);
   type Node = NonNullable<ReturnType<typeof index>>;
-  const nodesOf = (c: PlacedComponent) =>
-    getDef(c.type)
-      .pins.map((pin) => index({ comp: c.id, pin: pin.name }))
-      .filter((n): n is Node => n !== null);
-  // Nodes linked through each component (a voltage source fixes a voltage, not a path).
+  // Nodes linked through each component: all its pins, or the paths of `CURRENT_PATHS`.
   const links = new Map<Node, Set<Node>>();
+  const link = (a: Node, b: Node) => {
+    if (a === b) return;
+    links.set(a, (links.get(a) ?? new Set<Node>()).add(b));
+    links.set(b, (links.get(b) ?? new Set<Node>()).add(a));
+  };
   for (const c of doc.components) {
-    if (c.type === "voltage_source") continue;
-    const nodes = nodesOf(c);
-    for (const a of nodes) {
-      const set = links.get(a) ?? new Set<Node>();
-      for (const b of nodes) if (b !== a) set.add(b);
-      links.set(a, set);
+    const pins = getDef(c.type).pins.map((pin) => pin.name);
+    const paths =
+      CURRENT_PATHS[c.type] ??
+      pins.flatMap((a, i) => pins.slice(i + 1).map((b): [string, string] => [a, b]));
+    for (const [a, b] of paths) {
+      const na = index({ comp: c.id, pin: a });
+      const nb = index({ comp: c.id, pin: b });
+      if (na && nb) link(na, nb);
     }
   }
   // Breadth-first distance of each node from the given pin of every voltage source.
@@ -207,7 +229,7 @@ function zeroCurrentForward(
     const distance = new Map<Node, number>();
     let frontier: Node[] = [];
     for (const c of doc.components) {
-      if (c.type !== "voltage_source") continue;
+      if (!VOLTAGE_SOURCES.has(c.type)) continue;
       const start = index({ comp: c.id, pin: sourcePin });
       if (start && !distance.has(start)) {
         distance.set(start, 0);
