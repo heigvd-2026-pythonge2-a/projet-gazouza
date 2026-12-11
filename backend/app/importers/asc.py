@@ -16,6 +16,7 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import Literal
 
 from app.importers.asc_params import number_text, read_params, substitute
 from app.importers.asc_reader import AscFile, AscFormatError, AscSymbol, AscWire, decode, read_asc
@@ -49,7 +50,7 @@ from app.models.schematic import TextAlign, TextSize
 from app.netlist.connectivity import UnionFind
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, get_library, spice_name
 from app.netlist.pwl import PointsError, format_points, parse_points
-from app.netlist.values import InvalidValueError, parse_value
+from app.netlist.values import InvalidValueError, format_value, parse_value
 
 __all__ = ["AscFormatError", "AscImport", "import_asc"]
 
@@ -112,6 +113,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     placed = _components(asc, result)
     placed += _flags(asc, len(placed), result)
     placed = _controlled_sources(asc, placed, result)
+    placed = _couplings(asc, placed, result)
     components = [p.component for p in placed]
     junctions, wires = _connect(asc, placed)
     _check_opamp_pinout(placed, wires, result)
@@ -327,6 +329,133 @@ def _controlled_sources(asc: AscFile, placed: list[_Placed], result: AscImport) 
         replaced.add(source.component.id)
         kept.append(item)
     return [p for p in kept if p.component.id not in replaced]
+
+
+COUPLING = re.compile(r"K\w*", re.IGNORECASE)  # 'K1 L1 L2 1': coupled inductors
+MIN_COUPLING = 0.95  # below, the inductors are not a transformer (loosely coupled circuits)
+
+
+def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_Placed]:
+    """'K1 L1 L2 1': two coupled inductors become one Psice transformer (#613), with the
+    ratio sqrt(L1/L2) and L1 as its primary inductance. P1 and S1 are the first pins of L1 and
+    L2, the dotted ends in SPICE. Psice's coupling is perfect: K from 0.95 to 1 is taken as 1,
+    with a warning. Three inductors, a looser coupling, a value that is not a number: the
+    inductors stay, uncoupled, and the directive is reported as ignored.
+    """
+    inductors = {
+        p.component.name.upper(): p
+        for p in placed
+        if p.component.type == "inductor" and p.component.name
+    }
+    used: set[str] = set()
+    transformers: dict[str, _Placed] = {}  # id of the primary inductor -> its transformer
+    for directive in asc.directives:
+        tokens = directive.split()
+        if not COUPLING.fullmatch(tokens[0]):
+            continue
+        made = _transformer(tokens, inductors, used, result)
+        if made is None:
+            continue  # _transformer said why
+        if made is False:
+            result.warn(
+                f"La directive « {directive} » est ignorée.",
+                "directive_ignored",
+                directive=directive,
+            )
+            continue
+        primary, secondary, transformer = made
+        used |= {primary.component.id, secondary.component.id}
+        transformers[primary.component.id] = transformer
+    return [
+        transformers.get(p.component.id, p)
+        for p in placed
+        if p.component.id not in used or p.component.id in transformers
+    ]
+
+
+def _transformer(
+    tokens: list[str], inductors: dict[str, _Placed], used: set[str], result: AscImport
+) -> tuple[_Placed, _Placed, _Placed] | Literal[False] | None:
+    """The transformer of 'K1 L1 L2 1' and its two inductors. None: it cannot be one, and a
+    message says why. False: it cannot be one, for no reason worth a message of its own.
+    """
+    name = tokens[0]
+    if len(tokens) > 4 and all(t.upper() in inductors for t in tokens[1:-1]):
+        result.warn(
+            f"{name} couple plus de deux bobines : le transformateur de Psice n'en a que deux, "
+            "les bobines restent sans couplage.",
+            "coupling_many",
+            name=name,
+        )
+        return None
+    if len(tokens) != 4 or not _is_number(tokens[3]):
+        return False
+    coupling = parse_value(tokens[3])
+    primary, secondary = (inductors.get(t.upper()) for t in tokens[1:3])
+    if primary is None or secondary is None or primary is secondary:
+        return False
+    taken = next((p for p in (primary, secondary) if p.component.id in used), None)
+    if taken is not None:
+        inductor = taken.component.name or "?"
+        result.warn(
+            f"{name} : {inductor} est déjà couplée par un autre K, {name} est ignoré.",
+            "coupling_taken",
+            name=name,
+            inductor=inductor,
+        )
+        return None
+    if 0 < coupling < MIN_COUPLING:
+        result.warn(
+            f"{name} : le couplage {tokens[3]} est trop faible pour un transformateur (au moins "
+            "0,95) : les bobines restent sans couplage.",
+            "coupling_weak",
+            name=name,
+            coupling=tokens[3],
+        )
+        return None
+    lp, ls = (p.component.params.get("inductance", "") for p in (primary, secondary))
+    if not (MIN_COUPLING <= coupling <= 1 and _is_number(lp) and _is_number(ls)):
+        return False
+    if parse_value(lp) <= 0 or parse_value(ls) <= 0:
+        return False
+
+    # 4 significant digits: 1.414 rather than 1.41421356237 in the editor.
+    ratio = format_value(float(f"{math.sqrt(parse_value(lp) / parse_value(ls)):.4g}"))
+    pins = {
+        "P1": primary.pins["1"],
+        "P2": primary.pins["2"],
+        "S1": secondary.pins["1"],
+        "S2": secondary.pins["2"],
+    }
+    center_x = sum(x for x, _ in pins.values()) / len(pins)
+    center_y = sum(y for _, y in pins.values()) / len(pins)
+    component = Component(
+        id=primary.component.id,
+        type="transformer",
+        name=name,
+        position=Point(x=_grid(center_x), y=_grid(center_y)),
+        params={"ratio": ratio, "inductance": lp},
+    )
+    p_name, s_name = primary.component.name or "?", secondary.component.name or "?"
+    result.warn(
+        f"{p_name} et {s_name}, couplées par {name}, deviennent le transformateur {name} "
+        f"(rapport {ratio}, inductance du primaire {lp}).",
+        "coupled_transformer",
+        name=name,
+        primary=p_name,
+        secondary=s_name,
+        ratio=ratio,
+        inductance=lp,
+    )
+    if coupling != 1:
+        result.warn(
+            f"{name} : le couplage {tokens[3]} devient 1, car le transformateur de Psice est "
+            "parfait.",
+            "coupling_rounded",
+            name=name,
+            coupling=tokens[3],
+        )
+    return primary, secondary, _Placed(component, pins, "K")
 
 
 def _is_number(text: str) -> bool:
@@ -1210,6 +1339,8 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
                 )
         elif command in (".param", ".params"):
             continue  # already written in the values (_apply_params)
+        elif COUPLING.fullmatch(tokens[0]):
+            continue  # coupled inductors: _couplings
         elif command == ".ic":
             continue  # on the labels (_initial_conditions)
         elif command == ".model" and len(tokens) > 1 and tokens[1].upper() in result.used_models:

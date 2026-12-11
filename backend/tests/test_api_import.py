@@ -84,6 +84,7 @@ CHANGED_VARIANTS = {
     "opamp_pinout", "directive_ignored", "directive_unreadable", "several_analyses",
     "dc_linear_only", "dc_temperature", "dc_first_sweep", "ac_sweep_unsupported", "ac_bad_range",
     "ac_per_decade", "ac_no_source", "ac_many_sources",
+    "coupled_transformer", "coupling_rounded", "coupling_weak", "coupling_many", "coupling_taken",
 }  # fmt: skip
 SKIPPED_VARIANTS = {
     "unknown_symbol", "bad_orientation", "unsupported_waveform", "controlled_value",
