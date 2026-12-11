@@ -12,7 +12,10 @@ from app.engines import (
 )
 from app.engines import runner as runner_module
 from app.models.netlist import ComponentTarget, NetlistResult
-from app.models.simulation import AcAnalysis, OpAnalysis, TranAnalysis
+from app.models.simulation import AcAnalysis, DcAnalysis, OpAnalysis, TranAnalysis
+from app.netlist.generate import generate_netlist
+from tests.test_controlled_sources import TYPES as CONTROLLED_TYPES
+from tests.test_controlled_sources import circuit as controlled_circuit
 
 try:
     locate_ngspice()
@@ -172,10 +175,171 @@ def test_parse_ngspice_output_maps_new_component_currents() -> None:
     assert not res.errors
     assert _trace_by_name(res, "i(B1)").component_id == "comp_b"
     assert _trace_by_name(res, "i(B1)").values == [-0.004]
-    assert _trace_by_name(res, "i(E1)").component_id == "comp_e"
-    assert _trace_by_name(res, "i(G1)").component_id == "comp_g"
-    assert _trace_by_name(res, "i(F1)").component_id == "comp_f"
-    assert _trace_by_name(res, "i(H1)").component_id == "comp_h"
+    for spice_name, cid, out_val in (
+        ("E1", "comp_e", -0.001),
+        ("G1", "comp_g", 0.002),
+        ("F1", "comp_f", 0.003),
+        ("H1", "comp_h", -0.005),
+    ):
+        assert all(t.name != f"i({spice_name})" for t in res.traces)
+        plus = _trace_by_name(res, f"i({spice_name}:+)")
+        minus = _trace_by_name(res, f"i({spice_name}:-)")
+        c_plus = _trace_by_name(res, f"i({spice_name}:c+)")
+        c_minus = _trace_by_name(res, f"i({spice_name}:c-)")
+        assert (plus.component_id, plus.pin, plus.values) == (cid, "+", [out_val])
+        assert (minus.component_id, minus.pin, minus.values) == (cid, "-", [-out_val])
+        assert (c_plus.component_id, c_plus.pin, c_plus.values) == (cid, "c+", [0.0])
+        assert (c_minus.component_id, c_minus.pin, c_minus.values) == (cid, "c-", [0.0])
+
+
+def test_prepare_netlist_saves_controlled_sense_sources_when_present() -> None:
+    netlist_result = NetlistResult(
+        netlist="\n".join(
+            [
+                "* F and H with internal V__psice_* sense sources",
+                "V1 in 0 DC 1",
+                "R1 in ctrl 1k",
+                "F1 fout 0 V__psice_F1 10",
+                "V__psice_F1 ctrl 0 0",
+                "H1 hout 0 V__psice_H1 1k",
+                "V__psice_H1 ctrl 0 0",
+                ".end",
+            ]
+        ),
+        nets={"in": ["c1:1"], "ctrl": ["c2:2"], "fout": ["c3:1"], "hout": ["c4:1"], "0": ["c1:2"]},
+        components={"V1": "c1", "R1": "c2", "F1": "c3", "H1": "c4"},
+    )
+    # 1 (axis) + 4 non-0 nets + 4 main currents + 2 V__psice_* sense sources = 11
+    assert runner_module._estimate_saved_vector_count(netlist_result) == 11
+
+    op_prepared = prepare_netlist(netlist_result, OpAnalysis())
+    assert "i(v__psice_f1)" in op_prepared
+    assert "i(v__psice_h1)" in op_prepared
+
+    ac_prepared = prepare_netlist(
+        netlist_result,
+        AcAnalysis(
+            input_source_id="c1",
+            start_frequency=10.0,
+            stop_frequency=100.0,
+            points_per_decade=2,
+        ),
+    )
+    assert "i(v__psice_f1)" in ac_prepared
+    assert "i(v__psice_h1)" in ac_prepared
+
+
+def test_parse_ngspice_output_maps_controlled_source_pin_currents_op_and_ac() -> None:
+    netlist_result = NetlistResult(
+        netlist="\n".join(
+            [
+                "* controlled sources",
+                "V1 in 0 DC 1",
+                "E1 eout 0 in 0 10",
+                "G1 gout 0 in 0 1m",
+                "F1 fout 0 V__psice_F1 10",
+                "V__psice_F1 in 0 0",
+                "H1 hout 0 V__psice_H1 1k",
+                "V__psice_H1 in 0 0",
+                ".end",
+            ]
+        ),
+        nets={"in": ["c1:1"], "0": ["c1:2"]},
+        components={"E1": "comp_e", "G1": "comp_g", "F1": "comp_f", "H1": "comp_h"},
+    )
+
+    op_raw = "\n".join(
+        [
+            "Title: * op",
+            "Date: Fri Dec 11 10:00:00  2026",
+            "Plotname: Operating Point",
+            "Flags: real",
+            "No. Variables: 7",
+            "No. Points: 1",
+            "Variables:",
+            "\t0\tv(in)\tvoltage",
+            "\t1\ti(e1)\tcurrent",
+            "\t2\ti(@g1[i])\tcurrent",
+            "\t3\ti(@f1[i])\tcurrent",
+            "\t4\ti(v__psice_f1)\tcurrent",
+            "\t5\ti(h1)\tcurrent",
+            "\t6\ti(v__psice_h1)\tcurrent",
+            "Values:",
+            " 0\t1.0",
+            "\t-0.01",
+            "\t0.001",
+            "\t0.01",
+            "\t0.001",
+            "\t-0.001",
+            "\t0.002",
+        ]
+    )
+    op_res = parse_ngspice_output(op_raw, netlist_result, OpAnalysis())
+    assert not op_res.errors
+    assert not any("psice" in t.name.lower() for t in op_res.traces)
+    assert _trace_by_name(op_res, "i(E1:c+)").values == [0.0]
+    assert _trace_by_name(op_res, "i(E1:c-)").values == [0.0]
+    assert _trace_by_name(op_res, "i(G1:c+)").values == [0.0]
+    assert _trace_by_name(op_res, "i(F1:+)").values == [0.01]
+    assert _trace_by_name(op_res, "i(F1:-)").values == [-0.01]
+    assert _trace_by_name(op_res, "i(F1:c+)").values == [0.001]
+    assert _trace_by_name(op_res, "i(F1:c-)").values == [-0.001]
+    assert _trace_by_name(op_res, "i(H1:+)").values == [-0.001]
+    assert _trace_by_name(op_res, "i(H1:-)").values == [0.001]
+    assert _trace_by_name(op_res, "i(H1:c+)").values == [0.002]
+    assert _trace_by_name(op_res, "i(H1:c-)").values == [-0.002]
+
+    ac_raw = "\n".join(
+        [
+            "Title: * ac",
+            "Date: Fri Dec 11 10:00:00  2026",
+            "Plotname: AC Analysis",
+            "Flags: complex",
+            "No. Variables: 7",
+            "No. Points: 1",
+            "Variables:",
+            "\t0\tfrequency\tfrequency",
+            "\t1\tv(in)\tvoltage",
+            "\t2\ti(e1)\tcurrent",
+            "\t3\ti(v__psice_sense_g1)\tcurrent",
+            "\t4\ti(v__psice_sense_f1)\tcurrent",
+            "\t5\ti(v__psice_f1)\tcurrent",
+            "\t6\ti(h1)\tcurrent",
+            "\t7\ti(v__psice_h1)\tcurrent",
+            "Values:",
+            " 0\t1.0e+01,0.0",
+            "\t1.0,0.0",
+            "\t-0.01,0.002",
+            "\t0.001,-0.0005",
+            "\t0.01,0.0",
+            "\t0.001,0.0002",
+            "\t-0.001,0.0",
+            "\t0.002,-0.0004",
+        ]
+    ).replace("No. Variables: 7", "No. Variables: 8")
+    ac_res = parse_ngspice_output(
+        ac_raw,
+        netlist_result,
+        AcAnalysis(
+            input_source_id="c1",
+            start_frequency=10.0,
+            stop_frequency=100.0,
+            points_per_decade=2,
+        ),
+        current_aliases={"v__psice_sense_g1": "G1", "v__psice_sense_f1": "F1"},
+    )
+    assert not ac_res.errors
+    assert not any("psice" in t.name.lower() for t in ac_res.traces)
+    assert _trace_by_name(ac_res, "i(E1:+)").imag == [0.002]
+    assert _trace_by_name(ac_res, "i(E1:-)").imag == [-0.002]
+    assert _trace_by_name(ac_res, "i(E1:c+)").imag == [0.0]
+    assert _trace_by_name(ac_res, "i(E1:c-)").imag == [0.0]
+    assert _trace_by_name(ac_res, "i(F1:c+)").values == [0.001]
+    assert _trace_by_name(ac_res, "i(F1:c+)").imag == [0.0002]
+    assert _trace_by_name(ac_res, "i(F1:c-)").values == [-0.001]
+    assert _trace_by_name(ac_res, "i(F1:c-)").imag == [-0.0002]
+    assert _trace_by_name(ac_res, "i(H1:c+)").values == [0.002]
+    assert _trace_by_name(ac_res, "i(H1:c+)").imag == [-0.0004]
 
 
 def test_diagnostics_for_param_b_k_pwl_and_controlled_loop() -> None:
@@ -486,8 +650,12 @@ def test_ngspice_controlled_sources_efgh_op_and_ac() -> None:
     assert _trace_by_name(op_res, "v(gout)").values[0] == pytest.approx(-2.0, rel=1e-4)
     assert _trace_by_name(op_res, "v(fout)").values[0] == pytest.approx(4.0, rel=1e-4)
     assert _trace_by_name(op_res, "v(hout)").values[0] == pytest.approx(-0.2, rel=1e-4)
-    for name, cid in (("i(E1)", "c3"), ("i(G1)", "c5"), ("i(F1)", "c7"), ("i(H1)", "c9")):
-        assert _trace_by_name(op_res, name).component_id == cid
+    for name, cid in (("E1", "c3"), ("G1", "c5"), ("F1", "c7"), ("H1", "c9")):
+        assert all(t.name != f"i({name})" for t in op_res.traces)
+        for pin in ("+", "-", "c+", "c-"):
+            trace = _trace_by_name(op_res, f"i({name}:{pin})")
+            assert trace.component_id == cid
+            assert trace.pin == pin
 
     ac_res = run_simulation(
         netlist_result,
@@ -497,8 +665,69 @@ def test_ngspice_controlled_sources_efgh_op_and_ac() -> None:
     )
     assert not ac_res.errors
     assert _trace_by_name(ac_res, "v(eout)").values[0] == pytest.approx(10.0, rel=1e-4)
-    for name, cid in (("i(E1)", "c3"), ("i(G1)", "c5"), ("i(F1)", "c7"), ("i(H1)", "c9")):
-        assert _trace_by_name(ac_res, name).component_id == cid
+    for name, cid in (("E1", "c3"), ("G1", "c5"), ("F1", "c7"), ("H1", "c9")):
+        assert all(t.name != f"i({name})" for t in ac_res.traces)
+        for pin in ("+", "-", "c+", "c-"):
+            trace = _trace_by_name(ac_res, f"i({name}:{pin})")
+            assert trace.component_id == cid
+            assert trace.pin == pin
+            assert trace.imag is not None
+
+
+@pytest.mark.ngspice
+@skip_without_ngspice
+@pytest.mark.parametrize("analysis_kind", ["op", "tran", "dc", "ac"])
+@pytest.mark.parametrize(
+    ("psice_type", "name", "params", "expected_plus", "expected_ctrl"),
+    [
+        ("vcvs", "E1", {"gain": "10"}, -0.01, 0.0),
+        ("vccs", "G1", {"transconductance": "1m"}, 0.001, 0.0),
+        ("cccs", "F1", {"gain": "10"}, 0.01, 0.001),
+        ("ccvs", "H1", {"transresistance": "1k"}, -0.001, 0.001),
+    ],
+)
+def test_ngspice_controlled_source_pin_currents_all_analyses(
+    analysis_kind: str,
+    psice_type: str,
+    name: str,
+    params: dict[str, str],
+    expected_plus: float,
+    expected_ctrl: float,
+) -> None:
+    assert psice_type in CONTROLLED_TYPES
+    schematic = controlled_circuit(psice_type, name, **params)
+    analysis_map = {
+        "op": OpAnalysis(),
+        "tran": TranAnalysis(stop_time=0.001, max_step=0.0002),
+        "dc": DcAnalysis(source_id="v", start=1.0, stop=1.0, step=1.0),
+        "ac": AcAnalysis(
+            input_source_id="v",
+            start_frequency=10.0,
+            stop_frequency=100.0,
+            points_per_decade=2,
+        ),
+    }
+    analysis = analysis_map[analysis_kind]
+    netlist = generate_netlist(schematic, analysis)
+    assert not netlist.errors
+    result = run_simulation(netlist, analysis)
+    assert not result.errors
+    assert not any("psice" in t.name.lower() for t in result.traces)
+    assert all(t.name != f"i({name})" for t in result.traces)
+
+    for pin, expected in (
+        ("+", expected_plus),
+        ("-", -expected_plus),
+        ("c+", expected_ctrl),
+        ("c-", -expected_ctrl),
+    ):
+        trace = _trace_by_name(result, f"i({name}:{pin})")
+        assert trace.component_id == "x"
+        assert trace.pin == pin
+        assert trace.values[-1] == pytest.approx(expected, abs=1e-9)
+        if analysis_kind == "ac":
+            assert trace.imag is not None
+            assert trace.imag[-1] == pytest.approx(0.0, abs=1e-9)
 
 
 @pytest.mark.ngspice

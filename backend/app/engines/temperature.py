@@ -133,6 +133,7 @@ def _prepare_temp_sweep_netlist_for_execution(
     current_aliases: dict[str, str] = {}
     node_aliases: dict[str, str] = {}
     instrumented_lower: set[str] = set()
+    present_components_lower: set[str] = set()
 
     for block in blocks:
         if not block.tokens:
@@ -163,6 +164,8 @@ def _prepare_temp_sweep_netlist_for_execution(
         if base_token.startswith("."):
             body_lines.extend(block_lines)
             continue
+
+        present_components_lower.add(base_token)
 
         if needs_sense_lookup and len(tokens) >= 3:
             spice_name = component_lookup.get(tokens[0].strip().lower())
@@ -207,6 +210,7 @@ def _prepare_temp_sweep_netlist_for_execution(
         nets=netlist_result.nets,
         is_ac=False,
         current_aliases=current_aliases,
+        present_components_lower=present_components_lower,
     )
     body_lines.extend(_format_save_lines(save_tokens))
     body_lines.append(".end")

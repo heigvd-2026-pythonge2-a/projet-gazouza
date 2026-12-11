@@ -12,7 +12,7 @@ import tempfile
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -213,6 +213,7 @@ def _non_vl_current_save_tokens(comp_lower: str) -> tuple[str, ...]:
 
 def _estimate_saved_vector_count(netlist_result: NetlistResult) -> int:
     """Estimate the number of vectors saved in the ngspice rawfile."""
+    netlist_lower = netlist_result.netlist.lower()
     count = 1 + sum(1 for n in netlist_result.nets if n != "0")
     for spice_name in netlist_result.components:
         comp_lower = spice_name.strip().lower()
@@ -220,6 +221,8 @@ def _estimate_saved_vector_count(netlist_result: NetlistResult) -> int:
             count += 1
         else:
             count += len(_non_vl_current_save_tokens(comp_lower))
+        if comp_lower.startswith(("f", "h")) and f"v__psice_{comp_lower}" in netlist_lower:
+            count += 1
     return max(2, count)
 
 
@@ -230,6 +233,7 @@ def _collect_save_tokens(
     nets: Mapping[str, list[str]] | None = None,
     is_ac: bool = False,
     current_aliases: Mapping[str, str] | None = None,
+    present_components_lower: Collection[str] | None = None,
 ) -> list[str]:
     """Build missing .save tokens for node voltages and component branch currents."""
     needed: list[str] = []
@@ -259,6 +263,13 @@ def _collect_save_tokens(
     for spice_name in components:
         _validate_save_component_name(spice_name)
         comp_lower = spice_name.lower()
+        if (
+            has_explicit_nets
+            and present_components_lower is not None
+            and comp_lower.startswith(("f", "h"))
+            and f"v__psice_{comp_lower}" in present_components_lower
+        ):
+            _add(f"i(v__psice_{comp_lower})")
         if comp_lower.startswith(("v", "l", "e", "h")):
             if has_explicit_nets:
                 _add(f"i({comp_lower})")
@@ -977,6 +988,7 @@ def _prepare_netlist_for_execution(
     current_aliases: dict[str, str] = {}
     node_aliases: dict[str, str] = {}
     instrumented_lower: set[str] = set()
+    present_components_lower: set[str] = set()
 
     for block in blocks:
         if not block.tokens:
@@ -1019,6 +1031,8 @@ def _prepare_netlist_for_execution(
         if base_token.startswith("."):
             body_lines.extend(block_lines)
             continue
+
+        present_components_lower.add(base_token)
 
         if ac_source_lower is not None and base_token == ac_source_lower:
             block_lines, tokens = _append_ac_excitation_to_block(block_lines, tokens)
@@ -1072,6 +1086,7 @@ def _prepare_netlist_for_execution(
         nets=netlist_result.nets,
         is_ac=is_ac,
         current_aliases=current_aliases,
+        present_components_lower=present_components_lower,
     )
     save_lines = _format_save_lines(save_tokens)
     body_lines.extend(save_lines)
