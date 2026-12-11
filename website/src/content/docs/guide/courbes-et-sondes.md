@@ -213,12 +213,13 @@ des grandeurs calculées à partir des signaux simulés (à la manière de LTspi
 Sous le graphique (analyses **`.tran`** et **`.dc`**), un tableau calcule automatiquement les
 mesures sur chaque courbe affichée, sur **Toute la courbe** ou **Entre C1 et C2** :
 
-| Mesure                        | Exemple d'usage / définition                                                                                                                                                      |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Crête                         | Amplitude maximale (`max(\|y\|)`) d'un signal                                                                                                                                     |
-| Crête-à-crête                 | Excursion totale (`max − min`)                                                                                                                                                    |
-| Moyenne                       | Composante continue (moyenne pondérée par le pas)                                                                                                                                 |
-| Temps de montée (10 % → 90 %) | Rapidité d'un front montant (`≈ 2,2 RC` en `.tran`, colonne **Montée**) ; affiche `—` sur un front descendant ou si le signal ne traverse pas `10 % → 90 %` dans la plage mesurée |
+| Mesure                        | Exemple d'usage / définition                                                                                                                                                                                                       |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Crête                         | Amplitude maximale (`max(\|y\|)`) d'un signal                                                                                                                                                                                      |
+| Crête-à-crête                 | Excursion totale (`max − min`)                                                                                                                                                                                                     |
+| Moyenne                       | Composante continue (moyenne pondérée par le pas)                                                                                                                                                                                  |
+| Efficace (RMS)                | Valeur efficace (`√(moyenne de y²)`, intégrée exactement sur chaque segment linéaire entre les points de la courbe, en tenant compte du pas variable ; `≈ 0,707 × crête` pour une sinusoïde pure sur un nombre entier de périodes) |
+| Temps de montée (10 % → 90 %) | Rapidité d'un front montant (`≈ 2,2 RC` en `.tran`, colonne **Montée**) ; affiche `—` sur un front descendant ou si le signal ne traverse pas `10 % → 90 %` dans la plage mesurée                                                  |
 
 En analyse fréquentielle (**`.ac`**), un tableau **Mesures de Bode** calcule automatiquement ces
 grandeurs pour chaque trace affichée (en interpolant sur l'échelle logarithmique `log10(f)`) :

@@ -856,6 +856,7 @@ export function MeasurementsTable({
               <th style={PLOT_TABLE_CELL}>{t("plot.measurements.peak")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.measurements.peakToPeak")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.measurements.mean")}</th>
+              <th style={PLOT_TABLE_CELL}>{t("plot.measurements.rms")}</th>
               {showRiseTime && <th style={PLOT_TABLE_CELL}>{t("plot.measurements.riseTime")}</th>}
             </tr>
           </thead>
@@ -892,6 +893,7 @@ export function MeasurementsTable({
                   {m.peakToPeak !== null ? formatSI(m.peakToPeak, m.unit) : "—"}
                 </td>
                 <td style={PLOT_TABLE_CELL}>{m.mean !== null ? formatSI(m.mean, m.unit) : "—"}</td>
+                <td style={PLOT_TABLE_CELL}>{m.rms !== null ? formatSI(m.rms, m.unit) : "—"}</td>
                 {showRiseTime && (
                   <td style={PLOT_TABLE_CELL}>
                     {m.riseTime !== null ? formatSI(m.riseTime, "s") : "—"}

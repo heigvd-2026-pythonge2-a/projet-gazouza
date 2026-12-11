@@ -2019,6 +2019,8 @@ export interface TraceMeasurement {
   peakToPeak: number | null;
   /** Step-weighted trapezoidal mean over the selected X span. */
   mean: number | null;
+  /** Step-weighted piecewise-linear root-mean-square (RMS) over the selected X span. */
+  rms: number | null;
   /** 10% -> 90% rise time in `xUnit` (defined when `xUnit === "s"`). */
   riseTime: number | null;
 }
@@ -2207,7 +2209,8 @@ function lastIndexLt(arr: readonly number[], target: number): number {
 
 /**
  * Compute scalar waveform measurements (`min`, `max`, `peak`, `peakToPeak`, trapezoidal `mean`,
- * and 10% -> 90% `riseTime`) for all currently visible traces over the whole curve or `range`.
+ * piecewise-linear `rms`, and 10% -> 90% `riseTime`) for all currently visible traces over the
+ * whole curve or `range`.
  */
 export function computeTraceMeasurements(
   plotData: TranPlotData,
@@ -2285,9 +2288,12 @@ export function computeTraceMeasurements(
       let prevX = 0;
       let prevY = 0;
       let area = 0;
+      let areaSq = 0;
       let sumY = 0;
+      let sumYSq = 0;
 
       visitSamples((x, y) => {
+        const ySq = y * y;
         if (count === 0) {
           firstX = x;
           min = y;
@@ -2295,11 +2301,15 @@ export function computeTraceMeasurements(
         } else {
           if (y < min) min = y;
           if (y > max) max = y;
-          area += ((prevY + y) / 2) * (x - prevX);
+          const dx = x - prevX;
+          area += ((prevY + y) / 2) * dx;
+          // Exact integral of y(t)² over each piecewise-linear segment: (a² + a·b + b²) / 3 · dx.
+          areaSq += ((prevY * prevY + prevY * y + ySq) / 3) * dx;
         }
         prevX = x;
         prevY = y;
         sumY += y;
+        sumYSq += ySq;
         count++;
       });
 
@@ -2313,12 +2323,15 @@ export function computeTraceMeasurements(
           peak: null,
           peakToPeak: null,
           mean: null,
+          rms: null,
           riseTime: null,
         };
       }
 
       const span = prevX - firstX;
       const mean = span > 0 ? area / span : sumY / count;
+      const meanSq = span > 0 ? areaSq / span : sumYSq / count;
+      const rms = Math.sqrt(Math.max(0, meanSq));
 
       let riseTime: number | null = null;
       if (plotData.xUnit === "s" && count >= 2 && max - min > 0) {
@@ -2363,6 +2376,7 @@ export function computeTraceMeasurements(
         peak: Math.max(Math.abs(min), Math.abs(max)),
         peakToPeak: max - min,
         mean,
+        rms,
         riseTime,
       };
     });

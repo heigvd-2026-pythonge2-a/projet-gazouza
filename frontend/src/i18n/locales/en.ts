@@ -1156,6 +1156,7 @@ export const en: Record<MessageKey, string> = {
   "plot.measurements.peak": "Peak",
   "plot.measurements.peakToPeak": "Peak-to-peak",
   "plot.measurements.mean": "Mean",
+  "plot.measurements.rms": "RMS",
   "plot.measurements.riseTime": "Rise time (10–90%)",
   "plot.measurements.minMaxTitle": "Min: {min} — Max: {max}",
   "plot.chart.title": "Chart {index}",

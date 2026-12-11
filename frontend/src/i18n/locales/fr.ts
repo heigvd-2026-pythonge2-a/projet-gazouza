@@ -1189,6 +1189,7 @@ export const fr = {
   "plot.measurements.peak": "Crête",
   "plot.measurements.peakToPeak": "Crête-à-crête",
   "plot.measurements.mean": "Moyenne",
+  "plot.measurements.rms": "Efficace (RMS)",
   "plot.measurements.riseTime": "Montée (10–90 %)",
   "plot.measurements.minMaxTitle": "Min : {min} — Max : {max}",
   "plot.chart.title": "Graphique {index}",
