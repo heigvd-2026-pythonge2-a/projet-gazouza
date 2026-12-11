@@ -415,6 +415,10 @@ export const fr = {
   "diag.IMPORT.opampPinout.many":
     "{name} : les broches {pins} ne sont reliées à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
   "diag.IMPORT.directiveIgnored": "La directive « {directive} » est ignorée.",
+  "diag.IMPORT.coupledTransformer":
+    "{primary} et {secondary}, couplées par {name}, deviennent le transformateur {name} (rapport {ratio}, inductance du primaire {inductance}).",
+  "diag.IMPORT.couplingRounded":
+    "{name} : le couplage {coupling} devient 1, car le transformateur de Psice est parfait.",
   "diag.IMPORT.directiveUnreadable": "La directive « {directive} » n'a pas pu être lue.",
   "diag.IMPORT.severalAnalyses": "Plusieurs analyses : seule la première est gardée.",
   "diag.IMPORT.dcLinearOnly":

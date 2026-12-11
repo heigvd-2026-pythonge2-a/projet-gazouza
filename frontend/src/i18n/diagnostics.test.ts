@@ -39,6 +39,8 @@ const IMPORT_VARIANTS = [
   "ac_per_decade",
   "ac_no_source",
   "ac_many_sources",
+  "coupled_transformer",
+  "coupling_rounded",
   "unknown_symbol",
   "bad_orientation",
   "unsupported_waveform",

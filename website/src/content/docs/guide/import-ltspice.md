@@ -49,6 +49,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   si c'est une source de **0 V** (un ampèremètre), le `F` ou le `H` de Psice prend sa place, ses
   broches `c+` et `c-` sur celles de la source, qui disparaît (celui de Psice contient déjà sa
   source de 0 V).
+- Les **bobines couplées** (`K1 L1 L2 1`) : les deux bobines deviennent un **transformateur**
+  nommé `K1`, de rapport √(L1 / L2) et d'inductance du primaire L1 ; `L1` est le primaire. Le
+  transformateur de Psice est parfait : un couplage de 0,9 à 1 devient 1, avec un avertissement.
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, `PWL`, continu). Les temps relatifs d'une
   `PWL` (`+1m` : 1 ms après le point précédent) deviennent des temps absolus.
 - Les **composants réels** que la bibliothèque de Psice connaît, avec leur vrai modèle : un
@@ -81,6 +84,8 @@ d'être ignoré en silence. Par exemple :
 - une directive inconnue (`.meas`, `.step`…) : « La directive … est ignorée » ;
 - plusieurs analyses : seule la première est gardée ;
 - un nombre de cycles sur une source `PULSE` ou `SIN` ;
+- un couplage `K` de plus de deux bobines, plus faible que 0,9 ou dont une inductance est une
+  formule : les bobines restent, sans couplage ;
 - une source commandée décrite par une formule, une table, `Laplace=` ou `POLY`, ou un `F` / `H`
   dont la source de commande n'est pas une source de tension de 0 V (ou sert déjà à un autre) :
   elle n'est pas reprise ;
