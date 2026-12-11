@@ -11,10 +11,14 @@ from app.models import (
     JunctionEnd,
     JunctionTarget,
     NetTarget,
+    ParameterStep,
     PinEnd,
     PinTarget,
     Point,
     Schematic,
+    SimulationProgress,
+    SimulationRequest,
+    SimulationResult,
     Text,
     TextOffset,
     Trace,
@@ -287,3 +291,100 @@ def test_trace_pin_current() -> None:
     assert (trace.component_id, trace.pin) == ("q1", "C")
     two_pins = Trace(name="i(R1)", kind="current", unit="A", component_id="r1", values=[0.005])
     assert two_pins.pin is None
+
+
+# --- Parameter step (.step, #608) -----------------------------------------------------------
+
+STEP_REQUEST = {
+    "schematic": {"version": 2},
+    "analysis": {"kind": "op"},
+}
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"kind": "list", "values": [1000, 2200, 4700]},
+        {"kind": "linear", "start": 1000, "stop": 5000, "step": 1000},
+        {"kind": "decade", "start": 10, "stop": 1e4, "points": 3},
+        {"kind": "octave", "start": 100, "stop": 800, "points": 1},
+    ],
+)
+def test_step_values_kinds(values: dict) -> None:
+    request = SimulationRequest.model_validate(
+        {**STEP_REQUEST, "step": {"target": "component", "component_id": "c2", "values": values}}
+    )
+    assert request.step is not None
+    assert request.step.values.kind == values["kind"]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"kind": "list", "values": []},
+        {"kind": "linear", "start": 0, "stop": 1, "step": 0},
+        {"kind": "decade", "start": 0, "stop": 10, "points": 3},
+        {"kind": "octave", "start": 1, "stop": 10, "points": 0},
+        {"kind": "random", "values": [1]},
+    ],
+)
+def test_bad_step_values_are_rejected(values: dict) -> None:
+    with pytest.raises(ValidationError):
+        step = {"target": "component", "component_id": "c2", "values": values}
+        SimulationRequest.model_validate({**STEP_REQUEST, "step": step})
+
+
+def test_temperature_step_needs_no_component() -> None:
+    step = ParameterStep.model_validate(
+        {"target": "temperature", "values": {"kind": "list", "values": [-20, 27, 85]}}
+    )
+    assert step.component_id is None
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"target": "component"},  # which component?
+        {"target": "component", "component_id": ""},
+        {"target": "temperature", "component_id": "r1"},  # nothing to choose
+    ],
+)
+def test_step_target_and_component_id_must_agree(step: dict) -> None:
+    values = {"kind": "list", "values": [1, 2]}
+    with pytest.raises(ValidationError):
+        ParameterStep.model_validate({**step, "values": values})
+
+
+def test_request_without_step_is_unchanged() -> None:
+    request = SimulationRequest.model_validate(STEP_REQUEST)
+    assert request.step is None
+
+
+def test_result_without_step_has_no_steps() -> None:
+    result = SimulationResult(analysis="op")
+    assert result.sweep is None
+    assert result.steps == []
+
+
+def test_result_with_steps() -> None:
+    result = SimulationResult.model_validate(
+        {
+            "analysis": "op",
+            "traces": [{"name": "v(out)", "kind": "voltage", "unit": "V", "values": [5.0]}],
+            "sweep": {"target": "component", "component_id": "c2", "name": "R2", "unit": "Ω"},
+            "steps": [
+                {"value": 1000, "traces": [
+                    {"name": "v(out)", "kind": "voltage", "unit": "V", "values": [5.0]}]},
+                {"value": 2200, "traces": [
+                    {"name": "v(out)", "kind": "voltage", "unit": "V", "values": [6.875]}]},
+            ],
+        }
+    )  # fmt: skip
+    assert [s.value for s in result.steps] == [1000, 2200]
+    assert result.steps[0].traces == result.traces
+
+
+def test_progress_step_counts_from_one() -> None:
+    assert SimulationProgress(step=1, step_count=3).step == 1
+    with pytest.raises(ValidationError):
+        SimulationProgress(step=0, step_count=3)

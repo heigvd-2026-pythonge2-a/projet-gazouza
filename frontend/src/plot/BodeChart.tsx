@@ -2,14 +2,23 @@ import { useCallback, useMemo, useState } from "react";
 
 import { useT } from "../i18n";
 import { UI } from "../store";
-import { PlotToolbar, TranChart, type InteractionMode, type XRange } from "./TranChart";
+import {
+  PlotToolbar,
+  TranChart,
+  type InteractionMode,
+  type PlotMarker,
+  type XRange,
+} from "./TranChart";
 import { saveCsvFile } from "./csvExport";
 import {
   CURSOR_COLORS,
   buildBodeCsv,
+  computeBodeMeasurements,
   computeCursorReadout,
+  dbToLinear,
   type BodeGainUnit,
   type BodePlotData,
+  type BodeTraceMeasurement,
   type CursorTargetSeries,
   type CursorTraceDelta,
   type PlotUnit,
@@ -132,6 +141,31 @@ export function BodeChart({
     [bode.phase, c1X, c2X, visibleNames],
   );
 
+  const bodeMeasurements = useMemo(
+    () => computeBodeMeasurements(bode, visibleNames),
+    [bode, visibleNames],
+  );
+
+  const cutoffMarkers = useMemo<PlotMarker[]>(() => {
+    const yAxis: PlotUnit = gainUnit === "linear" ? "V/V" : "dB";
+    const list: PlotMarker[] = [];
+    for (const m of bodeMeasurements) {
+      if (m.maxGainDb === null || m.cutoffFreqsHz.length === 0) continue;
+      const cutoffDb = m.maxGainDb - 3;
+      const y = gainUnit === "linear" ? dbToLinear(cutoffDb) : cutoffDb;
+      for (const freq of m.cutoffFreqsHz) {
+        list.push({
+          x: freq,
+          y,
+          yAxis,
+          color: m.color,
+          label: formatSI(freq, "Hz", 2),
+        });
+      }
+    }
+    return list;
+  }, [bodeMeasurements, gainUnit]);
+
   const resetZoom = () => {
     setXRange({ min: bode.gain.xMin, max: bode.gain.xMax });
   };
@@ -225,6 +259,7 @@ export function BodeChart({
         xRange={xRange}
         onXRangeChange={setXRange}
         controlledCursors={controlledCursors}
+        markers={cutoffMarkers}
       />
 
       <TranChart
@@ -283,6 +318,76 @@ export function BodeChart({
           </table>
         </div>
       )}
+
+      <BodeMeasurementsTable measurements={bodeMeasurements} />
+    </div>
+  );
+}
+
+function BodeMeasurementsTable({
+  measurements,
+}: {
+  measurements: readonly BodeTraceMeasurement[];
+}) {
+  const t = useT();
+  if (measurements.length === 0) return null;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span style={{ fontWeight: 600, color: UI.muted, fontSize: 12 }}>
+        {t("plot.bode.measurements.title")}
+      </span>
+      <div style={{ overflowX: "auto" }}>
+        <table
+          aria-label={t("plot.bode.measurements.tableAria")}
+          style={{
+            width: "100%",
+            borderCollapse: "collapse",
+            fontSize: 12,
+            background: UI.panel,
+            border: `1px solid ${UI.border}`,
+            borderRadius: 6,
+          }}
+        >
+          <thead>
+            <tr style={{ color: UI.muted }}>
+              <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
+              <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.maxGain")}</th>
+              <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.cutoff")}</th>
+              <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.bandwidth")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {measurements.map((m) => (
+              <tr key={m.name}>
+                <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
+                  <span
+                    style={{
+                      display: "inline-block",
+                      width: 8,
+                      height: 8,
+                      borderRadius: "50%",
+                      background: m.color,
+                      marginRight: 6,
+                    }}
+                  />
+                  {m.name}
+                </td>
+                <td style={PLOT_TABLE_CELL}>
+                  {m.maxGainDb !== null ? formatSI(m.maxGainDb, "dB") : "—"}
+                </td>
+                <td style={PLOT_TABLE_CELL}>
+                  {m.cutoffFreqsHz.length > 0
+                    ? m.cutoffFreqsHz.map((f) => formatSI(f, "Hz")).join(" / ")
+                    : "—"}
+                </td>
+                <td style={PLOT_TABLE_CELL}>
+                  {m.bandwidthHz !== null ? formatSI(m.bandwidthHz, "Hz") : "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

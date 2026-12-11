@@ -27,7 +27,7 @@ import {
   splitChartGroups,
   toggleIsolateTrace,
   ungraduatedSeries,
-  withDifferentialProbes,
+  withDerivedProbes,
   type BodeGainUnit,
   type BodePlotData,
   type ComputedTraceInput,
@@ -607,7 +607,7 @@ function CurveSection({
     if (!plotData) return new Set<string>();
     const names = new Set<string>();
     for (const group of chartGroups) {
-      const groupPlot = slicePlotDataForGroup(plotData, group.traceNames);
+      const groupPlot = slicePlotDataForGroup(plotData, group.traceNames, visibleNames);
       if (!groupPlot) continue;
       for (const s of ungraduatedSeries(groupPlot, visibleNames)) {
         names.add(s.name);
@@ -816,7 +816,7 @@ export function PlotPanel() {
   }, [probedHistory, probedTraces]);
 
   const augmentedResult = useMemo(
-    () => (result ? withDifferentialProbes(result, probes) : null),
+    () => (result ? withDerivedProbes(result, probes) : null),
     [result, probes],
   );
 

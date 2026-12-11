@@ -39,10 +39,11 @@ class ParamDef(BaseModel):
     label: str = Field(description="Shown to the user, in French.")
     unit: str = ""
     default: str = Field(description="Written into `params` by the editor on placement.")
-    kind: Literal["value", "text", "choice"] = Field(
+    kind: Literal["value", "text", "choice", "points"] = Field(
         default="value",
         description="'value': SPICE number ('1k'); 'text': free text (label name); "
-        "'choice': one of `options`.",
+        "'choice': one of `options`; 'points': (time, value) pairs of a PWL source, SPICE "
+        "numbers separated by spaces, commas or new lines ('0 0 1m 5', #616).",
     )
     options: list[ParamOption] = Field(
         default_factory=list, description="Allowed values, for 'choice'."

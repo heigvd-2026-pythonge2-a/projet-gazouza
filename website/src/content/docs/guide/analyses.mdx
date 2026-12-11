@@ -1,6 +1,6 @@
 ---
 title: Analyses
-description: Les quatre analyses de Psice — point de fonctionnement, temporelle, fréquentielle (Bode) et balayage DC — et comment les régler.
+description: Les quatre analyses de Psice — point de fonctionnement, temporelle, fréquentielle (Bode) et balayage DC —, comment les régler et comment balayer un paramètre.
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
@@ -164,6 +164,48 @@ la fin doit être plus grande que le début.
 
 </TabItem>
 </Tabs>
+
+## Balayer un paramètre
+
+Le bouton **Balayage…**, au bout de la ligne des réglages, relance l'analyse choisie pour
+**plusieurs valeurs** d'un composant ou de la température (la directive `.step` de LTspice). Il
+marche avec les quatre analyses : par exemple un `.tran` pour R1 = 1k, 2,2k et 4,7k simule la
+charge d'un condensateur pour chacune des trois résistances.
+
+<Aside type="caution">
+Pour l'instant, le visualiseur n'affiche que les courbes de la **première** valeur du balayage :
+les autres sont calculées, mais pas encore dessinées.
+</Aside>
+
+1. Clique sur **Balayage…** et choisis dans **Balayer** ce qui varie : une résistance, un
+   condensateur, une bobine, une source **continue** (sa valeur DC), ou la température (en °C).
+   Une source à impulsion ou sinusoïdale n'est pas proposée : elle n'a pas une seule valeur. En
+   `.dc`, la source que l'analyse balaie déjà n'est pas proposée non plus.
+2. Choisis comment donner les valeurs, comme dans LTspice :
+
+   | Valeurs | Tu tapes | Exemple |
+   |---|---|---|
+   | Liste | les valeurs, séparées par des espaces | `1k 2.2k 4.7k` |
+   | De … à …, par pas | début, fin et pas, les deux bouts compris | de `1k` à `5k`, pas `1k` |
+   | Par décade | début, fin et nombre de valeurs par décade | de `10` à `10k`, 3 par décade |
+   | Par octave | début, fin et nombre de valeurs par octave | de `100` à `800`, 1 par octave |
+
+   Quand tu choisis un composant, Psice propose la moitié, la même et le double de sa valeur.
+   La température se donne par liste ou par pas (elle peut être négative).
+3. Le panneau dit combien de valeurs le balayage donne : **100 au plus**. Le bouton résume le
+   balayage (« Balayage : R2, 3 valeurs ») ; choisis **Rien** pour revenir à une seule
+   simulation.
+
+Les décimales s'écrivent avec un **point** (`2.2k`) : une virgule est refusée, car `2,2k` se
+lirait comme deux valeurs. Après la simulation, le panneau **Résultats** rappelle les valeurs
+simulées ; pour un `.op`, le tableau montre celles de la première valeur. Le balayage est
+**désactivé** quand tu ouvres un autre schéma ou en crées un nouveau : ses valeurs étaient choisies
+pour un composant de l'ancien. Si tu supprimes le composant balayé, le bouton affiche
+« Balayage : à corriger » : choisis dans **Balayer** ce qui doit varier à sa place.
+
+```
+.step param R2 list 1k 2.2k 4.7k
+```
 
 ## Désigner une source
 

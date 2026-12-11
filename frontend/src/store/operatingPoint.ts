@@ -173,6 +173,98 @@ function place(
   return best;
 }
 
+/** Sources that fix a voltage between their + and - pins: the zero currents start from them. */
+const VOLTAGE_SOURCES = new Set(["voltage_source", "vcvs", "ccvs"]);
+
+/**
+ * Pins a current can go through, for the components that do not join all of theirs. The output of
+ * a voltage source fixes a voltage, not a path; the control pins of E and G draw no current, like
+ * a voltmeter, while those of F and H are a wire, like an ammeter.
+ */
+const CURRENT_PATHS: Record<string, [string, string][]> = {
+  voltage_source: [],
+  vcvs: [],
+  ccvs: [["c+", "c-"]],
+  vccs: [["+", "-"]],
+  cccs: [
+    ["+", "-"],
+    ["c+", "c-"],
+  ],
+};
+
+/**
+ * Direction given to a zero current, so that the arrows of a circuit at rest (a sine source,
+ * whose operating point is 0 V everywhere) follow one another round the loop instead of
+ * depending on how each component is turned: the current enters a component by the pin that
+ * comes first on the way from the + pin of a voltage source to its - pin (counted in components
+ * crossed, voltage sources left out, E and H counted as voltage sources). Returns
+ * whether it flows from `first` to `second`; with no way to tell (no source, same distance), it
+ * does, as before.
+ */
+function zeroCurrentForward(
+  doc: EditorDoc,
+): (c: PlacedComponent, first: string, second: string) => boolean {
+  const index = nodeIndex(doc);
+  type Node = NonNullable<ReturnType<typeof index>>;
+  // Nodes linked through each component: all its pins, or the paths of `CURRENT_PATHS`.
+  const links = new Map<Node, Set<Node>>();
+  const link = (a: Node, b: Node) => {
+    if (a === b) return;
+    links.set(a, (links.get(a) ?? new Set<Node>()).add(b));
+    links.set(b, (links.get(b) ?? new Set<Node>()).add(a));
+  };
+  for (const c of doc.components) {
+    const pins = getDef(c.type).pins.map((pin) => pin.name);
+    const paths =
+      CURRENT_PATHS[c.type] ??
+      pins.flatMap((a, i) => pins.slice(i + 1).map((b): [string, string] => [a, b]));
+    for (const [a, b] of paths) {
+      const na = index({ comp: c.id, pin: a });
+      const nb = index({ comp: c.id, pin: b });
+      if (na && nb) link(na, nb);
+    }
+  }
+  // Breadth-first distance of each node from the given pin of every voltage source.
+  const distancesFrom = (sourcePin: "+" | "-") => {
+    const distance = new Map<Node, number>();
+    let frontier: Node[] = [];
+    for (const c of doc.components) {
+      if (!VOLTAGE_SOURCES.has(c.type)) continue;
+      const start = index({ comp: c.id, pin: sourcePin });
+      if (start && !distance.has(start)) {
+        distance.set(start, 0);
+        frontier.push(start);
+      }
+    }
+    while (frontier.length > 0) {
+      const next: Node[] = [];
+      for (const node of frontier) {
+        for (const other of links.get(node) ?? []) {
+          if (distance.has(other)) continue;
+          distance.set(other, (distance.get(node) ?? 0) + 1);
+          next.push(other);
+        }
+      }
+      frontier = next;
+    }
+    return distance;
+  };
+  const fromPlus = distancesFrom("+");
+  const fromMinus = distancesFrom("-");
+  // Place of a node along the way from a + pin (0) to a - pin (1). The distance from the + pins
+  // alone is not enough: a part straight from + to the ground (a load on the source) brings the
+  // ground near the + pins, and the current would then climb out of the ground.
+  const rank = (c: PlacedComponent, pin: string) => {
+    const node = index({ comp: c.id, pin });
+    const plus = node ? fromPlus.get(node) : undefined;
+    if (plus === undefined) return Infinity;
+    const minus = fromMinus.get(node!);
+    if (minus === undefined) return plus;
+    return plus + minus === 0 ? 0 : plus / (plus + minus);
+  };
+  return (c, first, second) => !(rank(c, second) < rank(c, first));
+}
+
 /**
  * Current arrow of each two-pin component: a head on the lead of its first pin, in the actual
  * direction of the current, with the value without sign beside it (on the side away from the
@@ -186,6 +278,7 @@ export function currentArrows(
 ): ValueArrow[] {
   if (result.analysis !== "op") return [];
   const arrows: ValueArrow[] = [];
+  let zeroForward: ReturnType<typeof zeroCurrentForward> | undefined;
   for (const trace of result.traces ?? []) {
     const value = trace.values[0];
     if (trace.kind !== "current" || !trace.component_id || value === undefined) continue;
@@ -197,9 +290,13 @@ export function currentArrows(
     const p2 = pinPosition(c, second.name);
     const usual = freeSide(p1, p2);
     // Positive: from the first pin to the second through the component. A zero current has no
-    // direction: a voltage source then shows the one of a generator, out of its + pin, rather
-    // than the one of a receiver.
-    const forward = value > 0 || (value === 0 && c.type !== "voltage_source");
+    // direction: a voltage source then shows the one of a generator, out of its + pin, and any
+    // other component the one a current from the + pins would take (see `zeroCurrentForward`).
+    const forward =
+      value > 0 ||
+      (value === 0 &&
+        c.type !== "voltage_source" &&
+        (zeroForward ??= zeroCurrentForward(doc))(c, first.name, second.name));
     // On the lead of the first pin (the usual place) or of the second one, the text on either
     // side; the arrow keeps the real direction of the current wherever it is.
     const candidate = (onFirst: boolean, side: GridPoint): ValueArrow => {
