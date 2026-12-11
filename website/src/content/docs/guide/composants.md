@@ -199,6 +199,11 @@ valeur (en volts ou en ampères), et ainsi de suite, séparés par des espaces, 
 retours à la ligne. Les suffixes marchent (`1m`, `10u`). Entre deux points, la valeur varie en
 ligne droite ; après le dernier, elle reste constante.
 
+Dans l'inspecteur, le champ des points prend toute la largeur et plusieurs lignes, comme le
+contenu d'un texte libre : <kbd>Entrée</kbd> passe à la ligne (on peut écrire un point par
+ligne), <kbd>Ctrl+Entrée</kbd> valide, <kbd>Échap</kbd> annule la saisie. Un champ vidé reprend
+ses anciens points quand on le quitte.
+
 - `0 0 1m 5` : rampe de 0 à 5 V en 1 ms, puis 5 V ;
 - `0 0 1m 0 1.001m 5` : 0 V jusqu'à 1 ms, puis un échelon de 5 V (montée en 1 µs) ;
 - `0 1 2m 1 2.001m 3 4m 3 4.001m -2` : une suite de niveaux 1 V, 3 V, −2 V.
