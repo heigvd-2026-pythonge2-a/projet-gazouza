@@ -538,11 +538,11 @@ export interface components {
       default: string;
       /**
        * Kind
-       * @description 'value': SPICE number ('1k'); 'text': free text (label name); 'choice': one of `options`; 'points': (time, value) pairs of a PWL source, SPICE numbers separated by spaces, commas or new lines ('0 0 1m 5', #616).
+       * @description 'value': SPICE number ('1k'); 'text': free text (label name); 'choice': one of `options`; 'points': (time, value) pairs of a PWL source, SPICE numbers separated by spaces, commas or new lines ('0 0 1m 5', #616); 'expression': formula of an ngspice B source ('2*v(in)', #614), reading the voltage of a labelled node v(in), the current of a voltage source i(V1) and the time.
        * @default value
        * @enum {string}
        */
-      kind: "value" | "text" | "choice" | "points";
+      kind: "value" | "text" | "choice" | "points" | "expression";
       /**
        * Options
        * @description Allowed values, for 'choice'.

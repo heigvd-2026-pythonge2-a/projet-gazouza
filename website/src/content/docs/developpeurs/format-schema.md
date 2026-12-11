@@ -146,6 +146,9 @@ Chaque type de composant est décrit **une seule fois**, dans
 - Les sources ont en plus des `waveforms` (`dc`, `pulse`, `sin`, `pwl`), et chaque paramètre
   indique les formes d'onde qui l'utilisent. La forme d'onde `pwl` a un seul paramètre, `points`,
   de type (`kind`) `points` : des couples « temps valeur » (`"0 0 1m 5"`).
+- Un paramètre de type `expression` est une formule de la source B de ngspice (`"2*v(in)"`) :
+  tension d'un nœud nommé par une étiquette `v(in)`, courant d'une source de tension `i(V1)`,
+  temps `time`.
 - Un paramètre `optional` peut rester vide, ce qui veut dire « aucun » : la tension initiale
   d'une étiquette (`ic`, écrite en `.ic v(nœud)=…` dans une analyse `.tran`).
 - Les modèles SPICE (`.model`, `.subckt`) sont écrits **dans** la bibliothèque (`models`) :
