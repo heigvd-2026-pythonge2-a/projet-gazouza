@@ -751,17 +751,23 @@ export interface Placement {
 }
 
 /**
- * Adds a component with default parameters, except those given in `p.params`; returns the new
- * doc and the new component id.
+ * Adds a component with default parameters, except those given in `p.params` (if still offered,
+ * for a choice); returns the new doc and the new component id.
  */
 export function addComponent(doc: EditorDoc, p: Placement): { doc: EditorDoc; id: string } {
   const { params: chosen, ...placement } = p;
   const def = getDef(placement.type);
   const id = nextIndexed("c", allIds(doc));
   const names = doc.components.flatMap((c) => (c.name ? [c.name] : []));
+  // A chosen value that is no longer offered (a model whose file was removed or replaced since
+  // it was chosen) gives way to the default.
+  const offered = (name: string, value: string) => {
+    const options = def.params.find((param) => param.name === name)?.options ?? [];
+    return options.length === 0 || options.some((o) => o.value === value);
+  };
   const params = {
     ...Object.fromEntries(def.params.map((param) => [param.name, param.default])),
-    ...chosen,
+    ...Object.fromEntries(Object.entries(chosen ?? {}).filter(([name, v]) => offered(name, v))),
   };
   const component: PlacedComponent = {
     id,

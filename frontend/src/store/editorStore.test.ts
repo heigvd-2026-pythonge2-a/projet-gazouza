@@ -72,10 +72,20 @@ describe("placing components", () => {
   it("keeps the defaults of the parameters the placing does not set", () => {
     store().startPlacing("voltage_source");
     store().placeAt({ x: 0, y: 0 });
-    store().startPlacing("voltage_source", { waveform: "sine" });
+    store().startPlacing("voltage_source", { waveform: "sin" });
     store().placeAt({ x: 8, y: 0 });
     const [plain, sine] = store().doc.components;
-    expect(sine!.params).toEqual({ ...plain!.params, waveform: "sine" });
+    expect(sine!.params).toEqual({ ...plain!.params, waveform: "sin" });
+  });
+
+  it("places the default model when the chosen one is no longer offered", () => {
+    // Its model file was removed or replaced while the place tool kept it.
+    store().startPlacing("opamp_real", { model: "GONE123" });
+    store().placeAt({ x: 0, y: 0 });
+    store().startPlacing("opamp_real");
+    store().placeAt({ x: 8, y: 0 });
+    const [chosen, plain] = store().doc.components;
+    expect(chosen!.params).toEqual(plain!.params);
   });
 
   it("forgets the chosen model when another tool is picked by its digit key", () => {
