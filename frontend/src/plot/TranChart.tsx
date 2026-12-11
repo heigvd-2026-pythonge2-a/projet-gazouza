@@ -68,6 +68,14 @@ export interface XRange {
   max: number;
 }
 
+export interface PlotMarker {
+  x: number;
+  y: number;
+  yAxis: PlotUnit;
+  color: string;
+  label?: string;
+}
+
 function CsvExportMenuItem({
   buttonRef,
   label,
@@ -1177,6 +1185,77 @@ function drawCursors({
   }
 }
 
+interface DrawMarkersOptions {
+  u: uPlot;
+  pxRatio: number;
+  surfaceColor: string;
+  plotData: TranPlotData;
+  visibleNames: ReadonlySet<string>;
+  markers: readonly PlotMarker[];
+}
+
+/**
+ * Draw point markers (e.g. Bode −3 dB cutoff dots and compact frequency labels) onto uPlot's canvas.
+ */
+function drawMarkers({
+  u,
+  pxRatio,
+  surfaceColor,
+  plotData,
+  visibleNames,
+  markers,
+}: DrawMarkersOptions) {
+  const { ctx, bbox } = u;
+  const fontSize = Math.round(11 * pxRatio);
+  const padX = 4 * pxRatio;
+  const tagH = Math.round(16 * pxRatio);
+  const crossArm = 7 * pxRatio;
+
+  for (const marker of markers) {
+    if (!Number.isFinite(marker.x) || !Number.isFinite(marker.y)) continue;
+    const xPos = u.valToPos(marker.x, "x", true);
+    if (!Number.isFinite(xPos) || xPos < bbox.left || xPos > bbox.left + bbox.width) continue;
+    const yPos = yValToCanvasPos(u, plotData, visibleNames, marker.y, marker.yAxis);
+    if (yPos === null || yPos < bbox.top || yPos > bbox.top + bbox.height) continue;
+
+    ctx.save();
+    ctx.strokeStyle = marker.color;
+    ctx.lineWidth = Math.max(1, Math.round(1.25 * pxRatio));
+    ctx.beginPath();
+    ctx.moveTo(xPos - crossArm, yPos);
+    ctx.lineTo(xPos + crossArm, yPos);
+    ctx.moveTo(xPos, yPos - crossArm);
+    ctx.lineTo(xPos, yPos + crossArm);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(xPos, yPos, 4 * pxRatio, 0, Math.PI * 2);
+    ctx.fillStyle = surfaceColor;
+    ctx.fill();
+    ctx.lineWidth = 2 * pxRatio;
+    ctx.strokeStyle = marker.color;
+    ctx.stroke();
+
+    if (marker.label) {
+      ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+      const tagW = ctx.measureText(marker.label).width + padX * 2;
+      const offset = 6 * pxRatio;
+      let tagX = xPos + offset;
+      if (tagX + tagW > bbox.left + bbox.width) {
+        tagX = xPos - offset - tagW;
+      }
+      tagX = Math.min(Math.max(tagX, bbox.left), bbox.left + bbox.width - tagW);
+      let tagY = yPos - tagH - 4 * pxRatio;
+      if (tagY < bbox.top) {
+        tagY = yPos + 4 * pxRatio;
+      }
+      tagY = Math.min(Math.max(tagY, bbox.top), bbox.top + bbox.height - tagH);
+      drawBadge(ctx, pxRatio, marker.label, tagX, tagY, marker.color, surfaceColor);
+    }
+    ctx.restore();
+  }
+}
+
 interface ChartViewState {
   min: number;
   max: number;
@@ -1242,6 +1321,7 @@ interface TranChartProps {
   onExportRawCsv?: () => void;
   rawExportHint?: string;
   controlledCursors?: ControlledCursors;
+  markers?: readonly PlotMarker[];
 }
 
 /**
@@ -1260,6 +1340,7 @@ export function TranChart({
   onExportRawCsv,
   rawExportHint,
   controlledCursors,
+  markers,
 }: TranChartProps) {
   const t = useT();
   const locale = useLocale();
@@ -1338,6 +1419,7 @@ export function TranChart({
     c2Y,
     c1YAxis,
     c2YAxis,
+    markers,
   });
   const callbacksRef = useRef({
     onXRangeChange,
@@ -1362,6 +1444,7 @@ export function TranChart({
       c2Y,
       c1YAxis,
       c2YAxis,
+      markers,
     };
     callbacksRef.current = {
       onXRangeChange,
@@ -1566,6 +1649,16 @@ export function TranChart({
           draw: [
             (u) => {
               const st = stateRef.current;
+              if (st.markers && st.markers.length > 0) {
+                drawMarkers({
+                  u,
+                  pxRatio: UPlot.pxRatio,
+                  surfaceColor: palette.surface,
+                  plotData: st.plotData,
+                  visibleNames: st.visibleNames,
+                  markers: st.markers,
+                });
+              }
               if (!st.showCursors) return;
               drawCursors({
                 u,
@@ -2016,6 +2109,7 @@ export function TranChart({
     c2Y,
     c1YAxis,
     c2YAxis,
+    markers,
   ]);
 
   const canUseCursors = showCursors && cursorMode !== "horizontal" && c1X !== c2X;

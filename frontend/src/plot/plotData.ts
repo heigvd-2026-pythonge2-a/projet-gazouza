@@ -77,6 +77,17 @@ export interface PlotSeriesMeta {
   isEquation?: boolean;
 }
 
+/** A raw simulation trace or a synthetic probe trace (e.g. instantaneous power in watts). */
+export type PlotTrace = Omit<NonNullable<SimulationResult["traces"]>[number], "kind" | "unit"> & {
+  kind: "voltage" | "current" | "computed";
+  unit: PlotUnit;
+};
+
+/** `SimulationResult` extended with plot-level synthetic traces (such as `p(R1)` in watts). */
+export type PlotSimulationResult = Omit<SimulationResult, "traces"> & {
+  traces?: PlotTrace[];
+};
+
 export interface ComputedTraceInput {
   name: string;
   unit: PlotUnit;
@@ -120,15 +131,115 @@ export interface CursorReadout {
   traces: CursorTraceDelta[];
 }
 
+type RawTrace = NonNullable<SimulationResult["traces"]>[number];
+
+function resolveDifferentialTraces(
+  baseTraces: readonly RawTrace[],
+  probe: Extract<Probe, { kind: "voltage" | "current" }>,
+): { plus: RawTrace; minus: RawTrace } | null {
+  if (!probe.minus) return null;
+  const plus = baseTraces.find((t) => t.name === probe.trace && t.kind === probe.kind);
+  const minus = baseTraces.find((t) => t.name === probe.minus!.trace && t.kind === probe.kind);
+  return plus && minus ? { plus, minus } : null;
+}
+
+function buildDifferentialTrace(
+  baseTraces: readonly RawTrace[],
+  probe: Extract<Probe, { kind: "voltage" | "current" }>,
+  name: string,
+): RawTrace | null {
+  const pair = resolveDifferentialTraces(baseTraces, probe);
+  if (!pair) return null;
+  const { plus, minus } = pair;
+
+  const len = Math.min(plus.values.length, minus.values.length);
+  const values = new Array<number>(len);
+  for (let i = 0; i < len; i++) {
+    const a = plus.values[i]!;
+    const b = minus.values[i]!;
+    values[i] = Number.isFinite(a) && Number.isFinite(b) ? a - b : Number.NaN;
+  }
+
+  return {
+    name,
+    kind: probe.kind,
+    unit: plus.unit,
+    net: null,
+    component_id: null,
+    pin: null,
+    values,
+    imag: null,
+  };
+}
+
+function resolvePowerTerms(
+  baseTraces: readonly RawTrace[],
+  probe: Extract<Probe, { kind: "power" }>,
+): {
+  terms: Array<{ voltage: RawTrace; current: RawTrace; sign: 1 | -1 }>;
+  len: number;
+} | null {
+  if (probe.terms.length === 0) return null;
+
+  const terms: Array<{ voltage: RawTrace; current: RawTrace; sign: 1 | -1 }> = [];
+  let len = Infinity;
+
+  for (const term of probe.terms) {
+    const current = baseTraces.find((t) => t.name === term.current && t.kind === "current");
+    const voltage = baseTraces.find((t) => t.name === term.voltage && t.kind === "voltage");
+    if (!current || !voltage) return null;
+    len = Math.min(len, current.values.length, voltage.values.length);
+    terms.push({ voltage, current, sign: term.sign });
+  }
+
+  return Number.isFinite(len) && len > 0 ? { terms, len } : null;
+}
+
+function buildPowerTrace(
+  baseTraces: readonly RawTrace[],
+  probe: Extract<Probe, { kind: "power" }>,
+  name: string,
+): PlotTrace | null {
+  const resolved = resolvePowerTerms(baseTraces, probe);
+  if (!resolved) return null;
+
+  const values = new Array<number>(resolved.len);
+  for (let i = 0; i < resolved.len; i++) {
+    let sum = 0;
+    let valid = true;
+    for (const term of resolved.terms) {
+      const v = term.voltage.values[i]!;
+      const cur = term.current.values[i]!;
+      if (!Number.isFinite(v) || !Number.isFinite(cur)) {
+        valid = false;
+        break;
+      }
+      sum += term.sign * v * cur;
+    }
+    values[i] = valid && Number.isFinite(sum) ? sum : Number.NaN;
+  }
+
+  return {
+    name,
+    kind: "computed",
+    unit: "W",
+    net: null,
+    component_id: null,
+    pin: null,
+    values,
+    imag: null,
+  };
+}
+
 /**
- * Append synthetic traces (`values(plus) - values(minus)`) for active differential probes in
- * `.tran` and `.dc` analyses. Returns `result` untouched for other analyses or when no valid
- * differential probe applies.
+ * Append synthetic traces for active differential probes (`values(plus) - values(minus)`) and
+ * instantaneous power probes (`sum(sign * v * i)`, in watts) in `.tran` and `.dc` analyses.
+ * Returns `result` untouched for other analyses (`.ac`, `.op`) or when no derived probe applies.
  */
-export function withDifferentialProbes(
+export function withDerivedProbes(
   result: SimulationResult,
   probes: readonly Probe[],
-): SimulationResult {
+): PlotSimulationResult {
   const baseTraces = result.traces ?? [];
   if (
     (result.analysis !== "tran" && result.analysis !== "dc") ||
@@ -138,37 +249,21 @@ export function withDifferentialProbes(
     return result;
   }
 
-  const extra: NonNullable<SimulationResult["traces"]> = [];
+  const extra: PlotTrace[] = [];
   const seen = new Set(baseTraces.map((t) => t.name));
 
   for (const probe of probes) {
-    if (!probe.minus) continue;
     const name = probeName(probe);
     if (seen.has(name)) continue;
 
-    const plus = baseTraces.find((t) => t.name === probe.trace && t.kind === probe.kind);
-    const minus = baseTraces.find((t) => t.name === probe.minus!.trace && t.kind === probe.kind);
-    if (!plus || !minus) continue;
-
-    const len = Math.min(plus.values.length, minus.values.length);
-    const values = new Array<number>(len);
-    for (let i = 0; i < len; i++) {
-      const a = plus.values[i]!;
-      const b = minus.values[i]!;
-      values[i] = Number.isFinite(a) && Number.isFinite(b) ? a - b : Number.NaN;
-    }
+    const trace =
+      probe.kind === "power"
+        ? buildPowerTrace(baseTraces, probe, name)
+        : buildDifferentialTrace(baseTraces, probe, name);
+    if (!trace) continue;
 
     seen.add(name);
-    extra.push({
-      name,
-      kind: probe.kind,
-      unit: plus.unit,
-      net: null,
-      component_id: null,
-      pin: null,
-      values,
-      imag: null,
-    });
+    extra.push(trace);
   }
 
   return extra.length > 0 ? { ...result, traces: [...baseTraces, ...extra] } : result;
@@ -176,7 +271,7 @@ export function withDifferentialProbes(
 
 /**
  * Return the deterministic `TRACE_COLORS` color assigned to `name` in plots and legends,
- * matching both raw traces and synthetic differential probes for `result` and `probes`.
+ * matching raw traces as well as synthetic differential and power probes for `result` and `probes`.
  */
 export function colorForTrace(
   result: SimulationResult | null,
@@ -184,9 +279,40 @@ export function colorForTrace(
   name: string,
 ): string {
   if (!result) return TRACE_COLORS[0];
-  const traces = withDifferentialProbes(result, probes).traces ?? [];
-  const idx = traces.findIndex((t) => t.name === name);
-  return idx >= 0 ? (TRACE_COLORS[idx % TRACE_COLORS.length] ?? TRACE_COLORS[0]) : TRACE_COLORS[0];
+  const baseTraces = result.traces ?? [];
+  const baseIdx = baseTraces.findIndex((t) => t.name === name);
+  if (baseIdx >= 0) {
+    return TRACE_COLORS[baseIdx % TRACE_COLORS.length] ?? TRACE_COLORS[0];
+  }
+  if (
+    (result.analysis !== "tran" && result.analysis !== "dc") ||
+    baseTraces.length === 0 ||
+    probes.length === 0
+  ) {
+    return TRACE_COLORS[0];
+  }
+
+  const seen = new Set(baseTraces.map((t) => t.name));
+  let nextIdx = baseTraces.length;
+
+  for (const probe of probes) {
+    const derivedName = probeName(probe);
+    if (seen.has(derivedName)) continue;
+
+    const valid =
+      probe.kind === "power"
+        ? resolvePowerTerms(baseTraces, probe) !== null
+        : resolveDifferentialTraces(baseTraces, probe) !== null;
+    if (!valid) continue;
+
+    if (derivedName === name) {
+      return TRACE_COLORS[nextIdx % TRACE_COLORS.length] ?? TRACE_COLORS[0];
+    }
+    seen.add(derivedName);
+    nextIdx++;
+  }
+
+  return TRACE_COLORS[0];
 }
 
 function axisLabelFor(name: string, unit: string): string {
@@ -324,7 +450,7 @@ function normalizeOrderedArrays<T>(
  * aligned arrays and series metadata for uPlot. Returns `null` when there is no axis or no points.
  */
 export function buildPlotData(
-  result: SimulationResult,
+  result: PlotSimulationResult,
   computedTraces: readonly ComputedTraceInput[] = [],
 ): TranPlotData | null {
   const traces = result.traces ?? [];
@@ -621,7 +747,7 @@ export interface CursorInputContext {
 
 const NO_SI_PREFIX_UNITS = new Set(["dB", "°", "V/V"]);
 const UNIT_INPUT_RE =
-  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])(v\/v|hz|db|°|v|a|s)|\s*(v\/v|hz|db|°|v|a|s))$/i;
+  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])(v\/v|hz|db|°|v|a|w|s)|\s*(v\/v|hz|db|°|v|a|w|s))$/i;
 
 function canonicalUnit(rawUnit: string): PlotUnit | "s" | "Hz" | null {
   switch (rawUnit.toLowerCase()) {
@@ -637,6 +763,8 @@ function canonicalUnit(rawUnit: string): PlotUnit | "s" | "Hz" | null {
       return "V";
     case "a":
       return "A";
+    case "w":
+      return "W";
     case "s":
       return "s";
     default:
@@ -1768,22 +1896,86 @@ export function splitChartGroups(series: readonly PlotSeriesMeta[]): PlotChartGr
   return series.map((s, idx) => ({ id: idx + 1, traceNames: [s.name] }));
 }
 
+const NO_AXIS_TOKEN = "\0";
+const AXIS_KEY_SEP = "\u0001";
+
+function encodeAxesKey(leftAxis: PlotAxisMeta | null, rightAxis: PlotAxisMeta | null): string {
+  return `${leftAxis ? leftAxis.scale : NO_AXIS_TOKEN}${AXIS_KEY_SEP}${rightAxis ? rightAxis.scale : NO_AXIS_TOKEN}`;
+}
+
+function decodeAxesKey(axesKey: string): {
+  leftAxis: PlotAxisMeta | null;
+  rightAxis: PlotAxisMeta | null;
+  hasVoltage: boolean;
+  hasCurrent: boolean;
+} {
+  const [leftToken = NO_AXIS_TOKEN, rightToken = NO_AXIS_TOKEN] = axesKey.split(AXIS_KEY_SEP);
+  const leftAxis: PlotAxisMeta | null =
+    leftToken === NO_AXIS_TOKEN
+      ? null
+      : { scale: leftToken as PlotUnit, label: axisLabelForUnit(leftToken as PlotUnit) };
+  const rightAxis: PlotAxisMeta | null =
+    rightToken === NO_AXIS_TOKEN
+      ? null
+      : { scale: rightToken as PlotUnit, label: axisLabelForUnit(rightToken as PlotUnit) };
+  return {
+    leftAxis,
+    rightAxis,
+    hasVoltage: leftAxis?.scale === "V",
+    hasCurrent: rightAxis?.scale === "A",
+  };
+}
+
 /**
- * Build a `TranPlotData` subset containing only `traceNames`, preserving colors, X axis,
- * and dynamically deriving up to two Y axes (`leftAxis`, `rightAxis`) for the remaining units.
- * Returns `null` when no series in `plotData` match `traceNames`.
+ * Compute a stable string key representing the `(leftAxis, rightAxis)` scales that
+ * `slicePlotDataForGroup` assigns to `traceNames` for the current `visibleNames`.
+ * Memoizing sliced group plots on this key instead of `visibleNames` avoids rebuilding
+ * uPlot instances when toggling legend checkboxes leaves the active Y axes unchanged.
  */
-export function slicePlotDataForGroup(
+export function groupAxesKey(
   plotData: TranPlotData,
   traceNames: readonly string[],
+  visibleNames?: ReadonlySet<string>,
+): string {
+  if (traceNames.length === 0) return "";
+  const nameSet = new Set(traceNames);
+  const matched = plotData.series.filter((s) => nameSet.has(s.name));
+  if (matched.length === 0) return "";
+
+  const visibleMatched = visibleNames ? matched.filter((s) => visibleNames.has(s.name)) : null;
+  const axisSource =
+    visibleMatched && visibleMatched.some((s) => s.unit !== "V" && s.unit !== "A")
+      ? visibleMatched
+      : matched;
+
+  const { leftAxis, rightAxis } = buildAxesForSeries(axisSource);
+  return encodeAxesKey(leftAxis, rightAxis);
+}
+
+/**
+ * Slice `plotData` to `traceNames` using a precomputed `axesKey` from `groupAxesKey`.
+ */
+export function slicePlotDataForGroupAxes(
+  plotData: TranPlotData,
+  traceNames: readonly string[],
+  axesKey?: string,
 ): TranPlotData | null {
   if (traceNames.length === 0) return null;
   const nameSet = new Set(traceNames);
   const matched = plotData.series.filter((s) => nameSet.has(s.name));
   if (matched.length === 0) return null;
-  if (matched.length === plotData.series.length) return plotData;
 
-  const { leftAxis, rightAxis, hasVoltage, hasCurrent } = buildAxesForSeries(matched);
+  const { leftAxis, rightAxis, hasVoltage, hasCurrent } = axesKey
+    ? decodeAxesKey(axesKey)
+    : buildAxesForSeries(matched);
+
+  if (
+    matched.length === plotData.series.length &&
+    leftAxis?.scale === plotData.leftAxis?.scale &&
+    rightAxis?.scale === plotData.rightAxis?.scale
+  ) {
+    return plotData;
+  }
 
   return {
     ...plotData,
@@ -1794,6 +1986,22 @@ export function slicePlotDataForGroup(
     hasVoltage,
     hasCurrent,
   };
+}
+
+/**
+ * Build a `TranPlotData` subset containing only `traceNames`, preserving colors, X axis,
+ * and dynamically deriving up to two Y axes (`leftAxis`, `rightAxis`) for the remaining units.
+ * When `visibleNames` is provided and at least one visible trace uses a non-V/A unit (e.g. `W`),
+ * axes are derived from the visible traces so that a probed power curve gets a graduated `W` axis
+ * whenever `V` or `A` is hidden. Returns `null` when no series in `plotData` match `traceNames`.
+ */
+export function slicePlotDataForGroup(
+  plotData: TranPlotData,
+  traceNames: readonly string[],
+  visibleNames?: ReadonlySet<string>,
+): TranPlotData | null {
+  const axesKey = groupAxesKey(plotData, traceNames, visibleNames);
+  return axesKey ? slicePlotDataForGroupAxes(plotData, traceNames, axesKey) : null;
 }
 
 export type MeasurementRange =
@@ -1813,6 +2021,160 @@ export interface TraceMeasurement {
   mean: number | null;
   /** 10% -> 90% rise time in `xUnit` (defined when `xUnit === "s"`). */
   riseTime: number | null;
+}
+
+export interface BodeTraceMeasurement {
+  name: string;
+  color: string;
+  /** Peak gain across the simulated frequency sweep, in dB. */
+  maxGainDb: number | null;
+  /** Frequencies (Hz) where gain crosses `maxGainDb - 3 dB`, interpolated in `log10(f)`. */
+  cutoffFreqsHz: number[];
+  /** Bandwidth `f_high - f_low` (Hz) when at least two −3 dB cutoffs exist, otherwise `null`. */
+  bandwidthHz: number | null;
+}
+
+function findLogCrossings(
+  xValues: readonly number[],
+  yValues: readonly (number | null)[],
+  target: number,
+): number[] {
+  const n = Math.min(xValues.length, yValues.length);
+  if (n === 0 || !Number.isFinite(target)) return [];
+
+  const crossings: number[] = [];
+  const pushCrossing = (freq: number) => {
+    if (!Number.isFinite(freq) || freq <= 0) return;
+    const prev = crossings[crossings.length - 1];
+    if (prev !== undefined && Math.abs(freq - prev) <= Math.max(freq, prev) * 1e-9) return;
+    crossings.push(freq);
+  };
+
+  let i = 0;
+  while (i < n) {
+    const f0 = finiteNumber(xValues[i]);
+    const g0 = finiteNumber(yValues[i]);
+    if (f0 === null || f0 <= 0 || g0 === null) {
+      i++;
+      continue;
+    }
+
+    const d0 = g0 - target;
+    if (d0 === 0) {
+      let j = i;
+      while (j + 1 < n) {
+        const fNext = finiteNumber(xValues[j + 1]);
+        const gNext = finiteNumber(yValues[j + 1]);
+        if (fNext === null || fNext <= 0 || gNext !== target) break;
+        j++;
+      }
+
+      const prevG = i > 0 ? finiteNumber(yValues[i - 1]) : null;
+      const nextG = j + 1 < n ? finiteNumber(yValues[j + 1]) : null;
+      const prevD = prevG !== null ? prevG - target : null;
+      const nextD = nextG !== null ? nextG - target : null;
+
+      if (
+        (prevD !== null &&
+          nextD !== null &&
+          ((prevD < 0 && nextD > 0) || (prevD > 0 && nextD < 0))) ||
+        (prevD !== null && prevD > 0 && nextD === null) ||
+        (prevD === null && nextD !== null && nextD > 0)
+      ) {
+        pushCrossing(f0);
+      }
+
+      i = j + 1;
+      continue;
+    }
+
+    if (i + 1 < n) {
+      const f1 = finiteNumber(xValues[i + 1]);
+      const g1 = finiteNumber(yValues[i + 1]);
+      if (f1 !== null && f1 > f0 && g1 !== null) {
+        const d1 = g1 - target;
+        if ((d0 > 0 && d1 < 0) || (d0 < 0 && d1 > 0)) {
+          const t = (target - g0) / (g1 - g0);
+          const fCross = Math.pow(10, Math.log10(f0) + t * (Math.log10(f1) - Math.log10(f0)));
+          pushCrossing(fCross);
+        }
+      }
+    }
+
+    i++;
+  }
+
+  return crossings;
+}
+
+/**
+ * Compute automatic Bode diagram measurements (`maxGainDb`, −3 dB `cutoffFreqsHz`, and
+ * `bandwidthHz`) for visible traces (or all traces when `visibleNames` is omitted). Works with
+ * both dB and linear (`V/V`) Bode datasets.
+ */
+export function computeBodeMeasurements(
+  bodeData: BodePlotData,
+  visibleNames?: ReadonlySet<string>,
+): BodeTraceMeasurement[] {
+  const xValues = bodeData.gain.xValues;
+
+  return bodeData.gain.series
+    .filter((s) => !visibleNames || visibleNames.has(s.name))
+    .map((s) => {
+      const rawGain = bodeData.gain.data[s.seriesIndex];
+      if (!rawGain || xValues.length === 0) {
+        return {
+          name: s.name,
+          color: s.color,
+          maxGainDb: null,
+          cutoffFreqsHz: [],
+          bandwidthHz: null,
+        };
+      }
+
+      const isLinear = s.unit === "V/V";
+      const n = Math.min(xValues.length, rawGain.length);
+      const gainsDb = new Array<number | null>(n);
+      let maxGainDb = -Infinity;
+
+      for (let i = 0; i < n; i++) {
+        const f = finiteNumber(xValues[i]);
+        const v = finiteNumber(rawGain[i]);
+        if (f === null || f <= 0 || v === null) {
+          gainsDb[i] = null;
+          continue;
+        }
+        const db = isLinear ? linearToDb(v) : v;
+        gainsDb[i] = db;
+        if (db !== null && db > maxGainDb) {
+          maxGainDb = db;
+        }
+      }
+
+      if (!Number.isFinite(maxGainDb)) {
+        return {
+          name: s.name,
+          color: s.color,
+          maxGainDb: null,
+          cutoffFreqsHz: [],
+          bandwidthHz: null,
+        };
+      }
+
+      const cutoffFreqsHz = findLogCrossings(xValues, gainsDb, maxGainDb - 3);
+      const bandwidthHz =
+        cutoffFreqsHz.length >= 2
+          ? cutoffFreqsHz[cutoffFreqsHz.length - 1]! - cutoffFreqsHz[0]!
+          : null;
+
+      return {
+        name: s.name,
+        color: s.color,
+        maxGainDb,
+        cutoffFreqsHz,
+        bandwidthHz,
+      };
+    });
 }
 
 function firstIndexGt(arr: readonly number[], target: number): number {

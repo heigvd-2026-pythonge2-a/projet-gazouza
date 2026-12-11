@@ -31,6 +31,7 @@ from pydantic import (
 )
 
 from app.models.library import LibraryComponent, ParamDef, ParamOption, PinDef
+from app.netlist.pwl import parse_points
 
 __all__ = [
     "LIBRARY_DIR",
@@ -181,6 +182,8 @@ class ComponentType(LibraryComponent):
                 and not SPICE_NUMBER.fullmatch(param.default)
             ):
                 raise ValueError(f"{param.name}: default {param.default!r} is not a SPICE number")
+            if param.kind == "points":
+                parse_points(param.default)  # PointsError is a ValueError
 
         pin_names = [p.name for p in self.pins]
         param_names = [p.name for p in self.params]

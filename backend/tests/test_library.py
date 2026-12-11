@@ -80,7 +80,7 @@ def test_source_waveforms(component_type: str) -> None:
     entry = LIBRARY[component_type]
     waveform = next(p for p in entry.params if p.name == "waveform")
     # Values stored in the schematic, French labels shown by the editor.
-    assert [o.value for o in waveform.options] == ["dc", "pulse", "sin"]
+    assert [o.value for o in waveform.options] == ["dc", "pulse", "sin", "pwl"]
     assert all(o.label for o in waveform.options)
     # The editor shows only the fields of the selected waveform.
     pulse_fields = [p.name for p in entry.params if "pulse" in p.waveforms]

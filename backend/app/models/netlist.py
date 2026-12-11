@@ -32,6 +32,7 @@ DiagnosticCode = Literal[
     "MILLI_SUFFIX",
     "SHORTED_COMPONENT",
     "TRAN_STEP_TOO_LARGE",
+    "STEP_INVALID",
     "INITIAL_VOLTAGE",  # initial voltage of a label (#653): conflict, or not a .tran
     # After the simulation (Damien): a LED that would burn out
     "LED_OVERCURRENT",

@@ -55,6 +55,11 @@ const PIN_WORDING: Record<string, Record<string, PinWording>> = {
   opamp_real: OPAMP,
   voltage_source: TWO_TERMINAL_SOURCE,
   current_source: TWO_TERMINAL_SOURCE,
+  // Controlled sources: only the output is a source; the control pins name no node.
+  vcvs: TWO_TERMINAL_SOURCE,
+  vccs: TWO_TERMINAL_SOURCE,
+  cccs: TWO_TERMINAL_SOURCE,
+  ccvs: TWO_TERMINAL_SOURCE,
   diode: DIODE_PINS,
   led: DIODE_PINS,
   zener: DIODE_PINS,
