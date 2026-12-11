@@ -538,11 +538,11 @@ export interface components {
       default: string;
       /**
        * Kind
-       * @description 'value': SPICE number ('1k'); 'text': free text (label name); 'choice': one of `options`.
+       * @description 'value': SPICE number ('1k'); 'text': free text (label name); 'choice': one of `options`; 'points': (time, value) pairs of a PWL source, SPICE numbers separated by spaces, commas or new lines ('0 0 1m 5', #616).
        * @default value
        * @enum {string}
        */
-      kind: "value" | "text" | "choice";
+      kind: "value" | "text" | "choice" | "points";
       /**
        * Options
        * @description Allowed values, for 'choice'.
