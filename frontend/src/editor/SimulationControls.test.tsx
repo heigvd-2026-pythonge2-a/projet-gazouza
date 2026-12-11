@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SimulationResult } from "../api/client";
 import { analysisSources, toAnalysis } from "../store";
@@ -302,6 +302,96 @@ describe("simulation progress (#242)", () => {
 
     expect(screen.getByRole("status")).toHaveTextContent(/Au moins 1.000.000 points/);
     expect(screen.getByRole("progressbar")).toHaveTextContent("25 %");
+  });
+});
+
+describe("a click on Stop handled after the simulation ended (#667)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** A backend whose simulations never answer, until they are stopped. */
+  function hangingBackend() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_, reject) =>
+            init.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            ),
+          ),
+      ),
+    );
+  }
+
+  /** A click on the button made at `timeStamp` (same clock as `performance.now()`). */
+  function clickAt(button: HTMLElement, timeStamp: number) {
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "timeStamp", { value: timeStamp });
+    act(() => {
+      button.dispatchEvent(event);
+    });
+  }
+
+  it("does not run a new simulation, but a click made once Simulate is shown does", async () => {
+    hangingBackend();
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) => {
+      frames.push(frame);
+      return frames.length;
+    });
+    dropComponent("resistor");
+    render(<SimulationControls />);
+
+    // A simulation ends; the page has not drawn a frame since.
+    act(() => editorState().setSimulating(true));
+    act(() => editorState().setSimulating(false));
+    const button = screen.getByRole("button", { name: /Simuler/ });
+
+    // Clicked on « Stop » while the page did not answer: handled now, it is ignored.
+    clickAt(button, performance.now());
+    expect(editorState().simulating).toBe(false);
+
+    // The frame that shows « Simulate » is drawn; a click older than it is still ignored.
+    const shown = performance.now();
+    act(() => frames.forEach((frame) => frame(shown)));
+    clickAt(button, shown - 100);
+    expect(editorState().simulating).toBe(false);
+
+    // A click made after: it simulates, and the button becomes « Stop ».
+    clickAt(button, shown + 100);
+    expect(editorState().simulating).toBe(true);
+    expect(screen.getByRole("button", { name: /Arrêter/ })).toBeInTheDocument();
+
+    // While it runs, the button stops it at once.
+    clickAt(screen.getByRole("button", { name: /Arrêter/ }), shown + 200);
+    expect(await screen.findByRole("button", { name: /Simuler/ })).toBeInTheDocument();
+    expect(editorState().simulating).toBe(false);
+  });
+
+  it("listens again after a while when no frame is drawn (hidden window)", async () => {
+    hangingBackend();
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    dropComponent("resistor");
+    render(<SimulationControls />);
+    act(() => editorState().setSimulating(true));
+    act(() => editorState().setSimulating(false));
+    const button = screen.getByRole("button", { name: /Simuler/ });
+
+    clickAt(button, performance.now());
+    expect(editorState().simulating).toBe(false);
+
+    act(() => vi.advanceTimersByTime(2000));
+    clickAt(button, performance.now() + 100);
+    expect(editorState().simulating).toBe(true);
+
+    vi.useRealTimers();
+    clickAt(screen.getByRole("button", { name: /Arrêter/ }), performance.now() + 200);
+    expect(await screen.findByRole("button", { name: /Simuler/ })).toBeInTheDocument();
   });
 });
 
