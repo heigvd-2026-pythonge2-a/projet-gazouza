@@ -85,7 +85,10 @@ CHANGED_VARIANTS = {
     "dc_linear_only", "dc_temperature", "dc_first_sweep", "ac_sweep_unsupported", "ac_bad_range",
     "ac_per_decade", "ac_no_source", "ac_many_sources",
 }  # fmt: skip
-SKIPPED_VARIANTS = {"unknown_symbol", "bad_orientation", "unsupported_waveform"}
+SKIPPED_VARIANTS = {
+    "unknown_symbol", "bad_orientation", "unsupported_waveform", "behavioral_value",
+    "behavioral_missing",
+}  # fmt: skip
 UNREADABLE_VARIANTS = {
     "too_large", "bad_coordinates", "not_asc", "incomplete_wire", "incomplete_flag",
     "incomplete_symbol",

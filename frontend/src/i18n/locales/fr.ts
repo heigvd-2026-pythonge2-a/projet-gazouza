@@ -448,6 +448,10 @@ export const fr = {
   "diag.IMPORT.unknownSymbol":
     "Le symbole « {symbol} » ({name}) n'est pas pris en charge par Psice.",
   "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
+  "diag.IMPORT.behavioralValue":
+    "{name} : la formule « {value} » n'est pas reprise (fonction propre à LTspice, paramètre ou nom que Psice ne connaît pas). Place une source à formule de Psice à la main.",
+  "diag.IMPORT.behavioralMissing":
+    "{name} n'a pas de formule. Place une source à formule de Psice à la main.",
   "diag.IMPORT.unsupportedWaveform":
     "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE, SIN et PWL).",
   "diag.IMPORT.tooLarge": "Le fichier est trop volumineux pour un schéma LTspice.",
