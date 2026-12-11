@@ -289,6 +289,10 @@ Un fichier JSON par type, par exemple `library/resistor.json`. Elle est servie �
   - `text` : du texte libre (le nom d'une étiquette) ;
   - `choice` : une valeur parmi `options`, chacune avec sa `value` (enregistrée) et son `label`
     (affiché), par exemple `{ "value": "pulse", "label": "Impulsion" }`.
+  - `points` : les couples (temps, valeur) d'une source PWL (#616), écrits comme dans LTspice :
+    nombres SPICE séparés par des espaces, des virgules ou des retours à la ligne, temps en
+    secondes (`"0 0 1m 5 2m 5"` : rampe de 0 à 5 en 1 ms, puis palier). Les temps commencent à 0
+    ou plus et croissent strictement.
 - **Pas de champ `symbol`** : le dessin du symbole est dans l'éditeur
   (`frontend/src/store/library.ts`, liste de formes simples `line`, `rect`, `circle`, `arc`, `text`
   en unités de grille, à la rotation 0), avec le groupe de la palette. Le backend ne fournit que
