@@ -2,7 +2,13 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 
 import { useT } from "../i18n";
 import { useEditorStore, useLibraryRevision } from "../store";
-import { hitKey, hitParams, searchComponents, type ComponentHit } from "./componentHits";
+import {
+  hitKey,
+  hitParams,
+  isComponentSearchShortcut,
+  searchComponents,
+  type ComponentHit,
+} from "./componentHits";
 import { SymbolIcon } from "./SymbolIcon";
 import { COLORS, UI } from "./theme";
 
@@ -135,7 +141,12 @@ export function ComponentSearchPanel({ onClose }: { onClose: (chosen: boolean) =
         onKeyDown={(e) => {
           // The editor's shortcuts must not also see the keys typed here.
           e.stopPropagation();
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          if (isComponentSearchShortcut(e.nativeEvent)) {
+            // Ctrl+K again: a new search (the window's listener does not see this key).
+            e.preventDefault();
+            setQuery("");
+            setActive(0);
+          } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             if (hits.length === 0) return;
             const step = e.key === "ArrowDown" ? 1 : -1;

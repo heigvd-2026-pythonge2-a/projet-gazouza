@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -32,6 +32,18 @@ describe("component search (#655)", () => {
     // Closed, and the keys go to the schematic again.
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(searchButton()).not.toHaveFocus();
+  });
+
+  it("starts a new search on Ctrl+K in the field, and keeps the key from the browser", async () => {
+    const user = userEvent.setup();
+    render(<EditorToolbar />);
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(field(), "lt1055");
+    const event = createEvent.keyDown(field(), { key: "k", code: "KeyK", ctrlKey: true });
+    fireEvent(field(), event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(field()).toHaveValue("");
+    expect(field()).toHaveFocus();
   });
 
   it("opens with its button, moves with the arrows and chooses with a click", async () => {
