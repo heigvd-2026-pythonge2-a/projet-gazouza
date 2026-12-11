@@ -2,7 +2,15 @@
 // the settings of the analysis (#339); and
 // the report of the last simulation shown in the results panel (errors, values).
 
-import { useEffect, useId, useMemo, type CSSProperties } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type MouseEvent,
+} from "react";
 
 import type { SimulationResult } from "../api/client";
 import { tPlural, translateDiagnostic, useLocale, useT } from "../i18n";
@@ -239,6 +247,47 @@ function SimulationProgressBadge() {
 }
 
 /**
+ * Longest wait for the frame that shows « Simulate » after a simulation, in ms (#667). Well over
+ * the time the curves may still take to be drawn after the button.
+ */
+const FRAME_FALLBACK_MS = 2000;
+
+/**
+ * Tells whether a click on the Simulate / Stop button was made while it still showed « Stop »
+ * (#667). At the end of a big simulation the page does not answer for about a second (reading the
+ * result, then drawing it): a click on « Stop » made then is handled late, once the simulation is
+ * over and the button says « Simulate », and would run a new one.
+ *
+ * When a simulation ends, the button is taken as still showing « Stop » until the next frame is
+ * drawn (`requestAnimationFrame`): a click waiting behind the long tasks is handled before it.
+ * After that, a click whose `timeStamp` is older than that frame was made before « Simulate » was
+ * on screen (`event.timeStamp` and `performance.now()` count from the same origin).
+ */
+function useLateStopClick(simulating: boolean): (event: MouseEvent) => boolean {
+  /** When « Simulate » was on screen again; null until then, -Infinity before any simulation. */
+  const shownAt = useRef<number | null>(Number.NEGATIVE_INFINITY);
+  const wasSimulating = useRef(simulating);
+  // A layout effect: set in the same task as the render, before a click waiting behind it.
+  useLayoutEffect(() => {
+    const ended = wasSimulating.current && !simulating;
+    wasSimulating.current = simulating;
+    if (!ended) return;
+    shownAt.current = null;
+    const shown = () => {
+      shownAt.current ??= performance.now();
+    };
+    const frame = requestAnimationFrame(shown);
+    // No frame may be drawn while the window is hidden: the button must not stay deaf until then.
+    const timer = setTimeout(shown, FRAME_FALLBACK_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, [simulating]);
+  return (event) => !simulating && (shownAt.current === null || event.timeStamp < shownAt.current);
+}
+
+/**
  * Analysis and the Simulate / Stop button, side by side in the toolbar; the settings of the
  * analysis on a line of their own below (#339).
  */
@@ -246,6 +295,7 @@ export function SimulationControls() {
   const t = useT();
   const analysis = useEditorStore((s) => s.analysis);
   const simulating = useEditorStore((s) => s.simulating);
+  const lateStopClick = useLateStopClick(simulating);
   const setAnalysis = useEditorStore((s) => s.setAnalysis);
   const doc = useEditorStore((s) => s.doc);
   const sources = useMemo(() => analysisSources(doc), [doc]);
@@ -275,7 +325,11 @@ export function SimulationControls() {
       <button
         type="button"
         title={simulating ? t("editor.sim.stopTitle") : t("editor.sim.runTitle")}
-        onClick={() => void runSimulation()}
+        onClick={(e) => {
+          // A late click on « Stop »: the simulation it meant to stop is over, its result stays.
+          if (lateStopClick(e)) return;
+          void runSimulation();
+        }}
         style={{
           padding: "5px 12px",
           border: `1px solid ${simulating ? UI.danger : UI.success}`,
