@@ -17,6 +17,13 @@
         { "value": "output", "label": "Sortie" },
         { "value": "bidir", "label": "Bidirectionnelle" }
       ]
+    },
+    {
+      "name": "ic",
+      "label": "Tension initiale",
+      "unit": "V",
+      "default": "",
+      "optional": true
     }
   ],
   "spice": null

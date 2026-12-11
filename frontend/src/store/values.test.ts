@@ -53,8 +53,7 @@ describe("valueProblem", () => {
     for (const group of paletteGroups()) {
       for (const def of group.defs) {
         for (const p of def.params) {
-          if (p.kind === "value")
-            expect(valueProblem(p.default, p.unit), `${def.type}.${p.name}`).toBeNull();
+          expect(paramProblem(def.type, p, p.default), `${def.type}.${p.name}`).toBeNull();
         }
       }
     }
@@ -139,5 +138,13 @@ describe("paramProblem", () => {
     expect(paramProblem("label", net!, "n1")?.message).toMatch(/réservé/);
     expect(paramProblem("label", net!, "out")).toBeNull();
     expect(paramProblem("voltage_source", waveform!, "")).toBeNull();
+  });
+
+  it("lets the initial voltage of a label be empty, but not wrong (#653)", () => {
+    const ic = getDef("label").params.find((p) => p.name === "ic");
+    expect(ic?.optional).toBe(true);
+    expect(paramProblem("label", ic!, "")).toBeNull();
+    expect(paramProblem("label", ic!, "1u")).toBeNull();
+    expect(paramProblem("label", ic!, "cinq")?.level).toBe("error");
   });
 });

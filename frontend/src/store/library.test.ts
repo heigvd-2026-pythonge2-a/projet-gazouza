@@ -40,7 +40,7 @@ describe("setLibrary", () => {
       ["passive", ["resistor", "capacitor", "inductor"]],
       ["source", ["voltage_source", "current_source"]],
       ["connection", ["ground", "label", "switch", "push_button"]],
-      ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos", "pmos"]],
+      ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
     ]);
   });
@@ -53,7 +53,14 @@ describe("setLibrary", () => {
         prefix: "R",
         pins: [{ name: "1", x: 0, y: -2 }],
         params: [
-          { name: "resistance", label: "Résistance", unit: "Ω", default: "1k", kind: "value" },
+          {
+            name: "resistance",
+            label: "Résistance",
+            unit: "Ω",
+            default: "1k",
+            kind: "value",
+            optional: false,
+          },
         ],
       },
       { type: "ground", label: "Masse", prefix: null, pins: [{ name: "1", x: 0, y: 0 }] },
@@ -86,7 +93,7 @@ describe("setLibrary", () => {
 // (backend/app/netlist/library/*.json). The editor draws the symbols, the backend owns the pins:
 // each pin must sit at the end of a lead of the symbol.
 const SEMICONDUCTORS: LibraryComponent[] = [
-  ...(["diode", "zener", "led"] as const).map((type): LibraryComponent => ({
+  ...(["diode", "zener", "zener_ideal", "led"] as const).map((type): LibraryComponent => ({
     type,
     label: type,
     prefix: "D",
@@ -167,7 +174,7 @@ describe("semiconductor and op-amp symbols", () => {
       ["passive", ["resistor", "capacitor", "inductor"]],
       ["source", ["voltage_source", "current_source"]],
       ["connection", ["ground", "label", "switch", "push_button"]],
-      ["semiconductor", ["diode", "zener", "led", "npn", "pnp", "nmos", "pmos"]],
+      ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
     ]);
   });
@@ -190,6 +197,37 @@ describe("semiconductor and op-amp symbols", () => {
       }
     },
   );
+
+  it("marks the supply pins of a real op-amp with + and - (#637)", () => {
+    setLibrary([...fixtureLibrary(), ...SEMICONDUCTORS]);
+    const def = getDef("opamp_real");
+    // Lines that lie inside a box, by orientation.
+    const inside = (box: { min: { x: number; y: number }; max: { x: number; y: number } }) =>
+      def.symbol.filter((s): s is Extract<typeof s, { kind: "line" }> => {
+        if (s.kind !== "line" || s.points.length !== 4) return false;
+        const [x1, y1, x2, y2] = s.points as [number, number, number, number];
+        return (
+          [x1, x2].every((x) => x >= box.min.x && x <= box.max.x) &&
+          [y1, y2].every((y) => y >= box.min.y && y <= box.max.y)
+        );
+      });
+    const strokes = (box: Parameters<typeof inside>[0]) =>
+      inside(box)
+        .map((s) => (s.points[1] === s.points[3] ? "-" : "|"))
+        .sort();
+    const [plus, minus] = def.keepClear ?? [];
+    // Each mark sits on its pin's side: V+ at the top, V- at the bottom.
+    const vPlus = def.pins.find((p) => p.name === "V+")!;
+    const vMinus = def.pins.find((p) => p.name === "V-")!;
+    expect(plus!.max.y).toBeLessThan(0);
+    expect(Math.sign(vPlus.y)).toBe(-1);
+    expect(minus!.min.y).toBeGreaterThan(0);
+    expect(Math.sign(vMinus.y)).toBe(1);
+    expect(strokes(plus!)).toEqual(["-", "|"]);
+    expect(strokes(minus!)).toEqual(["-"]);
+    // The ideal op-amp has no supply pins, and no marks.
+    expect(getDef("opamp").keepClear).toBeUndefined();
+  });
 });
 
 describe("label direction", () => {

@@ -170,8 +170,8 @@ def test_model_shape(text: str, shape: tuple) -> None:
             "'.lib' is not allowed",
         ),
         (
-            model_file("opamp_real", model("OA_TEST", OPAMP_TEXT.replace("Rint", "Bx"))),
-            "element 'Bx",
+            model_file("opamp_real", model("OA_TEST", OPAMP_TEXT.replace("Rint", "Tx"))),
+            "element 'Tx",
         ),
         (
             model_file("opamp_real", model("OA_TEST", OPAMP_TEXT.replace("Rint", "A1"))),

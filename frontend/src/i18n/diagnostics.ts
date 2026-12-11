@@ -433,6 +433,16 @@ export function translateDiagnostic(
     case "BAD_VALUE": {
       const variant = strParam(p, "variant");
       if (variant === "analysis") return translate(locale, "diag.BAD_VALUE.analysis");
+      if (variant === "tran_start") {
+        const start = numParam(p, "start");
+        const stop = numParam(p, "stop");
+        return start !== undefined && stop !== undefined
+          ? translate(locale, "diag.BAD_VALUE.tranStart", {
+              start: formatDiagSi(start, "s", locale),
+              stop: formatDiagSi(stop, "s", locale),
+            })
+          : diagnostic.message;
+      }
       const subject = formatSubject(p, locale, true);
       const value = strParam(p, "value");
       if (!subject || value === undefined) return diagnostic.message;
@@ -567,6 +577,16 @@ export function translateDiagnostic(
           : diagnostic.message;
       }
       return diagnostic.message;
+    }
+    case "INITIAL_VOLTAGE": {
+      const net = strParam(p, "net");
+      const variant = strParam(p, "variant");
+      if (net === undefined) return diagnostic.message;
+      if (variant === "not_tran") return translate(locale, "diag.INITIAL_VOLTAGE.notTran", { net });
+      const values = strParam(p, "values");
+      return variant === "conflict" && values !== undefined
+        ? translate(locale, "diag.INITIAL_VOLTAGE.conflict", { net, values })
+        : diagnostic.message;
     }
     case "LED_OVERCURRENT": {
       const name = strParam(p, "name");

@@ -8,6 +8,7 @@ import { savePlotBlob, type PlotPickerType } from "./csvExport";
 import {
   CURSOR_COLORS,
   computeCursorReadout,
+  computeLogXRange,
   interpolateAt,
   type PlotUnit,
   type TranPlotData,
@@ -223,7 +224,11 @@ function resolveXRange(
   }
   if (plotData.xLog) {
     if (min <= 0) min = Math.max(plotData.xMin, 1e-12);
-    if (max <= min) max = Math.max(plotData.xMax, min * 10);
+    if (max < min) max = Math.max(plotData.xMax, min);
+    const [lo, hi] = computeLogXRange(min, max);
+    if (lo !== null && hi !== null) {
+      return { min: lo, max: hi };
+    }
   } else if (max === min) {
     const pad = min === 0 ? 1 : Math.abs(min) * 0.1;
     min -= pad;

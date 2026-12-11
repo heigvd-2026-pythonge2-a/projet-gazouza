@@ -7,8 +7,8 @@
 
 import re
 
-from app.models import AcAnalysis, Analysis, Component, NetlistResult, Schematic
-from app.netlist.checks import check_nodes, check_structure
+from app.models import AcAnalysis, Analysis, Component, NetlistResult, Schematic, TranAnalysis
+from app.netlist.checks import check_nodes, check_structure, initial_voltages
 from app.netlist.connectivity import Nodes, build_nodes
 from app.netlist.library import ComponentType, get_library, spice_name
 from app.netlist.writer import analysis_line, component_line
@@ -55,6 +55,21 @@ def used_models(comp: Component, ctype: ComponentType) -> dict[str, str]:
     return {
         name.lower(): text.strip() for name, text in ctype.models.items() if name.lower() in names
     }
+
+
+def initial_conditions_line(schematic: Schematic, nodes: Nodes) -> str | None:
+    """'.ic v(out)=5 v(bias)=1u': the initial voltages of the labels (#653), one per node.
+
+    Without `uic`: ngspice still computes the operating point, with these nodes held at their
+    voltage, then lets them go at t=0, as LTspice does. The checks made sure the labels of one
+    node agree, and the values are checked SPICE numbers.
+    """
+    by_node = initial_voltages(schematic, nodes)
+    if not by_node:
+        return None
+    return ".ic " + " ".join(
+        f"v({node})={labels[0].params['ic'].strip()}" for node, labels in by_node.items()
+    )
 
 
 def generate_netlist(
@@ -108,6 +123,8 @@ def netlist_and_nodes(
         lines.append(line)
         models.update(used_models(comp, ctype))
     lines += models.values()
+    if isinstance(analysis, TranAnalysis) and (ic := initial_conditions_line(schematic, nodes)):
+        lines.append(ic)
     lines += [analysis_line(analysis, names), ".end"]
 
     result = NetlistResult(

@@ -17,12 +17,15 @@ import {
   buildRawCsv,
   computeVisibleTraceNames,
   createInitialChartGroups,
+  defaultVisibleTraceNames,
   moveTraceToChart,
   pruneTraceChoices,
   reconcileChartGroups,
   removeChartGroup,
+  selectLegendTraceNames,
   slicePlotDataForGroup,
   splitChartGroups,
+  toggleIsolateTrace,
   ungraduatedSeries,
   withDerivedProbes,
   type BodeGainUnit,
@@ -215,6 +218,7 @@ function TraceLegend({
   probedNames,
   ungraduatedNames,
   onToggle,
+  onIsolate,
   onRemoveEquation,
   onClearProbes,
 }: {
@@ -223,10 +227,12 @@ function TraceLegend({
   probedNames: ReadonlySet<string>;
   ungraduatedNames: ReadonlySet<string>;
   onToggle: (name: string) => void;
+  onIsolate: (name: string) => void;
   onRemoveEquation?: (name: string) => void;
   onClearProbes: () => void;
 }) {
   const t = useT();
+  const isolateHint = t("plot.panel.isolateTraceTitle");
   return (
     <div
       role="group"
@@ -293,6 +299,8 @@ function TraceLegend({
               title={ungraduated ? t("plot.equation.titleUngraduated") : t("plot.equation.title")}
             >
               <label
+                title={`${ungraduated ? t("plot.equation.titleUngraduated") : t("plot.equation.title")} · ${isolateHint}`}
+                onDoubleClick={() => onIsolate(s.name)}
                 style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}
               >
                 {labelContent}
@@ -322,6 +330,8 @@ function TraceLegend({
           return (
             <span key={s.name} title={t("plot.chart.ungraduatedTitle")} style={pillStyle}>
               <label
+                title={`${t("plot.chart.ungraduatedTitle")} · ${isolateHint}`}
+                onDoubleClick={() => onIsolate(s.name)}
                 style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}
               >
                 {labelContent}
@@ -333,7 +343,8 @@ function TraceLegend({
         return (
           <label
             key={s.name}
-            title={probed ? t("plot.panel.probedTitle") : undefined}
+            title={probed ? `${t("plot.panel.probedTitle")} · ${isolateHint}` : isolateHint}
+            onDoubleClick={() => onIsolate(s.name)}
             style={{ ...pillStyle, cursor: "pointer" }}
           >
             {labelContent}
@@ -374,14 +385,17 @@ function CurveSection({
   equationWarnings,
   onAddEquation,
   onToggleEquation,
+  onSetEquationsVisibility,
   onRemoveEquationById,
   onRemoveEquationByName,
   labeledTraces,
   gainUnit,
   onGainUnitChange,
   probedTraces,
+  probedHistory,
   userChoices,
   onUserChoice,
+  onSetUserChoices,
   onClearProbes,
 }: {
   result: SimulationResult;
@@ -394,14 +408,17 @@ function CurveSection({
   equationWarnings: readonly EquationWarning[];
   onAddEquation: (expression: string) => string | null;
   onToggleEquation: (name: string) => void;
+  onSetEquationsVisibility: (visibleNames: ReadonlySet<string>) => void;
   onRemoveEquationById: (id: string) => void;
   onRemoveEquationByName: (name: string) => void;
   labeledTraces: ReadonlySet<string>;
   gainUnit: BodeGainUnit;
   onGainUnitChange: (unit: BodeGainUnit) => void;
   probedTraces: readonly string[];
+  probedHistory: ReadonlySet<string>;
   userChoices: ReadonlyMap<string, boolean>;
   onUserChoice: (name: string, nextVisible: boolean) => void;
+  onSetUserChoices: (updates: ReadonlyMap<string, boolean>) => void;
   onClearProbes: () => void;
 }) {
   const t = useT();
@@ -438,6 +455,22 @@ function CurveSection({
     [series, probedNames, labeledTraces, effectiveChoices, probeToggles],
   );
 
+  const defaultNames = useMemo(
+    () => defaultVisibleTraceNames(series, labeledTraces),
+    [series, labeledTraces],
+  );
+  const legendSeries = useMemo(() => {
+    const allowed = new Set(
+      selectLegendTraceNames(
+        series.map((s) => s.name),
+        defaultNames,
+        probedHistory,
+        equationNames,
+      ),
+    );
+    return series.filter((s) => allowed.has(s.name));
+  }, [series, defaultNames, probedHistory, equationNames]);
+
   // The chart layout survives re-simulations of the same analysis (traces are reconciled by
   // name) and language changes, restarting only when the X axis changes (e.g. .tran -> .dc).
   const layoutKey = plotData ? `${plotData.xUnit}:${plotData.xLog ? "log" : "lin"}` : "";
@@ -456,14 +489,46 @@ function CurveSection({
     [chartLayout, layoutKey, series],
   );
 
+  // Snapshot of visible traces saved before isolating a trace via legend double-click.
+  const [isolation, setIsolation] = useState<{
+    forKey: string;
+    snapshot: ReadonlySet<string> | null;
+  }>({ forKey: probesKey, snapshot: null });
+  const isolationSnapshot = isolation.forKey === probesKey ? isolation.snapshot : null;
+
+  // Double-clicking a <label> fires two checkbox change events before dblclick; keep the
+  // pre-toggle visibility and snapshot so dblclick operates on the state from before click 1.
+  const preDblClickRef = useRef<{
+    traceName: string;
+    toggleCount: number;
+    timestamp: number;
+    visibleBefore: ReadonlySet<string>;
+    snapshotBefore: ReadonlySet<string> | null;
+  } | null>(null);
+
   const toggleTrace = (name: string) => {
+    const now = Date.now();
+    const prev = preDblClickRef.current;
+    if (prev && prev.traceName === name && prev.toggleCount === 1 && now - prev.timestamp < 600) {
+      preDblClickRef.current = { ...prev, toggleCount: 2, timestamp: now };
+    } else {
+      preDblClickRef.current = {
+        traceName: name,
+        toggleCount: 1,
+        timestamp: now,
+        visibleBefore: new Set(visibleNames),
+        snapshotBefore: isolationSnapshot,
+      };
+    }
+    setIsolation({ forKey: probesKey, snapshot: null });
+
     if (equationNames.has(name)) {
       onToggleEquation(name);
       return;
     }
     if (probedNames.size > 0) {
-      setToggled((prev) => {
-        const next = new Set(prev.forKey === probesKey ? prev.names : []);
+      setToggled((prevToggled) => {
+        const next = new Set(prevToggled.forKey === probesKey ? prevToggled.names : []);
         if (next.has(name)) next.delete(name);
         else next.add(name);
         return { forKey: probesKey, names: next };
@@ -471,6 +536,48 @@ function CurveSection({
       return;
     }
     onUserChoice(name, !visibleNames.has(name));
+  };
+
+  const isolateTrace = (name: string) => {
+    const pending = preDblClickRef.current;
+    const usePreClick =
+      pending !== null &&
+      pending.traceName === name &&
+      pending.toggleCount === 2 &&
+      Date.now() - pending.timestamp < 600;
+    const baseVisible = usePreClick ? pending.visibleBefore : visibleNames;
+    const baseSnapshot = usePreClick ? pending.snapshotBefore : isolationSnapshot;
+    preDblClickRef.current = null;
+
+    const allNames = legendSeries.map((s) => s.name);
+    const next = toggleIsolateTrace(baseVisible, name, allNames, baseSnapshot);
+    setIsolation({ forKey: probesKey, snapshot: next.previousSnapshot });
+
+    if (equations.length > 0) {
+      onSetEquationsVisibility(next.visibleNames);
+    }
+    if (probedNames.size > 0) {
+      const nextToggles = new Set<string>();
+      for (const s of legendSeries) {
+        if (equationNames.has(s.name)) continue;
+        if (probedNames.has(s.name) !== next.visibleNames.has(s.name)) {
+          nextToggles.add(s.name);
+        }
+      }
+      setToggled({ forKey: probesKey, names: nextToggles });
+      return;
+    }
+    const updates = new Map<string, boolean>();
+    for (const s of legendSeries) {
+      if (equationNames.has(s.name)) continue;
+      updates.set(s.name, next.visibleNames.has(s.name));
+    }
+    for (const vName of visibleNames) {
+      if (!equationNames.has(vName) && !next.visibleNames.has(vName)) {
+        updates.set(vName, false);
+      }
+    }
+    onSetUserChoices(updates);
   };
 
   const handleExportRawCsv = () =>
@@ -527,11 +634,12 @@ function CurveSection({
   return (
     <>
       <TraceLegend
-        series={series}
+        series={legendSeries}
         visibleNames={visibleNames}
         probedNames={probedNames}
         ungraduatedNames={ungraduatedNames}
         onToggle={toggleTrace}
+        onIsolate={isolateTrace}
         onRemoveEquation={equations.length > 0 ? onRemoveEquationByName : undefined}
         onClearProbes={onClearProbes}
       />
@@ -539,6 +647,7 @@ function CurveSection({
         <TraceEquationBar
           traces={exprContext.traces}
           axisName={exprContext.axisName}
+          axisUnit={exprContext.axisUnit}
           brokenEquations={brokenEquations}
           equationWarnings={equationWarnings}
           onAddEquation={onAddEquation}
@@ -613,25 +722,54 @@ export function PlotPanel() {
   const probes = useEditorStore((s) => s.probes);
   const clearProbes = useEditorStore((s) => s.clearProbes);
   const [userChoices, setUserChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [probedHistory, setProbedHistory] = useState<ReadonlySet<string>>(
+    () => new Set(useEditorStore.getState().probes.map(probeName)),
+  );
   const [equations, setEquations] = useState<TraceEquationEntry[]>([]);
   const nextEquationIdRef = useRef(1);
 
-  // Preserve manual trace visibility choices across re-simulations while those traces still exist
-  // (keeping them across failed simulations with no traces, like `keptProbes`); reset only when
-  // clearing/opening a document (`simulation === null`).
+  // Preserve manual trace visibility choices and probed-signal legend history across re-simulations
+  // while those traces still exist (keeping them across failed simulations with no traces, like
+  // `keptProbes`); reset only when clearing/opening a document (`simulation === null`).
   useEffect(
     () =>
       useEditorStore.subscribe((state, prevState) => {
+        if (state.probes !== prevState.probes && state.probes.length > 0) {
+          setProbedHistory((prev) => {
+            let changed = false;
+            const next = new Set(prev);
+            for (const probe of state.probes) {
+              const name = probeName(probe);
+              if (!next.has(name)) {
+                next.add(name);
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        }
         if (state.simulation === prevState.simulation) return;
         if (state.simulation === null) {
           setUserChoices(new Map());
           setEquations([]);
+          setProbedHistory(new Set());
           return;
         }
         const nextTraces = state.simulation.result.traces ?? [];
         if (nextTraces.length === 0) return;
         const available = new Set(nextTraces.map((t) => t.name));
         setUserChoices((prev) => pruneTraceChoices(prev, available));
+        setProbedHistory((prev) => {
+          const next = new Set<string>();
+          for (const name of prev) {
+            if (available.has(name)) next.add(name);
+          }
+          for (const probe of state.probes) {
+            const name = probeName(probe);
+            if (available.has(name)) next.add(name);
+          }
+          return next.size === prev.size && [...next].every((name) => prev.has(name)) ? prev : next;
+        });
       }),
     [],
   );
@@ -640,6 +778,16 @@ export function PlotPanel() {
     setUserChoices((prev) => {
       const next = new Map(prev);
       next.set(name, nextVisible);
+      return next;
+    });
+  };
+
+  const handleSetUserChoices = (updates: ReadonlyMap<string, boolean>) => {
+    setUserChoices((prev) => {
+      const next = new Map(prev);
+      for (const [name, visible] of updates) {
+        next.set(name, visible);
+      }
       return next;
     });
   };
@@ -660,6 +808,12 @@ export function PlotPanel() {
 
   const probedTraces = useMemo(() => probes.map(probeName), [probes]);
   const probedSet = useMemo(() => new Set(probedTraces), [probedTraces]);
+  const effectiveProbedHistory = useMemo(() => {
+    if (probedTraces.length === 0) return probedHistory;
+    const next = new Set(probedHistory);
+    for (const name of probedTraces) next.add(name);
+    return next;
+  }, [probedHistory, probedTraces]);
 
   const augmentedResult = useMemo(
     () => (result ? withDerivedProbes(result, probes) : null),
@@ -754,6 +908,10 @@ export function PlotPanel() {
     );
   };
 
+  const handleSetEquationsVisibility = (visible: ReadonlySet<string>) => {
+    setEquations((prev) => prev.map((eq) => ({ ...eq, visible: visible.has(eq.expression) })));
+  };
+
   const handleRemoveEquationById = (id: string) => {
     setEquations((prev) => prev.filter((eq) => eq.id !== id));
   };
@@ -817,14 +975,17 @@ export function PlotPanel() {
           equationWarnings={equationWarnings}
           onAddEquation={handleAddEquation}
           onToggleEquation={handleToggleEquation}
+          onSetEquationsVisibility={handleSetEquationsVisibility}
           onRemoveEquationById={handleRemoveEquationById}
           onRemoveEquationByName={handleRemoveEquationByName}
           labeledTraces={labeledTraces}
           gainUnit={bodeGainUnit}
           onGainUnitChange={handleBodeGainUnitChange}
           probedTraces={probedTraces}
+          probedHistory={effectiveProbedHistory}
           userChoices={userChoices}
           onUserChoice={handleUserChoice}
+          onSetUserChoices={handleSetUserChoices}
           onClearProbes={clearProbes}
         />
       )}

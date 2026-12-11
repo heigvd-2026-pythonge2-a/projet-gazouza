@@ -7,7 +7,14 @@ import pytest
 from pydantic import TypeAdapter
 
 from app.engines import NgspiceNotFoundError, locate_ngspice, run_simulation
-from app.importers.asc import AscFormatError, _touching, import_asc
+from app.importers.asc import (
+    AscFormatError,
+    _library_model,
+    _Match,
+    _touching,
+    _zener_voltage,
+    import_asc,
+)
 from app.importers.asc_reader import AscWire, decode, read_asc
 from app.importers.asc_symbols import parse_orientation, place, symbol_key
 from app.models import (
@@ -206,6 +213,9 @@ def test_symbol_key_ignores_the_folder_and_the_case() -> None:
         ("schottky", "diode", [(16, 0), (16, 64)], "1N5817", "model", "D_SIGNAL"),
         ("Misc\\battery", "voltage_source", [(0, 16), (0, 96)], "9", "dc", "9"),
         ("res2", "resistor", [(16, 0), (16, 64)], "4.7k", "resistance", "4.7k"),
+        ("Misc\\EuropeanResistor", "resistor", [(16, 16), (16, 96)], "10k", "resistance", "10k"),
+        ("Misc\\EuropeanCap", "capacitor", [(16, 0), (16, 64)], "100n", "capacitance", "100n"),
+        ("Misc\\EuropeanPolcap", "capacitor", [(16, 0), (16, 64)], "10µ", "capacitance", "10u"),
     ],
 )
 def test_symbol_variants_are_imported(
@@ -525,15 +535,125 @@ def test_only_the_first_analysis_is_kept() -> None:
 
 def test_diode_models_are_replaced_by_psice_models() -> None:
     lines = [
-        "SYMBOL diode 0 0 R0", "SYMATTR InstName D1", "SYMATTR Value 1N4148",
-        "SYMBOL diode 0 0 R0", "SYMATTR InstName D2", "SYMATTR Value 1N4007",
+        "SYMBOL diode 0 0 R0", "SYMATTR InstName D1", "SYMATTR Value 1N914",
+        "SYMBOL diode 0 0 R0", "SYMATTR InstName D2", "SYMATTR Value 1N4004",
         "SYMBOL zener 0 0 R0", "SYMATTR InstName D3", "SYMATTR Value BZX84C3V3",
         "SYMBOL led 0 0 R0", "SYMATTR InstName D4", "SYMATTR Value LXHL-GREEN",
     ]  # fmt: skip
     result = import_asc(asc(*lines))
-    models = [c.params["model"] for c in result.schematic.components]
-    assert models == ["D_SIGNAL", "D_RECT", "D_Z3V3", "D_LED_GREEN"]
+    params = [c.params for c in result.schematic.components]
+    assert params == [{"model": "D_SIGNAL"}, {"model": "D_RECT"}, {"vz": "3.3"},
+                      {"model": "D_LED_GREEN"}]  # fmt: skip
     assert len(result.warnings) == 4
+
+
+@pytest.mark.parametrize(
+    ("value", "vz"),
+    [
+        ("BZX84C3V3", "3.3"),  # voltage in the name
+        ("BZX84C12", "12"),
+        ("BZX55C15", "15"),
+        ("BZX84C2V4", "2.4"),
+        ("Zen12V", "12"),
+        ("ZD-12", "12"),  # no voltage found, but "12": the rule before #647
+        # Names of LTspice's own library (standard.dio), a letter after the voltage.
+        ("BZX84C6V2L", "6.2"),
+        ("BZX84C15VLY", "15"),
+        ("BZX84B8V2LY", "8.2"),
+        ("EDZV12B", "12"),
+        ("UDZV3_3B", "3.3"),
+        ("KDZLV150", "150"),
+        ("DFLZ33", "33"),
+        ("MMBZ15VALY", "15"),
+        ("RSA6_1J4", "6.1"),
+    ],
+)
+def test_zener_named_with_its_voltage_gives_an_ideal_zener(value: str, vz: str) -> None:
+    lines = ["SYMBOL zener 0 0 R0", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    result = import_asc(asc(*lines))
+    component = result.schematic.components[0]
+    assert (component.type, component.params) == ("zener_ideal", {"vz": vz})
+    assert result.warnings == [
+        f"D1 : la diode LTspice « {value} » devient une diode Zener idéale de {vz} V, "
+        "la tension lue dans son nom."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "directive"),
+    [
+        ("1N750", ""),  # no voltage in the name
+        ("Zen0", ".model Zen0 D(Vrev=0)"),  # no usable voltage in the .model
+    ],
+)
+def test_zener_without_a_known_voltage_gets_the_default_model(value: str, directive: str) -> None:
+    lines = ["SYMBOL zener 0 0 R0", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    if directive:
+        lines.append(f"TEXT 0 200 Left 2 !{directive}")
+    result = import_asc(asc(*lines))
+    component = result.schematic.components[0]
+    assert (component.type, component.params) == ("zener", {"model": "D_Z5V1"})
+    assert any(f"« {value} » est remplacé" in w for w in result.warnings)
+
+
+@pytest.mark.parametrize(
+    ("name", "voltage"),
+    [
+        ("BZX84C6V2L", 6.2), ("BZX84B8V2LY", 8.2), ("BZX84C27VLY", 27), ("BZX55C15", 15),
+        ("EDZV6_2B", 6.2), ("TDZV16", 16), ("KDZLV130", 130), ("DFLZ33", 33), ("FTZ30E", 30),
+        ("UMZ6_8EN", 6.8), ("MMBZ27VCLY", 27), ("RSA6_1J4", 6.1), ("3V3", 3.3), ("Zen12V", 12),
+        ("1N5373B", None), ("D", None),
+    ],
+)  # fmt: skip
+def test_zener_voltage_is_read_in_the_name(name: str, voltage: float | None) -> None:
+    assert _zener_voltage(name) == voltage
+
+
+@pytest.mark.parametrize(
+    ("symbol", "value", "directive", "vz"),
+    [
+        # Osci_MFB_6V.asc: a plain diode symbol, LTspice's ideal diode with Vrev.
+        ("diode", "Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=2V)", "2"),
+        ("schottky", "Zen_Ideal", ".model Zen_Ideal D(Ron=1m Vfwd=0.3 Vrev=4.7)", "4.7"),
+        ("zener", "Zen_Ideal", ".model Zen_Ideal D(Ron=1m Roff=1Meg Vfwd=0.7 Vrev=12)", "12"),
+        ("zener", "MyZener", ".model MyZener D(Is=1n BV=14.5 IBV=5m)", "14.5"),
+        ("zener", "HighZ", ".model HighZ D(BV=75)", "75"),  # drawn as a Zener: no limit
+    ],
+)  # fmt: skip
+def test_model_of_the_file_with_a_breakdown_gives_an_ideal_zener(
+    symbol: str, value: str, directive: str, vz: str
+) -> None:
+    lines = [f"SYMBOL {symbol} 0 0 R90", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    result = import_asc(asc(*lines, f"TEXT 0 200 Left 2 !{directive}"))
+    component = result.schematic.components[0]
+    assert (component.type, component.name, component.params) == ("zener_ideal", "D1", {"vz": vz})
+    # One message: the .model directive is used, not ignored.
+    assert len(result.warnings) == 1
+    assert f"Zener idéale de {vz} V" in result.warnings[0]
+
+
+@pytest.mark.parametrize(
+    ("symbol", "value", "directive", "model"),
+    [
+        ("diode", "MyD", ".model MyD D(Is=1n Rs=1)", "D_SIGNAL"),  # no breakdown
+        ("diode", "MyD", ".model MyD D(Is=1n BV=100)", "D_SIGNAL"),  # an ordinary diode's
+        ("diode", "1N4148", ".model 1N4148 D(Is=2.5n BV=10)", "D1N4148"),  # in the library
+        # A SPICE BV= alone, drawn as a diode: a rectifier or a Schottky, not a Zener.
+        ("diode", "MyRect", ".model MyRect D(Is=10n Rs=0.02 BV=30 IBV=5u)", "D_RECT"),
+        ("schottky", "MBR", ".model MBR D(Is=1u Rs=0.05 N=1.05 BV=40 IBV=1m)", None),
+        ("diode", "BigZ", ".model BigZ D(Ron=1m Vfwd=0.7 Vrev=75)", None),  # above 50 V
+    ],
+)  # fmt: skip
+def test_diode_without_zener_breakdown_stays_a_diode(
+    symbol: str, value: str, directive: str, model: str | None
+) -> None:
+    lines = [f"SYMBOL {symbol} 0 0 R90", "SYMATTR InstName D1", f"SYMATTR Value {value}"]
+    result = import_asc(asc(*lines, f"TEXT 0 200 Left 2 !{directive}"))
+    component = result.schematic.components[0]
+    assert component.type == "diode"
+    if model is not None:
+        assert component.params["model"] == model
+    assert not any("Zener idéale" in w for w in result.warnings)
 
 
 def test_psice_model_name_is_kept_without_warning() -> None:
@@ -652,7 +772,11 @@ def test_real_supply_labels_stay_apart() -> None:
     nets = {c.params["net"] for c in result.schematic.components if c.type == "label"}
     assert {"P15", "M15", "OUT_P", "OUT_A1", "OUT_A2"} <= nets
     assert sum(c.type == "opamp_real" for c in result.schematic.components) == 2
-    assert any("LT1055" in w and "OA_GENERIC" in w for w in result.warnings)
+    # The library has the LT1055 (#636): the real model is kept, without a warning.
+    assert {c.params["model"] for c in result.schematic.components if c.type == "opamp_real"} == {
+        "LT1055"
+    }
+    assert not any("OA_GENERIC" in w for w in result.warnings)
     batteries = [c for c in result.schematic.components if c.name in ("V4", "V5")]
     assert [b.params["dc"] for b in batteries] == ["15", "15"]
 
@@ -778,6 +902,95 @@ def test_transistors_are_imported_with_the_generic_models() -> None:
     assert not any(w.startswith("Q2") for w in result.warnings)  # already the Psice model
 
 
+def test_pmos_is_imported_turned_over() -> None:
+    # Drain at the top in LTspice (same outline as nmos), source at the top in Psice.
+    result = import_asc(asc("SYMBOL pmos 0 0 R0", "SYMATTR InstName M1", "SYMATTR Value FDC6306P",
+                            "SYMBOL pmos 200 0 R0", "SYMATTR InstName M2",
+                            "SYMATTR Value M_PMOS_GP"))  # fmt: skip
+    parts = [(c.type, c.name, c.params["model"], c.rotation, c.mirror)
+             for c in result.schematic.components]  # fmt: skip
+    assert parts == [("pmos", "M1", "M_PMOS_GP", 180, True), ("pmos", "M2", "M_PMOS_GP", 180, True)]
+    assert result.errors == []
+    assert [w for w in result.warnings if "FDC6306P" in w]  # generic model: said
+    assert not any(w.startswith("M2") for w in result.warnings)
+
+
+# --- Real parts of the library (#636) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("psice_type", "ltspice_name", "model", "exact"),
+    [
+        ("opamp_real", "LT1055", "LT1055", True),
+        ("opamp_real", "lm358", "LM358", True),
+        ("diode", "1N4148", "D1N4148", True),  # the SPICE letter of Psice in front
+        ("diode", "D1N4148", "D1N4148", True),
+        ("npn", "2N2222A", "Q2N2222A", True),
+        ("npn", "BC337-40", "QBC337_40", True),  # punctuation ignored
+        ("npn", "2N2222", "Q2N2222A", False),  # one grade letter less
+        ("npn", "BC547", "QBC547B", False),
+        ("zener", "1N4728", "D1N4728A", False),
+        ("nmos", "IRF540", "MIRF540N", False),
+    ],
+)
+def test_library_model_is_found(
+    psice_type: str, ltspice_name: str, model: str, exact: bool
+) -> None:
+    assert _library_model(psice_type, ltspice_name) == _Match(model, exact)
+
+
+@pytest.mark.parametrize(
+    ("psice_type", "ltspice_name"),
+    [
+        ("npn", "2N3904"),  # not in the library
+        ("nmos", "2N7002"),  # one digit apart from M2N7000: another part
+        ("npn", "BC337"),  # BC337-40 is two characters more
+        ("diode", ""),
+        ("opamp_real", "LT1001"),
+    ],
+)
+def test_unknown_parts_have_no_library_model(psice_type: str, ltspice_name: str) -> None:
+    assert _library_model(psice_type, ltspice_name) is None
+
+
+def test_real_parts_keep_their_library_model() -> None:
+    lines = [
+        "SYMBOL LT1055 0 0 R0", "SYMATTR InstName U1",  # written without OpAmps\
+        r"SYMBOL OpAmps\AD820 200 0 R0", "SYMATTR InstName U2",
+        r"SYMBOL OpAmps\opamp2 400 0 R0", "SYMATTR InstName U3", "SYMATTR Value OP07",
+        "SYMBOL diode 600 0 R0", "SYMATTR InstName D1", "SYMATTR Value 1N4148",
+        "SYMBOL npn 800 0 R0", "SYMATTR InstName Q1", "SYMATTR Value 2N2222",
+        "SYMBOL pnp 1000 0 R0", "SYMATTR InstName Q2", "SYMATTR Value BC557B",
+    ]  # fmt: skip
+    result = import_asc(asc(*lines))
+    parts = [(c.type, c.name, c.params["model"]) for c in result.schematic.components]
+    assert parts == [
+        ("opamp_real", "U1", "LT1055"),
+        ("opamp_real", "U2", "AD820"),
+        ("opamp_real", "U3", "OP07"),
+        ("diode", "D1", "D1N4148"),
+        ("npn", "Q1", "Q2N2222A"),
+        ("pnp", "Q2", "QBC557B"),
+    ]
+    # Only the close variant is said; the other parts are exactly the library ones.
+    notes = [w for w in result.warnings if "modèle" in w]
+    assert notes == [
+        "Q1 : le modèle LTspice « 2N2222 » est remplacé par le modèle Psice le plus proche, "
+        "Q2N2222A."
+    ]
+    assert {"variant": "model_closest", "name": "Q1", "ltspice_model": "2N2222",
+            "model": "Q2N2222A"} in result.warning_params  # fmt: skip
+
+
+def test_comparator_symbols_are_not_taken_for_op_amps() -> None:
+    # LT1018 is in the library, but the comparator symbol has other pins than an op-amp.
+    result = import_asc(asc(r"SYMBOL Comparators\LT1018 0 0 R0", "SYMATTR InstName U1",
+                            "SYMBOL LT1011 200 0 R0", "SYMATTR InstName U2"))  # fmt: skip
+    assert result.schematic.components == []
+    assert len(result.errors) == 2
+    assert "n'est pas pris en charge" in result.errors[0]
+
+
 def test_pnp_is_turned_over() -> None:
     # Collector at the top in LTspice, at the bottom in Psice: drawn upside down.
     result = import_asc(asc("SYMBOL pnp 0 0 R0", "SYMATTR InstName Q1",
@@ -793,6 +1006,7 @@ def test_pnp_is_turned_over() -> None:
         ("npn 0 0 M90", {"c": (0, 64), "b": (48, 0), "e": (96, 64)}),
         ("pnp 0 0 R90", {"c": (0, 64), "b": (-48, 0), "e": (-96, 64)}),
         ("nmos 0 0 M270", {"d": (0, -48), "g": (-80, 0), "s": (-96, -48)}),
+        ("pmos 0 0 R90", {"d": (0, 48), "g": (-80, 0), "s": (-96, 48)}),
     ],
 )
 def test_transistor_pins_are_where_ltspice_puts_them(

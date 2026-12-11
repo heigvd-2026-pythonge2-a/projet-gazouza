@@ -113,10 +113,15 @@ Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 
 Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`.dc`** :
 
-- **Légende interactive** : au départ (sans sonde posée), seuls les nœuds nommés par une
-  étiquette (ou, à défaut, les 3 premières tensions) sont cochés ; les autres tensions et les
-  courants restent disponibles dans la légende, et tes choix sont conservés par nom de trace
-  d'une simulation à l'autre tant que la trace existe. En **`.tran`** et **`.dc`**, les tensions
+- **Légende interactive** : pour rester lisible même sur un grand circuit, la barre de légende
+  n'affiche au départ que les signaux par défaut (les nœuds nommés par une étiquette, comme
+  `v(in)` et `v(out)`, ou à défaut les 3 premières tensions). Chaque signal sondé sur le schéma
+  s'ajoute automatiquement à la légende et y reste dans l'historique de la simulation courante
+  (même une fois la sonde retirée) pour pouvoir l'afficher ou le masquer facilement, tout comme
+  les équations personnalisées ; tes choix de visibilité sont conservés par nom de trace d'une
+  simulation à l'autre tant que la trace existe. Double-clique sur le nom d'une trace dans la
+  légende pour l'**isoler** seule sur le graphique ; un second double-clic sur la même trace
+  restaure la sélection précédente. En **`.tran`** et **`.dc`**, les tensions
   utilisent l'axe gauche et les courants l'axe droit ; en **`.ac`**, les courants cochés
   partagent le même axe gauche que les tensions (en `dB` ou en `V/V`).
 - **Plusieurs graphiques (`.tran`, `.dc`)** : clique sur _Ajouter un graphique_ (ou _Séparer par
@@ -181,12 +186,20 @@ des grandeurs calculées à partir des signaux simulés (à la manière de LTspi
   suffixes SPICE/SI (`f`, `p`, `n`, `u`/`µ`, `m` pour milli, `k`, `Meg` pour méga, `G`, `T` — le
   suffixe `M` seul est refusé car ambigu ; écris `m` pour milli ou `Meg` pour méga), constantes
   `pi` et `e`, et fonctions `abs`, `sqrt`, `sin`, `cos`, `tan`, `log`, `log10`, `exp`, `min`,
-  `max`.
+  `max`. En analyse transitoire (`.tran`), deux opérateurs temporels sont également disponibles :
+  - `idt(expr)` ou `idt(expr, ic)` : intégrale cumulative par rapport au temps (méthode des
+    trapèzes adaptée aux pas de temps non uniformes), avec une condition initiale constante `ic`
+    optionnelle (`0` par défaut) — par exemple `idt(v(out) * i(R1))` pour l'énergie en joules (`J`)
+    ou `(1 / 1u) * idt(i(C1))` pour retrouver la tension d'un condensateur de `1 µF` ;
+  - `ddt(expr)` : dérivée numérique par rapport au temps (différences finies adaptées aux pas non
+    uniformes) — par exemple `ddt(v(out))` pour la vitesse de balayage en `V/s` ou
+    `1u * ddt(v(out))` pour le courant dans un condensateur.
 - **Unités et mesures** : l'unité est déduite automatiquement lorsque c'est possible (`V`, `A`,
-  `W` pour `v(out) * i(R1)`, `Ω` pour `v(out) / i(R1)`, `Hz` pour `1 / time`). Additionner ou
+  `W` pour `v(out) * i(R1)`, `Ω` pour `v(out) / i(R1)`, `Hz` pour `1 / time`, `V/s` et `A/s` pour
+  `ddt(...)`, `V·s`, `A·s` et `J` pour `idt(...)`). Additionner ou
   soustraire des grandeurs d'unités incompatibles (`v(out) + i(R1)`) reste permis comme dans
   LTspice, avec un avertissement non bloquant et sans unité. Un même graphique n'affiche que deux
-  axes verticaux gradués (gauche et droite) : si une troisième unité (`W`, `Ω`…) cohabite avec
+  axes verticaux gradués (gauche et droite) : si une troisième unité (`W`, `Ω`, `V/s`…) cohabite avec
   `V` et `A`, un bandeau signale l'absence d'axe gradué et tu peux déplacer la courbe sur un
   second graphique (ou cliquer sur _Séparer par grandeur_) pour afficher son axe. La courbe
   calculée s'ajoute à la légende (case à cocher et bouton `×` pour la supprimer), aux curseurs

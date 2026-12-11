@@ -41,6 +41,7 @@ export function analysisSettings(analysis: Analysis): Partial<AnalysisSettings> 
       return {
         kind: "tran",
         stopTime: spiceNumber(analysis.stop_time),
+        startTime: analysis.start_time ? spiceNumber(analysis.start_time) : "",
         tranPoints: analysis.points ? String(analysis.points) : "",
         maxStep: analysis.max_step ? spiceNumber(analysis.max_step) : "",
       };

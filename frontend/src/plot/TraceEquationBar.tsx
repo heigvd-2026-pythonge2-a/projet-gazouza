@@ -33,6 +33,7 @@ export interface EquationWarning {
 interface TraceEquationBarProps {
   traces: readonly Pick<TraceSignal, "name" | "kind" | "unit">[];
   axisName: string;
+  axisUnit: string;
   brokenEquations: readonly BrokenEquation[];
   equationWarnings?: readonly EquationWarning[];
   onAddEquation: (expression: string) => string | null;
@@ -46,6 +47,7 @@ interface TraceEquationBarProps {
 export function TraceEquationBar({
   traces,
   axisName,
+  axisUnit,
   brokenEquations,
   equationWarnings = [],
   onAddEquation,
@@ -72,8 +74,8 @@ export function TraceEquationBar({
   });
 
   const suggestions = useMemo(
-    () => suggestTraceCompletions(value, cursorPos, traces, axisName),
-    [value, cursorPos, traces, axisName],
+    () => suggestTraceCompletions(value, cursorPos, traces, axisName, axisUnit),
+    [value, cursorPos, traces, axisName, axisUnit],
   );
 
   const isOpen = isFocused && !dismissed && suggestions.length > 0;

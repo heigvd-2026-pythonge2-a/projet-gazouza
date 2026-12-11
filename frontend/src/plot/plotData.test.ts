@@ -10,6 +10,7 @@ import {
   TRACE_COLORS,
   activeProbeNames,
   addChartGroup,
+  axisLabelForUnit,
   buildBodeCsv,
   buildBodePlotData,
   buildOpCsv,
@@ -23,6 +24,8 @@ import {
   computeDefaultHorizontalPositions,
   computeDefaultVerticalPositions,
   computeHorizontalCursorReadout,
+  computeLogAxisSplits,
+  computeLogXRange,
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
@@ -44,14 +47,16 @@ import {
   removeChartGroup,
   resolveCursorJump,
   resolveCursorYAxis,
+  selectLegendTraceNames,
   seriesHasGraduatedAxis,
   slicePlotDataForGroup,
   splitChartGroups,
+  toggleIsolateTrace,
   ungraduatedSeries,
   valueToPixel,
   visibleYAxes,
+  wheelZoomFactor,
   withDerivedProbes,
-  withDifferentialProbes,
 } from "./plotData";
 
 const opResult = dividerOpResult as SimulationResult;
@@ -245,6 +250,55 @@ describe("computeZoomBounds", () => {
   });
 });
 
+describe("wheelZoomFactor (#579)", () => {
+  it("matches classic 0.8 / 1.25 factors for discrete mouse wheel ticks", () => {
+    expect(wheelZoomFactor(-100, 0, false)).toBeCloseTo(0.8, 6);
+    expect(wheelZoomFactor(100, 0, false)).toBeCloseTo(1.25, 6);
+
+    // Line-mode mouse wheel (DOM_DELTA_LINE = 1, typically ±3 lines per notch).
+    const lineIn = wheelZoomFactor(-3, 1, false);
+    const lineOut = wheelZoomFactor(3, 1, false);
+    expect(lineIn).toBeLessThan(1);
+    expect(lineOut).toBeGreaterThan(1);
+    expect(lineIn * lineOut).toBeCloseTo(1, 6);
+    expect(lineIn).toBeCloseTo(0.8, 1);
+  });
+
+  it("scales smoothly for trackpad pinch-to-zoom (ctrlKey: true) with small deltas", () => {
+    const pinchIn = wheelZoomFactor(-4, 0, true);
+    const pinchOut = wheelZoomFactor(4, 0, true);
+    expect(pinchIn).toBeLessThan(1);
+    expect(pinchIn).toBeGreaterThan(0.9);
+    expect(pinchOut).toBeGreaterThan(1);
+    expect(pinchIn * pinchOut).toBeCloseTo(1, 6);
+    // Pinch zoom is more responsive per pixel than regular scroll.
+    expect(pinchIn).toBeLessThan(wheelZoomFactor(-4, 0, false));
+  });
+
+  it("scales smoothly for trackpad two-finger vertical scroll with fractional deltas", () => {
+    const scrollIn = wheelZoomFactor(-3.5, 0, false);
+    const scrollOut = wheelZoomFactor(3.5, 0, false);
+    expect(scrollIn).toBeLessThan(1);
+    expect(scrollIn).toBeGreaterThan(0.95);
+    expect(scrollOut).toBeGreaterThan(1);
+    expect(scrollIn * scrollOut).toBeCloseTo(1, 6);
+  });
+
+  it("returns 1 (no-op) for horizontal-only swipes (deltaY === 0) and non-finite deltas", () => {
+    expect(wheelZoomFactor(0, 0, false)).toBe(1);
+    expect(wheelZoomFactor(0, 0, true)).toBe(1);
+    expect(wheelZoomFactor(Number.NaN, 0, false)).toBe(1);
+    expect(wheelZoomFactor(Number.POSITIVE_INFINITY, 0, false)).toBe(1);
+  });
+
+  it("clamps extreme wheel deltas to a safe single-event range", () => {
+    expect(wheelZoomFactor(-10_000, 0, false)).toBe(0.25);
+    expect(wheelZoomFactor(10_000, 0, false)).toBe(4);
+    expect(wheelZoomFactor(-1, 2, false)).toBeGreaterThanOrEqual(0.25);
+    expect(wheelZoomFactor(1, 2, false)).toBeLessThanOrEqual(4);
+  });
+});
+
 describe("probe and default trace visibility helpers (#105, #330)", () => {
   it("filters probed names to existing series and derives visible traces", () => {
     const plot = buildPlotData(rcResult)!;
@@ -338,6 +392,80 @@ describe("probe and default trace visibility helpers (#105, #330)", () => {
     expect([...computeVisibleTraceNames(plot.series, new Set(), { userChoices: choices })]).toEqual(
       ["v(n2)", "v(n3)", "i(R1)"],
     );
+  });
+
+  it("limits legend checkboxes to default I/O signals, probed history, and equations (#580)", () => {
+    const allNames = [
+      "v(in)",
+      "v(out)",
+      ...Array.from({ length: 10 }, (_, idx) => `v(n${idx + 1})`),
+      ...Array.from({ length: 8 }, (_, idx) => `i(L${idx + 10})`),
+    ];
+    const plot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1] },
+      traces: allNames.map((name) =>
+        name.startsWith("v(")
+          ? {
+              name,
+              kind: "voltage" as const,
+              unit: "V" as const,
+              net: name.slice(2, -1),
+              component_id: null,
+              values: [1, 2],
+              imag: null,
+            }
+          : {
+              name,
+              kind: "current" as const,
+              unit: "A" as const,
+              net: null,
+              component_id: name.slice(2, -1),
+              values: [0.1, 0.2],
+              imag: null,
+            },
+      ),
+    })!;
+
+    const defaults = defaultVisibleTraceNames(plot.series);
+    expect([...defaults]).toEqual(["v(in)", "v(out)"]);
+
+    // Default legend on a 20-signal circuit lists only v(in) and v(out).
+    expect(selectLegendTraceNames(allNames, defaults, new Set())).toEqual(["v(in)", "v(out)"]);
+
+    // Probing i(L13) adds it to the legend; unprobing keeps it via probedHistory; equations stay.
+    const probedHistory = new Set(["i(L13)", "v(removed)"]);
+    const equations = new Set(["v(in) - v(out)"]);
+    expect(
+      selectLegendTraceNames([...allNames, "v(in) - v(out)"], defaults, probedHistory, equations),
+    ).toEqual(["v(in)", "v(out)", "i(L13)", "v(in) - v(out)"]);
+
+    // Fallback when a circuit has no explicit in/out labels: keeps up to MAX_DEFAULT_TRACES voltages.
+    const unnamedPlot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1] },
+      traces: [
+        { name: "v(n1)", kind: "voltage", unit: "V", net: "n1", values: [1, 1], imag: null },
+        { name: "v(n2)", kind: "voltage", unit: "V", net: "n2", values: [2, 2], imag: null },
+        { name: "v(n3)", kind: "voltage", unit: "V", net: "n3", values: [3, 3], imag: null },
+        { name: "v(n4)", kind: "voltage", unit: "V", net: "n4", values: [4, 4], imag: null },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          component_id: "r1",
+          values: [0.1, 0.1],
+          imag: null,
+        },
+      ],
+    })!;
+    const unnamedNames = unnamedPlot.series.map((s) => s.name);
+    const unnamedDefaults = defaultVisibleTraceNames(unnamedPlot.series);
+    expect(selectLegendTraceNames(unnamedNames, unnamedDefaults, new Set())).toEqual([
+      "v(n1)",
+      "v(n2)",
+      "v(n3)",
+    ]);
   });
 });
 
@@ -993,7 +1121,7 @@ describe("buildRawCsv (#487)", () => {
   });
 });
 
-describe("withDifferentialProbes and colorForTrace (#167)", () => {
+describe("withDerivedProbes (differential) and colorForTrace (#167)", () => {
   const diffVoltageProbe: Probe = {
     trace: "v(in)",
     kind: "voltage",
@@ -1002,7 +1130,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
   };
 
   it("computes point-by-point v(in) - v(out) in .tran and integrates with buildPlotData", () => {
-    const augmented = withDifferentialProbes(rcResult, [diffVoltageProbe]);
+    const augmented = withDerivedProbes(rcResult, [diffVoltageProbe]);
     const baseLen = rcResult.traces!.length;
     expect(augmented.traces).toHaveLength(baseLen + 1);
 
@@ -1034,7 +1162,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
       at: { wire: "w1" },
       minus: { trace: "v(n2)", at: { wire: "w2" } },
     };
-    const dcAug = withDifferentialProbes(dcResult, [dcProbe]);
+    const dcAug = withDerivedProbes(dcResult, [dcProbe]);
     const v1 = dcResult.traces!.find((t) => t.name === "v(n1)")!;
     const v2 = dcResult.traces!.find((t) => t.name === "v(n2)")!;
     const dcDiff = dcAug.traces!.find((t) => t.name === "v(n1) - v(n2)")!;
@@ -1044,8 +1172,8 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
       10,
     );
 
-    expect(withDifferentialProbes(acResult, [diffVoltageProbe])).toBe(acResult);
-    expect(withDifferentialProbes(opResult, [diffVoltageProbe])).toBe(opResult);
+    expect(withDerivedProbes(acResult, [diffVoltageProbe])).toBe(acResult);
+    expect(withDerivedProbes(opResult, [diffVoltageProbe])).toBe(opResult);
   });
 
   it("skips missing or mismatched traces and safely handles unequal value lengths", () => {
@@ -1061,7 +1189,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
       at: { wire: "w1" },
       minus: { trace: "i(R1)", at: { component: "c2" } },
     };
-    expect(withDifferentialProbes(rcResult, [missingMinus, wrongKind])).toBe(rcResult);
+    expect(withDerivedProbes(rcResult, [missingMinus, wrongKind])).toBe(rcResult);
 
     const uneven: SimulationResult = {
       analysis: "tran",
@@ -1077,7 +1205,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
       at: { wire: "w1" },
       minus: { trace: "v(b)", at: { wire: "w2" } },
     };
-    const aug = withDifferentialProbes(uneven, [probe, probe]);
+    const aug = withDerivedProbes(uneven, [probe, probe]);
     expect(aug.traces).toHaveLength(3);
     expect(aug.traces![2]!.values[0]).toBe(9);
     expect(Number.isNaN(aug.traces![2]!.values[1])).toBe(true);
@@ -1086,7 +1214,7 @@ describe("withDifferentialProbes and colorForTrace (#167)", () => {
 
   it("colorForTrace matches buildPlotData and buildBodePlotData colors for raw and diff probes", () => {
     const probes: Probe[] = [diffVoltageProbe];
-    const plot = buildPlotData(withDifferentialProbes(rcResult, probes))!;
+    const plot = buildPlotData(withDerivedProbes(rcResult, probes))!;
 
     for (const s of plot.series) {
       expect(colorForTrace(rcResult, probes, s.name)).toBe(s.color);
@@ -1195,13 +1323,13 @@ describe("withDerivedProbes and power probes (#604)", () => {
     expect(withDerivedProbes(opResult, [powerR1])).toBe(opResult);
   });
 
-  it("sums multi-terminal transistor terms and handles ground refs and missing traces", () => {
+  it("sums multi-terminal transistor terms and ignores missing or empty terms", () => {
     const bjtResult: SimulationResult = {
       analysis: "tran",
       axis: { name: "time", unit: "s", values: [0, 1e-3, 2e-3] },
       traces: [
-        { name: "v(vc)", kind: "voltage", unit: "V", net: "vc", values: [10, 8, 6] },
-        { name: "v(vb)", kind: "voltage", unit: "V", net: "vb", values: [0.7, 0.7, 0.7] },
+        { name: "v(c)", kind: "voltage", unit: "V", net: "c", values: [10, 8, 6] },
+        { name: "v(b)", kind: "voltage", unit: "V", net: "b", values: [0.7, 0.7, 0.7] },
         {
           name: "i(Q1:C)",
           kind: "current",
@@ -1218,26 +1346,18 @@ describe("withDerivedProbes and power probes (#604)", () => {
           pin: "B",
           values: [0.0001, 0.0002, 0.0003],
         },
-        {
-          name: "i(Q1:E)",
-          kind: "current",
-          unit: "A",
-          component_id: "q1",
-          pin: "E",
-          values: [-0.0101, -0.0202, -0.0303],
-        },
       ],
     };
 
+    // Grounded emitter pin is omitted by powerProbeFor in store/probes.ts.
     const powerQ1: Probe = {
       trace: "p(Q1)",
       kind: "power",
       at: { component: "q1" },
       componentName: "Q1",
       terms: [
-        { voltage: "v(vc)", current: "i(Q1:C)", sign: 1 },
-        { voltage: "vb", current: "i(Q1:B)", sign: 1 },
-        { voltage: "0", current: "i(Q1:E)", sign: 1 },
+        { voltage: "v(c)", current: "i(Q1:C)", sign: 1 },
+        { voltage: "v(b)", current: "i(Q1:B)", sign: 1 },
       ],
     };
     const missingTerm: Probe = {
@@ -1245,7 +1365,7 @@ describe("withDerivedProbes and power probes (#604)", () => {
       kind: "power",
       at: { component: "r99" },
       componentName: "R99",
-      terms: [{ voltage: "v(vc)", current: "i(R99)", sign: 1 }],
+      terms: [{ voltage: "v(c)", current: "i(R99)", sign: 1 }],
     };
     const emptyTerms: Probe = {
       trace: "p(Empty)",
@@ -1260,9 +1380,9 @@ describe("withDerivedProbes and power probes (#604)", () => {
     const pQ1 = aug.traces![bjtResult.traces!.length]!;
     expect(pQ1.name).toBe("p(Q1)");
     expect(pQ1.unit).toBe("W");
-    expect(pQ1.values[0]).toBeCloseTo(10 * 0.01 + 0.7 * 0.0001 + 0, 12);
-    expect(pQ1.values[1]).toBeCloseTo(8 * 0.02 + 0.7 * 0.0002 + 0, 12);
-    expect(pQ1.values[2]).toBeCloseTo(6 * 0.03 + 0.7 * 0.0003 + 0, 12);
+    expect(pQ1.values[0]).toBeCloseTo(10 * 0.01 + 0.7 * 0.0001, 12);
+    expect(pQ1.values[1]).toBeCloseTo(8 * 0.02 + 0.7 * 0.0002, 12);
+    expect(pQ1.values[2]).toBeCloseTo(6 * 0.03 + 0.7 * 0.0003, 12);
   });
 
   it("assigns consistent colorForTrace across differential and power probes and parses watt cursor inputs", () => {
@@ -1541,5 +1661,136 @@ describe("horizontal & cross cursor helpers (#270)", () => {
       which: "c1",
       axis: "x",
     });
+  });
+
+  it("formats axis labels uniformly for calculus units (#171)", () => {
+    expect(axisLabelForUnit("V/s")).toBe("Pente (V/s)");
+    expect(axisLabelForUnit("A/s")).toBe("Pente (A/s)");
+    expect(axisLabelForUnit("W/s")).toBe("Pente (W/s)");
+    expect(axisLabelForUnit("V·s")).toBe("Flux (V·s)");
+    expect(axisLabelForUnit("A·s")).toBe("Charge (A·s)");
+    expect(axisLabelForUnit("J")).toBe("Énergie (J)");
+  });
+
+  it("keeps log X range tight on floating-point overshoot instead of adding an empty decade (#585)", () => {
+    // Reproduce a 25 pts/decade geometric sweep from 10 Hz to 100 kHz where float rounding
+    // makes the final frequency slightly exceed 100_000 (e.g. 100_000.0000001).
+    const step = 10 ** (1 / 25);
+    let f = 10;
+    for (let i = 0; i < 100; i++) f *= step;
+    expect(f).toBeGreaterThan(100_000);
+    expect(f).toBeLessThan(100_001);
+
+    const [lo, hi] = computeLogXRange(10, f);
+    expect(lo).toBe(10);
+    expect(hi).toBe(f);
+    expect(hi!).toBeLessThan(100_001);
+
+    // Non-decade sweeps and arbitrary zoomed bounds stay exact without clipping or padding.
+    expect(computeLogXRange(20, 20_000)).toEqual([20, 20_000]);
+    expect(computeLogXRange(34.72, 1842.5)).toEqual([34.72, 1842.5]);
+    expect(computeLogXRange(1000, 1000)).toEqual([100, 10_000]);
+    expect(computeLogXRange(null, 1000)).toEqual([null, null]);
+  });
+
+  it("computes exact decade-aligned log axis splits without an extra decade (#585)", () => {
+    const splits = computeLogAxisSplits(10, 100_000.0000001);
+    expect(splits[0]).toBe(10);
+    expect(splits[splits.length - 1]).toBe(100_000);
+    expect(splits).not.toContain(1_000_000);
+    expect(splits).toContain(100);
+    expect(splits).toContain(1000);
+    expect(splits).toContain(10_000);
+
+    // Slight undershoot at start or overshoot at end still includes exact decade ticks.
+    const tolSplits = computeLogAxisSplits(9.999999999, 100_000.0000001);
+    expect(tolSplits[0]).toBe(10);
+    expect(tolSplits[tolSplits.length - 1]).toBe(100_000);
+
+    // Arbitrary zoomed range keeps exact decade ticks (100, 1000) instead of drifting to 105, 210...
+    const zoomedSplits = computeLogAxisSplits(34.72, 1842.5);
+    expect(zoomedSplits[0]).toBe(40);
+    expect(zoomedSplits).toContain(100);
+    expect(zoomedSplits).toContain(1000);
+    expect(zoomedSplits[zoomedSplits.length - 1]).toBe(1000);
+
+    // Non-decade sweep 20 Hz .. 20 kHz
+    const audioSplits = computeLogAxisSplits(20, 20_000);
+    expect(audioSplits[0]).toBe(20);
+    expect(audioSplits[audioSplits.length - 1]).toBe(20_000);
+
+    // Sub-decade narrow zoom falls back to endpoints when no 1..9 * 10^k tick lies inside.
+    expect(computeLogAxisSplits(1200, 1500)).toEqual([1200, 1500]);
+    expect(computeLogAxisSplits(0, 100)).toEqual([]);
+  });
+});
+
+describe("toggleIsolateTrace (#607)", () => {
+  const all = ["v(in)", "v(out)", "i(R1)", "i(C1)"];
+
+  it("isolates a trace on first double-click and restores the exact previous subset on second", () => {
+    const initial = new Set(["v(in)", "v(out)"]);
+    const first = toggleIsolateTrace(initial, "v(out)", all, null);
+    expect([...first.visibleNames]).toEqual(["v(out)"]);
+    expect([...first.previousSnapshot!]).toEqual(["v(in)", "v(out)"]);
+
+    const second = toggleIsolateTrace(first.visibleNames, "v(out)", all, first.previousSnapshot);
+    expect([...second.visibleNames]).toEqual(["v(in)", "v(out)"]);
+    expect(second.previousSnapshot).toBeNull();
+  });
+
+  it("preserves the original snapshot when isolating another trace while already isolated", () => {
+    const initial = new Set(["v(in)", "v(out)", "i(R1)"]);
+    const iso1 = toggleIsolateTrace(initial, "v(in)", all, null);
+    expect([...iso1.visibleNames]).toEqual(["v(in)"]);
+
+    const iso2 = toggleIsolateTrace(iso1.visibleNames, "i(C1)", all, iso1.previousSnapshot);
+    expect([...iso2.visibleNames]).toEqual(["i(C1)"]);
+    expect([...iso2.previousSnapshot!]).toEqual(["v(in)", "v(out)", "i(R1)"]);
+
+    const restored = toggleIsolateTrace(iso2.visibleNames, "i(C1)", all, iso2.previousSnapshot);
+    expect([...restored.visibleNames]).toEqual(["v(in)", "v(out)", "i(R1)"]);
+    expect(restored.previousSnapshot).toBeNull();
+  });
+
+  it("filters restored snapshot to existing traces and falls back to all traces when identical or empty", () => {
+    // Snapshot contains a trace that disappeared on re-simulation; remaining subset is still restored.
+    const partial = toggleIsolateTrace(
+      new Set(["v(out)"]),
+      "v(out)",
+      ["v(out)", "i(R1)", "v(new)"],
+      new Set(["v(removed)", "v(out)", "i(R1)"]),
+    );
+    expect([...partial.visibleNames]).toEqual(["v(out)", "i(R1)"]);
+    expect(partial.previousSnapshot).toBeNull();
+
+    // Snapshot filtered to only the isolated trace falls back to all traces.
+    const identical = toggleIsolateTrace(
+      new Set(["v(out)"]),
+      "v(out)",
+      ["v(out)", "v(new)"],
+      new Set(["v(removed)", "v(out)"]),
+    );
+    expect([...identical.visibleNames]).toEqual(["v(out)", "v(new)"]);
+    expect(identical.previousSnapshot).toBeNull();
+
+    // Empty or missing snapshot falls back to all traces.
+    const empty = toggleIsolateTrace(new Set(["v(out)"]), "v(out)", all, new Set());
+    expect([...empty.visibleNames]).toEqual(all);
+    expect(empty.previousSnapshot).toBeNull();
+
+    const missing = toggleIsolateTrace(new Set(["v(out)"]), "v(out)", all, null);
+    expect([...missing.visibleNames]).toEqual(all);
+    expect(missing.previousSnapshot).toBeNull();
+  });
+
+  it("is a no-op on a single-trace circuit or unknown trace name", () => {
+    const single = toggleIsolateTrace(new Set(["v(out)"]), "v(out)", ["v(out)"], null);
+    expect([...single.visibleNames]).toEqual(["v(out)"]);
+    expect(single.previousSnapshot).toBeNull();
+
+    const unknown = toggleIsolateTrace(new Set(["v(in)", "v(out)"]), "v(missing)", all, null);
+    expect([...unknown.visibleNames]).toEqual(["v(in)", "v(out)"]);
+    expect(unknown.previousSnapshot).toBeNull();
   });
 });

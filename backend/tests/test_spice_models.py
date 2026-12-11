@@ -324,8 +324,16 @@ def test_subckt_with_param_with_real_ngspice(analysis: OpAnalysis | TranAnalysis
 # --- The real diodes of the library (#106) --------------------------------------------------
 
 
-def diode_voltage(diode_type: str, model: str, volts: float, *, reverse: bool = False) -> float:
-    """Voltage across a diode fed by `volts` through 1 kOhm, anode up (or reversed)."""
+def diode_voltage(
+    diode_type: str,
+    model: str,
+    volts: float,
+    *,
+    reverse: bool = False,
+    params: dict[str, str] | None = None,
+) -> float:
+    """Voltage across a diode fed by `volts` through 1 kOhm, anode up (or reversed).
+    `params`: the diode's parameters, when it has no 'model' (the ideal Zener)."""
     top, bottom = ("K", "A") if reverse else ("A", "K")
     circuit = Schematic.model_validate(
         {
@@ -333,7 +341,7 @@ def diode_voltage(diode_type: str, model: str, volts: float, *, reverse: bool = 
                 part("v", "voltage_source", "V1", waveform="dc", dc=str(volts)),
                 part("r", "resistor", "R1", resistance="1k"),
                 part("g", "ground"),
-                part("d1", diode_type, "D1", model=model),
+                part("d1", diode_type, "D1", **(params or {"model": model})),
             ],
             "wires": [
                 wire("w1", "v.+", "r.1"),
@@ -390,6 +398,35 @@ def test_library_diode_forward_voltage(
                                                         ("D_Z12", 12, 20)])  # fmt: skip
 def test_zener_limits_the_voltage(model: str, zener: float, supply: float) -> None:
     assert diode_voltage("zener", model, supply, reverse=True) == pytest.approx(zener, abs=0.1)
+
+
+# --- The ideal Zener: its voltage is a parameter ---------------------------------------------
+
+
+def test_ideal_zener_netlist_has_its_own_model() -> None:
+    circuit = diode_circuit(part("d1", "zener_ideal", "D1", vz="6.8"),
+                            part("d2", "zener_ideal", "D2", vz="2"))  # fmt: skip
+    result = generate_netlist(circuit, OpAnalysis())
+    assert result.errors == []
+    assert "D1 n2 0 DZ__psice_D1\n.model DZ__psice_D1 D(" in result.netlist
+    assert "BV=6.8 " in result.netlist and "BV=2 " in result.netlist
+
+
+@pytest.mark.parametrize("vz", ["0", "-3", "abc"])
+def test_ideal_zener_voltage_must_be_positive(vz: str) -> None:
+    result = generate_netlist(diode_circuit(part("d1", "zener_ideal", "D1", vz=vz)), OpAnalysis())
+    assert [e.code for e in result.errors] == ["BAD_VALUE"]
+    assert result.errors[0].params["param"] == "vz"
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+@pytest.mark.parametrize(("vz", "supply"), [(2, 10), (6.8, 10), (12, 20), (33, 50)])
+def test_ideal_zener_limits_the_voltage_to_its_parameter(vz: float, supply: float) -> None:
+    params = {"vz": str(vz)}
+    reverse = diode_voltage("zener_ideal", "", supply, reverse=True, params=params)
+    assert reverse == pytest.approx(vz, abs=0.05)
+    assert 0.6 < diode_voltage("zener_ideal", "", 5, params=params) < 0.75  # forward: silicon
 
 
 @pytest.mark.ngspice

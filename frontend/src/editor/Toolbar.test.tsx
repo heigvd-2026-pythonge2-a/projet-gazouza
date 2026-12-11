@@ -28,7 +28,9 @@ describe("EditorToolbar", () => {
     ]) {
       expect(button(name)).toBeDisabled();
     }
-    expect(button(/^Importer un schéma LTspice/)).toBeEnabled();
+    // Open also takes LTspice schematics: there is no separate import button any more (#590).
+    expect(button("Ouvrir un schéma Psice ou LTspice (Ctrl+O)")).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /^Importer/ })).toBeNull();
     expect(button("Nouveau schéma (Ctrl+N)")).toBeEnabled();
   });
 

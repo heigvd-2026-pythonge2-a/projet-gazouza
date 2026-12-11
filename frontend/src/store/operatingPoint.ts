@@ -196,6 +196,10 @@ export function currentArrows(
     const p1 = pinPosition(c, first.name);
     const p2 = pinPosition(c, second.name);
     const usual = freeSide(p1, p2);
+    // Positive: from the first pin to the second through the component. A zero current has no
+    // direction: a voltage source then shows the one of a generator, out of its + pin, rather
+    // than the one of a receiver.
+    const forward = value > 0 || (value === 0 && c.type !== "voltage_source");
     // On the lead of the first pin (the usual place) or of the second one, the text on either
     // side; the arrow keeps the real direction of the current wherever it is.
     const candidate = (onFirst: boolean, side: GridPoint): ValueArrow => {
@@ -203,8 +207,7 @@ export function currentArrows(
       const inward = unit(sub(other, pin));
       const outer = add(pin, scale(inward, 0.2));
       const inner = add(pin, scale(inward, 0.9));
-      // Positive: from the first pin to the second through the component.
-      const flowsInward = onFirst === value >= 0;
+      const flowsInward = onFirst === forward;
       const [from, to] = flowsInward ? [outer, inner] : [inner, outer];
       return {
         key: `i:${c.id}`,
