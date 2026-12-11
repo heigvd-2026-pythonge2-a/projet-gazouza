@@ -1,0 +1,19 @@
+{
+  "type": "behavioral_current",
+  "label": "Source de courant à formule (B)",
+  "prefix": "B",
+  "pins": [
+    { "name": "+", "x": 0, "y": -2 },
+    { "name": "-", "x": 0, "y": 2 }
+  ],
+  "params": [
+    {
+      "name": "expression",
+      "label": "Formule du courant",
+      "unit": "A",
+      "default": "1m*sin(2*pi*50*time)",
+      "kind": "expression"
+    }
+  ],
+  "spice": "{name} {pin:+} {pin:-} I={expression}"
+}

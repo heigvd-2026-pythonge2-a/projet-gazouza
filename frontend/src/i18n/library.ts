@@ -13,6 +13,8 @@ const CATEGORY_KEYS: Record<string, MessageKey> = {
 };
 
 const COMPONENT_KEYS: Record<string, MessageKey> = {
+  behavioral_current: "lib.component.behavioral_current",
+  behavioral_voltage: "lib.component.behavioral_voltage",
   capacitor: "lib.component.capacitor",
   cccs: "lib.component.cccs",
   ccvs: "lib.component.ccvs",
@@ -86,6 +88,8 @@ const PARAM_KEYS: Record<string, MessageKey> = {
   "zener_ideal.vz": "lib.param.zener_ideal.vz",
   "voltage_source.points": "lib.param.voltage_source.points",
   "current_source.points": "lib.param.current_source.points",
+  "behavioral_voltage.expression": "lib.param.behavioral_voltage.expression",
+  "behavioral_current.expression": "lib.param.behavioral_current.expression",
   "transformer.ratio": "lib.param.transformer.ratio",
   "transformer.inductance": "lib.param.transformer.inductance",
 };

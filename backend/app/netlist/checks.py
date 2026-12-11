@@ -29,6 +29,7 @@ from app.models import (
     WireTarget,
 )
 from app.netlist.connectivity import Nodes, touches
+from app.netlist.expression import ExpressionError, check_expression
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, ComponentType, spice_name
 from app.netlist.pwl import SEPARATORS, PointsError, parse_points
 from app.netlist.timestep import french_si, tran_step_warnings
@@ -168,6 +169,7 @@ def check_structure(
         _check_params(report, comp, ctype)
 
     _check_duplicate_names(report, schematic, library)
+    _check_expressions(report, schematic, library)
     _check_wires(report, schematic, components, junctions, library)
     _check_analysis(report, analysis, components)
     if not isinstance(analysis, TranAnalysis):
@@ -277,6 +279,8 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     target,
                     params={"value": shown(value)},
                 )
+        elif param.kind == "expression":
+            continue  # needs the whole schematic: _check_expressions
         elif param.kind == "points":
             try:
                 parse_points(value)
@@ -315,6 +319,37 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     f"« {as_mega(value)} ».",
                     target,
                     params={**subject, "value": value, "mega": as_mega(value)},
+                )
+
+
+def _check_expressions(
+    report: Report, schematic: Schematic, library: dict[str, ComponentType]
+) -> None:
+    """The formulas of the B sources (#614): v() names a labelled node, i() a voltage source."""
+    nodes = {"0"} | {
+        c.params.get("net", "").strip().lower() for c in schematic.components if c.type == "label"
+    }
+    sources = {
+        spice_name(c.name, library[c.type].prefix).lower()
+        for c in schematic.components
+        if c.type == "voltage_source" and c.name and c.type in library
+    }
+    for comp in schematic.components:
+        ctype = library.get(comp.type)
+        if ctype is None:
+            continue
+        for param in ctype.used_params(comp.params):
+            value = comp.params.get(param.name, "").strip()
+            if param.kind != "expression" or not value:
+                continue  # empty: MISSING_PARAM already
+            try:
+                check_expression(value, nodes, sources)
+            except ExpressionError as error:
+                report.error(
+                    "BAD_VALUE",
+                    f"{capitalize(describe(comp))} : {error}",
+                    ComponentTarget(comp=comp.id),
+                    params={**_subject_params(comp), "variant": error.variant, **error.params},
                 )
 
 
