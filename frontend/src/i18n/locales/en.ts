@@ -415,6 +415,10 @@ export const en: Record<MessageKey, string> = {
   "diag.IMPORT.badOrientation": '{name}: unknown orientation "{orientation}".',
   "diag.IMPORT.unsupportedWaveform":
     "{name}: the {waveform} waveform is not supported (only DC, PULSE and SIN).",
+  "diag.IMPORT.controlledValue":
+    '{name}: the value "{value}" of a controlled source is not supported (only a gain, and for F or H the name of the controlling source).',
+  "diag.IMPORT.controllingSource":
+    '{name}: the controlling source "{source}" must be a 0 V voltage source used by a single F or H. Place the Psice F or H by hand.',
   "diag.IMPORT.tooLarge": "The file is too large for an LTspice schematic.",
   "diag.IMPORT.badCoordinates": "Line {line}: invalid coordinates.",
   "diag.IMPORT.notAsc": 'This file is not an LTspice schematic (.asc): "Version" expected.',

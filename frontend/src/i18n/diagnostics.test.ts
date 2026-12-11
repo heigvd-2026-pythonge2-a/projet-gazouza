@@ -41,6 +41,8 @@ const IMPORT_VARIANTS = [
   "unknown_symbol",
   "bad_orientation",
   "unsupported_waveform",
+  "controlled_value",
+  "controlling_source",
   "too_large",
   "bad_coordinates",
   "not_asc",

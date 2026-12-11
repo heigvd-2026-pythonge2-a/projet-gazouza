@@ -44,6 +44,11 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 - Les **valeurs**, converties au format de Psice. Une valeur écrite avec un paramètre
   (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
   `.param` : un avertissement donne les valeurs utilisées.
+- Les **sources commandées** `E`, `G`, `F` et `H` avec un gain. En LTspice, `F` et `H` n'ont que
+  deux broches et nomment la source de tension que traverse le courant de commande (`Vs 10`) :
+  si c'est une source de **0 V** (un ampèremètre), le `F` ou le `H` de Psice prend sa place, ses
+  broches `c+` et `c-` sur celles de la source, qui disparaît (celui de Psice contient déjà sa
+  source de 0 V).
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, continu).
 - Les **composants réels** que la bibliothèque de Psice connaît, avec leur vrai modèle : un
   `LT1055`, un `1N4148` ou un `2N2222A` de LTspice reste un LT1055, un 1N4148 ou un 2N2222A, sans
@@ -75,6 +80,9 @@ d'être ignoré en silence. Par exemple :
 - une directive inconnue (`.meas`, `.step`…) : « La directive … est ignorée » ;
 - plusieurs analyses : seule la première est gardée ;
 - un nombre de cycles sur une source `PULSE` ou `SIN` ;
+- une source commandée décrite par une formule, une table, `Laplace=` ou `POLY`, ou un `F` / `H`
+  dont la source de commande n'est pas une source de tension de 0 V (ou sert déjà à un autre) :
+  elle n'est pas reprise ;
 - une valeur absente : la valeur par défaut est utilisée ;
 - deux étiquettes différentes sur le même nœud : LTspice n'en fait qu'un nœud, Psice garde le
   nom de la première ; une étiquette reliée à la masse devient une masse ;

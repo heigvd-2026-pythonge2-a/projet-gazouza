@@ -110,6 +110,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     _apply_params(asc, result)
     placed = _components(asc, result)
     placed += _flags(asc, len(placed), result)
+    placed = _controlled_sources(placed, result)
     components = [p.component for p in placed]
     junctions, wires = _connect(asc, placed)
     _check_opamp_pinout(placed, wires, result)
@@ -251,6 +252,97 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
         taken_by_file.add(new_name.upper())
         taken_in_netlist |= {new_name.upper(), spice_name(new_name, prefix).upper()}
     return placed
+
+
+# The parameter that takes the value of a controlled source. A value nobody has set is the
+# letter of the symbol ('E'), as LTspice shows it.
+CONTROLLED_PARAM = {
+    "vcvs": "gain",
+    "vccs": "transconductance",
+    "cccs": "gain",
+    "ccvs": "transresistance",
+}
+
+
+def _controlled_sources(placed: list[_Placed], result: AscImport) -> list[_Placed]:
+    """E and G keep a numeric gain. F and H ('V1 10') take the place of the voltage source
+    they name, which must be a 0 V source (an ammeter): their c+ and c- go on its pins, and
+    the source goes, since Psice's F and H have their own 0 V source between c+ and c-.
+    Anything else (an expression, a table, POLY, another source) is left out, with a message.
+    """
+    by_name = {p.component.name.upper(): p for p in placed if p.component.name}
+    replaced: set[str] = set()  # ids of the 0 V sources taken over by an F or H
+    kept: list[_Placed] = []
+    for item in placed:
+        comp = item.component
+        param = CONTROLLED_PARAM.get(comp.type)
+        if param is None:
+            kept.append(item)
+            continue
+        name = comp.name or "?"
+        value = comp.params[param].strip()
+        letter = PREFIXES[comp.type]
+        if comp.type in ("vcvs", "vccs"):
+            if value.upper() == letter:
+                comp.params[param] = _defaults(comp.type)[param]
+                result.warn(
+                    f"{name} n'a pas de valeur : valeur par défaut utilisée.", "no_value", name=name
+                )
+            elif not _is_number(value):
+                _skip_controlled_value(name, value, result)
+                continue
+            kept.append(item)
+            continue
+
+        words = value.split()
+        if len(words) != 2 or not _is_number(words[1]):
+            _skip_controlled_value(name, value, result)
+            continue
+        source = by_name.get(words[0].upper())
+        if source is None or not _is_zero_source(source, result) or source.component.id in replaced:
+            result.skip(
+                f"{name} : la source de commande « {words[0]} » doit être une source de tension "
+                "de 0 V, utilisée par un seul F ou H. Place le F ou le H de Psice à la main.",
+                "controlling_source",
+                name=name,
+                source=words[0],
+            )
+            continue
+        comp.params[param] = words[1]
+        item.pins["c+"], item.pins["c-"] = source.pins["+"], source.pins["-"]
+        replaced.add(source.component.id)
+        kept.append(item)
+    return [p for p in kept if p.component.id not in replaced]
+
+
+def _is_number(text: str) -> bool:
+    try:
+        parse_value(text)
+    except InvalidValueError:
+        return False
+    return True
+
+
+def _is_zero_source(item: _Placed, result: AscImport) -> bool:
+    """A DC voltage source of 0 V, which is not the input of an .ac analysis."""
+    params = item.component.params
+    return (
+        item.component.type == "voltage_source"
+        and params.get("waveform") == "dc"
+        and _is_number(params.get("dc", ""))
+        and parse_value(params["dc"]) == 0
+        and item.component.id not in result.ac_sources
+    )
+
+
+def _skip_controlled_value(name: str, value: str, result: AscImport) -> None:
+    result.skip(
+        f"{name} : la valeur « {value} » d'une source commandée n'est pas prise en charge "
+        "(seulement un gain, et pour F ou H le nom de la source de commande).",
+        "controlled_value",
+        name=name,
+        value=value,
+    )
 
 
 def _spice_name(name: str, prefix: str, taken: set[str]) -> str:

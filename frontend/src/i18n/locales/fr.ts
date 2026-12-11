@@ -426,6 +426,10 @@ export const fr = {
   "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
   "diag.IMPORT.unsupportedWaveform":
     "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE et SIN).",
+  "diag.IMPORT.controlledValue":
+    "{name} : la valeur « {value} » d'une source commandée n'est pas prise en charge (seulement un gain, et pour F ou H le nom de la source de commande).",
+  "diag.IMPORT.controllingSource":
+    "{name} : la source de commande « {source} » doit être une source de tension de 0 V, utilisée par un seul F ou H. Place le F ou le H de Psice à la main.",
   "diag.IMPORT.tooLarge": "Le fichier est trop volumineux pour un schéma LTspice.",
   "diag.IMPORT.badCoordinates": "Ligne {line} : coordonnées invalides.",
   "diag.IMPORT.notAsc": "Ce fichier n'est pas un schéma LTspice (.asc) : « Version » attendu.",
