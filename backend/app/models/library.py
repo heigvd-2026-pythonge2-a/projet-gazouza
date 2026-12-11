@@ -52,6 +52,11 @@ class ParamDef(BaseModel):
         description="Sources only: the waveforms that use this parameter (e.g. ['pulse', 'sin']). "
         "Empty: always shown.",
     )
+    optional: bool = Field(
+        default=False,
+        description="The value may be left empty, which means 'none' (the initial voltage of a "
+        "label, #653). Its `default` is then ''. A parameter that is not optional must be filled.",
+    )
 
 
 class LibraryComponent(BaseModel):

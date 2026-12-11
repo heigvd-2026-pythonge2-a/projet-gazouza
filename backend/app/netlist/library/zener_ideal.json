@@ -1,0 +1,11 @@
+{
+  "type": "zener_ideal",
+  "label": "Diode Zener idéale",
+  "prefix": "D",
+  "pins": [
+    { "name": "A", "x": 0, "y": -2 },
+    { "name": "K", "x": 0, "y": 2 }
+  ],
+  "params": [{ "name": "vz", "label": "Tension Zener", "unit": "V", "default": "5.1" }],
+  "spice": "{name} {pin:A} {pin:K} DZ__psice_{name}\n.model DZ__psice_{name} D(Is=1e-10 N=1.5 Rs=1 BV={vz} IBV=10m)"
+}
