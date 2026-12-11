@@ -1192,6 +1192,79 @@ describe("PlotPanel", () => {
     expect(within(table).getByText(/2[.,]498 ms|2[.,]5 ms/)).toBeInTheDocument();
   });
 
+  it("separates close C1/C2 top badges and hit-tests edge-shifted badge rectangles (#660)", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().setSimulation(rcResult));
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+
+    // Place C1 at x=100 and C2 at x=102 (2 px apart on the 400 px mock plot).
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 100 });
+    fireEvent.mouseUp(window);
+    await user.click(screen.getByRole("button", { name: "Placer C2" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 102 });
+    fireEvent.mouseUp(window);
+    await user.click(screen.getByRole("button", { name: "Zoom (glisser)" }));
+
+    const fillRectCalls: Array<{ x: number; y: number; w: number; h: number }> = [];
+    chart.ctx = {
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      fillStyle: "",
+      textAlign: "left",
+      textBaseline: "middle",
+      save: vi.fn(),
+      restore: vi.fn(),
+      setLineDash: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      measureText: (text: string) => ({ width: text.length * 6 }),
+      fillRect(x: number, y: number, w: number, h: number) {
+        fillRectCalls.push({ x, y, w, h });
+      },
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+    };
+
+    for (const hook of chart.opts.hooks?.draw ?? []) {
+      hook(chart);
+    }
+    expect(fillRectCalls).toHaveLength(2);
+    const [rect1, rect2] = fillRectCalls as [
+      { x: number; y: number; w: number; h: number },
+      { x: number; y: number; w: number; h: number },
+    ];
+    expect(rect1.x + rect1.w).toBeLessThanOrEqual(rect2.x);
+    expect(rect1.x).toBeGreaterThanOrEqual(chart.bbox.left);
+    expect(rect2.x + rect2.w).toBeLessThanOrEqual(chart.bbox.left + chart.bbox.width);
+
+    // Move C1 to the left border (x=0) and C2 far away (x=300): C1's badge is shifted right to [0, 20].
+    await user.click(screen.getByRole("button", { name: "Placer C1" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 0 });
+    fireEvent.mouseUp(window);
+    await user.click(screen.getByRole("button", { name: "Placer C2" }));
+    fireEvent.mouseDown(chart.over, { button: 0, clientX: 300 });
+    fireEvent.mouseUp(window);
+    await user.click(screen.getByRole("button", { name: "Zoom (glisser)" }));
+
+    // Click at clientX=18 (on the edge-shifted right half of C1's badge [0, 20], > 12 px from x=0)
+    // and drag C1 to the midpoint (x=200 => ~2.5 ms).
+    const host = chart.over.parentElement!;
+    fireEvent.mouseDown(host, { button: 0, clientX: 18, clientY: -10 });
+    fireEvent.mouseMove(window, { clientX: 200, clientY: -10 });
+    fireEvent.mouseUp(window);
+    const table = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(table).getByText(/2[.,]498 ms|2[.,]5 ms/)).toBeInTheDocument();
+  });
+
   it("exports visible curves to CSV and disables export when no trace is visible (#113)", async () => {
     const user = userEvent.setup();
     const origCreate = URL.createObjectURL;
