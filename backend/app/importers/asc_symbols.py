@@ -36,6 +36,10 @@ SYMBOLS: dict[str, SymbolDef] = {
     "ind": SymbolDef("inductor", (("1", 16, 16), ("2", 16, 96)), "inductance"),
     "voltage": SymbolDef("voltage_source", (("+", 0, 16), ("-", 0, 96))),
     "current": SymbolDef("current_source", (("+", 0, 0), ("-", 0, 80))),
+    # B sources (#614): their value is 'V=formula' or 'I=formula' (asc._behavioral_sources).
+    "bv": SymbolDef("behavioral_voltage", (("+", 0, 16), ("-", 0, 96)), "expression"),
+    "bi": SymbolDef("behavioral_current", (("+", 0, 0), ("-", 0, 80)), "expression"),
+    "bi2": SymbolDef("behavioral_current", (("+", 0, 80), ("-", 0, 0)), "expression"),
     "diode": SymbolDef("diode", _DIODE_PINS, "model"),
     "zener": SymbolDef("zener", _DIODE_PINS, "model"),
     "led": SymbolDef("led", _DIODE_PINS, "model"),
@@ -97,6 +101,8 @@ PREFIXES = {
     "pnp": "Q",
     "nmos": "M",
     "pmos": "M",
+    "behavioral_voltage": "B",
+    "behavioral_current": "B",
 }
 
 

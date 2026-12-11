@@ -47,6 +47,7 @@ from app.models import (
 )
 from app.models.schematic import TextAlign, TextSize
 from app.netlist.connectivity import UnionFind
+from app.netlist.expression import ExpressionError, check_expression
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, get_library, spice_name
 from app.netlist.pwl import PointsError, format_points, parse_points
 from app.netlist.values import InvalidValueError, parse_value
@@ -111,6 +112,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     _apply_params(asc, result)
     placed = _components(asc, result)
     placed += _flags(asc, len(placed), result)
+    placed = _behavioral_sources(placed, result)
     components = [p.component for p in placed]
     junctions, wires = _connect(asc, placed)
     _check_opamp_pinout(placed, wires, result)
@@ -500,6 +502,8 @@ def _values(
     elif definition.value_param is not None:
         if value:
             params[definition.value_param] = value
+        elif definition.psice_type in BEHAVIORAL:
+            params[definition.value_param] = ""  # no formula: _behavioral_sources says so
         else:
             result.warn(
                 f"{name} n'a pas de valeur : valeur par défaut utilisée.", "no_value", name=name
@@ -953,6 +957,60 @@ def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[
                     Wire(id=f"w{len(wires) + 1}", from_=end, to=JunctionEnd(junction=junction.id))
                 )
     return junctions, wires
+
+
+BEHAVIORAL = {"behavioral_voltage": "V", "behavioral_current": "I"}
+B_VALUE = re.compile(r"([VI])\s*=(.*)", re.IGNORECASE | re.DOTALL)
+
+
+def _behavioral_sources(placed: list[_Placed], result: AscImport) -> list[_Placed]:
+    """B sources (#614): 'V=2*V(in)' -> the formula '2*V(in)', kept if Psice can check it
+    (its nodes are labels, its functions known to ngspice). LTspice writes a power '**':
+    it becomes '^'. A formula with an LTspice function (if, Random, absdelay...), a parameter
+    {X} or a current I(R1) is left out, with a message.
+    """
+    nodes = {"0"} | {
+        p.component.params.get("net", "").lower() for p in placed if p.component.type == "label"
+    }
+    sources = {
+        (p.component.name or "").lower() for p in placed if p.component.type == "voltage_source"
+    }
+    kept: list[_Placed] = []
+    for item in placed:
+        comp = item.component
+        letter = BEHAVIORAL.get(comp.type)
+        if letter is None:
+            kept.append(item)
+            continue
+        value = comp.params.get("expression", "").strip()
+        if not value:
+            name = comp.name or "?"
+            result.skip(
+                f"{name} n'a pas de formule. Place une source à formule de Psice à la main.",
+                "behavioral_missing",
+                name=name,
+            )
+            continue
+        match = B_VALUE.fullmatch(value)
+        formula = match[2].strip().replace("**", "^") if match else ""
+        try:
+            if match is None or match[1].upper() != letter:
+                raise ExpressionError("letter", "")
+            check_expression(formula, nodes, sources)
+        except ExpressionError:
+            name = comp.name or "?"
+            result.skip(
+                f"{name} : la formule « {value} » n'est pas reprise (fonction propre à "
+                "LTspice, paramètre ou nom que Psice ne connaît pas). Place une source à "
+                "formule de Psice à la main.",
+                "behavioral_value",
+                name=name,
+                value=value,
+            )
+            continue
+        comp.params["expression"] = formula
+        kept.append(item)
+    return kept
 
 
 def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImport) -> None:

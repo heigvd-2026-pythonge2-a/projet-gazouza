@@ -437,6 +437,9 @@ export const en: Record<MessageKey, string> = {
     '.ac analysis: several sources have an "AC" amplitude ({sources}); Psice uses only one: {input} is the input.',
   "diag.IMPORT.unknownSymbol": 'The symbol "{symbol}" ({name}) is not supported by Psice.',
   "diag.IMPORT.badOrientation": '{name}: unknown orientation "{orientation}".',
+  "diag.IMPORT.behavioralValue":
+    '{name}: the formula "{value}" is not imported (an LTspice function, a parameter or a name Psice does not know). Place a Psice formula source by hand.',
+  "diag.IMPORT.behavioralMissing": "{name} has no formula. Place a Psice formula source by hand.",
   "diag.IMPORT.unsupportedWaveform":
     "{name}: the {waveform} waveform is not supported (only DC, PULSE, SIN and PWL).",
   "diag.IMPORT.tooLarge": "The file is too large for an LTspice schematic.",

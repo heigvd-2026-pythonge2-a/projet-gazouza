@@ -44,6 +44,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 - Les **valeurs**, converties au format de Psice. Une valeur écrite avec un paramètre
   (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
   `.param` : un avertissement donne les valeurs utilisées.
+- Les **sources à formule** `B` (symboles `bv`, `bi` et `bi2`) : `V=2*V(in)` devient une
+  [source à formule](/projet-gazouza/guide/composants/#sources-à-formule) de Psice, de formule
+  `2*V(in)` ; la puissance `**` de LTspice devient `^`.
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, `PWL`, continu). Les temps relatifs d'une
   `PWL` (`+1m` : 1 ms après le point précédent) deviennent des temps absolus.
 - Les **composants réels** que la bibliothèque de Psice connaît, avec leur vrai modèle : un
@@ -76,6 +79,9 @@ d'être ignoré en silence. Par exemple :
 - une directive inconnue (`.meas`, `.step`…) : « La directive … est ignorée » ;
 - plusieurs analyses : seule la première est gardée ;
 - un nombre de cycles sur une source `PULSE` ou `SIN` ;
+- une source `B` dont la formule utilise une fonction propre à LTspice (`if`, `Random`,
+  `absdelay`…), un paramètre `{X}`, le courant d'autre chose qu'une source de tension (`I(R1)`)
+  ou un nœud sans étiquette : elle n'est pas reprise, et le message donne la formule ;
 - une source `PWL` qui se répète (`REPEAT`), lit ses points dans un fichier (`file=`) ou a un
   facteur d'échelle (`TIME_SCALE_FACTOR`, `VALUE_SCALE_FACTOR`) : la forme d'onde n'est pas reprise ;
 - une valeur absente : la valeur par défaut est utilisée ;
