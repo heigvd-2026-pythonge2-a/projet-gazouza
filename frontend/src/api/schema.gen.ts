@@ -302,6 +302,7 @@ export interface components {
         | "MILLI_SUFFIX"
         | "SHORTED_COMPONENT"
         | "TRAN_STEP_TOO_LARGE"
+        | "STEP_INVALID"
         | "INITIAL_VOLTAGE"
         | "LED_OVERCURRENT"
         | "LED_REVERSE_VOLTAGE"
@@ -576,6 +577,31 @@ export interface components {
       label: string;
     };
     /**
+     * ParameterStep
+     * @description Run the analysis once per value (`.step`, #608, #611): at most 100 values.
+     *
+     *     `component`: the main value of `component_id` (resistance, capacitance, inductance, or the
+     *     DC value of a source). `temperature`: the circuit temperature, in degrees Celsius.
+     */
+    ParameterStep: {
+      /**
+       * Target
+       * @enum {string}
+       */
+      target: "component" | "temperature";
+      /**
+       * Component Id
+       * @description Schematic id of the swept component: required for `component`, absent for `temperature`.
+       */
+      component_id?: string | null;
+      /** Values */
+      values:
+        | components["schemas"]["StepList"]
+        | components["schemas"]["StepLinear"]
+        | components["schemas"]["StepDecade"]
+        | components["schemas"]["StepOctave"];
+    };
+    /**
      * PinDef
      * @description A pin, with its position relative to the component at rotation 0 (grid units).
      */
@@ -673,6 +699,16 @@ export interface components {
        * @description Unit of `value` and `target`: 's', 'Hz', 'V' or 'A'.
        */
       unit?: string | null;
+      /**
+       * Step
+       * @description With a `.step`: the value being simulated, from 1.
+       */
+      step?: number | null;
+      /**
+       * Step Count
+       * @description With a `.step`: the number of values.
+       */
+      step_count?: number | null;
     };
     /**
      * SimulationProgressEvent
@@ -695,6 +731,8 @@ export interface components {
         | components["schemas"]["TranAnalysis"]
         | components["schemas"]["AcAnalysis"]
         | components["schemas"]["DcAnalysis"];
+      /** @description Optional: run the analysis for several values (`.step`). */
+      step?: components["schemas"]["ParameterStep"] | null;
     };
     /** SimulationResult */
     SimulationResult: {
@@ -704,8 +742,18 @@ export interface components {
        */
       analysis: "op" | "tran" | "ac" | "dc";
       axis?: components["schemas"]["Axis"] | null;
-      /** Traces */
+      /**
+       * Traces
+       * @description With a `.step`: the traces of the first value, also in `steps[0]`.
+       */
       traces?: components["schemas"]["Trace"][];
+      /** @description Set only with a `.step`. */
+      sweep?: components["schemas"]["SweepInfo"] | null;
+      /**
+       * Steps
+       * @description One entry per swept value, in order; empty without a `.step`. All or nothing: if one value fails, `steps` is empty and `errors` explains why.
+       */
+      steps?: components["schemas"]["StepResult"][];
       /** Errors */
       errors?: components["schemas"]["Diagnostic"][];
       /** Warnings */
@@ -722,6 +770,117 @@ export interface components {
        */
       type: "result";
       result: components["schemas"]["SimulationResult"];
+    };
+    /**
+     * StepDecade
+     * @description `.step dec`: `points` values per decade from `start` to `stop`.
+     */
+    StepDecade: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "decade";
+      /** Start */
+      start: number;
+      /** Stop */
+      stop: number;
+      /**
+       * Points
+       * @description Values per decade.
+       */
+      points: number;
+    };
+    /**
+     * StepLinear
+     * @description `.step` from `start` to `stop` by `step` (both ends included).
+     */
+    StepLinear: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "linear";
+      /** Start */
+      start: number;
+      /** Stop */
+      stop: number;
+      /** Step */
+      step: number;
+    };
+    /**
+     * StepList
+     * @description `.step` values given one by one (R1 = 1k, 2.2k, 4.7k).
+     */
+    StepList: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "list";
+      /**
+       * Values
+       * @description In SI units, in this order.
+       */
+      values: number[];
+    };
+    /**
+     * StepOctave
+     * @description `.step oct`: `points` values per octave from `start` to `stop`.
+     */
+    StepOctave: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "octave";
+      /** Start */
+      start: number;
+      /** Stop */
+      stop: number;
+      /**
+       * Points
+       * @description Values per octave.
+       */
+      points: number;
+    };
+    /**
+     * StepResult
+     * @description The result of one value of a `.step`. Each step has its own axis: the time points of a
+     *     `.tran` differ from one value to the next.
+     */
+    StepResult: {
+      /**
+       * Value
+       * @description The swept value, in `SweepInfo.unit`.
+       */
+      value: number;
+      axis?: components["schemas"]["Axis"] | null;
+      /** Traces */
+      traces?: components["schemas"]["Trace"][];
+    };
+    /**
+     * SweepInfo
+     * @description What a `.step` swept, to label each curve (R1 = 2.2 kΩ).
+     */
+    SweepInfo: {
+      /**
+       * Target
+       * @enum {string}
+       */
+      target: "component" | "temperature";
+      /** Component Id */
+      component_id?: string | null;
+      /**
+       * Name
+       * @description 'R1', or 'temp' for the temperature.
+       */
+      name: string;
+      /**
+       * Unit
+       * @description 'Ω', 'F', 'H', 'V', 'A' or '°C'.
+       */
+      unit: string;
     };
     /**
      * Text

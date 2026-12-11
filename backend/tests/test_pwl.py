@@ -102,8 +102,10 @@ def test_bad_points_are_a_bad_value_in_french() -> None:
     assert error.params["subject_name"] == "V1"
 
 
-def test_empty_points_are_missing() -> None:
-    [error] = generate_netlist(ramp(""), TRAN).errors
+@pytest.mark.parametrize("points", ["", " ", ",", ", ,,\n"])
+def test_empty_points_are_missing(points: str) -> None:
+    # Not 'PWL()' in the netlist, which ngspice refuses with an unclear message.
+    [error] = generate_netlist(ramp(points), TRAN).errors
     assert error.code == "MISSING_PARAM"
 
 

@@ -112,6 +112,7 @@ export function shortcutGroups(): ShortcutGroup[] {
           keys: t("editor.shortcuts.components.digits.keys"),
           action: t("editor.shortcuts.components.digits"),
         },
+        { keys: "Ctrl+K", action: t("editor.shortcuts.components.searchAll") },
         { keys: "Ctrl+F", action: t("editor.shortcuts.components.search") },
         {
           keys: t("editor.shortcuts.components.searchEnter.keys"),

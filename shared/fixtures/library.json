@@ -29,6 +29,84 @@
     ]
   },
   {
+    "type": "cccs",
+    "label": "Source de courant commandée en courant (F)",
+    "prefix": "F",
+    "pins": [
+      {
+        "name": "+",
+        "x": 0,
+        "y": -2
+      },
+      {
+        "name": "-",
+        "x": 0,
+        "y": 2
+      },
+      {
+        "name": "c+",
+        "x": -2,
+        "y": -1
+      },
+      {
+        "name": "c-",
+        "x": -2,
+        "y": 1
+      }
+    ],
+    "params": [
+      {
+        "name": "gain",
+        "label": "Gain",
+        "unit": "",
+        "default": "10",
+        "kind": "value",
+        "options": [],
+        "waveforms": [],
+        "optional": false
+      }
+    ]
+  },
+  {
+    "type": "ccvs",
+    "label": "Source de tension commandée en courant (H)",
+    "prefix": "H",
+    "pins": [
+      {
+        "name": "+",
+        "x": 0,
+        "y": -2
+      },
+      {
+        "name": "-",
+        "x": 0,
+        "y": 2
+      },
+      {
+        "name": "c+",
+        "x": -2,
+        "y": -1
+      },
+      {
+        "name": "c-",
+        "x": -2,
+        "y": 1
+      }
+    ],
+    "params": [
+      {
+        "name": "transresistance",
+        "label": "Transrésistance",
+        "unit": "Ω",
+        "default": "1k",
+        "kind": "value",
+        "options": [],
+        "waveforms": [],
+        "optional": false
+      }
+    ]
+  },
+  {
     "type": "current_source",
     "label": "Source de courant",
     "prefix": "I",
@@ -913,6 +991,133 @@
             "label": "Fermé"
           }
         ],
+        "waveforms": [],
+        "optional": false
+      }
+    ]
+  },
+  {
+    "type": "transformer",
+    "label": "Transformateur",
+    "prefix": "X",
+    "pins": [
+      {
+        "name": "P1",
+        "x": -2,
+        "y": -2
+      },
+      {
+        "name": "P2",
+        "x": -2,
+        "y": 2
+      },
+      {
+        "name": "S1",
+        "x": 2,
+        "y": -2
+      },
+      {
+        "name": "S2",
+        "x": 2,
+        "y": 2
+      }
+    ],
+    "params": [
+      {
+        "name": "ratio",
+        "label": "Rapport de transformation",
+        "unit": "",
+        "default": "10",
+        "kind": "value",
+        "options": [],
+        "waveforms": [],
+        "optional": false
+      },
+      {
+        "name": "inductance",
+        "label": "Inductance du primaire",
+        "unit": "H",
+        "default": "10",
+        "kind": "value",
+        "options": [],
+        "waveforms": [],
+        "optional": false
+      }
+    ]
+  },
+  {
+    "type": "vccs",
+    "label": "Source de courant commandée en tension (G)",
+    "prefix": "G",
+    "pins": [
+      {
+        "name": "+",
+        "x": 0,
+        "y": -2
+      },
+      {
+        "name": "-",
+        "x": 0,
+        "y": 2
+      },
+      {
+        "name": "c+",
+        "x": -2,
+        "y": -1
+      },
+      {
+        "name": "c-",
+        "x": -2,
+        "y": 1
+      }
+    ],
+    "params": [
+      {
+        "name": "transconductance",
+        "label": "Transconductance",
+        "unit": "S",
+        "default": "1m",
+        "kind": "value",
+        "options": [],
+        "waveforms": [],
+        "optional": false
+      }
+    ]
+  },
+  {
+    "type": "vcvs",
+    "label": "Source de tension commandée en tension (E)",
+    "prefix": "E",
+    "pins": [
+      {
+        "name": "+",
+        "x": 0,
+        "y": -2
+      },
+      {
+        "name": "-",
+        "x": 0,
+        "y": 2
+      },
+      {
+        "name": "c+",
+        "x": -2,
+        "y": -1
+      },
+      {
+        "name": "c-",
+        "x": -2,
+        "y": 1
+      }
+    ],
+    "params": [
+      {
+        "name": "gain",
+        "label": "Gain",
+        "unit": "",
+        "default": "10",
+        "kind": "value",
+        "options": [],
         "waveforms": [],
         "optional": false
       }

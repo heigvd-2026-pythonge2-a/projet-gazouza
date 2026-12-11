@@ -8,10 +8,14 @@ const CATEGORY_KEYS: Record<string, MessageKey> = {
   connection: "lib.category.connection",
   semiconductor: "lib.category.semiconductor",
   amplifier: "lib.category.amplifier",
+  controlled: "lib.category.controlled",
+  transformer: "lib.category.transformer",
 };
 
 const COMPONENT_KEYS: Record<string, MessageKey> = {
   capacitor: "lib.component.capacitor",
+  cccs: "lib.component.cccs",
+  ccvs: "lib.component.ccvs",
   current_source: "lib.component.current_source",
   diode: "lib.component.diode",
   ground: "lib.component.ground",
@@ -27,9 +31,24 @@ const COMPONENT_KEYS: Record<string, MessageKey> = {
   push_button: "lib.component.push_button",
   resistor: "lib.component.resistor",
   switch: "lib.component.switch",
+  transformer: "lib.component.transformer",
+  vccs: "lib.component.vccs",
+  vcvs: "lib.component.vcvs",
   voltage_source: "lib.component.voltage_source",
   zener: "lib.component.zener",
   zener_ideal: "lib.component.zener_ideal",
+};
+
+/**
+ * Short names for the palette tiles, for the components whose full name would be cut in the
+ * middle of a word there ("command-ée"); the full name stays in the tooltip and the inspector.
+ */
+const TILE_KEYS: Record<string, MessageKey> = {
+  cccs: "lib.tile.cccs",
+  ccvs: "lib.tile.ccvs",
+  transformer: "lib.tile.transformer",
+  vccs: "lib.tile.vccs",
+  vcvs: "lib.tile.vcvs",
 };
 
 const PARAM_KEYS: Record<string, MessageKey> = {
@@ -52,6 +71,9 @@ const PARAM_KEYS: Record<string, MessageKey> = {
   direction: "lib.param.direction",
   state: "lib.param.state",
   model: "lib.param.model",
+  gain: "lib.param.gain",
+  transconductance: "lib.param.transconductance",
+  transresistance: "lib.param.transresistance",
   "voltage_source.dc": "lib.param.voltage_source.dc",
   "voltage_source.v1": "lib.param.voltage_source.v1",
   "voltage_source.v2": "lib.param.voltage_source.v2",
@@ -64,6 +86,8 @@ const PARAM_KEYS: Record<string, MessageKey> = {
   "zener_ideal.vz": "lib.param.zener_ideal.vz",
   "voltage_source.points": "lib.param.voltage_source.points",
   "current_source.points": "lib.param.current_source.points",
+  "transformer.ratio": "lib.param.transformer.ratio",
+  "transformer.inductance": "lib.param.transformer.inductance",
 };
 
 const OPTION_KEYS: Record<string, MessageKey> = {
@@ -152,6 +176,15 @@ export function translateComponentLabel(
 ): string {
   const key = lookup(COMPONENT_KEYS, type);
   return key ? translate(locale, key) : fallback;
+}
+
+/** Short name of a component on its palette tile, or undefined to show its full name there. */
+export function translateTileLabel(
+  type: string,
+  locale: Locale = useLocaleStore.getState().locale,
+): string | undefined {
+  const key = lookup(TILE_KEYS, type);
+  return key ? translate(locale, key) : undefined;
 }
 
 /** Translates a component parameter label, checking `type.paramName` before `paramName`. */
