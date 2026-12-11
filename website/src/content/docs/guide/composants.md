@@ -127,9 +127,10 @@ Comme la source sinus démarre à 0 V, ce courant ne se centre pas sur 0 : une s
 voit varier entre 0 et 146 mA, et non entre −73 et +73 mA (sans perte, rien ne l'amortit).
 
 Le secondaire n'est relié au primaire que par le champ magnétique, comme un vrai
-transformateur : aucun fil ne fixe sa tension par rapport à la masse. **Relie `S2`, ou un autre
-point du secondaire, à la masse**, sinon la simulation s'arrête sur une
-[matrice singulière](/projet-gazouza/guide/erreurs/) (`SINGULAR_MATRIX`).
+transformateur : aucun fil ne fixe sa tension par rapport à la masse. La simulation passe quand
+même, et ngspice garde le secondaire près de 0 V, mais ce point de départ est arbitraire.
+**Relie `S2`, ou un autre point du secondaire, à la masse** pour choisir toi-même la référence de
+ses tensions.
 
 Le nom est libre (`T1`, `TR_ALIM`…) : dans la netlist, Psice écrit `XT1`, car en SPICE la lettre
 `T` désigne une ligne de transmission. Comme pour un ampli-op, ngspice ne donne pas de courant
