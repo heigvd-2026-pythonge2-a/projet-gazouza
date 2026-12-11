@@ -713,17 +713,17 @@ function netlistNames(doc: EditorDoc, exceptId?: string): Set<string> {
 }
 
 /**
- * Next free name for a component of `type`, whose type has `prefix`: R1, R2…, U1, U2… for an
- * op-amp and T1, T2… for a transformer, as in LTspice. `names` are the names already used and
- * `taken` their netlist names: `U1` is not free next to an op-amp called `XU1`.
+ * Next free name for a component whose type has `prefix`: R1, R2…, and for a subcircuit its
+ * `nameLetter` (U1, U2… for an op-amp, T1, T2… for a transformer), as in LTspice. `names` are the
+ * names already used and `taken` their netlist names: `U1` is not free next to an op-amp `XU1`.
  */
 function nextComponentName(
-  type: string,
   prefix: string,
+  nameLetter: string | undefined,
   names: Iterable<string>,
   taken: ReadonlySet<string>,
 ): string {
-  const letter = prefix !== SUBCIRCUIT_PREFIX ? prefix : type === "transformer" ? "T" : "U";
+  const letter = prefix !== SUBCIRCUIT_PREFIX ? prefix : (nameLetter ?? "U");
   let name = nextIndexed(letter, names);
   let n = Number(name.slice(letter.length));
   while (taken.has(spiceName(name, prefix).toUpperCase())) name = `${letter}${++n}`;
@@ -757,7 +757,7 @@ export function addComponent(doc: EditorDoc, p: Placement): { doc: EditorDoc; id
   const params = Object.fromEntries(def.params.map((param) => [param.name, param.default]));
   const component: PlacedComponent = { id, params, ...p, position: { ...p.position } };
   if (def.prefix !== null) {
-    component.name = nextComponentName(def.type, def.prefix, names, netlistNames(doc));
+    component.name = nextComponentName(def.prefix, def.nameLetter, names, netlistNames(doc));
   }
   return { doc: { ...doc, components: [...doc.components, component] }, id };
 }
@@ -2400,9 +2400,9 @@ export function pasteClip(
       id: fresh(c.id, "c"),
       position: shift(c.position, offset),
     };
-    const prefix = getDef(c.type).prefix;
+    const { prefix, nameLetter } = getDef(c.type);
     if (prefix !== null) {
-      copy.name = nextComponentName(c.type, prefix, names, netlistTaken);
+      copy.name = nextComponentName(prefix, nameLetter, names, netlistTaken);
       names.push(copy.name);
       netlistTaken.add(spiceName(copy.name, prefix).toUpperCase());
     }

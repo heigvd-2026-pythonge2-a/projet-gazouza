@@ -64,6 +64,11 @@ interface EditorPart {
    * own values must not cover, although they may touch the rest of its symbol (#631).
    */
   keepClear?: readonly Bounds[];
+  /**
+   * First letter of the default name (T1, T2…) of a subcircuit, whose SPICE prefix `X` would not
+   * say what it is; `U` (as for an op-amp) when not set. The netlist name keeps the `X` (XT1).
+   */
+  nameLetter?: string;
 }
 
 export interface ComponentDef extends EditorPart {
@@ -388,6 +393,7 @@ const EDITOR_PARTS: readonly (EditorPart & { type: string })[] = [
   {
     type: "transformer",
     category: "transformer",
+    nameLetter: "T",
     // Two windings facing an iron core (two bars), primary P1-P2 on the left, secondary S1-S2 on
     // the right. The dots mark P1 and S1, whose voltages are in phase (#613).
     symbol: [
@@ -416,7 +422,7 @@ let library: ReadonlyMap<string, ComponentDef> = new Map();
 function rebuildLibrary(locale: Locale): void {
   const byType = new Map(rawComponents.map((c) => [c.type, c]));
   const defs = new Map<string, ComponentDef>();
-  for (const { type, category, symbol, drivers, keepClear } of EDITOR_PARTS) {
+  for (const { type, category, symbol, drivers, keepClear, nameLetter } of EDITOR_PARTS) {
     const c = byType.get(type);
     if (!c) continue;
     defs.set(type, {
@@ -438,6 +444,7 @@ function rebuildLibrary(locale: Locale): void {
       symbol,
       ...(drivers ? { drivers } : {}),
       ...(keepClear ? { keepClear } : {}),
+      ...(nameLetter ? { nameLetter } : {}),
     });
   }
   library = defs;
