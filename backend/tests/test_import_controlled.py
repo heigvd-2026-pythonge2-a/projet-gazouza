@@ -4,7 +4,7 @@ import pytest
 
 from app.engines import run_simulation
 from app.importers.asc import AscImport, import_asc
-from app.models import OpAnalysis
+from app.models import DcAnalysis, OpAnalysis
 from app.netlist.generate import generate_netlist
 from tests.test_import_asc import has_ngspice
 
@@ -176,3 +176,33 @@ def test_imported_f_simulates_like_ltspice() -> None:
     # 1 mA through the ammeter, gain 10: 10 mA in R2 (1k). In SPICE, F1's current goes from
     # 'out' through F1 to ground, so 'out' is at -10 V, as in LTspice.
     assert out.values == [pytest.approx(-10)]
+
+
+def test_f_placed_without_value_says_the_controlling_source_is_missing() -> None:
+    result = import_asc(cccs().replace("SYMATTR Value Vs 10\n", ""))
+    assert "F1" not in by_name(result)
+    assert result.error_params == [{"variant": "controlling_missing", "name": "F1"}]
+    assert all(w["variant"] != "no_value" for w in result.warning_params)  # no default "10"
+
+
+def test_a_source_swept_by_dc_is_not_an_ammeter() -> None:
+    result = import_asc(cccs().replace("!.op", "!.dc Vs 0 1m 0.1m"))
+    assert "Vs" in by_name(result) and "F1" not in by_name(result)
+    assert result.error_params == [{"variant": "controlling_source", "name": "F1", "source": "Vs"}]
+    assert isinstance(result.analysis, DcAnalysis)
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_imported_g_drives_its_current_the_ltspice_way() -> None:
+    # 1 V on c+, 1 mS: LTspice pushes 1 mA out of the top pin (-) into 1 kOhm: +1 V.
+    text = vcvs("1m", symbol="g", name="G1").replace(
+        "TEXT 0 200",
+        "WIRE 200 16 316 16\nFLAG 316 96 0\nSYMBOL res 300 0 R0\nSYMATTR InstName R1\n"
+        "SYMATTR Value 1k\nTEXT 0 200",
+    )
+    result = import_asc(text)
+    netlist = generate_netlist(result.schematic, OpAnalysis())
+    assert netlist.errors == []
+    out = next(t for t in run_simulation(netlist, OpAnalysis()).traces if t.net == "out")
+    assert out.values == [pytest.approx(1)]

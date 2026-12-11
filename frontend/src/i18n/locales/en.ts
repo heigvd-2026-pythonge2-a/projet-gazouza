@@ -409,6 +409,12 @@ export const en: Record<MessageKey, string> = {
     "{primary} and {secondary}, coupled by {name}, become the transformer {name} (ratio {ratio}, primary inductance {inductance}).",
   "diag.IMPORT.couplingRounded":
     "{name}: the coupling {coupling} becomes 1, as the Psice transformer is perfect.",
+  "diag.IMPORT.couplingWeak":
+    "{name}: the coupling {coupling} is too weak for a transformer (at least 0.95): the inductors stay uncoupled.",
+  "diag.IMPORT.couplingMany":
+    "{name} couples more than two inductors: the Psice transformer has only two, the inductors stay uncoupled.",
+  "diag.IMPORT.couplingTaken":
+    "{name}: {inductor} is already coupled by another K, {name} is ignored.",
   "diag.IMPORT.directiveUnreadable": 'The directive "{directive}" could not be read.',
   "diag.IMPORT.severalAnalyses": "Several analyses: only the first one is kept.",
   "diag.IMPORT.dcLinearOnly":
@@ -431,6 +437,8 @@ export const en: Record<MessageKey, string> = {
     "{name}: the {waveform} waveform is not supported (only DC, PULSE, SIN and PWL).",
   "diag.IMPORT.controlledValue":
     '{name}: the value "{value}" of a controlled source is not supported (only a gain, and for F or H the name of the controlling source).',
+  "diag.IMPORT.controllingMissing":
+    "{name} has no controlling source. Place the Psice F or H by hand.",
   "diag.IMPORT.controllingSource":
     '{name}: the controlling source "{source}" must be a 0 V voltage source used by a single F or H. Place the Psice F or H by hand.',
   "diag.IMPORT.tooLarge": "The file is too large for an LTspice schematic.",

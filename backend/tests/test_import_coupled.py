@@ -80,11 +80,26 @@ def test_a_coupling_below_1_is_rounded_with_a_warning() -> None:
     )
 
 
+def test_a_loose_coupling_says_why() -> None:
+    result = import_asc(mains("K1 L1 L2 0.9"))
+    assert parts(result)["L1"]["type"] == "inductor"
+    assert result.warning_params == [{"variant": "coupling_weak", "name": "K1", "coupling": "0.9"}]
+
+
+def test_more_than_two_inductors_says_why() -> None:
+    extra = "SYMBOL ind 600 0 R0\nSYMATTR InstName L3\nSYMATTR Value 1"
+    result = import_asc(mains("K1 L1 L2 L3 1", extra=extra))
+    assert parts(result)["L1"]["type"] == "inductor"
+    assert result.warning_params == [{"variant": "coupling_many", "name": "K1"}]
+
+
+def test_a_ratio_is_rounded_to_4_digits() -> None:
+    assert parts(import_asc(mains(ls="5")))["K1"]["ratio"] == "1.414"
+
+
 @pytest.mark.parametrize(
     "k_line",
     [
-        "K1 L1 L2 0.5",  # loosely coupled: not a transformer
-        "K1 L1 L2 L3 1",  # three inductors
         "K1 L1 Lx 1",  # no such inductor
         "K1 L1 L1 1",
         "K1 L1 L2 {k}",
@@ -105,7 +120,7 @@ def test_an_inductance_that_is_not_a_number() -> None:
 def test_one_inductor_in_one_transformer_only() -> None:
     result = import_asc(mains(extra="TEXT 0 264 Left 2 !K2 L1 L2 1"))
     assert [c.type for c in result.schematic.components].count("transformer") == 1
-    assert {"variant": "directive_ignored", "directive": "K2 L1 L2 1"} in result.warning_params
+    assert {"variant": "coupling_taken", "name": "K2", "inductor": "L1"} in result.warning_params
 
 
 @pytest.mark.ngspice

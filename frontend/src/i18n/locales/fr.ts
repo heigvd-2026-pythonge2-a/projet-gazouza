@@ -419,6 +419,12 @@ export const fr = {
     "{primary} et {secondary}, couplées par {name}, deviennent le transformateur {name} (rapport {ratio}, inductance du primaire {inductance}).",
   "diag.IMPORT.couplingRounded":
     "{name} : le couplage {coupling} devient 1, car le transformateur de Psice est parfait.",
+  "diag.IMPORT.couplingWeak":
+    "{name} : le couplage {coupling} est trop faible pour un transformateur (au moins 0,95) : les bobines restent sans couplage.",
+  "diag.IMPORT.couplingMany":
+    "{name} couple plus de deux bobines : le transformateur de Psice n'en a que deux, les bobines restent sans couplage.",
+  "diag.IMPORT.couplingTaken":
+    "{name} : {inductor} est déjà couplée par un autre K, {name} est ignoré.",
   "diag.IMPORT.directiveUnreadable": "La directive « {directive} » n'a pas pu être lue.",
   "diag.IMPORT.severalAnalyses": "Plusieurs analyses : seule la première est gardée.",
   "diag.IMPORT.dcLinearOnly":
@@ -443,6 +449,8 @@ export const fr = {
     "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE, SIN et PWL).",
   "diag.IMPORT.controlledValue":
     "{name} : la valeur « {value} » d'une source commandée n'est pas prise en charge (seulement un gain, et pour F ou H le nom de la source de commande).",
+  "diag.IMPORT.controllingMissing":
+    "{name} n'a pas de source de commande. Place le F ou le H de Psice à la main.",
   "diag.IMPORT.controllingSource":
     "{name} : la source de commande « {source} » doit être une source de tension de 0 V, utilisée par un seul F ou H. Place le F ou le H de Psice à la main.",
   "diag.IMPORT.tooLarge": "Le fichier est trop volumineux pour un schéma LTspice.",

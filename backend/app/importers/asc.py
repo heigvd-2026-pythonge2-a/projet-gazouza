@@ -16,6 +16,7 @@ from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from typing import Literal
 
 from app.importers.asc_params import number_text, read_params, substitute
 from app.importers.asc_reader import AscFile, AscFormatError, AscSymbol, AscWire, decode, read_asc
@@ -111,7 +112,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     _apply_params(asc, result)
     placed = _components(asc, result)
     placed += _flags(asc, len(placed), result)
-    placed = _controlled_sources(placed, result)
+    placed = _controlled_sources(asc, placed, result)
     placed = _couplings(asc, placed, result)
     components = [p.component for p in placed]
     junctions, wires = _connect(asc, placed)
@@ -266,13 +267,14 @@ CONTROLLED_PARAM = {
 }
 
 
-def _controlled_sources(placed: list[_Placed], result: AscImport) -> list[_Placed]:
+def _controlled_sources(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_Placed]:
     """E and G keep a numeric gain. F and H ('V1 10') take the place of the voltage source
     they name, which must be a 0 V source (an ammeter): their c+ and c- go on its pins, and
     the source goes, since Psice's F and H have their own 0 V source between c+ and c-.
     Anything else (an expression, a table, POLY, another source) is left out, with a message.
     """
     by_name = {p.component.name.upper(): p for p in placed if p.component.name}
+    swept = _dc_swept(asc)
     replaced: set[str] = set()  # ids of the 0 V sources taken over by an F or H
     kept: list[_Placed] = []
     for item in placed:
@@ -296,12 +298,24 @@ def _controlled_sources(placed: list[_Placed], result: AscImport) -> list[_Place
             kept.append(item)
             continue
 
+        if not value:  # an F or H placed without its 'Vs 10'
+            result.skip(
+                f"{name} n'a pas de source de commande. Place le F ou le H de Psice à la main.",
+                "controlling_missing",
+                name=name,
+            )
+            continue
         words = value.split()
         if len(words) != 2 or not _is_number(words[1]):
             _skip_controlled_value(name, value, result)
             continue
         source = by_name.get(words[0].upper())
-        if source is None or not _is_zero_source(source, result) or source.component.id in replaced:
+        if (
+            source is None
+            or not _is_zero_source(source, result)
+            or source.component.id in replaced
+            or words[0].upper() in swept
+        ):
             result.skip(
                 f"{name} : la source de commande « {words[0]} » doit être une source de tension "
                 "de 0 V, utilisée par un seul F ou H. Place le F ou le H de Psice à la main.",
@@ -318,13 +332,13 @@ def _controlled_sources(placed: list[_Placed], result: AscImport) -> list[_Place
 
 
 COUPLING = re.compile(r"K\w*", re.IGNORECASE)  # 'K1 L1 L2 1': coupled inductors
-MIN_COUPLING = 0.9  # below, the inductors are not a transformer (loosely coupled circuits)
+MIN_COUPLING = 0.95  # below, the inductors are not a transformer (loosely coupled circuits)
 
 
 def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_Placed]:
     """'K1 L1 L2 1': two coupled inductors become one Psice transformer (#613), with the
     ratio sqrt(L1/L2) and L1 as its primary inductance. P1 and S1 are the first pins of L1 and
-    L2, the dotted ends in SPICE. Psice's coupling is perfect: K from 0.9 to 1 is taken as 1,
+    L2, the dotted ends in SPICE. Psice's coupling is perfect: K from 0.95 to 1 is taken as 1,
     with a warning. Three inductors, a looser coupling, a value that is not a number: the
     inductors stay, uncoupled, and the directive is reported as ignored.
     """
@@ -341,6 +355,8 @@ def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_
             continue
         made = _transformer(tokens, inductors, used, result)
         if made is None:
+            continue  # _transformer said why
+        if made is False:
             result.warn(
                 f"La directive « {directive} » est ignorée.",
                 "directive_ignored",
@@ -359,24 +375,52 @@ def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_
 
 def _transformer(
     tokens: list[str], inductors: dict[str, _Placed], used: set[str], result: AscImport
-) -> tuple[_Placed, _Placed, _Placed] | None:
-    """The transformer of 'K1 L1 L2 1' and its two inductors, or None if it cannot be one."""
-    if len(tokens) != 4 or not _is_number(tokens[3]):
+) -> tuple[_Placed, _Placed, _Placed] | Literal[False] | None:
+    """The transformer of 'K1 L1 L2 1' and its two inductors. None: it cannot be one, and a
+    message says why. False: it cannot be one, for no reason worth a message of its own.
+    """
+    name = tokens[0]
+    if len(tokens) > 4 and all(t.upper() in inductors for t in tokens[1:-1]):
+        result.warn(
+            f"{name} couple plus de deux bobines : le transformateur de Psice n'en a que deux, "
+            "les bobines restent sans couplage.",
+            "coupling_many",
+            name=name,
+        )
         return None
+    if len(tokens) != 4 or not _is_number(tokens[3]):
+        return False
     coupling = parse_value(tokens[3])
     primary, secondary = (inductors.get(t.upper()) for t in tokens[1:3])
     if primary is None or secondary is None or primary is secondary:
+        return False
+    taken = next((p for p in (primary, secondary) if p.component.id in used), None)
+    if taken is not None:
+        inductor = taken.component.name or "?"
+        result.warn(
+            f"{name} : {inductor} est déjà couplée par un autre K, {name} est ignoré.",
+            "coupling_taken",
+            name=name,
+            inductor=inductor,
+        )
         return None
-    if {primary.component.id, secondary.component.id} & used:
+    if 0 < coupling < MIN_COUPLING:
+        result.warn(
+            f"{name} : le couplage {tokens[3]} est trop faible pour un transformateur (au moins "
+            "0,95) : les bobines restent sans couplage.",
+            "coupling_weak",
+            name=name,
+            coupling=tokens[3],
+        )
         return None
     lp, ls = (p.component.params.get("inductance", "") for p in (primary, secondary))
     if not (MIN_COUPLING <= coupling <= 1 and _is_number(lp) and _is_number(ls)):
-        return None
+        return False
     if parse_value(lp) <= 0 or parse_value(ls) <= 0:
-        return None
+        return False
 
-    name = tokens[0]
-    ratio = format_value(math.sqrt(parse_value(lp) / parse_value(ls)))
+    # 4 significant digits: 1.414 rather than 1.41421356237 in the editor.
+    ratio = format_value(float(f"{math.sqrt(parse_value(lp) / parse_value(ls)):.4g}"))
     pins = {
         "P1": primary.pins["1"],
         "P2": primary.pins["2"],
@@ -420,6 +464,18 @@ def _is_number(text: str) -> bool:
     except InvalidValueError:
         return False
     return True
+
+
+def _dc_swept(asc: AscFile) -> set[str]:
+    """Names (upper case) of the sources swept by a '.dc' directive: not ammeters."""
+    swept: set[str] = set()
+    for directive in asc.directives:
+        tokens = directive.split()
+        if not tokens or tokens[0].lower() != ".dc":
+            continue
+        args = [t for t in tokens[1:] if t.lower() not in ("lin", "dec", "oct")]
+        swept.update(t.upper() for t in args[::4])  # V1 start stop step [V2 start stop step]
+    return swept
 
 
 def _is_zero_source(item: _Placed, result: AscImport) -> bool:
@@ -690,6 +746,8 @@ def _values(
     elif definition.value_param is not None:
         if value:
             params[definition.value_param] = value
+        elif definition.psice_type in ("cccs", "ccvs"):
+            params[definition.value_param] = ""  # no controlling source: _controlled_sources
         else:
             result.warn(
                 f"{name} n'a pas de valeur : valeur par défaut utilisée.", "no_value", name=name
