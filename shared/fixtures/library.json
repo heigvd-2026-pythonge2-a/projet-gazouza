@@ -23,7 +23,8 @@
         "default": "1u",
         "kind": "value",
         "options": [],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -64,7 +65,8 @@
             "label": "Sinusoïde"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       },
       {
         "name": "dc",
@@ -75,7 +77,8 @@
         "options": [],
         "waveforms": [
           "dc"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "i1",
@@ -86,7 +89,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "i2",
@@ -97,7 +101,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "delay",
@@ -108,7 +113,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "rise",
@@ -119,7 +125,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "fall",
@@ -130,7 +137,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "width",
@@ -141,7 +149,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "period",
@@ -152,7 +161,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "offset",
@@ -163,7 +173,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "amplitude",
@@ -174,7 +185,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "frequency",
@@ -185,7 +197,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "sin_delay",
@@ -196,7 +209,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "damping",
@@ -207,7 +221,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "phase",
@@ -218,7 +233,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       }
     ]
   },
@@ -275,7 +291,8 @@
             "label": "BAT54 (onsemi, Schottky petit signal 30 V)"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -316,7 +333,8 @@
         "default": "1m",
         "kind": "value",
         "options": [],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -339,7 +357,8 @@
         "default": "out",
         "kind": "text",
         "options": [],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       },
       {
         "name": "direction",
@@ -369,7 +388,18 @@
             "label": "Bidirectionnelle"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
+      },
+      {
+        "name": "ic",
+        "label": "Tension initiale",
+        "unit": "V",
+        "default": "",
+        "kind": "value",
+        "options": [],
+        "waveforms": [],
+        "optional": true
       }
     ]
   },
@@ -418,7 +448,8 @@
             "label": "Blanche"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -472,7 +503,8 @@
             "label": "IRLZ44N (Infineon, puissance 47 A, commande logique 5 V)"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -530,7 +562,8 @@
             "label": "TIP31C (onsemi, puissance 3 A)"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -568,7 +601,8 @@
             "label": "Idéal (gain 10⁶, sans limite)"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -660,7 +694,8 @@
             "label": "LT1018 (comparateur micropuissance, sortie avec tirage)"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -698,7 +733,8 @@
             "label": "Usage général (type BS250, seuil -2 V)"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -756,7 +792,8 @@
             "label": "TIP32C (onsemi, puissance 3 A)"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -793,7 +830,8 @@
             "label": "Fermé"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -821,7 +859,8 @@
         "default": "1k",
         "kind": "value",
         "options": [],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -858,7 +897,8 @@
             "label": "Fermé"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -896,7 +936,8 @@
         "default": "10",
         "kind": "value",
         "options": [],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       },
       {
         "name": "inductance",
@@ -905,7 +946,8 @@
         "default": "10",
         "kind": "value",
         "options": [],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       }
     ]
   },
@@ -946,7 +988,8 @@
             "label": "Sinusoïde"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
       },
       {
         "name": "dc",
@@ -957,7 +1000,8 @@
         "options": [],
         "waveforms": [
           "dc"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "v1",
@@ -968,7 +1012,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "v2",
@@ -979,7 +1024,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "delay",
@@ -990,7 +1036,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "rise",
@@ -1001,7 +1048,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "fall",
@@ -1012,7 +1060,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "width",
@@ -1023,7 +1072,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "period",
@@ -1034,7 +1084,8 @@
         "options": [],
         "waveforms": [
           "pulse"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "offset",
@@ -1045,7 +1096,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "amplitude",
@@ -1056,7 +1108,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "frequency",
@@ -1067,7 +1120,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "sin_delay",
@@ -1078,7 +1132,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "damping",
@@ -1089,7 +1144,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       },
       {
         "name": "phase",
@@ -1100,7 +1156,8 @@
         "options": [],
         "waveforms": [
           "sin"
-        ]
+        ],
+        "optional": false
       }
     ]
   },
@@ -1157,7 +1214,37 @@
             "label": "1N4744A : 15 V, 1 W (onsemi)"
           }
         ],
-        "waveforms": []
+        "waveforms": [],
+        "optional": false
+      }
+    ]
+  },
+  {
+    "type": "zener_ideal",
+    "label": "Diode Zener idéale",
+    "prefix": "D",
+    "pins": [
+      {
+        "name": "A",
+        "x": 0,
+        "y": -2
+      },
+      {
+        "name": "K",
+        "x": 0,
+        "y": 2
+      }
+    ],
+    "params": [
+      {
+        "name": "vz",
+        "label": "Tension Zener",
+        "unit": "V",
+        "default": "5.1",
+        "kind": "value",
+        "options": [],
+        "waveforms": [],
+        "optional": false
       }
     ]
   }

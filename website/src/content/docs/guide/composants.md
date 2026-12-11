@@ -9,33 +9,34 @@ de code. Les symboles suivent la norme **CEI 60617**.
 
 ## Disponibles
 
-| Composant         | Préfixe | Broches                                        | Paramètres (valeur par défaut)                                    |
-| ----------------- | ------- | ---------------------------------------------- | ----------------------------------------------------------------- |
-| Résistance        | `R`     | `1`, `2`                                       | Résistance (`1k` Ω)                                               |
-| Condensateur      | `C`     | `1`, `2`                                       | Capacité (`1u` F)                                                 |
-| Bobine            | `L`     | `1`, `2`                                       | Inductance (`1m` H)                                               |
-| Transformateur    | `X`     | `P1`, `P2` (primaire), `S1`, `S2` (secondaire) | Rapport de transformation (`10`), inductance du primaire (`10` H) |
-| Source de tension | `V`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
-| Source de courant | `I`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
-| Masse             | —       | `1`                                            | —                                                                 |
-| Étiquette de nœud | —       | `1`                                            | Nom du nœud (`out`), direction                                    |
-| Interrupteur      | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
-| Bouton-poussoir   | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
-| Diode             | `D`     | `A` (anode), `K` (cathode)                     | Modèle (Signal)                                                   |
-| Diode Zener       | `D`     | `A`, `K`                                       | Tension Zener (`5,1 V`)                                           |
-| LED               | `D`     | `A`, `K`                                       | Couleur (Rouge)                                                   |
-| Ampli-op idéal    | `X`     | `+`, `-`, `out`                                | Modèle (Idéal)                                                    |
-| Ampli-op réel     | `X`     | `+`, `-`, `out`, `V+`, `V-`                    | Modèle (Générique)                                                |
-| Transistor NPN    | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
-| Transistor PNP    | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
-| MOSFET canal N    | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
-| MOSFET canal P    | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
+| Composant          | Préfixe | Broches                                        | Paramètres (valeur par défaut)                                    |
+| ------------------ | ------- | ---------------------------------------------- | ----------------------------------------------------------------- |
+| Résistance         | `R`     | `1`, `2`                                       | Résistance (`1k` Ω)                                               |
+| Condensateur       | `C`     | `1`, `2`                                       | Capacité (`1u` F)                                                 |
+| Bobine             | `L`     | `1`, `2`                                       | Inductance (`1m` H)                                               |
+| Source de tension  | `V`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
+| Source de courant  | `I`     | `+`, `-`                                       | Forme d'onde (voir ci-dessous)                                    |
+| Transformateur     | `X`     | `P1`, `P2` (primaire), `S1`, `S2` (secondaire) | Rapport de transformation (`10`), inductance du primaire (`10` H) |
+| Masse              | —       | `1`                                            | —                                                                 |
+| Étiquette de nœud  | —       | `1`                                            | Nom du nœud (`out`), direction, tension initiale                  |
+| Interrupteur       | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
+| Bouton-poussoir    | `S`     | `1`, `2`                                       | État (Ouvert)                                                     |
+| Diode              | `D`     | `A` (anode), `K` (cathode)                     | Modèle (Signal)                                                   |
+| Diode Zener        | `D`     | `A`, `K`                                       | Tension Zener (5,1 V)                                             |
+| Diode Zener idéale | `D`     | `A`, `K`                                       | Tension Zener (`5.1` V)                                           |
+| LED                | `D`     | `A`, `K`                                       | Couleur (Rouge)                                                   |
+| Ampli-op idéal     | `X`     | `+`, `-`, `out`                                | Modèle (Idéal)                                                    |
+| Ampli-op réel      | `X`     | `+`, `-`, `out`, `V+`, `V-`                    | Modèle (Générique)                                                |
+| Transistor NPN     | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
+| Transistor PNP     | `Q`     | `C`, `B`, `E`                                  | Modèle (Usage général)                                            |
+| MOSFET canal N     | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
+| MOSFET canal P     | `M`     | `D`, `G`, `S`                                  | Modèle (Usage général)                                            |
 
 Le **préfixe** est la première lettre du nom du composant (`R1`, `Rcharge`). Tu peux renommer
-un composant, mais son nom doit garder ce préfixe et rester unique. Seule exception, les
-**amplis-op** : leur nom est libre, `U1` comme dans LTspice et les livres. Psice ajoute le `X`
-que SPICE exige dans la netlist (`U1` y devient `XU1`) ; `U1` et `XU1` ne peuvent donc pas
-exister dans le même schéma.
+un composant, mais son nom doit garder ce préfixe et rester unique. Seules exceptions, les
+**amplis-op** et les **transformateurs** : leur nom est libre, `U1` ou `T1` comme dans LTspice et
+les livres. Psice ajoute le `X` que SPICE exige dans la netlist (`U1` y devient `XU1`, `T1`
+devient `XT1`) ; `U1` et `XU1` ne peuvent donc pas exister dans le même schéma.
 
 ### Masse
 
@@ -50,6 +51,16 @@ même sans fil dessiné entre eux.
 
 Un nom d'étiquette ne contient que des lettres, des chiffres et `_`, et commence par une lettre.
 Les majuscules ne comptent pas : `Out` et `out` désignent le même nœud.
+
+#### Tension initiale
+
+Le champ **Tension initiale** (vide par défaut) fixe la tension du nœud au début d'une simulation
+temporelle (`.tran`), par exemple `5` pour un condensateur chargé à 5 V (l'autre borne à la
+masse), ou `1u` pour donner à un oscillateur la petite impulsion qui le fait démarrer. Psice
+calcule quand même le point de repos du circuit, avec ce nœud tenu à cette tension, puis le
+laisse évoluer librement dès t = 0, comme LTspice avec `.ic`. Elle ne sert à rien dans les
+autres analyses (un avertissement le rappelle). Deux étiquettes du même nœud doivent avoir la
+même tension initiale, ou une seule en avoir une.
 
 L'étiquette se dessine comme un **drapeau rose**, rempli, pour qu'on ne la prenne pas pour une
 résistance (un rectangle vide). Son nom est écrit à côté de la pointe.
@@ -107,10 +118,18 @@ celui du secondaire : avec `10`, 230 V crête au primaire donnent 23 V crête au
 leurs tensions sont en phase.
 
 L'**inductance du primaire** (`10` H par défaut) fixe le petit courant qui le traverse même sans
-charge (courant magnétisant : 73 mA crête sous 230 V, 50 Hz) ; celle du secondaire s'en déduit
+charge (courant magnétisant : 73 mA d'amplitude sous 230 V, 50 Hz) ; celle du secondaire s'en déduit
 (inductance du primaire divisée par le carré du rapport). Le couplage est parfait et, comme une
 bobine, chaque enroulement a 1 mΩ en série. Le rapport et l'inductance doivent être plus grands
 que 0.
+
+Comme la source sinus démarre à 0 V, ce courant ne se centre pas sur 0 : une sonde en série le
+voit varier entre 0 et 146 mA, et non entre −73 et +73 mA (sans perte, rien ne l'amortit).
+
+Le secondaire n'est relié au primaire que par le champ magnétique, comme un vrai
+transformateur : aucun fil ne fixe sa tension par rapport à la masse. **Relie `S2`, ou un autre
+point du secondaire, à la masse**, sinon la simulation s'arrête sur une
+[matrice singulière](/projet-gazouza/guide/erreurs/) (`SINGULAR_MATRIX`).
 
 Le nom est libre (`T1`, `TR_ALIM`…) : dans la netlist, Psice écrit `XT1`, car en SPICE la lettre
 `T` désigne une ligne de transmission. Comme pour un ampli-op, ngspice ne donne pas de courant
@@ -167,6 +186,12 @@ lorsqu'il y en a.
 | Diode       | Signal (type 1N4148), Redressement (type 1N4007) | Chute d'environ 0,6 à 0,7 V en direct                                                                         |
 | Diode Zener | 3,3 V, 5,1 V, 12 V                               | Montée en inverse, elle maintient sa tension Zener                                                            |
 | LED         | Rouge, Verte, Jaune, Bleue, Blanche              | Chute en direct à 15 mA : environ 1,9 V (rouge), 2,4 V (verte), 2,0 V (jaune), 3,0 V (bleue), 3,1 V (blanche) |
+
+La **diode Zener idéale** n'a pas de liste de modèles : tu tapes sa tension Zener (`2`, `6.8`,
+`24`…), comme la valeur d'une résistance. Elle suit le modèle du cours : environ 0,7 V en direct,
+et en inverse sa tension Zener, à quelques dizaines de millivolts près entre 1 et 20 mA. Prends
+une Zener de la liste pour voir l'effet de la résistance interne d'un vrai composant. La tension
+doit être plus grande que 0.
 
 Le courant passe de l'anode `A` vers la cathode `K`. Sur le symbole, la cathode est le côté de
 la barre.
