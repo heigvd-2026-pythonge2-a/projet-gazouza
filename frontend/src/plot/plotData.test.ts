@@ -540,7 +540,7 @@ describe("computeTraceMeasurements (#111)", () => {
     expect(dcMeas[0]!.max).toBeCloseTo(3.333, 2);
   });
 
-  it("computes trapezoidal RMS for sine waves, non-uniform steps, constants, cursor ranges, and edge cases (#605)", () => {
+  it("computes piecewise-linear RMS for sine waves, non-uniform steps, linear ramps, constants, cursor ranges, and edge cases (#605)", () => {
     // 1) Sine wave of amplitude 1 V over 2 periods with non-uniform time steps -> RMS ≈ 1/√2.
     const periods = 2;
     const freq = 1000;
@@ -580,8 +580,8 @@ describe("computeTraceMeasurements (#111)", () => {
     });
     expect(sineWindow[0]!.rms).toBeCloseTo(Math.SQRT1_2, 4);
 
-    // 2) Strongly non-uniform time steps: exact trapezoidal RMS differs from unweighted sample RMS.
-    // Integral of y^2 over [0, 1]: 0 + 0.5*(0+100)*0.001 + 0.5*(100+100)*0.998 = 99.85.
+    // 2) Strongly non-uniform time steps: exact piecewise-linear RMS differs from unweighted sample RMS.
+    // Integral of y^2 over [0, 1]: 0 + (0^2 + 0*10 + 10^2)/3 * 0.001 + 10^2 * 0.998 = 99.833333...
     const nonUniformPlot = buildPlotData({
       analysis: "tran",
       axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 1] },
@@ -619,11 +619,32 @@ describe("computeTraceMeasurements (#111)", () => {
       nonUniformPlot,
       new Set(["v(step)", "v(pos)", "v(neg)"]),
     );
-    expect(nuMeas[0]!.rms).toBeCloseTo(Math.sqrt(99.85), 8);
+    expect(nuMeas[0]!.rms).toBeCloseTo(Math.sqrt(99.8 + (100 / 3) * 0.001), 8);
     expect(nuMeas[1]!.rms).toBeCloseTo(5, 8);
     expect(nuMeas[2]!.rms).toBeCloseTo(3, 8);
 
-    // 3) Edge cases: 0 finite points -> null, 1 point -> |y|, zero span -> sqrt(mean(y^2)).
+    // 3) Linear ramp 0 -> A given by only 2 endpoints: exact RMS is A / √3, not A / √2 (trapezoidal).
+    const rampAmplitude = 10;
+    const rampPlot = buildPlotData({
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1] },
+      traces: [
+        {
+          name: "v(ramp)",
+          kind: "voltage",
+          unit: "V",
+          net: "ramp",
+          component_id: null,
+          values: [0, rampAmplitude],
+          imag: null,
+        },
+      ],
+    })!;
+    const rampMeas = computeTraceMeasurements(rampPlot, new Set(["v(ramp)"]));
+    expect(rampMeas[0]!.rms).toBeCloseTo(rampAmplitude / Math.sqrt(3), 8);
+    expect(rampMeas[0]!.rms).not.toBeCloseTo(rampAmplitude / Math.SQRT2, 2);
+
+    // 4) Edge cases: 0 finite points -> null, 1 point -> |y|, zero span -> sqrt(mean(y^2)).
     const edgePlot = buildPlotData({
       analysis: "tran",
       axis: { name: "time", unit: "s", values: [1, 1] },

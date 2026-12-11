@@ -1811,7 +1811,7 @@ export interface TraceMeasurement {
   peakToPeak: number | null;
   /** Step-weighted trapezoidal mean over the selected X span. */
   mean: number | null;
-  /** Step-weighted trapezoidal root-mean-square (RMS) over the selected X span. */
+  /** Step-weighted piecewise-linear root-mean-square (RMS) over the selected X span. */
   rms: number | null;
   /** 10% -> 90% rise time in `xUnit` (defined when `xUnit === "s"`). */
   riseTime: number | null;
@@ -1847,8 +1847,8 @@ function lastIndexLt(arr: readonly number[], target: number): number {
 
 /**
  * Compute scalar waveform measurements (`min`, `max`, `peak`, `peakToPeak`, trapezoidal `mean`,
- * trapezoidal `rms`, and 10% -> 90% `riseTime`) for all currently visible traces over the whole
- * curve or `range`.
+ * piecewise-linear `rms`, and 10% -> 90% `riseTime`) for all currently visible traces over the
+ * whole curve or `range`.
  */
 export function computeTraceMeasurements(
   plotData: TranPlotData,
@@ -1941,7 +1941,8 @@ export function computeTraceMeasurements(
           if (y > max) max = y;
           const dx = x - prevX;
           area += ((prevY + y) / 2) * dx;
-          areaSq += ((prevY * prevY + ySq) / 2) * dx;
+          // Exact integral of y(t)² over each piecewise-linear segment: (a² + a·b + b²) / 3 · dx.
+          areaSq += ((prevY * prevY + prevY * y + ySq) / 3) * dx;
         }
         prevX = x;
         prevY = y;
