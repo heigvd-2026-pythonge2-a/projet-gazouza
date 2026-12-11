@@ -1,0 +1,12 @@
+{
+  "target": "component",
+  "component_id": "c3",
+  "values": {
+    "kind": "list",
+    "values": [
+      1e-07,
+      1.5915e-07,
+      3.3e-07
+    ]
+  }
+}

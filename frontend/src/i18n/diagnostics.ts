@@ -613,6 +613,22 @@ export function translateDiagnostic(
     }
     case "TRAN_STEP_TOO_LARGE":
       return translateTranStep(p, locale, diagnostic.message);
+    case "STEP_INVALID": {
+      // `bad_values` keeps the backend's message: it explains which bound is wrong (#608).
+      const variant = strParam(p, "variant");
+      if (variant === "component_not_found")
+        return translate(locale, "diag.STEP_INVALID.componentNotFound");
+      const name = strParam(p, "name");
+      if (variant === "not_steppable" && name)
+        return translate(locale, "diag.STEP_INVALID.notSteppable", { name });
+      if (variant === "dc_source" && name)
+        return translate(locale, "diag.STEP_INVALID.dcSource", { name });
+      const count = numParam(p, "count");
+      const max = numParam(p, "max");
+      if (variant === "too_many_values" && count !== undefined && max !== undefined)
+        return translate(locale, "diag.STEP_INVALID.tooManyValues", { count, max });
+      return diagnostic.message;
+    }
     case "SIMULATION_TIMEOUT": {
       const timeout = numParam(p, "timeout");
       return timeout !== undefined

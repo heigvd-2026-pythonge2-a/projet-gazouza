@@ -54,6 +54,7 @@ describe("Palette", () => {
     render(<Palette />);
     await user.type(screen.getByRole("searchbox"), "zzz");
     expect(screen.getByRole("status")).toHaveTextContent("Aucun composant");
+    expect(screen.getByRole("status")).toHaveTextContent("Ctrl+K");
   });
 
   it("picks the first result with Enter, and clears the field with Escape", async () => {
@@ -170,5 +171,15 @@ describe("folding the groups of the palette (#331)", () => {
     const label = screen.getByText("Condensateur");
     expect(label.style.overflowWrap).toBe("anywhere");
     expect(label.style.maxWidth).toBe("100%");
+  });
+
+  it("writes a short name on the tile of a controlled source, the full one in its title", () => {
+    render(<Palette />);
+    const button = tile("Source de tension commandée en tension \\(E\\)");
+    expect(button).toHaveTextContent("Source E");
+    expect(button).not.toHaveTextContent("commandée");
+    expect(button.title).toContain("Source de tension commandée en tension (E)");
+    // A name that fits keeps its full name on the tile.
+    expect(tile("Résistance")).toHaveTextContent("Résistance");
   });
 });

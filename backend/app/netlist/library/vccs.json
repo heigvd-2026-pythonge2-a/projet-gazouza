@@ -1,0 +1,15 @@
+{
+  "type": "vccs",
+  "label": "Source de courant commandée en tension (G)",
+  "prefix": "G",
+  "pins": [
+    { "name": "+", "x": 0, "y": -2 },
+    { "name": "-", "x": 0, "y": 2 },
+    { "name": "c+", "x": -2, "y": -1 },
+    { "name": "c-", "x": -2, "y": 1 }
+  ],
+  "params": [
+    { "name": "transconductance", "label": "Transconductance", "unit": "S", "default": "1m" }
+  ],
+  "spice": "{name} {pin:+} {pin:-} {pin:c+} {pin:c-} {transconductance}"
+}
