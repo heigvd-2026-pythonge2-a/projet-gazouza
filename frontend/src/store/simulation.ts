@@ -553,8 +553,14 @@ export function formatSimulationProgress(
         ? `${current} / ${formatAxisValue(progress.target, progress.unit)}`
         : current;
   }
-  if (percent === null && detail === null) return null;
+  // During a parameter sweep (#608): which value is being simulated.
+  const step =
+    progress.step != null && progress.step_count != null
+      ? t("store.sim.progressStep", { step: progress.step, count: progress.step_count })
+      : null;
+  if (percent === null && detail === null && step === null) return null;
   const parts = [
+    step,
     percent !== null ? t("store.sim.progressPercent", { percent }) : null,
     detail,
   ].filter((part): part is string => part !== null);

@@ -520,6 +520,7 @@
               "MILLI_SUFFIX",
               "SHORTED_COMPONENT",
               "TRAN_STEP_TOO_LARGE",
+              "STEP_INVALID",
               "INITIAL_VOLTAGE",
               "LED_OVERCURRENT",
               "LED_REVERSE_VOLTAGE",
@@ -1008,6 +1009,63 @@
         "title": "ParamOption",
         "description": "One allowed value of a 'choice' parameter."
       },
+      "ParameterStep": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "component",
+              "temperature"
+            ],
+            "title": "Target"
+          },
+          "component_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component Id",
+            "description": "Schematic id of the swept component: required for `component`, absent for `temperature`."
+          },
+          "values": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StepList"
+              },
+              {
+                "$ref": "#/components/schemas/StepLinear"
+              },
+              {
+                "$ref": "#/components/schemas/StepDecade"
+              },
+              {
+                "$ref": "#/components/schemas/StepOctave"
+              }
+            ],
+            "title": "Values",
+            "discriminator": {
+              "propertyName": "kind",
+              "mapping": {
+                "decade": "#/components/schemas/StepDecade",
+                "linear": "#/components/schemas/StepLinear",
+                "list": "#/components/schemas/StepList",
+                "octave": "#/components/schemas/StepOctave"
+              }
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "target",
+          "values"
+        ],
+        "title": "ParameterStep",
+        "description": "Run the analysis once per value (`.step`, #608, #611): at most 100 values.\n\n`component`: the main value of `component_id` (resistance, capacitance, inductance, or the\nDC value of a source). `temperature`: the circuit temperature, in degrees Celsius."
+      },
       "PinDef": {
         "properties": {
           "name": {
@@ -1198,6 +1256,32 @@
             ],
             "title": "Unit",
             "description": "Unit of `value` and `target`: 's', 'Hz', 'V' or 'A'."
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step",
+            "description": "With a `.step`: the value being simulated, from 1."
+          },
+          "step_count": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Count",
+            "description": "With a `.step`: the number of values."
           }
         },
         "type": "object",
@@ -1253,6 +1337,17 @@
                 "tran": "#/components/schemas/TranAnalysis"
               }
             }
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParameterStep"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional: run the analysis for several values (`.step`)."
           }
         },
         "type": "object",
@@ -1289,7 +1384,27 @@
               "$ref": "#/components/schemas/Trace"
             },
             "type": "array",
-            "title": "Traces"
+            "title": "Traces",
+            "description": "With a `.step`: the traces of the first value, also in `steps[0]`."
+          },
+          "sweep": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SweepInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only with a `.step`."
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepResult"
+            },
+            "type": "array",
+            "title": "Steps",
+            "description": "One entry per swept value, in order; empty without a `.step`. All or nothing: if one value fails, `steps` is empty and `errors` explains why."
           },
           "errors": {
             "items": {
@@ -1330,6 +1445,203 @@
         ],
         "title": "SimulationResultEvent",
         "description": "Last line of POST /api/simulate/stream: the same result as POST /api/simulate."
+      },
+      "StepDecade": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "decade",
+            "title": "Kind",
+            "default": "decade"
+          },
+          "start": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Start"
+          },
+          "stop": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Stop"
+          },
+          "points": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Points",
+            "description": "Values per decade."
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "stop",
+          "points"
+        ],
+        "title": "StepDecade",
+        "description": "`.step dec`: `points` values per decade from `start` to `stop`."
+      },
+      "StepLinear": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "linear",
+            "title": "Kind",
+            "default": "linear"
+          },
+          "start": {
+            "type": "number",
+            "title": "Start"
+          },
+          "stop": {
+            "type": "number",
+            "title": "Stop"
+          },
+          "step": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "stop",
+          "step"
+        ],
+        "title": "StepLinear",
+        "description": "`.step` from `start` to `stop` by `step` (both ends included)."
+      },
+      "StepList": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "list",
+            "title": "Kind",
+            "default": "list"
+          },
+          "values": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Values",
+            "description": "In SI units, in this order."
+          }
+        },
+        "type": "object",
+        "required": [
+          "values"
+        ],
+        "title": "StepList",
+        "description": "`.step` values given one by one (R1 = 1k, 2.2k, 4.7k)."
+      },
+      "StepOctave": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "octave",
+            "title": "Kind",
+            "default": "octave"
+          },
+          "start": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Start"
+          },
+          "stop": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Stop"
+          },
+          "points": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Points",
+            "description": "Values per octave."
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "stop",
+          "points"
+        ],
+        "title": "StepOctave",
+        "description": "`.step oct`: `points` values per octave from `start` to `stop`."
+      },
+      "StepResult": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "The swept value, in `SweepInfo.unit`."
+          },
+          "axis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Axis"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "traces": {
+            "items": {
+              "$ref": "#/components/schemas/Trace"
+            },
+            "type": "array",
+            "title": "Traces"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "title": "StepResult",
+        "description": "The result of one value of a `.step`. Each step has its own axis: the time points of a\n`.tran` differ from one value to the next."
+      },
+      "SweepInfo": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "enum": [
+              "component",
+              "temperature"
+            ],
+            "title": "Target"
+          },
+          "component_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "'R1', or 'temp' for the temperature."
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "description": "'Ω', 'F', 'H', 'V', 'A' or '°C'."
+          }
+        },
+        "type": "object",
+        "required": [
+          "target",
+          "name",
+          "unit"
+        ],
+        "title": "SweepInfo",
+        "description": "What a `.step` swept, to label each curve (R1 = 2.2 kΩ)."
       },
       "Text": {
         "properties": {

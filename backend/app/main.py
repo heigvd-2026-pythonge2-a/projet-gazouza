@@ -2,16 +2,21 @@
 
 import asyncio
 import contextlib
+import math
 import threading
 from collections.abc import AsyncIterator, Callable
+from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.api.imports import router as imports_router
 from app.api.library import router as library_router
 from app.api.models import router as models_router
+from app.api.step import add_new, run_step
 from app.engines import run_simulation
 from app.models import (
     Analysis,
@@ -31,6 +36,25 @@ app = FastAPI(title="Psice API", version="0.1.0")
 app.include_router(library_router)
 app.include_router(imports_router)
 app.include_router(models_router)
+
+
+def _finite(value: Any) -> Any:
+    """`value` with every infinite or NaN float written as text ('inf'), which JSON can carry."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _finite(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_finite(item) for item in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request: Request, error: RequestValidationError) -> JSONResponse:
+    """FastAPI's usual 422, but one that can echo `1e999` or NaN back (its own answers 500)."""
+    return JSONResponse(
+        status_code=422, content={"detail": _finite(jsonable_encoder(error.errors()))}
+    )
 
 
 @app.get("/api/health")
@@ -173,6 +197,13 @@ def _simulate(
     # Netlist errors stop here: the engine returns them without starting ngspice.
     # ngspice errors come back as diagnostics too: always HTTP 200.
     netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
+    if request.step is not None:  # one run per value (#608)
+        result = run_step(request.schematic, request.analysis, request.step, netlist, cancel)
+        for step in result.steps:  # a LED may only burn out for some of the values
+            one = SimulationResult(analysis=result.analysis, axis=step.axis, traces=step.traces)
+            new = led_warnings(request.schematic, one, nodes=nodes)
+            add_new(result.warnings, new)
+        return result
     result = _run_engine(netlist, request.analysis, cancel, on_progress)
     # A LED that would burn out is only known once the currents are computed (#293).
     result.warnings += led_warnings(request.schematic, result, nodes=nodes)

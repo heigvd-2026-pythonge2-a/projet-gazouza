@@ -713,16 +713,17 @@ function netlistNames(doc: EditorDoc, exceptId?: string): Set<string> {
 }
 
 /**
- * Next free name for a component whose type has `prefix`: R1, R2… and U1, U2… for an op-amp.
- * `names` are the names already used and `taken` their netlist names: `U1` is not free next to
- * an op-amp called `XU1`.
+ * Next free name for a component whose type has `prefix`: R1, R2…, and for a subcircuit its
+ * `nameLetter` (U1, U2… for an op-amp, T1, T2… for a transformer), as in LTspice. `names` are the
+ * names already used and `taken` their netlist names: `U1` is not free next to an op-amp `XU1`.
  */
 function nextComponentName(
   prefix: string,
+  nameLetter: string | undefined,
   names: Iterable<string>,
   taken: ReadonlySet<string>,
 ): string {
-  const letter = prefix === SUBCIRCUIT_PREFIX ? "U" : prefix;
+  const letter = prefix !== SUBCIRCUIT_PREFIX ? prefix : (nameLetter ?? "U");
   let name = nextIndexed(letter, names);
   let n = Number(name.slice(letter.length));
   while (taken.has(spiceName(name, prefix).toUpperCase())) name = `${letter}${++n}`;
@@ -746,17 +747,37 @@ export interface Placement {
   position: GridPoint;
   rotation: Rotation;
   mirror: boolean;
+  /** Values set over the defaults of the type (a model chosen in the component search, #655). */
+  params?: Readonly<Record<string, string>>;
 }
 
-/** Adds a component with default parameters; returns the new doc and the new component id. */
+/**
+ * Adds a component with default parameters, except those given in `p.params` (if still offered,
+ * for a choice); returns the new doc and the new component id.
+ */
 export function addComponent(doc: EditorDoc, p: Placement): { doc: EditorDoc; id: string } {
-  const def = getDef(p.type);
+  const { params: chosen, ...placement } = p;
+  const def = getDef(placement.type);
   const id = nextIndexed("c", allIds(doc));
   const names = doc.components.flatMap((c) => (c.name ? [c.name] : []));
-  const params = Object.fromEntries(def.params.map((param) => [param.name, param.default]));
-  const component: PlacedComponent = { id, params, ...p, position: { ...p.position } };
+  // A chosen value that is no longer offered (a model whose file was removed or replaced since
+  // it was chosen) gives way to the default.
+  const offered = (name: string, value: string) => {
+    const options = def.params.find((param) => param.name === name)?.options ?? [];
+    return options.length === 0 || options.some((o) => o.value === value);
+  };
+  const params = {
+    ...Object.fromEntries(def.params.map((param) => [param.name, param.default])),
+    ...Object.fromEntries(Object.entries(chosen ?? {}).filter(([name, v]) => offered(name, v))),
+  };
+  const component: PlacedComponent = {
+    id,
+    params,
+    ...placement,
+    position: { ...placement.position },
+  };
   if (def.prefix !== null) {
-    component.name = nextComponentName(def.prefix, names, netlistNames(doc));
+    component.name = nextComponentName(def.prefix, def.nameLetter, names, netlistNames(doc));
   }
   return { doc: { ...doc, components: [...doc.components, component] }, id };
 }
@@ -2399,9 +2420,9 @@ export function pasteClip(
       id: fresh(c.id, "c"),
       position: shift(c.position, offset),
     };
-    const prefix = getDef(c.type).prefix;
+    const { prefix, nameLetter } = getDef(c.type);
     if (prefix !== null) {
-      copy.name = nextComponentName(prefix, names, netlistTaken);
+      copy.name = nextComponentName(prefix, nameLetter, names, netlistTaken);
       names.push(copy.name);
       netlistTaken.add(spiceName(copy.name, prefix).toUpperCase());
     }

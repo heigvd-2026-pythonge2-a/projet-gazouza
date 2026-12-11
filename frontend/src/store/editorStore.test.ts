@@ -60,6 +60,40 @@ describe("placing components", () => {
     expect(store().tool.kind).toBe("place");
   });
 
+  it("places a component with the model chosen in the search, other values at default (#655)", () => {
+    store().startPlacing("opamp_real", { model: "LT1055" });
+    store().rotate();
+    store().placeAt({ x: 0, y: 0 });
+    store().placeAt({ x: 8, y: 0 });
+    const comps = store().doc.components;
+    expect(comps.map((c) => c.params.model)).toEqual(["LT1055", "LT1055"]);
+  });
+
+  it("keeps the defaults of the parameters the placing does not set", () => {
+    store().startPlacing("voltage_source");
+    store().placeAt({ x: 0, y: 0 });
+    store().startPlacing("voltage_source", { waveform: "sin" });
+    store().placeAt({ x: 8, y: 0 });
+    const [plain, sine] = store().doc.components;
+    expect(sine!.params).toEqual({ ...plain!.params, waveform: "sin" });
+  });
+
+  it("places the default model when the chosen one is no longer offered", () => {
+    // Its model file was removed or replaced while the place tool kept it.
+    store().startPlacing("opamp_real", { model: "GONE123" });
+    store().placeAt({ x: 0, y: 0 });
+    store().startPlacing("opamp_real");
+    store().placeAt({ x: 8, y: 0 });
+    const [chosen, plain] = store().doc.components;
+    expect(chosen!.params).toEqual(plain!.params);
+  });
+
+  it("forgets the chosen model when another tool is picked by its digit key", () => {
+    store().startPlacing("opamp_real", { model: "LT1055" });
+    store().startPlacing("opamp_real");
+    expect(store().tool).toEqual({ kind: "place", type: "opamp_real", rotation: 0, mirror: false });
+  });
+
   it("selects a dropped component and goes back to the select tool", () => {
     store().startWiring();
     const c = dropResistor({ x: 2, y: 2 });
@@ -356,6 +390,17 @@ describe("files and simulation", () => {
     store().setAnalysis({ dcSource: "c1" });
     store().newDocument();
     expect(store().analysis.dcSource).toBe("");
+  });
+
+  it("turns the parameter sweep off on New and Open: its values fit the old component", () => {
+    store().openDocument(fixtureDoc("divider_op"));
+    store().setParameterStep({ enabled: true, componentId: "c2", list: "500 1k 2k" });
+    // rc_tran has a capacitor: 500 1k 2k would be swept as 500 F to 2 kF.
+    store().openDocument(fixtureDoc("rc_tran"));
+    expect(store().parameterStep).toMatchObject({ enabled: false, componentId: "" });
+    store().setParameterStep({ enabled: true, target: "temperature" });
+    store().newDocument();
+    expect(store().parameterStep.enabled).toBe(false);
   });
 
   it("only shows a result while the document it was run on is shown", () => {
