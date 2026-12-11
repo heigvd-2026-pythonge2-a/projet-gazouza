@@ -113,6 +113,7 @@ export const en: Record<MessageKey, string> = {
   "lib.component.switch": "Switch",
   "lib.component.voltage_source": "Voltage source",
   "lib.component.zener": "Zener diode",
+  "lib.component.zener_ideal": "Ideal Zener diode",
 
   "lib.param.resistance": "Resistance",
   "lib.param.capacitance": "Capacitance",
@@ -141,6 +142,8 @@ export const en: Record<MessageKey, string> = {
   "lib.param.current_source.i2": "High current",
   "lib.param.led.model": "Colour",
   "lib.param.zener.model": "Zener voltage",
+  "lib.param.label.ic": "Initial voltage",
+  "lib.param.zener_ideal.vz": "Zener voltage",
 
   "lib.option.dc": "DC",
   "lib.option.pulse": "Pulse",
@@ -229,6 +232,8 @@ export const en: Record<MessageKey, string> = {
   "diag.MISSING_PARAM": '{subject}: "{param}" is missing.',
   "diag.BAD_VALUE.choice": '{subject}: "{value}" is not a valid choice.',
   "diag.BAD_VALUE.param": '{subject}: "{value}" is not a valid value for "{param}".',
+  "diag.BAD_VALUE.tranStart":
+    "The recording start ({start}) must come before the end of the simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "The analysis contains an infinite or invalid value.",
   "diag.BAD_LABEL_NAME":
     '"{value}" is not a valid node name: letters, digits, and _, starting with a letter, and not n1, n2… (reserved for automatic node names).',
@@ -253,6 +258,10 @@ export const en: Record<MessageKey, string> = {
     "{subject} is shorted: all its pins are connected to ground, so it has no effect.",
   "diag.SHORTED_COMPONENT.node":
     "{subject} is shorted: all its pins are connected to the same node ({node}), so it has no effect.",
+  "diag.INITIAL_VOLTAGE.notTran":
+    "The initial voltage of label {net} is only used in a transient simulation (.tran): it is ignored.",
+  "diag.INITIAL_VOLTAGE.conflict":
+    "Node {net} has several initial voltages ({values}): keep only one.",
   "diag.LED_OVERCURRENT":
     "LED {name} receives {current} mA: it would burn out (max ~30 mA). Add a series resistor.",
   "diag.LED_REVERSE_VOLTAGE":
@@ -343,6 +352,18 @@ export const en: Record<MessageKey, string> = {
     '{name}: the LTspice model "{ltspiceModel}" is replaced by the generic Psice model {model}.',
   "diag.IMPORT.modelReplaced":
     '{name}: the LTspice model "{ltspiceModel}" is replaced by the Psice model {model}.',
+  "diag.IMPORT.modelClosest":
+    '{name}: the LTspice model "{ltspiceModel}" is replaced by the closest Psice model, {model}.',
+  "diag.IMPORT.icPartIgnored":
+    "“{item}” in the .ic directive is ignored: Psice only keeps the voltage of a node to ground.",
+  "diag.IMPORT.icUnknownNode":
+    "The initial voltage “{item}” is ignored: node “{node}” has no label in the schematic to carry it.",
+  "diag.IMPORT.zenerIdeal":
+    '{name}: the LTspice diode "{ltspiceModel}" becomes an ideal {voltage} V Zener diode, the voltage of its .model.',
+  "diag.IMPORT.zenerIdealName":
+    '{name}: the LTspice diode "{ltspiceModel}" becomes an ideal {voltage} V Zener diode, the voltage read in its name.',
+  "diag.IMPORT.tranStartIgnored":
+    "The recording start of “{directive}” is not before the end of the simulation: it is ignored.",
   "diag.IMPORT.noModel": "(none)",
   "diag.IMPORT.opampPinout.one":
     '{name}: pin {pins} is not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
@@ -467,6 +488,9 @@ export const en: Record<MessageKey, string> = {
   "store.sim.tranStopInvalid": "Invalid simulation duration: for example 10m (10 milliseconds).",
   "store.sim.tranMaxStepInvalid":
     "Invalid maximum step: for example 10u (10 microseconds), or empty.",
+  "store.sim.tranStartInvalid":
+    "Invalid recording start: for example 5m (5 milliseconds), or empty.",
+  "store.sim.tranStartTooLate": "The recording start must come before the end of the simulation.",
   "store.sim.tranMaxStepTooLarge": "The maximum step must be smaller than the duration.",
   "store.sim.tranPointsInvalid": "Invalid number of points: an integer, for example 1000.",
   "store.sim.fewerPoints.tran": "reduce the number of points or the duration",
@@ -798,6 +822,10 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.tran.stepHint": "step of {step}",
   "editor.sim.tran.stepHintTitle":
     "Spacing between two curve points (ngspice adds more around fast transitions)",
+  "editor.sim.tran.startCaption": "Start",
+  "editor.sim.tran.startLabel": "Recording start (s)",
+  "editor.sim.tran.startTitle":
+    "Advanced setting: the simulation starts at 0 but only keeps the end, from this time (the steady state); empty: from 0",
   "editor.sim.tran.maxStepCaption": "Max step",
   "editor.sim.tran.maxStepLabel": "Maximum step (s)",
   "editor.sim.tran.maxStepTitle":
@@ -1007,7 +1035,6 @@ export const en: Record<MessageKey, string> = {
   "plot.bode.measurements.maxGain": "Max gain (dB)",
   "plot.bode.measurements.cutoff": "−3 dB cutoff",
   "plot.bode.measurements.bandwidth": "Bandwidth",
-  "plot.bode.measurements.phaseMargin": "Phase margin",
   "plot.table.cursorsAria": "Cursor measurements",
   "plot.table.signal": "Signal",
   "plot.table.quantity": "Quantity",
@@ -1049,6 +1076,7 @@ export const en: Record<MessageKey, string> = {
   "plot.panel.exportOpCsvTitle": "Export operating point as CSV",
   "plot.panel.tracesAria": "Displayed traces",
   "plot.panel.probedTitle": "Trace probed on the schematic",
+  "plot.panel.isolateTraceTitle": "Double-click to isolate this trace",
   "plot.panel.clearProbes": "Clear probes",
   "plot.panel.clearProbesTitle": "Remove all probes placed on the schematic",
   "plot.panel.empty": "Curves will appear here after a simulation.",

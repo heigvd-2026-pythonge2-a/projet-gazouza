@@ -311,6 +311,14 @@ export function SimulationControls() {
             />
             <TranStepHint />
             <Field
+              caption={t("editor.sim.tran.startCaption")}
+              label={t("editor.sim.tran.startLabel")}
+              title={t("editor.sim.tran.startTitle")}
+              unit="s"
+              setting="startTime"
+              placeholder="0"
+            />
+            <Field
               caption={t("editor.sim.tran.maxStepCaption")}
               label={t("editor.sim.tran.maxStepLabel")}
               title={t("editor.sim.tran.maxStepTitle")}

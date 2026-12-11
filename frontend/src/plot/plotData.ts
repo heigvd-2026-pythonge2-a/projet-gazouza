@@ -1327,6 +1327,96 @@ export function hoverCursorForHit(hit: CursorHit | null): string {
   }
 }
 
+const WHEEL_ZOOM_BASE = 1.25;
+const WHEEL_PIXEL_STEP = 100;
+const WHEEL_LINE_TO_PIXEL = 32;
+const WHEEL_PAGE_TO_PIXEL = 400;
+const PINCH_ZOOM_MULTIPLIER = 3;
+const MIN_WHEEL_ZOOM_FACTOR = 0.25;
+const MAX_WHEEL_ZOOM_FACTOR = 4;
+
+/**
+ * Convert a `WheelEvent` delta into a multiplicative X-span zoom factor (`< 1` zooms in,
+ * `> 1` zooms out, `1` is a no-op).
+ *
+ * Scales smoothly with `deltaY` so both discrete mouse wheels (`±100` px or line mode) and
+ * fine-grained trackpad gestures (two-finger scroll and `ctrlKey` pinch-to-zoom) behave
+ * proportionally without overshooting or hijacking horizontal-only swipes (`deltaY === 0`).
+ */
+export function wheelZoomFactor(deltaY: number, deltaMode: number, ctrlKey: boolean): number {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return 1;
+  const px =
+    deltaMode === 1
+      ? deltaY * WHEEL_LINE_TO_PIXEL
+      : deltaMode === 2
+        ? deltaY * WHEEL_PAGE_TO_PIXEL
+        : deltaY;
+  const effectivePx = ctrlKey ? px * PINCH_ZOOM_MULTIPLIER : px;
+  const raw = WHEEL_ZOOM_BASE ** (effectivePx / WHEEL_PIXEL_STEP);
+  if (!Number.isFinite(raw)) {
+    return effectivePx < 0 ? MIN_WHEEL_ZOOM_FACTOR : MAX_WHEEL_ZOOM_FACTOR;
+  }
+  return Math.min(MAX_WHEEL_ZOOM_FACTOR, Math.max(MIN_WHEEL_ZOOM_FACTOR, raw));
+}
+
+/**
+ * Compute clean `[min, max]` bounds for a base-10 logarithmic X scale without snapping the upper
+ * bound up to the next full decade on floating-point overshoot (e.g. `100_000.0000001 Hz` stays at
+ * `~100 kHz` instead of expanding to `1 MHz`). Expands a single-point range (`min === max`) by one
+ * decade on each side so the scale remains non-degenerate.
+ */
+export function computeLogXRange(
+  min: number | null,
+  max: number | null,
+): [number | null, number | null] {
+  if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) {
+    return [null, null];
+  }
+  if (min <= 0 || max <= 0) {
+    return [min, max];
+  }
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  if (lo === hi) {
+    return [lo / 10, hi * 10];
+  }
+  return [lo, hi];
+}
+
+/**
+ * Generate base-10 logarithmic axis splits (`m * 10^k` for `m = 1..9`) strictly within
+ * `[scaleMin, scaleMax]` (with a tiny floating-point tolerance at the endpoints).
+ * Unlike uPlot's built-in `logAxisSplits`, this stays aligned to exact decades even when
+ * `scaleMin` is not a clean power-of-10 multiple (e.g. after zooming or non-decade sweeps).
+ */
+export function computeLogAxisSplits(scaleMin: number, scaleMax: number): number[] {
+  if (
+    !Number.isFinite(scaleMin) ||
+    !Number.isFinite(scaleMax) ||
+    scaleMin <= 0 ||
+    scaleMax <= scaleMin
+  ) {
+    return [];
+  }
+  const minExp = Math.floor(Math.log10(scaleMin));
+  const maxExp = Math.ceil(Math.log10(scaleMax));
+  const eps = 1e-9;
+  const loBound = scaleMin * (1 - eps);
+  const hiBound = scaleMax * (1 + eps);
+  const splits: number[] = [];
+
+  for (let exp = minExp; exp <= maxExp; exp++) {
+    for (let m = 1; m <= 9; m++) {
+      const val = Number(`${m}e${exp}`);
+      if (val >= loBound && val <= hiBound) {
+        splits.push(val);
+      }
+    }
+  }
+
+  return splits.length > 0 ? splits : [scaleMin, scaleMax];
+}
+
 /**
  * Compute new `[min, max]` X bounds when zooming by `factor` (< 1 zooms in, > 1 zooms out)
  * around `anchorX`, clamped to `[dataMin, dataMax]`. Works in log10 space when `log` is true.
@@ -1411,6 +1501,24 @@ export function defaultVisibleTraceNames(
 }
 
 /**
+ * Select the trace names to show as checkboxes in the legend bar:
+ * - default input/output (or fallback) traces from `defaultNames`,
+ * - signals in `probedHistory` (currently or previously probed during the simulation),
+ * - user-defined equation traces from `equationNames`.
+ * Preserves the ordering of `allTraceNames` and omits names absent from `allTraceNames`.
+ */
+export function selectLegendTraceNames(
+  allTraceNames: readonly string[],
+  defaultNames: ReadonlySet<string>,
+  probedHistory: ReadonlySet<string>,
+  equationNames: ReadonlySet<string> = new Set(),
+): string[] {
+  return allTraceNames.filter(
+    (name) => defaultNames.has(name) || probedHistory.has(name) || equationNames.has(name),
+  );
+}
+
+/**
  * Keep only manual visibility overrides for traces that still exist in `availableNames`.
  */
 export function pruneTraceChoices(
@@ -1468,6 +1576,64 @@ export function computeVisibleTraceNames(
     }
   }
   return visible;
+}
+
+export interface IsolateTraceResult {
+  visibleNames: Set<string>;
+  previousSnapshot: Set<string> | null;
+}
+
+/**
+ * Pure state transition for double-clicking a trace in the legend to isolate it or restore the
+ * previous visibility selection.
+ *
+ * - Unknown target: no-op, returning copies of `currentVisible` and `previousSnapshot`.
+ * - Single-trace circuit (`allNames.length <= 1`): ensures the sole trace is visible with no
+ *   isolation snapshot (`previousSnapshot: null`).
+ * - When `targetName` is already the only visible trace: restores `previousSnapshot` filtered to
+ *   `allNames`, falling back to all traces if the snapshot is missing, empty, or identical to
+ *   `[targetName]`.
+ * - Otherwise: isolates `targetName` alone, keeping an existing `previousSnapshot` (when switching
+ *   isolation from another trace) or snapshotting `currentVisible`.
+ */
+export function toggleIsolateTrace(
+  currentVisible: ReadonlySet<string>,
+  targetName: string,
+  allNames: readonly string[],
+  previousSnapshot: ReadonlySet<string> | null,
+): IsolateTraceResult {
+  const available = new Set(allNames);
+  if (!available.has(targetName)) {
+    return {
+      visibleNames: new Set(currentVisible),
+      previousSnapshot: previousSnapshot ? new Set(previousSnapshot) : null,
+    };
+  }
+  if (allNames.length <= 1) {
+    return {
+      visibleNames: new Set([targetName]),
+      previousSnapshot: null,
+    };
+  }
+
+  const isTargetIsolated = currentVisible.size === 1 && currentVisible.has(targetName);
+  if (isTargetIsolated) {
+    if (previousSnapshot) {
+      const restored = new Set<string>();
+      for (const name of previousSnapshot) {
+        if (available.has(name)) restored.add(name);
+      }
+      if (restored.size > 0 && !(restored.size === 1 && restored.has(targetName))) {
+        return { visibleNames: restored, previousSnapshot: null };
+      }
+    }
+    return { visibleNames: new Set(allNames), previousSnapshot: null };
+  }
+
+  return {
+    visibleNames: new Set([targetName]),
+    previousSnapshot: previousSnapshot ? new Set(previousSnapshot) : new Set(currentVisible),
+  };
 }
 
 export interface PlotChartGroup {
@@ -1658,15 +1824,12 @@ export interface BodeTraceMeasurement {
   cutoffFreqsHz: number[];
   /** Bandwidth `f_high - f_low` (Hz) when at least two −3 dB cutoffs exist, otherwise `null`. */
   bandwidthHz: number | null;
-  /** Phase margin (`180° + phase`) at the descending 0 dB crossing, wrapped to `(-180, 180]`. */
-  phaseMarginDeg: number | null;
 }
 
 function findLogCrossings(
   xValues: readonly number[],
   yValues: readonly (number | null)[],
   target: number,
-  edge: "both" | "falling",
 ): number[] {
   const n = Math.min(xValues.length, yValues.length);
   if (n === 0 || !Number.isFinite(target)) return [];
@@ -1703,11 +1866,7 @@ function findLogCrossings(
       const prevD = prevG !== null ? prevG - target : null;
       const nextD = nextG !== null ? nextG - target : null;
 
-      if (edge === "falling") {
-        if (prevD !== null && prevD > 0 && (nextD === null || nextD < 0)) {
-          pushCrossing(f0);
-        }
-      } else if (
+      if (
         (prevD !== null &&
           nextD !== null &&
           ((prevD < 0 && nextD > 0) || (prevD > 0 && nextD < 0))) ||
@@ -1726,9 +1885,7 @@ function findLogCrossings(
       const g1 = finiteNumber(yValues[i + 1]);
       if (f1 !== null && f1 > f0 && g1 !== null) {
         const d1 = g1 - target;
-        const isFalling = d0 > 0 && d1 < 0;
-        const isRising = d0 < 0 && d1 > 0;
-        if (isFalling || (edge === "both" && isRising)) {
+        if ((d0 > 0 && d1 < 0) || (d0 < 0 && d1 > 0)) {
           const t = (target - g0) / (g1 - g0);
           const fCross = Math.pow(10, Math.log10(f0) + t * (Math.log10(f1) - Math.log10(f0)));
           pushCrossing(fCross);
@@ -1742,23 +1899,16 @@ function findLogCrossings(
   return crossings;
 }
 
-function wrapPhaseMargin(deg: number): number {
-  let wrapped = ((((deg + 180) % 360) + 360) % 360) - 180;
-  if (wrapped <= -180) wrapped += 360;
-  return Object.is(wrapped, -0) ? 0 : wrapped;
-}
-
 /**
- * Compute automatic Bode diagram measurements (`maxGainDb`, −3 dB `cutoffFreqsHz`,
- * `bandwidthHz`, and `phaseMarginDeg`) for visible traces (or all traces when `visibleNames`
- * is omitted). Works with both dB and linear (`V/V`) Bode datasets.
+ * Compute automatic Bode diagram measurements (`maxGainDb`, −3 dB `cutoffFreqsHz`, and
+ * `bandwidthHz`) for visible traces (or all traces when `visibleNames` is omitted). Works with
+ * both dB and linear (`V/V`) Bode datasets.
  */
 export function computeBodeMeasurements(
   bodeData: BodePlotData,
   visibleNames?: ReadonlySet<string>,
 ): BodeTraceMeasurement[] {
   const xValues = bodeData.gain.xValues;
-  const phaseByName = new Map(bodeData.phase.series.map((s) => [s.name, s]));
 
   return bodeData.gain.series
     .filter((s) => !visibleNames || visibleNames.has(s.name))
@@ -1771,7 +1921,6 @@ export function computeBodeMeasurements(
           maxGainDb: null,
           cutoffFreqsHz: [],
           bandwidthHz: null,
-          phaseMarginDeg: null,
         };
       }
 
@@ -1801,33 +1950,14 @@ export function computeBodeMeasurements(
           maxGainDb: null,
           cutoffFreqsHz: [],
           bandwidthHz: null,
-          phaseMarginDeg: null,
         };
       }
 
-      const cutoffFreqsHz = findLogCrossings(xValues, gainsDb, maxGainDb - 3, "both");
+      const cutoffFreqsHz = findLogCrossings(xValues, gainsDb, maxGainDb - 3);
       const bandwidthHz =
         cutoffFreqsHz.length >= 2
           ? cutoffFreqsHz[cutoffFreqsHz.length - 1]! - cutoffFreqsHz[0]!
           : null;
-
-      let phaseMarginDeg: number | null = null;
-      const phaseSeries = phaseByName.get(s.name);
-      const phaseArr = phaseSeries ? bodeData.phase.data[phaseSeries.seriesIndex] : undefined;
-      if (phaseArr) {
-        const unityCrossings = findLogCrossings(xValues, gainsDb, 0, "falling");
-        if (unityCrossings.length > 0) {
-          const phaseAtUnity = interpolateAt(
-            bodeData.phase.xValues,
-            phaseArr,
-            unityCrossings[0]!,
-            true,
-          );
-          if (phaseAtUnity !== null) {
-            phaseMarginDeg = wrapPhaseMargin(180 + phaseAtUnity);
-          }
-        }
-      }
 
       return {
         name: s.name,
@@ -1835,7 +1965,6 @@ export function computeBodeMeasurements(
         maxGainDb,
         cutoffFreqsHz,
         bandwidthHz,
-        phaseMarginDeg,
       };
     });
 }

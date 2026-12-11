@@ -48,6 +48,9 @@ SYMBOLS: dict[str, SymbolDef] = {
     "pnp": SymbolDef("pnp", _BJT_PINS, "model", flipped=True),
     "pnp2": SymbolDef("pnp", _BJT_PINS, "model", flipped=True),
     "nmos": SymbolDef("nmos", _MOS_PINS, "model"),
+    # Same outline as nmos in LTspice (drain at the top); in Psice the source is at the top,
+    # like the PNP: turned over on import.
+    "pmos": SymbolDef("pmos", _MOS_PINS, "model", flipped=True),
     # Variants with the same pins as a symbol above (read in their .asy files). SPICE has no
     # polarity for a capacitor, and a Schottky diode gets a generic Psice diode model (with
     # the usual "model replaced" warning).
@@ -57,6 +60,10 @@ SYMBOLS: dict[str, SymbolDef] = {
     "battery": SymbolDef("voltage_source", (("+", 0, 16), ("-", 0, 96))),  # Misc\battery
     "res2": SymbolDef("resistor", (("1", 16, 0), ("2", 16, 64)), "resistance"),  # shorter
     "npn3": SymbolDef("npn", _BJT_PINS, "model"),
+    # European drawings (Misc\EuropeanResistor...): same pins as res, cap and polcap (#635).
+    "europeanresistor": SymbolDef("resistor", (("1", 16, 16), ("2", 16, 96)), "resistance"),
+    "europeancap": SymbolDef("capacitor", (("1", 16, 0), ("2", 16, 64)), "capacitance"),
+    "europeanpolcap": SymbolDef("capacitor", (("1", 16, 0), ("2", 16, 64)), "capacitance"),
 }
 
 # Real op-amps of the LTspice library (OpAmps\LT1055, OpAmps\opamp2...) share one outline.
@@ -66,6 +73,10 @@ REAL_OPAMP = SymbolDef(
     (("+", -32, 80), ("-", -32, 48), ("out", 32, 64), ("V+", 0, 32), ("V-", 0, 96)),
     "model",
 )
+
+# A diode whose `.model` is in the file, with a breakdown voltage: the ideal Zener of Psice,
+# with that voltage (see asc._ideal_zener). Same pins as the LTspice diode and zener.
+ZENER_IDEAL = SymbolDef("zener_ideal", _DIODE_PINS)
 
 
 # First letter of a SPICE name, by Psice type. LTspice calls op-amps U1, U2..., but a SPICE
@@ -78,12 +89,14 @@ PREFIXES = {
     "current_source": "I",
     "diode": "D",
     "zener": "D",
+    "zener_ideal": "D",
     "led": "D",
     "opamp": "X",
     "opamp_real": "X",
     "npn": "Q",
     "pnp": "Q",
     "nmos": "M",
+    "pmos": "M",
 }
 
 

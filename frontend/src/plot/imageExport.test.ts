@@ -196,6 +196,71 @@ describe("buildPlotSvg", () => {
     expect(phaseDoc.querySelector('g[data-chart-id="phase"]')).not.toBeNull();
   });
 
+  it("does not add an extra blank decade when Bode sweep overshoots 100 kHz by float rounding (#585)", () => {
+    const step = 10 ** (1 / 25);
+    const freqs: number[] = [10];
+    for (let i = 1; i <= 100; i++) {
+      freqs.push(freqs[i - 1]! * step);
+    }
+    expect(freqs[freqs.length - 1]!).toBeGreaterThan(100_000);
+
+    const rcCutoff = 1000;
+    const re = freqs.map((f) => 1 / (1 + (f / rcCutoff) ** 2));
+    const im = freqs.map((f) => -(f / rcCutoff) / (1 + (f / rcCutoff) ** 2));
+    const sim: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: freqs },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          component_id: null,
+          pin: null,
+          values: re,
+          imag: im,
+        },
+      ],
+    };
+
+    const bode = buildBodePlotData(sim, "db")!;
+    const layout = buildPlotExportLayout([
+      { id: "gain", title: "Gain (dB)", plotData: bode.gain, visibleNames: new Set(["v(out)"]) },
+      { id: "phase", title: "Phase (°)", plotData: bode.phase, visibleNames: new Set(["v(out)"]) },
+    ]);
+
+    const gainLabels = layout.charts[0]!.xTicks.map((tk) => tk.label);
+    expect(gainLabels).toEqual(["10 Hz", "100 Hz", "1 kHz", "10 kHz", "100 kHz"]);
+    expect(gainLabels).not.toContain("1 MHz");
+
+    // Non-decade sweep 20 Hz .. 20 kHz exports cleanly without clipping or extra decades.
+    const audioFreqs = [20, 50, 100, 500, 1000, 5000, 10_000, 20_000];
+    const audioSim: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: audioFreqs },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          component_id: null,
+          pin: null,
+          values: audioFreqs.map(() => 1),
+          imag: audioFreqs.map(() => 0),
+        },
+      ],
+    };
+    const audioBode = buildBodePlotData(audioSim, "db")!;
+    const audioLayout = buildPlotExportLayout([
+      { id: "gain", plotData: audioBode.gain, visibleNames: new Set(["v(out)"]) },
+    ]);
+    const audioLabels = audioLayout.charts[0]!.xTicks.map((tk) => tk.label);
+    expect(audioLabels).toEqual(["100 Hz", "1 kHz", "10 kHz"]);
+    expect(audioLayout.charts[0]!.traces[0]!.segments[0]).toHaveLength(audioFreqs.length);
+  });
+
   it("supports zoomed xRange and per-chart legends when charts show different traces", () => {
     const plotData = buildPlotData(rcResult)!;
     const layout = buildPlotExportLayout([

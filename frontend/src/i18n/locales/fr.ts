@@ -113,6 +113,7 @@ export const fr = {
   "lib.component.switch": "Interrupteur",
   "lib.component.voltage_source": "Source de tension",
   "lib.component.zener": "Diode Zener",
+  "lib.component.zener_ideal": "Diode Zener idéale",
 
   "lib.param.resistance": "Résistance",
   "lib.param.capacitance": "Capacité",
@@ -141,6 +142,8 @@ export const fr = {
   "lib.param.current_source.i2": "Courant haut",
   "lib.param.led.model": "Couleur",
   "lib.param.zener.model": "Tension Zener",
+  "lib.param.label.ic": "Tension initiale",
+  "lib.param.zener_ideal.vz": "Tension Zener",
 
   "lib.option.dc": "Continue",
   "lib.option.pulse": "Impulsion",
@@ -231,6 +234,8 @@ export const fr = {
   "diag.MISSING_PARAM": "{subject} : « {param} » n'est pas renseigné.",
   "diag.BAD_VALUE.choice": "{subject} : « {value} » n'est pas un choix possible.",
   "diag.BAD_VALUE.param": "{subject} : « {value} » n'est pas une valeur valide pour « {param} ».",
+  "diag.BAD_VALUE.tranStart":
+    "Le début de l'enregistrement ({start}) doit être avant la fin de la simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
   "diag.BAD_LABEL_NAME":
     "« {value} » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques).",
@@ -259,6 +264,10 @@ export const fr = {
     "{subject} est court-circuité : toutes ses broches sont reliées à la masse, il n'a aucun effet.",
   "diag.SHORTED_COMPONENT.node":
     "{subject} est court-circuité : toutes ses broches sont reliées au même nœud ({node}), il n'a aucun effet.",
+  "diag.INITIAL_VOLTAGE.notTran":
+    "La tension initiale de l'étiquette {net} ne sert qu'en simulation temporelle (.tran) : elle est ignorée.",
+  "diag.INITIAL_VOLTAGE.conflict":
+    "Le nœud {net} a plusieurs tensions initiales ({values}) : garde-en une.",
   "diag.LED_OVERCURRENT":
     "La LED {name} reçoit {current} mA : elle grillerait (max ~30 mA). Ajoute une résistance en série.",
   "diag.LED_REVERSE_VOLTAGE":
@@ -352,6 +361,18 @@ export const fr = {
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle générique Psice {model}.",
   "diag.IMPORT.modelReplaced":
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice {model}.",
+  "diag.IMPORT.modelClosest":
+    "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice le plus proche, {model}.",
+  "diag.IMPORT.icPartIgnored":
+    "« {item} » de la directive .ic est ignoré : Psice ne reprend que la tension d'un nœud par rapport à la masse.",
+  "diag.IMPORT.icUnknownNode":
+    "La tension initiale « {item} » est ignorée : le nœud « {node} » n'a pas d'étiquette dans le schéma pour la porter.",
+  "diag.IMPORT.zenerIdeal":
+    "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension de son .model.",
+  "diag.IMPORT.zenerIdealName":
+    "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension lue dans son nom.",
+  "diag.IMPORT.tranStartIgnored":
+    "Le début de l'enregistrement de « {directive} » n'est pas avant la fin de la simulation : il est ignoré.",
   "diag.IMPORT.noModel": "(aucun)",
   "diag.IMPORT.opampPinout.one":
     "{name} : la broche {pins} n'est reliée à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
@@ -483,6 +504,10 @@ export const fr = {
     "Durée de la simulation invalide : par exemple 10m (10 millisecondes).",
   "store.sim.tranMaxStepInvalid":
     "Pas maximal invalide : par exemple 10u (10 microsecondes), ou vide.",
+  "store.sim.tranStartInvalid":
+    "Début de l'enregistrement invalide : par exemple 5m (5 millisecondes), ou vide.",
+  "store.sim.tranStartTooLate":
+    "Le début de l'enregistrement doit être avant la fin de la simulation.",
   "store.sim.tranMaxStepTooLarge": "Le pas maximal doit être plus petit que la durée.",
   "store.sim.tranPointsInvalid": "Nombre de points invalide : un nombre entier, par exemple 1000.",
   "store.sim.fewerPoints.tran": "réduis le nombre de points ou la durée",
@@ -824,6 +849,10 @@ export const fr = {
   "editor.sim.tran.stepHint": "soit un pas de {step}",
   "editor.sim.tran.stepHintTitle":
     "Écart entre deux points de la courbe (ngspice en ajoute autour des changements rapides)",
+  "editor.sim.tran.startCaption": "Début",
+  "editor.sim.tran.startLabel": "Début de l'enregistrement (s)",
+  "editor.sim.tran.startTitle":
+    "Réglage avancé : la simulation part de 0, mais ne garde que la fin, à partir de ce temps (le régime établi) ; vide : depuis 0",
   "editor.sim.tran.maxStepCaption": "Pas max",
   "editor.sim.tran.maxStepLabel": "Pas maximal (s)",
   "editor.sim.tran.maxStepTitle":
@@ -1037,7 +1066,6 @@ export const fr = {
   "plot.bode.measurements.maxGain": "Gain max (dB)",
   "plot.bode.measurements.cutoff": "Coupure (−3 dB)",
   "plot.bode.measurements.bandwidth": "Bande passante",
-  "plot.bode.measurements.phaseMargin": "Marge de phase",
   "plot.table.cursorsAria": "Mesures des curseurs",
   "plot.table.signal": "Signal",
   "plot.table.quantity": "Grandeur",
@@ -1080,6 +1108,7 @@ export const fr = {
   "plot.panel.exportOpCsvTitle": "Exporter le point de fonctionnement au format CSV",
   "plot.panel.tracesAria": "Traces affichées",
   "plot.panel.probedTitle": "Trace sondée sur le schéma",
+  "plot.panel.isolateTraceTitle": "Double-clic pour isoler cette courbe",
   "plot.panel.clearProbes": "Effacer les sondes",
   "plot.panel.clearProbesTitle": "Retirer toutes les sondes posées sur le schéma",
   "plot.panel.empty": "Les courbes s'afficheront ici après une simulation.",

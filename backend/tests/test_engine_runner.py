@@ -1560,7 +1560,10 @@ def test_ngspice_real_failure_cases_return_v2_diagnostics() -> None:
         "* custom non-allowlisted model\nV1 in 0 DC 5\n.model custom ($raw)\n.end\n",
         "* xspice A-element\nV1 in 0 DC 5\nA1 [a] [b] p\n.end\n",
         "* xspice A-element split continuation\nV1 in 0 DC 5\nA\n+1 [a] [b] p\n.end\n",
-        "* non-allowlisted behavioral B-source\nV1 in 0 DC 5\nB1 out 0 V=v(in)\n.end\n",
+        (
+            "* non-allowlisted transmission line T-element\n"
+            "V1 in 0 DC 5\nT1 in 0 out 0 Z0=50 TD=1n\n.end\n"
+        ),
         "* directive prefix extension .paramx\nV1 in 0 DC 5\n.paramx x=1\n.end\n",
         "* directive prefix extension .endsx\n.subckt s a b\nR1 a b 1k\n.endsx s\n.end\n",
         "* directive prefix extension .savex\nV1 in 0 DC 5\n.savex all\n.end\n",

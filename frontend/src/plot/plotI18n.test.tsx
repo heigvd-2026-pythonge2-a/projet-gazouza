@@ -166,9 +166,6 @@ describe("Plot module in English (#521)", () => {
       within(bodeTable).getByRole("columnheader", { name: "−3 dB cutoff" }),
     ).toBeInTheDocument();
     expect(within(bodeTable).getByRole("columnheader", { name: "Bandwidth" })).toBeInTheDocument();
-    expect(
-      within(bodeTable).getByRole("columnheader", { name: "Phase margin" }),
-    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Linear (V/V)" }));
     expect(screen.getAllByPlaceholderText("1kHz or 0.7V/V")).toHaveLength(2);

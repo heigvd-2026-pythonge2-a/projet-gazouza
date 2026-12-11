@@ -354,7 +354,6 @@ function BodeMeasurementsTable({
               <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.maxGain")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.cutoff")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.bandwidth")}</th>
-              <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.phaseMargin")}</th>
             </tr>
           </thead>
           <tbody>
@@ -383,9 +382,6 @@ function BodeMeasurementsTable({
                 </td>
                 <td style={PLOT_TABLE_CELL}>
                   {m.bandwidthHz !== null ? formatSI(m.bandwidthHz, "Hz") : "—"}
-                </td>
-                <td style={PLOT_TABLE_CELL}>
-                  {m.phaseMarginDeg !== null ? formatSI(m.phaseMarginDeg, "°") : "—"}
                 </td>
               </tr>
             ))}

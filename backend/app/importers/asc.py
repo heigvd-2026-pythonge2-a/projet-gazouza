@@ -22,6 +22,8 @@ from app.importers.asc_reader import AscFile, AscFormatError, AscSymbol, AscWire
 from app.importers.asc_symbols import (
     GRID,
     PREFIXES,
+    REAL_OPAMP,
+    ZENER_IDEAL,
     SymbolDef,
     find_symbol,
     parse_orientation,
@@ -55,6 +57,14 @@ GROUND_NAMES = {"0", "gnd"}
 Params = dict[str, str | float | int]
 
 
+@dataclass(frozen=True)
+class _IdealZener:
+    """A diode or Zener imported as Psice's ideal Zener: its voltage, and where it was read."""
+
+    voltage: float
+    from_model: bool  # True: the `.model` of the file; False: the part's name
+
+
 @dataclass
 class AscImport:
     schematic: Schematic
@@ -62,6 +72,11 @@ class AscImport:
     warnings: list[str] = field(default_factory=list)  # French, for the student
     errors: list[str] = field(default_factory=list)  # what could not be imported
     ac_sources: list[str] = field(default_factory=list)  # ids of the sources marked "AC ..."
+    # Ids of the labels of each LTspice node name, in lower case: `.ic V(name)` finds them.
+    labels_by_name: dict[str, list[str]] = field(default_factory=dict)
+    # `.model` names of the file whose breakdown an ideal Zener took, in upper case: these
+    # directives are used, not ignored.
+    used_models: set[str] = field(default_factory=set)
     # Same order as `warnings` / `errors`: the case of each message (`variant`) and its values,
     # so the editor can translate it (Diagnostic.params, #521).
     warning_params: list[Params] = field(default_factory=list)
@@ -104,6 +119,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     )
 
     _merge_labels(result.schematic, result)
+    _initial_conditions(asc, components, result)
     result.analysis = _analysis(asc, components, result)
     result.schematic.texts = _texts(asc)
     return result
@@ -157,9 +173,15 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
     # not take the name, or the netlist name, of a part placed before it.
     taken_by_file = {n.upper() for s in asc.symbols if (n := s.attributes.get("InstName"))}
     taken_in_netlist: set[str] = set()  # placed names and their netlist names ('XU1')
+    breakdowns = _file_breakdowns(asc.directives)
     for symbol in asc.symbols:
         name = symbol.attributes.get("InstName", "?")
         definition = find_symbol(symbol.name)
+        if definition is None and _library_opamp(symbol.name):
+            definition = REAL_OPAMP
+        ideal = _ideal_zener(definition, symbol, breakdowns) if definition else None
+        if ideal is not None:
+            definition = ZENER_IDEAL
         if definition is None:
             result.skip(
                 f"Le symbole « {symbol.name} » ({name}) n'est pas pris en charge par Psice.",
@@ -219,7 +241,7 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             position=Point(x=_grid(center_x), y=_grid(center_y)),
             rotation=rotation,
             mirror=mirror,
-            params=_values(definition, symbol, name, result),
+            params=_values(definition, symbol, name, result, ideal),
         )
         if definition.psice_type in ("voltage_source", "current_source") and _has_ac(
             symbol.attributes
@@ -288,6 +310,7 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
                 )
             params = {"net": net, "direction": directions.get((flag.x, flag.y), "auto")}
             component = Component(id=comp_id, type="label", position=position, params=params)
+            result.labels_by_name.setdefault(flag.name.lower(), []).append(comp_id)
         placed.append(_Placed(component, {"1": (flag.x, flag.y)}))
     return placed
 
@@ -405,9 +428,14 @@ def _inductor_spice_line(spice_line: str, name: str, result: AscImport) -> str:
 
 
 def _values(
-    definition: SymbolDef, symbol: AscSymbol, name: str, result: AscImport
+    definition: SymbolDef,
+    symbol: AscSymbol,
+    name: str,
+    result: AscImport,
+    ideal: _IdealZener | None = None,
 ) -> dict[str, str]:
-    """Like the editor, write every default first, then what the file says."""
+    """Like the editor, write every default first, then what the file says.
+    `ideal`: for an ideal Zener, its voltage (_ideal_zener)."""
     attributes = symbol.attributes
     params = _defaults(definition.psice_type)
     value = _spice_text(attributes.get("Value", "").strip('"'))
@@ -427,8 +455,14 @@ def _values(
     elif definition.psice_type == "opamp":
         params["model"] = "OA_IDEAL"
     elif definition.psice_type == "opamp_real":
+        ltspice_symbol = symbol.name.replace("/", "\\").split("\\")[-1]
+        # The symbol names the part (OpAmps\LT1055); a generic symbol (opamp2) names it in
+        # its value. Keep the real model when the library has it (#636).
+        for candidate in (ltspice_symbol, value):
+            if match := _library_model("opamp_real", candidate):
+                params["model"] = _matched(match, candidate, name, result)
+                return params
         params["model"] = "OA_GENERIC"
-        ltspice_symbol = symbol.name.split("\\")[-1]
         result.warn(
             f"{name} : l'ampli-op LTspice « {ltspice_symbol} » est remplacé par "
             "le modèle générique Psice OA_GENERIC.",
@@ -439,6 +473,27 @@ def _values(
         )
     elif definition.psice_type in TRANSISTOR_MODELS:
         params["model"] = _transistor_model(definition.psice_type, value, name, result)
+    elif definition.psice_type == "zener_ideal" and ideal is not None:
+        voltage = number_text(ideal.voltage)
+        params["vz"] = voltage
+        becomes = f"{name} : la diode LTspice « {value} » devient une diode Zener idéale de "
+        if ideal.from_model:
+            result.used_models.add(value.upper())
+            result.warn(
+                f"{becomes}{voltage} V, la tension de son .model.",
+                "zener_ideal",
+                name=name,
+                ltspice_model=value,
+                voltage=voltage,
+            )
+        else:
+            result.warn(
+                f"{becomes}{voltage} V, la tension lue dans son nom.",
+                "zener_ideal_name",
+                name=name,
+                ltspice_model=value,
+                voltage=voltage,
+            )
     elif definition.value_param == "model":
         params["model"] = _diode_model(definition.psice_type, value, name, result)
     elif definition.value_param is not None:
@@ -529,11 +584,81 @@ LED_COLOURS = {
 }  # fmt: skip
 
 # Psice has one generic model per transistor type (#140).
-TRANSISTOR_MODELS = {"npn": "Q_NPN_GP", "pnp": "Q_PNP_GP", "nmos": "M_NMOS_GP"}
+TRANSISTOR_MODELS = {"npn": "Q_NPN_GP", "pnp": "Q_PNP_GP", "nmos": "M_NMOS_GP", "pmos": "M_PMOS_GP"}
+
+
+# Comparators of the library (opamp_real.json): LTspice resolves 'SYMBOL LT1018' to its
+# comparator symbol, not to an op-amp outline (checked in LTspice's lib\sym\Comparators).
+COMPARATORS = {"LT1011", "LT1018"}
+
+
+@dataclass(frozen=True)
+class _Match:
+    model: str
+    exact: bool  # False: a close variant (2N2222 -> Q2N2222A), said in a warning
+
+
+def _normalized(name: str) -> str:
+    """'BC337-40' -> 'BC33740': LTspice and Psice do not write the punctuation alike."""
+    return re.sub(r"[^A-Z0-9]", "", name.upper())
+
+
+def _library_model(psice_type: str, ltspice_name: str) -> _Match | None:
+    """The library model of a part named in LTspice, if Psice has it (#636).
+
+    Compared without case nor punctuation, in this order: the same name ('LT1055'), the same
+    name with the SPICE letter Psice puts first ('1N4148' -> 'D1N4148'), then a close variant
+    with one grade letter more or less ('2N2222' -> 'Q2N2222A', 'BC547' -> 'QBC547B'). The
+    user's own model files are in the library too, so they are found the same way.
+    """
+    wanted = _normalized(ltspice_name)
+    if not wanted:
+        return None
+    models = {_normalized(m): m for m in sorted(_models(psice_type))}
+    names = [wanted]
+    if (letter := PREFIXES[psice_type]) != SUBCIRCUIT_PREFIX:
+        names.append(letter + wanted)
+    for candidate in names:
+        if candidate in models:
+            return _Match(models[candidate], exact=True)
+    for candidate in names:
+        for key, model in models.items():
+            longer, shorter = (key, candidate) if len(key) > len(candidate) else (candidate, key)
+            if len(longer) == len(shorter) + 1 and longer[:-1] == shorter and longer[-1].isalpha():
+                return _Match(model, exact=False)
+    return None
+
+
+def _matched(match: _Match, ltspice_model: str, name: str, result: AscImport) -> str:
+    """The model found in the library; a close variant is not the same part: say so."""
+    if not match.exact:
+        result.warn(
+            f"{name} : le modèle LTspice « {ltspice_model} » est remplacé par le modèle Psice "
+            f"le plus proche, {match.model}.",
+            "model_closest",
+            name=name,
+            ltspice_model=ltspice_model,
+            model=match.model,
+        )
+    return match.model
+
+
+def _library_opamp(symbol_name: str) -> bool:
+    """A symbol written without its folder ('LT1055' instead of 'OpAmps\\LT1055') that is a
+    real op-amp of the library. Not the comparators: LTspice draws them with their own symbol
+    (Comparators\\LT1018), whose pins are not those of an op-amp."""
+    name = symbol_name.replace("/", "\\")
+    if "\\" in name or name.upper() in COMPARATORS:
+        return False
+    match = _library_model("opamp_real", name)
+    return bool(match and match.exact)
 
 
 def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: AscImport) -> str:
-    """The generic Psice model, with a warning unless the file already names it."""
+    """The library model of the part, or the generic one, with a warning unless the file
+    already names it."""
+    if match := _library_model(psice_type, ltspice_model):
+        return _matched(match, ltspice_model, name, result)
     chosen = TRANSISTOR_MODELS[psice_type]
     if ltspice_model.upper() != chosen:
         result.warn(
@@ -547,18 +672,110 @@ def _transistor_model(psice_type: str, ltspice_model: str, name: str, result: As
     return chosen
 
 
+# A breakdown voltage in a diode model: 'BV=15' (SPICE) or 'Vrev=6.95' (LTspice's own diode).
+BREAKDOWN = re.compile(r"\b(?P<key>BV|VREV)\s*=\s*(?P<value>[^\s()]+)", re.IGNORECASE)
+MODEL_DIRECTIVE = re.compile(r"^\.model\s+(?P<name>\S+)\s+D\b(?P<params>.*)$", re.IGNORECASE)
+# The voltage written in a Zener's name, as the makers write it (names of LTspice's own
+# library): after the tolerance letter of a BZX/BZT ('BZX84C12L' 12 V, 'BZX84B8V2LY' 8.2 V)
+# or after the Z / ZV / ZLV of the family ('EDZV6_2B' 6.2 V, 'KDZLV130', 'DFLZ33', 'MMBZ15VALY'),
+# with V or _ as the decimal point.
+FAMILY_VOLTAGE = re.compile(r"(?:^BZ[A-Z]\d+[BC]|Z|ZV|ZLV)(?P<units>\d+)(?:[V_](?P<tenths>\d+))?")
+# Else anywhere: '3V3', 'RSA6_1J4', 'ZEN12V'.
+VOLTAGE_IN_NAME = re.compile(r"(?P<units>\d+)[V_](?P<tenths>\d+)|(?P<whole>\d+(?:\.\d+)?)V(?!\d)")
+
+
+@dataclass(frozen=True)
+class _Breakdown:
+    """The breakdown of a diode `.model` of the file."""
+
+    voltage: float
+    ideal_diode: bool  # written 'Vrev=', LTspice's ideal diode; False: 'BV=' (SPICE)
+
+
+def _breakdown(text: str) -> _Breakdown | None:
+    """The breakdown of a diode model text ('D(Ron=1 Vrev=6.95)' -> 6.95, ideal diode)."""
+    if (found := BREAKDOWN.search(text)) is None:
+        return None
+    try:
+        voltage = parse_value(_spice_text(found["value"]))
+    except InvalidValueError:
+        return None
+    return _Breakdown(voltage, ideal_diode=found["key"].upper() == "VREV")
+
+
+def _file_breakdowns(directives: list[str]) -> dict[str, _Breakdown]:
+    """The breakdown of each diode `.model` of the file, by upper-case model name."""
+    breakdowns = {}
+    for directive in directives:
+        model = MODEL_DIRECTIVE.match(directive.strip())
+        if model is not None and (breakdown := _breakdown(model["params"])) is not None:
+            breakdowns[model["name"].upper()] = breakdown
+    return breakdowns
+
+
+# Above this breakdown voltage, LTspice's ideal diode drawn as a plain diode is an ordinary
+# diode, not a Zener.
+ZENER_MAX_BREAKDOWN = 50.0
+
+
+def _model_name(symbol: AscSymbol) -> str:
+    return _spice_text(symbol.attributes.get("Value", "").strip('"'))
+
+
+def _ideal_zener(
+    definition: SymbolDef, symbol: AscSymbol, breakdowns: dict[str, _Breakdown]
+) -> _IdealZener | None:
+    """The ideal Zener the part becomes, if its Zener voltage is known, else None.
+
+    Its exact voltage is kept, where a Zener of the library would only be close (5.1 V for a
+    6.2 V one). It is read in the `.model` of the file ('.model Zen_Ideal D(... Vrev=2V)'), for
+    a diode or a Zener, else in the name of a Zener ('BZX84C6V2': 6.2 V). Drawn as a plain
+    diode (or a Schottky), only with 'Vrev=' (LTspice's ideal diode) up to ZENER_MAX_BREAKDOWN:
+    a SPICE 'BV=' is in the model of almost every rectifier and Schottky diode, which are not
+    Zeners. A part the library has (1N4728A) keeps its real model.
+    """
+    if definition.psice_type not in ("diode", "zener"):
+        return None
+    model = _model_name(symbol)
+    if _library_model(definition.psice_type, model):
+        return None
+    if (breakdown := breakdowns.get(model.upper())) is not None:
+        voltage = breakdown.voltage
+        if voltage <= 0 or (
+            definition.psice_type == "diode"
+            and (not breakdown.ideal_diode or voltage > ZENER_MAX_BREAKDOWN)
+        ):
+            return None
+        return _IdealZener(voltage, from_model=True)
+    if definition.psice_type == "zener" and (voltage := _zener_voltage(model)) is not None:
+        return _IdealZener(voltage, from_model=False) if voltage > 0 else None
+    return None
+
+
+def _zener_voltage(ltspice_model: str) -> float | None:
+    """The Zener voltage written in the name of an LTspice part, if any."""
+    upper = ltspice_model.upper()
+    found = FAMILY_VOLTAGE.search(upper) or VOLTAGE_IN_NAME.search(upper)
+    if found is None:
+        return 12.0 if "12" in upper else None  # the rule before #647, kept as a last resort
+    if found["units"] is not None:
+        return float(f"{found['units']}.{found['tenths'] or 0}")
+    return float(found["whole"])
+
+
 def _diode_model(psice_type: str, ltspice_model: str, name: str, result: AscImport) -> str:
-    """Psice has its own generic models: pick the closest one and say so."""
+    """The library model of the part ('1N4148' -> 'D1N4148'), or else the closest generic
+    model, with a warning."""
+    if match := _library_model(psice_type, ltspice_model):
+        return _matched(match, ltspice_model, name, result)
     upper = ltspice_model.upper()
     if psice_type == "zener":
-        chosen = "D_Z3V3" if "3V3" in upper else "D_Z12" if "12" in upper else "D_Z5V1"
+        chosen = "D_Z5V1"  # no voltage known (with one, it is an ideal Zener): the default
     elif psice_type == "led":
         colours = (model for word, model in LED_COLOURS.items() if word in upper)
         chosen = next(colours, "D_LED_RED")
     else:
         chosen = "D_RECT" if re.search(r"400[1-7]|RECT", upper) else "D_SIGNAL"
-    if upper in _models(psice_type):  # already a Psice model: keep it, no warning
-        return upper
     result.warn(
         f"{name} : le modèle LTspice « {ltspice_model or '(aucun)'} » est remplacé par le "
         f"modèle Psice {chosen}.",
@@ -722,6 +939,59 @@ def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImp
 
 # --- Directives (20d) -------------------------------------------------------------------------
 
+# One initial condition of an `.ic` directive: 'V(out)=5', 'v( bias ) = 1uV', 'I(L1)=10m'.
+IC_ITEM = re.compile(r"(?P<kind>[VI])\(\s*(?P<node>[^()]*?)\s*\)\s*=\s*(?P<value>[^\s()]+)", re.I)
+
+
+def _initial_conditions(asc: AscFile, components: list[Component], result: AscImport) -> None:
+    """`.ic V(name)=value` -> the initial voltage of the labels of that node (#653).
+
+    Psice keeps a node voltage only on a named node (a label): `V(N001)`, a node LTspice named
+    itself, has no label to carry it. Neither the currents (`I(L1)`) nor a voltage between two
+    nodes (`V(a,b)`, which ngspice does not accept) are kept: each such part is reported.
+    """
+    by_id = {c.id: c for c in components}
+    for directive in asc.directives:
+        command, _, rest = directive.partition(" ")
+        if command.lower() != ".ic":
+            continue
+        items = list(IC_ITEM.finditer(rest))
+        if not items:
+            result.warn(
+                f"La directive « {directive} » n'a pas pu être lue.",
+                "directive_unreadable",
+                directive=directive,
+            )
+        for item in items:
+            labels = [
+                by_id[i]
+                for i in result.labels_by_name.get(item["node"].lower(), [])
+                if by_id[i].type == "label"  # not one that became a ground
+            ]
+            try:
+                value = number_text(parse_value(_spice_text(item["value"])))
+            except InvalidValueError:
+                value = ""
+            if item["kind"].upper() != "V" or "," in item["node"] or not value:
+                result.warn(
+                    f"« {item[0]} » de la directive .ic est ignoré : Psice ne reprend que la "
+                    "tension d'un nœud par rapport à la masse.",
+                    "ic_part_ignored",
+                    item=item[0],
+                )
+            elif not labels:
+                result.warn(
+                    f"La tension initiale « {item[0]} » est ignorée : le nœud « {item['node']} » "
+                    "n'a pas d'étiquette dans le schéma pour la porter.",
+                    "ic_unknown_node",
+                    item=item[0],
+                    node=item["node"],
+                )
+            else:
+                for label in labels:
+                    label.params["ic"] = value
+
+
 TRAN_OPTIONS = {"startup", "uic", "steady", "nodiscard"}
 
 
@@ -753,7 +1023,16 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
                 analysis = TranAnalysis(stop_time=values[0])
             elif len(values) >= 2 and values[1] > 0:
                 max_step = values[3] if len(values) >= 4 and values[3] > 0 else None
-                analysis = TranAnalysis(stop_time=values[1], max_step=max_step)
+                start = values[2] if len(values) >= 3 and values[2] > 0 else None
+                if start is not None and start >= values[1]:
+                    result.warn(
+                        f"Le début de l'enregistrement de « {directive} » n'est pas avant la "
+                        "fin de la simulation : il est ignoré.",
+                        "tran_start_ignored",
+                        directive=directive,
+                    )
+                    start = None
+                analysis = TranAnalysis(stop_time=values[1], start_time=start, max_step=max_step)
         elif command == ".ac":
             analysis = _ac(args, result)
         elif command == ".dc":
@@ -766,6 +1045,10 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
                 )
         elif command in (".param", ".params"):
             continue  # already written in the values (_apply_params)
+        elif command == ".ic":
+            continue  # on the labels (_initial_conditions)
+        elif command == ".model" and len(tokens) > 1 and tokens[1].upper() in result.used_models:
+            continue  # its breakdown voltage is the voltage of an ideal Zener
         else:
             result.warn(
                 f"La directive « {directive} » est ignorée.",

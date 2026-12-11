@@ -21,6 +21,8 @@ import {
   axisLabelForUnit,
   buildPlotCsv,
   computeAxisDataBounds,
+  computeLogAxisSplits,
+  computeLogXRange,
   computeTraceMeasurements,
   computeZoomBounds,
   decimatePlotDataForView,
@@ -45,6 +47,7 @@ import {
   type TraceMeasurement,
   type TranPlotData,
   ungraduatedSeries,
+  wheelZoomFactor,
 } from "./plotData";
 import { PlotExportButton } from "./PlotExportButton";
 import type { ExportChartSpec } from "./imageExport";
@@ -1517,7 +1520,14 @@ export function TranChart({
       const initialHeight = chartHeightRef.current;
 
       const scales: Record<string, uPlot.Scale> = {
-        x: plotData.xLog ? { time: false, distr: 3, log: 10 } : { time: false },
+        x: plotData.xLog
+          ? {
+              time: false,
+              distr: 3,
+              log: 10,
+              range: (_u, min, max) => computeLogXRange(min, max),
+            }
+          : { time: false },
       };
       if (plotData.leftAxis) scales[plotData.leftAxis.scale] = { auto: true };
       if (plotData.rightAxis) scales[plotData.rightAxis.scale] = { auto: true };
@@ -1558,6 +1568,12 @@ export function TranChart({
           stroke: palette.text,
           grid: { stroke: palette.border, width: 1 },
           ticks: { stroke: palette.inputBorder, width: 1 },
+          ...(plotData.xLog
+            ? {
+                splits: (_u, _axisIdx, scaleMin, scaleMax) =>
+                  computeLogAxisSplits(scaleMin, scaleMax),
+              }
+            : {}),
           values: (_u, splits) => splits.map((v) => formatAxisTick(v, plotData.xUnit)),
         },
       ];
@@ -1905,6 +1921,11 @@ export function TranChart({
       };
 
       const onWheel = (e: WheelEvent) => {
+        const factor = wheelZoomFactor(e.deltaY, e.deltaMode, e.ctrlKey);
+        if (factor === 1) {
+          if (e.ctrlKey) e.preventDefault();
+          return;
+        }
         e.preventDefault();
         const curMin = instance.scales.x?.min;
         const curMax = instance.scales.x?.max;
@@ -1912,7 +1933,6 @@ export function TranChart({
         const rect = over.getBoundingClientRect();
         const leftCss = Math.min(Math.max(0, e.clientX - rect.left), rect.width);
         const anchorX = instance.posToVal(leftCss, "x");
-        const factor = e.deltaY < 0 ? 0.8 : 1.25;
         const st = stateRef.current;
         const next = computeZoomBounds(
           curMin,
@@ -1945,7 +1965,7 @@ export function TranChart({
       over.addEventListener("mouseleave", onOverMouseLeave);
       window.addEventListener("mousemove", onMouseMove);
       window.addEventListener("mouseup", onMouseUp);
-      over.addEventListener("wheel", onWheel, { passive: false });
+      host.addEventListener("wheel", onWheel, { passive: false });
       over.addEventListener("dblclick", onDblClick);
 
       teardown = () => {
@@ -1954,7 +1974,7 @@ export function TranChart({
         over.removeEventListener("mouseleave", onOverMouseLeave);
         window.removeEventListener("mousemove", onMouseMove);
         window.removeEventListener("mouseup", onMouseUp);
-        over.removeEventListener("wheel", onWheel);
+        host.removeEventListener("wheel", onWheel);
         over.removeEventListener("dblclick", onDblClick);
         instance.destroy();
         uplotRef.current = null;

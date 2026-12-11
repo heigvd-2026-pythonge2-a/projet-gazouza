@@ -221,7 +221,10 @@ export async function simulateStream(
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = "";
+  // Pieces of the line not finished yet. The result is one line of up to hundreds of MB: only
+  // the new chunk is searched for "\n", and the pieces are joined once, when the line ends.
+  // Appending each chunk to one string and splitting it all again took ~20 s at 4 M points (#628).
+  let pending: string[] = [];
   let result: SimulationResult | null = null;
   let finished = false;
   const consumeLine = (raw: string) => {
@@ -238,13 +241,20 @@ export async function simulateStream(
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) consumeLine(line);
+      const lines = decoder.decode(value, { stream: true }).split("\n");
+      const tail = lines.pop() ?? "";
+      if (lines.length > 0) {
+        // Joined once into one flat string (`join() + x` would be copied again by `trim()`), and
+        // the pieces are let go before the line is parsed.
+        pending.push(lines[0] ?? "");
+        lines[0] = pending.join("");
+        pending = [];
+        for (const line of lines) consumeLine(line);
+      }
+      pending.push(tail);
     }
-    buffer += decoder.decode();
-    consumeLine(buffer);
+    pending.push(decoder.decode());
+    consumeLine(pending.join(""));
     finished = true;
   } catch (error: unknown) {
     if (error instanceof ApiError) throw error;
