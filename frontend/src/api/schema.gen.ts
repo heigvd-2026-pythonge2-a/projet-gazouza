@@ -302,6 +302,7 @@ export interface components {
         | "MILLI_SUFFIX"
         | "SHORTED_COMPONENT"
         | "TRAN_STEP_TOO_LARGE"
+        | "INITIAL_VOLTAGE"
         | "LED_OVERCURRENT"
         | "LED_REVERSE_VOLTAGE"
         | "SINGULAR_MATRIX"
@@ -551,6 +552,12 @@ export interface components {
        * @description Sources only: the waveforms that use this parameter (e.g. ['pulse', 'sin']). Empty: always shown.
        */
       waveforms?: string[];
+      /**
+       * Optional
+       * @description The value may be left empty, which means 'none' (the initial voltage of a label, #653). Its `default` is then ''. A parameter that is not optional must be filled.
+       * @default false
+       */
+      optional: boolean;
     };
     /**
      * ParamOption
@@ -860,8 +867,13 @@ export interface components {
        */
       stop_time: number;
       /**
+       * Start Time
+       * @description Optional advanced setting, in seconds (#654): the simulation still starts at 0, but only the times from start_time to stop_time are kept (`tstart` of SPICE). Must be smaller than stop_time (BAD_VALUE otherwise). None: from 0.
+       */
+      start_time?: number | null;
+      /**
        * Points
-       * @description Optional: at least this many time points (#334); the maximum step is stop_time / points. ngspice may give more points (adaptive step), never fewer. None: about 1000.
+       * @description Optional: at least this many time points (#334) between start_time and stop_time; the maximum step is (stop_time - start_time) / points. ngspice may give more points (adaptive step), never fewer. None: about 1000.
        */
       points?: number | null;
       /**

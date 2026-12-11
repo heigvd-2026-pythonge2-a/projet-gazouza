@@ -71,7 +71,7 @@ export function invalidValues(doc: EditorDoc): InvalidValue[] {
     const def = getDef(c.type);
     return visibleParams(def, c.params).flatMap((p) => {
       if (p.kind !== "value") return [];
-      const problem = valueProblem(c.params[p.name] ?? "", p.unit);
+      const problem = paramProblem(c.type, p, c.params[p.name] ?? "");
       return problem?.level === "error"
         ? [
             {
@@ -96,7 +96,10 @@ export function paramProblem(type: string, p: ParamDef, value: string): ValuePro
     const message = netNameProblem(value);
     return message ? { level: "error", message } : null;
   }
-  return p.kind === "value" ? valueProblem(value, p.unit) : null;
+  if (p.kind !== "value") return null;
+  // An optional value left empty means "none" (the initial voltage of a label, #653).
+  if (p.optional && value.trim() === "") return null;
+  return valueProblem(value, p.unit);
 }
 
 /** What is wrong with one field of a component, as shown next to it on the schematic (#196). */
