@@ -40,7 +40,10 @@ async function failure(call: Promise<unknown>): Promise<ApiError> {
   return error as ApiError;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("API client", () => {
   it("returns the JSON of a successful answer, sent as JSON", async () => {
@@ -354,7 +357,6 @@ describe("simulateStream (#242)", () => {
       throw new RangeError("Invalid array length");
     });
     expect((await failure(simulateStream(request))).kind).toBe("tooLarge");
-    vi.restoreAllMocks();
   });
 
   describe("in the online demo (mode demo)", () => {
