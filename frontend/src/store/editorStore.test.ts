@@ -60,6 +60,40 @@ describe("placing components", () => {
     expect(store().tool.kind).toBe("place");
   });
 
+  it("places a component with the model chosen in the search, other values at default (#655)", () => {
+    store().startPlacing("opamp_real", { model: "LT1055" });
+    store().rotate();
+    store().placeAt({ x: 0, y: 0 });
+    store().placeAt({ x: 8, y: 0 });
+    const comps = store().doc.components;
+    expect(comps.map((c) => c.params.model)).toEqual(["LT1055", "LT1055"]);
+  });
+
+  it("keeps the defaults of the parameters the placing does not set", () => {
+    store().startPlacing("voltage_source");
+    store().placeAt({ x: 0, y: 0 });
+    store().startPlacing("voltage_source", { waveform: "sin" });
+    store().placeAt({ x: 8, y: 0 });
+    const [plain, sine] = store().doc.components;
+    expect(sine!.params).toEqual({ ...plain!.params, waveform: "sin" });
+  });
+
+  it("places the default model when the chosen one is no longer offered", () => {
+    // Its model file was removed or replaced while the place tool kept it.
+    store().startPlacing("opamp_real", { model: "GONE123" });
+    store().placeAt({ x: 0, y: 0 });
+    store().startPlacing("opamp_real");
+    store().placeAt({ x: 8, y: 0 });
+    const [chosen, plain] = store().doc.components;
+    expect(chosen!.params).toEqual(plain!.params);
+  });
+
+  it("forgets the chosen model when another tool is picked by its digit key", () => {
+    store().startPlacing("opamp_real", { model: "LT1055" });
+    store().startPlacing("opamp_real");
+    expect(store().tool).toEqual({ kind: "place", type: "opamp_real", rotation: 0, mirror: false });
+  });
+
   it("selects a dropped component and goes back to the select tool", () => {
     store().startWiring();
     const c = dropResistor({ x: 2, y: 2 });

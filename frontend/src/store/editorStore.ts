@@ -79,7 +79,17 @@ export const PASTE_OFFSET: GridPoint = { x: 2, y: 2 };
 
 export type Tool =
   | { kind: "select" }
-  | { kind: "place"; type: string; rotation: Rotation; mirror: boolean }
+  /**
+   * `params`: values set on each component placed, over the defaults of its type (the model
+   * chosen in the component search, #655).
+   */
+  | {
+      kind: "place";
+      type: string;
+      rotation: Rotation;
+      mirror: boolean;
+      params?: Readonly<Record<string, string>>;
+    }
   | { kind: "wire" }
   /**
    * Pasted or duplicated items follow the mouse until a click drops them (#166). R and M turn
@@ -203,8 +213,11 @@ interface EditorState {
   notice: string | null;
 
   setTool: (tool: Tool) => void;
-  /** Starts placing a component of this type (keeps placing until Escape). */
-  startPlacing: (type: string) => void;
+  /**
+   * Starts placing a component of this type (keeps placing until Escape), with these parameter
+   * values over its defaults (a model chosen in the component search, #655).
+   */
+  startPlacing: (type: string, params?: Readonly<Record<string, string>>) => void;
   /**
    * Places the component of the active "place" tool at this grid position, or a bit further
    * if another component is already there (see `nudgeFree`).
@@ -487,9 +500,9 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   setTool: (tool) => set({ tool, draft: null, wirePart: null, segments: [], notice: null }),
 
-  startPlacing: (type) =>
+  startPlacing: (type, params) =>
     set({
-      tool: { kind: "place", type, rotation: 0, mirror: false },
+      tool: { kind: "place", type, rotation: 0, mirror: false, ...(params ? { params } : {}) },
       selection: [],
       wirePart: null,
       segments: [],
@@ -499,8 +512,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   placeAt: (position) =>
     set((s) => {
       if (s.tool.kind !== "place") return {};
-      const { type, rotation, mirror } = s.tool;
-      const added = addComponent(s.doc, { type, position, rotation, mirror });
+      const { type, rotation, mirror, params } = s.tool;
+      const added = addComponent(s.doc, { type, position, rotation, mirror, params });
       const ids = new Set([added.id]);
       return change(s, connectPinsOnWires(nudgeFree(added.doc, ids, PASTE_OFFSET), { comps: ids }));
     }),

@@ -54,6 +54,7 @@ describe("Palette", () => {
     render(<Palette />);
     await user.type(screen.getByRole("searchbox"), "zzz");
     expect(screen.getByRole("status")).toHaveTextContent("Aucun composant");
+    expect(screen.getByRole("status")).toHaveTextContent("Ctrl+K");
   });
 
   it("picks the first result with Enter, and clears the field with Escape", async () => {

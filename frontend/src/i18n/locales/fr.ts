@@ -579,6 +579,13 @@ export const fr = {
   "editor.palette.searchTitle":
     "Filtrer les composants par nom. Entrée : choisir le premier, Échap : effacer",
   "editor.palette.empty": "Aucun composant",
+  "editor.palette.emptyModels": "Un modèle réel (LT1055, BC547…) ? Cherchez-le avec Ctrl+K.",
+  "editor.componentSearch.aria": "Rechercher un composant ou un modèle",
+  "editor.componentSearch.placeholder": "LT1055, BC547, résistance…",
+  "editor.componentSearch.hint":
+    "Tapez le nom d'un composant ou d'un modèle réel, puis Entrée pour le poser.",
+  "editor.componentSearch.empty": "Aucun composant ni modèle",
+  "editor.componentSearch.results": "Composants et modèles trouvés",
   "editor.palette.foldGroup": "Replier ce groupe",
   "editor.palette.unfoldGroup": "Déplier ce groupe",
   "editor.palette.dragHint": "Glisser sur le schéma",
@@ -710,6 +717,8 @@ export const fr = {
   "editor.shortcuts.components.digits.keys": "1 à 9",
   "editor.shortcuts.components.digits": "Choisir l'un des neuf premiers outils de la palette",
   "editor.shortcuts.components.search": "Rechercher un composant dans la palette",
+  "editor.shortcuts.components.searchAll":
+    "Rechercher un composant ou un modèle réel (LT1055…) et le poser",
   "editor.shortcuts.components.searchEnter.keys": "Entrée (recherche)",
   "editor.shortcuts.components.searchEnter": "Choisir le premier composant trouvé",
   "editor.shortcuts.components.searchEsc.keys": "Échap (recherche)",
@@ -841,6 +850,7 @@ export const fr = {
   "editor.toolbar.exportImage.submit": "Exporter…",
   "editor.toolbar.exportNetlist": "Exporter la netlist SPICE (.cir), avec l'analyse choisie",
   "editor.toolbar.text": "Ajouter un texte sur le schéma (T)",
+  "editor.toolbar.componentSearch": "Rechercher un composant ou un modèle (Ctrl+K)",
   "editor.toolbar.probe":
     "Sonder : clic sur un fil pour sa tension, sur un composant pour son courant, Alt + clic pour sa puissance (P)",
   "editor.toolbar.undo": "Annuler (Ctrl+Z)",

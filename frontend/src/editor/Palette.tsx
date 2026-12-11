@@ -231,6 +231,9 @@ export function Palette() {
       {groups.length === 0 && (
         <p role="status" style={{ fontSize: 12, color: UI.muted, marginTop: 8 }}>
           {t("editor.palette.empty")}
+          <br />
+          {/* The palette holds the types only: point to the search of the real models (#655). */}
+          {t("editor.palette.emptyModels")}
         </p>
       )}
       {groups.map((group) => {
