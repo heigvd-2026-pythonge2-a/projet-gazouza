@@ -440,8 +440,10 @@ def test_wrong_pwl_points_are_kept_for_the_checks() -> None:
     ("value", "waveform"),
     [
         ("PWL REPEAT FOREVER (0 0 1m 5) ENDREPEAT", "PWL REPEAT"),
-        ("PWL file=ramp.txt", "PWL FILE=RAMP.TXT"),
+        ("PWL file=ramp.txt", "PWL file=ramp.txt"),  # the file name keeps its case
         ("PWL TIME_SCALE_FACTOR=2 (0 0 1m 5)", "PWL TIME_SCALE_FACTOR=2"),
+        ("PWL(0 0 1m 5) TIME_SCALE_FACTOR=2", "PWL … TIME_SCALE_FACTOR=2"),  # after the ()
+        ("PWL(0 0 1m 5) Trigger=V(in)>1", "PWL … Trigger=V(in)>1"),
     ],
 )
 def test_pwl_options_are_not_taken(value: str, waveform: str) -> None:

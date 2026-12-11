@@ -555,8 +555,16 @@ def _pwl(text: str, name: str, result: AscImport) -> dict[str, str]:
     previous point: it becomes an absolute time. REPEAT, file=, scale factors: not taken."""
     plain = PWL_PLAIN.fullmatch(text)
     if plain is None:
+        # Quote the option as written (a file name keeps its case): the one before the
+        # parenthesis, or else what follows it ('PWL(...) TIME_SCALE_FACTOR=2', 'Trigger=').
         words = text.split("(")[0].split()
-        variant = " ".join(words[:2]).upper() if len(words) > 1 else "PWL"
+        after = text.partition(")")[2].split()
+        if len(words) > 1:
+            variant = f"PWL {words[1]}"
+        elif after:
+            variant = f"PWL … {after[0]}"
+        else:
+            variant = "PWL"
         result.skip(
             f"{name} : la forme d'onde {variant} n'est pas prise en charge "
             "(seulement DC, PULSE, SIN et PWL).",
