@@ -63,6 +63,7 @@ const PIN_WORDING: Record<string, Record<string, PinWording>> = {
   diode: DIODE_PINS,
   led: DIODE_PINS,
   zener: DIODE_PINS,
+  zener_ideal: DIODE_PINS,
 };
 
 /**

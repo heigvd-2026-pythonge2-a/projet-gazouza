@@ -78,8 +78,9 @@ c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice")
 - **Nom de composant** : laisser `name` vide, `circuit.py` prend le suivant libre (`R1`, `R2`…).
   Si on le donne, il commence par le préfixe SPICE du type : `R` résistance, `C`, `L`, `V`, `I`,
   `D` pour **diode, zener et led** (pas `LED1`), `Q` npn/pnp, `M` nmos/pmos, `S` interrupteur et
-  bouton, `E` `G` `F` `H` sources commandées. Un **ampli-op** a un nom libre, **`U1`** comme dans LTspice (nom par défaut) : la
-  netlist écrit `XU1`, donc `U1` et `XU1` ne peuvent pas exister ensemble.
+  bouton, `E` `G` `F` `H` sources commandées. Un **ampli-op** a un nom libre, **`U1`** comme
+  dans LTspice (nom par défaut) : la netlist écrit `XU1`, donc `U1` et `XU1` ne peuvent pas
+  exister ensemble.
 - **Nom de nœud** (`net` d'une étiquette) : lettres, chiffres et `_`, commence par une lettre,
   et **jamais `n1`, `n2`…** (réservés aux nœuds automatiques).
 
