@@ -393,6 +393,14 @@ pour que l'éditeur n'affiche que les champs utiles :
 
 Le chargeur vérifie que cette liste correspond exactement aux `{…}` des modèles de `waveforms`.
 
+Un paramètre `"optional": true` (seulement de type `value`, défaut `""`) peut rester vide, ce qui
+veut dire « aucun » : pas de `MISSING_PARAM`. C'est la tension initiale d'une étiquette (`ic`,
+#653) : en analyse `.tran`, les étiquettes qui en ont une donnent une ligne
+`.ic v(nœud)=valeur` juste avant `.tran`, sans `uic` (le point de repos est calculé avec ces
+nœuds tenus, puis ils sont relâchés à t = 0). Deux valeurs différentes sur un nœud donnent
+l'erreur `INITIAL_VOLTAGE` (`variant: "conflict"`) ; hors `.tran`, l'avertissement
+`INITIAL_VOLTAGE` (`variant: "not_tran"`).
+
 La **source de courant** (`current_source`, préfixe `I`) a les mêmes broches `+` / `-` et les mêmes
 formes d'onde. Attention au sens SPICE : un courant positif circule **dans la source** de `+` vers
 `-`, donc il **sort** par la broche `-` dans le circuit. La flèche du symbole va de `+` vers `-`.
@@ -572,6 +580,7 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `MILLI_SUFFIX` | avertissement | « R1 : « 1M » se lit « milli » en SPICE. Pour « méga », écris « 1Meg ». » | le composant |
 | `SHORTED_COMPONENT` | avertissement | « R1 est court-circuité : toutes ses broches sont reliées au même nœud (n3), il n'a aucun effet. » | le composant et le nœud |
 | `TRAN_STEP_TOO_LARGE` | avertissement | « V1 (sinusoïde de 1 kHz) : un point toutes les 100 µs, la courbe sera mal dessinée. Demande au moins 2 000 points. » (`.tran` seulement : pas plus grand que 1/20 de la période d'une sinusoïde, ou que 1/10 de la durée haute ou basse d'une impulsion) | la source |
+| `INITIAL_VOLTAGE` | erreur ou avertissement | erreur : « Le nœud out a plusieurs tensions initiales (5, 3) : garde-en une. » (`variant: "conflict"`, `net`, `values`) ; avertissement : la tension initiale d'une étiquette hors `.tran` est ignorée (`variant: "not_tran"`, `net`) | les étiquettes |
 | `LED_OVERCURRENT` | avertissement | « La LED D1 reçoit 120 mA : elle grillerait (max ~30 mA). Ajoute une résistance en série. » | la LED |
 | `LED_REVERSE_VOLTAGE` | avertissement | « La LED D1 est soumise à 9 V en inverse : elle grillerait (max ~5 V). » | la LED |
 

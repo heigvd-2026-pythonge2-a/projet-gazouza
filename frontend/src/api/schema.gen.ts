@@ -303,6 +303,7 @@ export interface components {
         | "SHORTED_COMPONENT"
         | "TRAN_STEP_TOO_LARGE"
         | "STEP_INVALID"
+        | "INITIAL_VOLTAGE"
         | "LED_OVERCURRENT"
         | "LED_REVERSE_VOLTAGE"
         | "SINGULAR_MATRIX"
@@ -552,6 +553,12 @@ export interface components {
        * @description Sources only: the waveforms that use this parameter (e.g. ['pulse', 'sin']). Empty: always shown.
        */
       waveforms?: string[];
+      /**
+       * Optional
+       * @description The value may be left empty, which means 'none' (the initial voltage of a label, #653). Its `default` is then ''. A parameter that is not optional must be filled.
+       * @default false
+       */
+      optional: boolean;
     };
     /**
      * ParamOption
@@ -744,7 +751,7 @@ export interface components {
       sweep?: components["schemas"]["SweepInfo"] | null;
       /**
        * Steps
-       * @description One entry per swept value, in order; empty without a `.step`. A value that failed is left out and explained in `errors`.
+       * @description One entry per swept value, in order; empty without a `.step`. All or nothing: if one value fails, `steps` is empty and `errors` explains why.
        */
       steps?: components["schemas"]["StepResult"][];
       /** Errors */

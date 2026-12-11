@@ -113,6 +113,7 @@ export const fr = {
   "lib.component.switch": "Interrupteur",
   "lib.component.voltage_source": "Source de tension",
   "lib.component.zener": "Diode Zener",
+  "lib.component.zener_ideal": "Diode Zener idéale",
 
   "lib.param.resistance": "Résistance",
   "lib.param.capacitance": "Capacité",
@@ -141,6 +142,8 @@ export const fr = {
   "lib.param.current_source.i2": "Courant haut",
   "lib.param.led.model": "Couleur",
   "lib.param.zener.model": "Tension Zener",
+  "lib.param.label.ic": "Tension initiale",
+  "lib.param.zener_ideal.vz": "Tension Zener",
 
   "lib.option.dc": "Continue",
   "lib.option.pulse": "Impulsion",
@@ -261,6 +264,10 @@ export const fr = {
     "{subject} est court-circuité : toutes ses broches sont reliées à la masse, il n'a aucun effet.",
   "diag.SHORTED_COMPONENT.node":
     "{subject} est court-circuité : toutes ses broches sont reliées au même nœud ({node}), il n'a aucun effet.",
+  "diag.INITIAL_VOLTAGE.notTran":
+    "La tension initiale de l'étiquette {net} ne sert qu'en simulation temporelle (.tran) : elle est ignorée.",
+  "diag.INITIAL_VOLTAGE.conflict":
+    "Le nœud {net} a plusieurs tensions initiales ({values}) : garde-en une.",
   "diag.LED_OVERCURRENT":
     "La LED {name} reçoit {current} mA : elle grillerait (max ~30 mA). Ajoute une résistance en série.",
   "diag.LED_REVERSE_VOLTAGE":
@@ -364,6 +371,14 @@ export const fr = {
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice {model}.",
   "diag.IMPORT.modelClosest":
     "{name} : le modèle LTspice « {ltspiceModel} » est remplacé par le modèle Psice le plus proche, {model}.",
+  "diag.IMPORT.icPartIgnored":
+    "« {item} » de la directive .ic est ignoré : Psice ne reprend que la tension d'un nœud par rapport à la masse.",
+  "diag.IMPORT.icUnknownNode":
+    "La tension initiale « {item} » est ignorée : le nœud « {node} » n'a pas d'étiquette dans le schéma pour la porter.",
+  "diag.IMPORT.zenerIdeal":
+    "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension de son .model.",
+  "diag.IMPORT.zenerIdealName":
+    "{name} : la diode LTspice « {ltspiceModel} » devient une diode Zener idéale de {voltage} V, la tension lue dans son nom.",
   "diag.IMPORT.tranStartIgnored":
     "Le début de l'enregistrement de « {directive} » n'est pas avant la fin de la simulation : il est ignoré.",
   "diag.IMPORT.noModel": "(aucun)",
