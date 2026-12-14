@@ -115,6 +115,13 @@ export async function runSimulation(): Promise<void> {
   }
 }
 
+/** Aborts the in-flight simulation without touching the store (the caller updates it). */
+function abortInFlight() {
+  runId++;
+  stop?.abort();
+  stop = null;
+}
+
 /**
  * Runs the operating point again after a switch or a push button changed (#43), if the last
  * simulation was one: the values on the schematic follow the switch. A simulation still running
@@ -122,17 +129,20 @@ export async function runSimulation(): Promise<void> {
  */
 export function resimulateOperatingPoint(): void {
   if (useEditorStore.getState().simulation?.result.analysis !== "op") return;
-  stopSimulation();
+  abortInFlight();
   void runSimulation();
 }
 
 /** Stops the simulation in progress (its result is dropped). */
 export function stopSimulation() {
-  stop?.abort();
-  stop = null;
+  const wasRunning = stop !== null;
+  abortInFlight();
+  if (wasRunning && useEditorStore.getState().simulating) {
+    useEditorStore.getState().setSimulating(false, null);
+  }
 }
 
-registerStopSimulation(stopSimulation);
+registerStopSimulation(abortInFlight);
 
 /** Name proposed for an exported netlist. */
 export const NETLIST_FILE_NAME = "schema.cir";

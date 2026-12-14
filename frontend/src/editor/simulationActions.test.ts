@@ -486,4 +486,38 @@ describe("simulation lifecycle and race guards", () => {
     await checkStale(() => editorState().setAnalysis({ kind: "tran" }));
     await checkStale(() => editorState().setParameterStep({ enabled: true, componentId: "c2" }));
   });
+
+  it("does not touch the store when a stopped or document-reset run settles late", async () => {
+    let rejectFetch!: (err: unknown) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((_, reject) => {
+            rejectFetch = reject;
+          }),
+      ),
+    );
+    editorState().openDocument(fixtureDoc("divider_op"));
+    const first = runSimulation();
+    editorState().newDocument();
+    const afterReset = vi.fn();
+    const unsubReset = useEditorStore.subscribe(afterReset);
+    rejectFetch(new DOMException("", "AbortError"));
+    await first;
+    unsubReset();
+    expect(afterReset).not.toHaveBeenCalled();
+
+    editorState().openDocument(fixtureDoc("divider_op"));
+    const second = runSimulation();
+    expect(editorState().simulating).toBe(true);
+    stopSimulation();
+    expect(editorState().simulating).toBe(false);
+    const afterStop = vi.fn();
+    const unsubStop = useEditorStore.subscribe(afterStop);
+    rejectFetch(new DOMException("", "AbortError"));
+    await second;
+    unsubStop();
+    expect(afterStop).not.toHaveBeenCalled();
+  });
 });

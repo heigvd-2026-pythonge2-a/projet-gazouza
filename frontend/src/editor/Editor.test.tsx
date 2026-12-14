@@ -8,7 +8,7 @@ import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import rcNetlist from "../../../shared/fixtures/rc_tran/netlist.json";
 import { t, useLocaleStore } from "../i18n";
 import { colorForTrace } from "../plot";
-import { diagnosticMarks, probeName, useEditorStore } from "../store";
+import { diagnosticMarks, ledColor, probeName, useEditorStore } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
@@ -857,5 +857,30 @@ describe("SchematicCanvas view", () => {
     });
     const secondBlob = await second;
     expect(secondBlob?.type).toBe("image/svg+xml");
+  });
+
+  it("includes lit LED glow in both SVG and PNG exports", async () => {
+    const led = dropComponent("led", { x: 2, y: 2 });
+    const result = {
+      analysis: "op",
+      traces: [
+        { name: "i(D1)", kind: "current", unit: "A", component_id: led.id, values: [20e-3] },
+      ],
+      errors: [],
+    } as SimulationResult;
+    act(() => editorState().setSimulation(result));
+    const { stage } = renderCanvas();
+
+    const svg = await exported({ transparent: false, format: "svg" });
+    const svgText = await svg?.text();
+    expect(svgText).toContain(ledColor(led.params));
+    expect(svgText).toContain("<circle");
+    expect(svgText).toContain("<polygon");
+
+    const glowLayer = stage.findOne<Konva.Layer>(".led-glow")!;
+    const glowToCanvas = vi.spyOn(glowLayer, "toCanvas");
+    const png = await exported({ transparent: true, format: "png" });
+    expect(png?.type).toBe("image/png");
+    expect(glowToCanvas).toHaveBeenCalledTimes(1);
   });
 });

@@ -623,9 +623,19 @@ export function SchematicCanvas() {
   const renderImage = ({ transparent, format = "png" }: ImageOptions): Promise<Blob | null> => {
     const stage = stageRef.current;
     const layer = contentRef.current;
-    const box = layer?.getClientRect();
-    if (!stage || !layer || !box || box.width === 0 || box.height === 0) {
+    const layerBox = layer?.getClientRect();
+    if (!stage || !layer || !layerBox || layerBox.width === 0 || layerBox.height === 0) {
       return Promise.resolve(null);
+    }
+    const glowLayer = stage.findOne<Konva.Layer>(".led-glow");
+    const glowBox = glowLayer?.getClientRect();
+    let box = layerBox;
+    if (glowBox && glowBox.width > 0 && glowBox.height > 0) {
+      const minX = Math.min(layerBox.x, glowBox.x);
+      const minY = Math.min(layerBox.y, glowBox.y);
+      const maxX = Math.max(layerBox.x + layerBox.width, glowBox.x + glowBox.width);
+      const maxY = Math.max(layerBox.y + layerBox.height, glowBox.y + glowBox.height);
+      box = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
     }
     const scale = stage.scaleX();
     if (format === "svg") {
@@ -636,17 +646,18 @@ export function SchematicCanvas() {
         width: box.width / scale + 2 * EXPORT_MARGIN,
         height: box.height / scale + 2 * EXPORT_MARGIN,
       };
-      const svg = layerToSvg(layer, frame, transparent);
+      const svg = layerToSvg(glowLayer ? [glowLayer, layer] : layer, frame, transparent);
       return Promise.resolve(new Blob([svg], { type: "image/svg+xml" }));
     }
     const margin = EXPORT_MARGIN * scale;
-    const drawn = layer.toCanvas({
+    const area = {
       x: box.x - margin,
       y: box.y - margin,
       width: box.width + 2 * margin,
       height: box.height + 2 * margin,
       pixelRatio: EXPORT_PIXEL_RATIO / scale,
-    });
+    };
+    const drawn = layer.toCanvas(area);
     const image = document.createElement("canvas");
     image.width = drawn.width;
     image.height = drawn.height;
@@ -656,6 +667,7 @@ export function SchematicCanvas() {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, image.width, image.height);
     }
+    if (glowLayer) ctx.drawImage(glowLayer.toCanvas(area), 0, 0);
     ctx.drawImage(drawn, 0, 0);
     return new Promise((done) => image.toBlob(done, "image/png"));
   };
@@ -1166,7 +1178,6 @@ export function SchematicCanvas() {
             <Grid viewport={viewport} width={size.width} height={size.height} />
           </Layer>
           {doc === storeDoc &&
-            !exporting &&
             simulation &&
             (simulation.errors ?? []).length === 0 &&
             (simulation.analysis === "op" || (simulation.analysis === "tran" && animation.on)) && (
@@ -1174,7 +1185,7 @@ export function SchematicCanvas() {
                 doc={storeDoc}
                 result={simulation}
                 animated={simulation.analysis === "tran"}
-                playing={animation.playing}
+                playing={animation.playing && !exporting}
               />
             )}
           <Layer ref={contentRef} name="content">
