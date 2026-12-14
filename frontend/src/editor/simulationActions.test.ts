@@ -385,3 +385,105 @@ describe("parameter sweep in the request (#608)", () => {
     expect(editorState().simulationError).toContain("n'existe plus");
   });
 });
+
+describe("simulation lifecycle and race guards", () => {
+  beforeEach(stopSimulation);
+
+  it("stops an in-flight simulation and resets simulation state on newDocument and openDocument", async () => {
+    let abortedCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise((_, reject) =>
+            init.signal?.addEventListener("abort", () => {
+              abortedCount++;
+              reject(new DOMException("", "AbortError"));
+            }),
+          ),
+      ),
+    );
+
+    editorState().openDocument(fixtureDoc("divider_op"));
+    const first = runSimulation();
+    editorState().setSimulationProgress({ fraction: 0.5, value: 0.5, target: 1, unit: "s" });
+    editorState().setReportHighlight({ component: "c2" });
+    expect(editorState().simulating).toBe(true);
+
+    editorState().newDocument();
+    expect(abortedCount).toBe(1);
+    expect(editorState().simulating).toBe(false);
+    expect(editorState().simulationProgress).toBeNull();
+    expect(editorState().simulationError).toBeNull();
+    expect(editorState().reportHighlight).toBeNull();
+    await first;
+    expect(editorState().simulationError).toBeNull();
+
+    editorState().openDocument(fixtureDoc("divider_op"));
+    const second = runSimulation();
+    expect(editorState().simulating).toBe(true);
+    editorState().openDocument(fixtureDoc("rc_tran"));
+    expect(abortedCount).toBe(2);
+    expect(editorState().simulating).toBe(false);
+    expect(editorState().simulationProgress).toBeNull();
+    expect(editorState().simulationError).toBeNull();
+    expect(editorState().reportHighlight).toBeNull();
+    await second;
+    expect(editorState().simulationError).toBeNull();
+  });
+
+  it("does not let an aborted run clear simulationError set by a new run that fails validation", async () => {
+    let rejectStream!: (err: unknown) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise((_, reject) => {
+            rejectStream = reject;
+          }),
+      ),
+    );
+    editorState().openDocument(fixtureDoc("divider_op"));
+    const first = runSimulation();
+    stopSimulation();
+    // Next run fails validation immediately because the schematic is empty.
+    editorState().newDocument();
+    await runSimulation();
+    const expectedError = editorState().simulationError;
+    expect(expectedError).toMatch(/vide/);
+
+    // Now the aborted first run settles late: it must not wipe the newer error.
+    rejectStream(new DOMException("", "AbortError"));
+    await first;
+    expect(editorState().simulationError).toBe(expectedError);
+  });
+
+  it("rejects stale results when pressedButton, analysis, or parameterStep changed mid-simulation", async () => {
+    const checkStale = async (mutate: () => void) => {
+      stopSimulation();
+      let resolveFetch!: (res: Response) => void;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((url: string) =>
+          url === "/api/simulate/stream"
+            ? new Promise<Response>((resolve) => {
+                resolveFetch = resolve;
+              })
+            : Promise.resolve(Response.json(netlist)),
+        ),
+      );
+      editorState().openDocument(fixtureDoc("divider_op"));
+      editorState().dropComponent("push_button", { x: 40, y: 0 });
+      const running = runSimulation();
+      mutate();
+      resolveFetch(ndjsonResponse([{ type: "result", result: fixtureResult("divider_op") }]));
+      await running;
+      expect(editorState().simulation).toBeNull();
+      expect(editorState().simulationError).toMatch(/changé/);
+    };
+
+    await checkStale(() => editorState().pressButton("c4"));
+    await checkStale(() => editorState().setAnalysis({ kind: "tran" }));
+    await checkStale(() => editorState().setParameterStep({ enabled: true, componentId: "c2" }));
+  });
+});

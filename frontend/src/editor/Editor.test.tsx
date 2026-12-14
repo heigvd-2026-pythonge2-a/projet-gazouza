@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SimulationResult } from "../api/client";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import rcNetlist from "../../../shared/fixtures/rc_tran/netlist.json";
-import { t } from "../i18n";
+import { t, useLocaleStore } from "../i18n";
 import { colorForTrace } from "../plot";
 import { diagnosticMarks, probeName, useEditorStore } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
@@ -36,8 +36,8 @@ function renderCanvas() {
   return { ...view, stage };
 }
 
-/** Layer of the schematic (the second one: the first is the grid). */
-const content = (stage: Konva.Stage) => stage.getLayers()[1]!;
+/** Layer of the schematic itself (named `content`, separate from grid and led-glow). */
+const content = (stage: Konva.Stage) => stage.findOne<Konva.Layer>(".content")!;
 
 /** Screen point (the stage is not moved nor zoomed at first) of a grid point. */
 const at = (x: number, y: number) => ({ clientX: x * GRID, clientY: y * GRID });
@@ -153,7 +153,7 @@ describe("SchematicCanvas drawing", () => {
     expect(stage.getLayers().length).toBe(layers + 1);
   });
 
-  it("lights an LED as bright as its current", () => {
+  it("lights an LED as bright as its current on its own layer", () => {
     const led = dropComponent("led", { x: 2, y: 2 });
     const result = {
       analysis: "op",
@@ -163,10 +163,18 @@ describe("SchematicCanvas drawing", () => {
     } as SimulationResult;
     act(() => editorState().setSimulation(result));
     const { stage } = renderCanvas();
-    const glow = content(stage)
+    const glowLayer = stage.findOne<Konva.Layer>(".led-glow")!;
+    expect(glowLayer).toBeDefined();
+    expect(glowLayer).not.toBe(content(stage));
+    const glow = glowLayer
       .find("Group")
       .filter((g) => !g.listening() && g.x() === 2 * GRID && g.y() === 2 * GRID);
     expect(glow.map((g) => g.opacity())).toContain(1);
+    expect(
+      content(stage)
+        .find("Group")
+        .filter((g) => !g.listening() && g.x() === 2 * GRID && g.y() === 2 * GRID),
+    ).toHaveLength(0);
   });
 });
 
@@ -622,13 +630,58 @@ describe("SchematicCanvas selection", () => {
     expect(state()).not.toBe(before);
   });
 
-  it("closes a push button while it is held", () => {
+  it("closes a push button while it is held, ignores non-left mouseup, and cleans up on unmount", () => {
     const button = dropComponent("push_button", { x: 0, y: 0 });
-    const { stage } = renderCanvas();
+    const { stage, unmount } = renderCanvas();
     fire(componentNode(stage, button.position), "mousedown");
+    expect(editorState().pressedButton).toBe(button.id);
+    // Right-button release must not release the left-held push button.
+    windowMouse("mouseup", 0, 0, { button: 2 });
     expect(editorState().pressedButton).toBe(button.id);
     windowMouse("mouseup", 0, 0);
     expect(editorState().pressedButton).toBeNull();
+
+    // Unmounting while held resets pressedButton and removes the window listener.
+    fire(componentNode(stage, button.position), "mousedown");
+    expect(editorState().pressedButton).toBe(button.id);
+    unmount();
+    expect(editorState().pressedButton).toBeNull();
+  });
+
+  it("shows free texts in pasteGhost moving with the pointer", () => {
+    editorState().startText();
+    editorState().placeText({ x: 0, y: 0 });
+    editorState().setTextContent(editorState().doc.texts[0]!.id, "Mon texte");
+    editorState().selectAll();
+    editorState().copy();
+    editorState().paste();
+
+    const { stage } = renderCanvas();
+    fire(stage, "mousemove", 12, 8);
+    const ghostTexts = content(stage)
+      .find<Konva.Text>("Text")
+      .filter((node) => node.text() === "Mon texte");
+    expect(ghostTexts.length).toBeGreaterThanOrEqual(2);
+    // One is the original at (0, 0), the ghost moved to near (12, 8).
+    const xs = ghostTexts.map((node) => node.getParent()!.getParent()!.x());
+    expect(xs.some((x) => x > 0)).toBe(true);
+  });
+
+  it("updates non-DC source captions when the interface language changes", () => {
+    const v = dropComponent("voltage_source", { x: 0, y: 0 });
+    act(() => editorState().setParam(v.id, "waveform", "pulse"));
+    const { stage } = renderCanvas();
+    expect(texts(stage)).toContain("Impulsion");
+
+    act(() => useLocaleStore.getState().setLocale("en"));
+    expect(texts(stage)).toContain("Pulse");
+    act(() => useLocaleStore.getState().setLocale("fr"));
+  });
+
+  it("exposes an accessible region role and label on the Konva container", () => {
+    renderCanvas();
+    expect(screen.getByRole("region", { name: "Éditeur de schéma" })).toBeInTheDocument();
+    expect(screen.getByText("100 %")).toBeInTheDocument();
   });
 });
 
@@ -777,5 +830,32 @@ describe("SchematicCanvas view", () => {
   it("exports nothing for an empty schematic", async () => {
     renderCanvas();
     expect(await exported({ transparent: false })).toBeNull();
+  });
+
+  it("resolves a superseded concurrent exportImage promise with null", async () => {
+    dropComponent("resistor", { x: 0, y: 0 });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    renderCanvas();
+    let first!: Promise<Blob | null>;
+    let second!: Promise<Blob | null>;
+    act(() => {
+      first = exportImage({ transparent: false, format: "svg" });
+    });
+    act(() => {
+      second = exportImage({ transparent: true, format: "svg" });
+    });
+
+    await expect(first).resolves.toBeNull();
+    act(() => {
+      frames.at(-1)?.(0);
+    });
+    const secondBlob = await second;
+    expect(secondBlob?.type).toBe("image/svg+xml");
   });
 });

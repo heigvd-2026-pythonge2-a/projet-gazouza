@@ -46,6 +46,7 @@ import {
   wirePartPoints,
   type GridPoint,
   type CircuitNode,
+  type DiagnosticMark,
   type EditorText,
   type GridRect,
   type NodeItem,
@@ -53,7 +54,6 @@ import {
   type PlacedComponent,
   type ProbeTarget,
   type WirePart,
-  NEW_TEXT,
 } from "../store";
 import { AnimationControls } from "./AnimationControls";
 import { CloseDialog } from "./CloseDialog";
@@ -95,6 +95,7 @@ const BUTTON_ZOOM_STEP = 1.25;
 /** Radius of the ring drawn around a pin connected to nothing, in grid units. */
 const UNCONNECTED_RADIUS = 0.4;
 const NO_SEGMENTS: readonly WirePart[] = [];
+const NO_MARKS: DiagnosticMark[] = [];
 /**
  * Cursor of the probe tool (#105): a probe whose tip, bottom left, is the hot spot. Drawn at
  * 32 px with a white halo under the dark outline, so it reads on the light and the dark canvas.
@@ -254,6 +255,10 @@ export function SchematicCanvas() {
   const [editing, setEditing] = useState<string | null>(null);
   /** Removes the window listeners of the press in progress, if any. */
   const endPress = useRef<(() => void) | null>(null);
+  /** Removes the window mouseup listener for an active switch/push-button press, if any. */
+  const endSwitchPress = useRef<(() => void) | null>(null);
+  /** Resolves a superseded image export Promise with `null` if a newer export or unmount wins. */
+  const pendingExport = useRef<((image: Blob | null) => void) | null>(null);
 
   const storeDoc = useEditorStore((s) => s.doc);
   const selection = useEditorStore((s) => s.selection);
@@ -404,7 +409,8 @@ export function SchematicCanvas() {
     return unconnectedPins(doc);
   }, [doc, exporting, drag, partTarget, wirePart]);
   // Names and values of the components: those placed automatically avoid what is around them.
-  const captions = useMemo(() => layoutCaptions(doc), [doc]);
+  // `locale` is a condition so captions refresh when the language switches (non-DC waveforms).
+  const captions = useMemo(() => (locale ? layoutCaptions(doc) : new Map()), [doc, locale]);
   /** Unconnected pin names of each component: the only pins that keep their square. */
   const freePinsByComp = useMemo(() => {
     const byComp = new Map<string, Set<string>>();
@@ -541,7 +547,13 @@ export function SchematicCanvas() {
     setViewport({ x: Math.round(size.width / 2), y: Math.round(size.height / 2), scale: 1 });
   }, [size]);
 
-  useEffect(() => () => endPress.current?.(), []);
+  useEffect(
+    () => () => {
+      endPress.current?.();
+      endSwitchPress.current?.();
+    },
+    [],
+  );
 
   // After a right-drag released outside the canvas (over the palette...), the browser would show
   // its context menu there: swallow the one that follows a right press on the canvas.
@@ -595,7 +607,12 @@ export function SchematicCanvas() {
       zoomOut: () => zoomAt(1 / BUTTON_ZOOM_STEP, centre),
       fit: fitView,
       show: (area) => setViewport((v) => showViewport(v, area, size.width, size.height)),
-      exportImage: (options) => new Promise((done) => setExporting({ options, done })),
+      exportImage: (options) =>
+        new Promise((done) => {
+          pendingExport.current?.(null);
+          pendingExport.current = done;
+          setExporting({ options, done });
+        }),
     });
   }, [size, zoomAt, fitView]);
 
@@ -649,11 +666,23 @@ export function SchematicCanvas() {
     if (!exporting) return;
     // On the next frame: the layers then show the schematic drawn for the export.
     const frame = requestAnimationFrame(() => {
-      setExporting(null);
+      if (pendingExport.current === exporting.done) pendingExport.current = null;
+      setExporting((current) => (current === exporting ? null : current));
       void renderImage(exporting.options).then(exporting.done);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      if (pendingExport.current === exporting.done) {
+        pendingExport.current = null;
+        exporting.done(null);
+      }
+    };
   }, [exporting]);
+
+  useEffect(() => {
+    const el = stageRef.current?.container();
+    if (el) el.style.cursor = "";
+  }, [tool.kind, panning]);
 
   const onWheel = (e: KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
@@ -924,6 +953,17 @@ export function SchematicCanvas() {
 
   const closeMenu = useCallback(() => setMenu(null), []);
   const closeEditing = useCallback(() => setEditing(null), []);
+  const onPickError = useCallback(
+    (comp: string, param: string | null) => {
+      select([comp]);
+      focusInspector({ param });
+    },
+    [select],
+  );
+  const onPickMark = useCallback(
+    (m: DiagnosticMark) => select([...m.components, ...m.wires, ...m.junctions]),
+    [select],
+  );
 
   const selectItem = (id: string, e: KonvaEventObject<MouseEvent>) => {
     if (tool.kind !== "select") return;
@@ -937,23 +977,31 @@ export function SchematicCanvas() {
    * a switch toggles on release, unless it was dragged meanwhile.
    */
   const pressSwitch = (c: PlacedComponent) => {
+    endSwitchPress.current?.();
     switchPress.current = { id: c.id, moved: false };
     if (c.type === "push_button") {
       pressButton(c.id);
       resimulateOperatingPoint();
     }
-    window.addEventListener(
-      "mouseup",
-      () => {
-        const press = switchPress.current;
-        switchPress.current = null;
-        if (!press || press.moved) return;
-        if (c.type === "push_button") pressButton(null);
-        else toggleSwitch(c.id);
-        resimulateOperatingPoint();
-      },
-      { once: true },
-    );
+    const onUp = (ev: MouseEvent) => {
+      if (ev.button !== 0) return;
+      window.removeEventListener("mouseup", onUp);
+      endSwitchPress.current = null;
+      const press = switchPress.current;
+      switchPress.current = null;
+      if (!press || press.moved) return;
+      if (c.type === "push_button") pressButton(null);
+      else toggleSwitch(c.id);
+      resimulateOperatingPoint();
+    };
+    window.addEventListener("mouseup", onUp);
+    endSwitchPress.current = () => {
+      window.removeEventListener("mouseup", onUp);
+      const press = switchPress.current;
+      switchPress.current = null;
+      endSwitchPress.current = null;
+      if (press && !press.moved && c.type === "push_button") pressButton(null);
+    };
   };
 
   /** A pressed switch or push button that moves is dragged, not worked: it opens again. */
@@ -1068,6 +1116,7 @@ export function SchematicCanvas() {
       ...clip.components.map((c) => c.id),
       ...clip.wires.map((w) => w.id),
       ...clip.junctions.map((j) => j.id),
+      ...clip.texts.map((t) => t.id),
     ]);
     return moveItems(clip, ids, { x: pointer.x - anchor.x, y: pointer.y - anchor.y });
   }, [tool, pointer]);
@@ -1075,6 +1124,8 @@ export function SchematicCanvas() {
   return (
     <div
       ref={containerRef}
+      role="region"
+      aria-label={t("editor.canvas.aria")}
       style={{
         flex: 1,
         minWidth: 0,
@@ -1114,21 +1165,21 @@ export function SchematicCanvas() {
           <Layer listening={false} visible={!exporting}>
             <Grid viewport={viewport} width={size.width} height={size.height} />
           </Layer>
-          <Layer ref={contentRef}>
+          {doc === storeDoc &&
+            !exporting &&
+            simulation &&
+            (simulation.errors ?? []).length === 0 &&
+            (simulation.analysis === "op" || (simulation.analysis === "tran" && animation.on)) && (
+              <LedGlow
+                doc={storeDoc}
+                result={simulation}
+                animated={simulation.analysis === "tran"}
+                playing={animation.playing}
+              />
+            )}
+          <Layer ref={contentRef} name="content">
             {/* Hidden while something is dragged: the marks are those of the document simulated. */}
             {doc === storeDoc && !exporting && <DiagnosticHalos doc={doc} marks={marks} />}
-            {/* Hidden while something is dragged, like the marks: they are those of the document. */}
-            {doc === storeDoc &&
-              simulation &&
-              (simulation.errors ?? []).length === 0 &&
-              (simulation.analysis === "op" ||
-                (simulation.analysis === "tran" && animation.on)) && (
-                <LedGlow
-                  doc={storeDoc}
-                  result={simulation}
-                  animated={simulation.analysis === "tran"}
-                />
-              )}
             {highlightedComponent && <ComponentHighlight component={highlightedComponent} />}
             {probedComponent && <ComponentHighlight component={probedComponent} />}
             {highlightedNodes.map(({ node, strong }, i) => (
@@ -1191,7 +1242,10 @@ export function SchematicCanvas() {
               </>
             )}
             {tool.kind === "text" && pointer && !exporting && (
-              <FreeText text={{ id: "ghost", position: pointer, content: NEW_TEXT }} ghost />
+              <FreeText
+                text={{ id: "ghost", position: pointer, content: t("store.text.default") }}
+                ghost
+              />
             )}
             {band && !exporting && (
               // Solid: what is entirely inside. Dashed and green: what touches it (Shift).
@@ -1229,12 +1283,10 @@ export function SchematicCanvas() {
       <ErrorBubbles
         doc={doc}
         viewport={viewport}
-        onPick={(comp, param) => {
-          select([comp]);
-          focusInspector({ param });
-        }}
-        marks={doc === storeDoc ? marks : []}
-        onPickMark={(m) => select([...m.components, ...m.wires, ...m.junctions])}
+        canvasWidth={size.width}
+        onPick={onPickError}
+        marks={doc === storeDoc ? marks : NO_MARKS}
+        onPickMark={onPickMark}
       />
       <AnimationControls />
       <div
@@ -1266,9 +1318,16 @@ export function SchematicCanvas() {
         >
           {t("editor.canvas.fitLabel")}
         </button>
-        <span>{Math.round(viewport.scale * 100)} %</span>
+        <span>{t("editor.canvas.zoomPercent", { percent: Math.round(viewport.scale * 100) })}</span>
       </div>
-      {editing && <ValuePopover componentId={editing} viewport={viewport} onClose={closeEditing} />}
+      {editing && (
+        <ValuePopover
+          componentId={editing}
+          viewport={viewport}
+          canvasWidth={size.width}
+          onClose={closeEditing}
+        />
+      )}
       {menu && (
         <ContextMenu
           x={menu.x}

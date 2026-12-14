@@ -72,4 +72,61 @@ describe("ErrorBubbles", () => {
     await userEvent.click(bubble);
     expect(onPickMark).toHaveBeenCalledWith(mark);
   });
+
+  it("memoizes ErrorBubbles and avoids layout reads on unrelated re-renders or y-only viewport pans", () => {
+    const { doc } = resistor("10l");
+    const onPick = vi.fn();
+    const onPickMark = vi.fn();
+    const marks: never[] = [];
+    const { rerender } = render(
+      <ErrorBubbles
+        doc={doc}
+        viewport={viewport}
+        canvasWidth={800}
+        onPick={onPick}
+        marks={marks}
+        onPickMark={onPickMark}
+      />,
+    );
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+
+    // Same props -> memo skips rendering entirely.
+    rerender(
+      <ErrorBubbles
+        doc={doc}
+        viewport={viewport}
+        canvasWidth={800}
+        onPick={onPick}
+        marks={marks}
+        onPickMark={onPickMark}
+      />,
+    );
+    expect(spy).not.toHaveBeenCalled();
+
+    // Vertical-only pan: x did not change, so Bubble's useLayoutEffect does not re-measure.
+    rerender(
+      <ErrorBubbles
+        doc={doc}
+        viewport={{ ...viewport, y: viewport.y + 40 }}
+        canvasWidth={800}
+        onPick={onPick}
+        marks={marks}
+        onPickMark={onPickMark}
+      />,
+    );
+    expect(spy).not.toHaveBeenCalled();
+
+    // Horizontal pan: x changes, so Bubble re-measures to clamp inside the canvas.
+    rerender(
+      <ErrorBubbles
+        doc={doc}
+        viewport={{ ...viewport, x: viewport.x + 25 }}
+        canvasWidth={800}
+        onPick={onPick}
+        marks={marks}
+        onPickMark={onPickMark}
+      />,
+    );
+    expect(spy).toHaveBeenCalled();
+  });
 });
