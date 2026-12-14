@@ -187,9 +187,18 @@ def check_structure(
 
 
 def _finite(analysis: Analysis) -> bool:
-    """JSON accepts 1e999, Infinity or NaN: such a number cannot be written in a netlist."""
-    numbers = [v for v in analysis.model_dump().values() if isinstance(v, float)]
-    return all(math.isfinite(v) for v in numbers)
+    """JSON accepts 1e999, Infinity or NaN: such a number cannot be written in a netlist.
+    Nor can a whole number too large for a float (points=10**400): it would overflow in
+    every computation that uses it."""
+    for value in analysis.model_dump().values():
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            continue
+        try:
+            if not math.isfinite(float(value)):
+                return False
+        except OverflowError:
+            return False
+    return True
 
 
 def _check_name(report: Report, comp: Component, ctype: ComponentType) -> None:
@@ -461,7 +470,8 @@ def minimum_points(analysis: Analysis) -> float:
         return abs(analysis.stop - analysis.start) / analysis.step + 1
     if isinstance(analysis, AcAnalysis):
         low, high = sorted((analysis.start_frequency, analysis.stop_frequency))
-        return math.log10(high / low) * analysis.points_per_decade + 1
+        # Not log10(high / low): 1e300 / 1e-300 overflows to inf.
+        return (math.log10(high) - math.log10(low)) * analysis.points_per_decade + 1
     return 1
 
 

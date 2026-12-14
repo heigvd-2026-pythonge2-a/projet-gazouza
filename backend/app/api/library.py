@@ -1,5 +1,6 @@
 """GET /api/library: the component library, for the editor's palette and inspector."""
 
+import threading
 from typing import Any
 
 from fastapi import APIRouter, Response
@@ -16,23 +17,28 @@ PUBLIC_LIBRARY = TypeAdapter(list[LibraryComponent])
 # The public view of the last library seen, built once (#534): get_library() is cached and
 # returns a new dict only when a model file is installed (its cache is cleared then).
 _public: tuple[dict[str, ComponentType], bytes, list[Any]] | None = None
+# Requests run in a thread pool: the view is built and stored by one thread at a time.
+_public_lock = threading.Lock()
 
 
 def _public_view() -> tuple[bytes, list[Any]]:
     """The public components of the current library: as JSON, and as JSON-ready values."""
     global _public
-    current = get_library()
-    if _public is None or _public[0] is not current:
-        components = [
-            LibraryComponent.model_validate(component.model_dump(include=PUBLIC_FIELDS))
-            for component in current.values()
-        ]
-        _public = (
-            current,
-            PUBLIC_LIBRARY.dump_json(components),
-            PUBLIC_LIBRARY.dump_python(components, mode="json"),
-        )
-    return _public[1], _public[2]
+    with _public_lock:
+        current = get_library()
+        public = _public
+        if public is None or public[0] is not current:
+            components = [
+                LibraryComponent.model_validate(component.model_dump(include=PUBLIC_FIELDS))
+                for component in current.values()
+            ]
+            public = (
+                current,
+                PUBLIC_LIBRARY.dump_json(components),
+                PUBLIC_LIBRARY.dump_python(components, mode="json"),
+            )
+            _public = public
+    return public[1], public[2]
 
 
 def library_json_ready() -> list[Any]:
