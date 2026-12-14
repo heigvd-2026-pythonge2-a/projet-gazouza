@@ -421,8 +421,11 @@ def _transformer(
     if parse_value(lp) <= 0 or parse_value(ls) <= 0:
         return False
 
+    square = parse_value(lp) / parse_value(ls)
+    if not 0 < square < math.inf:  # 1e300 / 1e-300: no ratio to show
+        return False
     # 4 significant digits: 1.414 rather than 1.41421356237 in the editor.
-    ratio = format_value(float(f"{math.sqrt(parse_value(lp) / parse_value(ls)):.4g}"))
+    ratio = format_value(float(f"{math.sqrt(square):.4g}"))
     pins = {
         "P1": primary.pins["1"],
         "P2": primary.pins["2"],

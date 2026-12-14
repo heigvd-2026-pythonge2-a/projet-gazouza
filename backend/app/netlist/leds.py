@@ -66,7 +66,7 @@ def led_warnings(
             )
         anode = voltage(nodes.pin_node.get((led.id, "A")))
         cathode = voltage(nodes.pin_node.get((led.id, "K")))
-        if anode is None or cathode is None:
+        if not anode or not cathode:  # no node, or a trace without values
             continue
         points = max(len(anode), len(cathode))
         reverse = max(

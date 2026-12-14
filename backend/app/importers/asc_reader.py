@@ -84,10 +84,15 @@ def decode(data: bytes) -> str:
     """LTspice saves either UTF-16 (LTspice XVII and later) or an 8-bit encoding."""
     if len(data) > MAX_FILE_BYTES:
         raise AscFormatError("Le fichier est trop volumineux pour un schéma LTspice.", "too_large")
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return data.decode("utf-16")
-    if b"\x00" in data[:200]:  # UTF-16 without BOM: every other byte is zero
-        return data.decode("utf-16-le")
+    try:
+        if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+            return data.decode("utf-16")
+        if b"\x00" in data[:200]:  # UTF-16 without BOM: every other byte is zero
+            return data.decode("utf-16-le")
+    except UnicodeDecodeError:  # cut in the middle of a character, or not text at all
+        raise AscFormatError(
+            "Ce fichier n'est pas un schéma LTspice (.asc) lisible.", "not_asc"
+        ) from None
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -109,6 +114,7 @@ def read_asc(text: str) -> AscFile:
     # never sees it, so the size is checked here too.
     if len(text) > MAX_FILE_BYTES:
         raise AscFormatError("Le fichier est trop volumineux pour un schéma LTspice.", "too_large")
+    text = text.removeprefix("\ufeff")  # a UTF-8 BOM left by the editor's decoding
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     first = next((line.strip() for line in lines if line.strip()), "")  # skip blank lines
     if not first.startswith("Version"):

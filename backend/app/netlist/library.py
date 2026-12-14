@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import re
+import threading
 from functools import cache
 from pathlib import Path
 
@@ -334,6 +335,12 @@ ENGINE_ELEMENTS = frozenset("rclvidqmjbefghkswx")
 ENGINE_MODEL_TYPES = frozenset(
     {"r", "c", "l", "d", "npn", "pnp", "nmos", "pmos", "njf", "pjf", "sw", "csw"}
 )
+# Dot lines a model text may hold: the engine accepts more (.tran, .ic...), but those have no
+# place in a model and must not slip into every netlist that uses it.
+MODEL_DIRECTIVES = frozenset({".model", ".subckt", ".ends", ".param"})
+# ngspice runs 'shell <command>' as a system command: refused even though 's' (switch) is an
+# element letter.
+SHELL_COMMAND = "shell"
 MODEL_TYPE = re.compile(r"[a-z0-9_]+")
 # Largest model file read: a manufacturer's op-amp macro-model is a few kB.
 MAX_MODEL_FILE_BYTES = 256 * 1024
@@ -386,17 +393,24 @@ def model_shape(text: str) -> tuple[str, str | int]:
 
 
 def check_engine_rules(where: str, text: str) -> None:
-    """Refuse what the engine would refuse: other elements (B, A...) or model types."""
-    for raw in text.split("\n"):
+    """Refuse what the engine would refuse: other elements (A...), model types, directives
+    (.include, .control...) or the 'shell' command."""
+    for raw in text.splitlines():  # like runner.py: a lone CR ends a line too
         line = raw.strip()
-        if not line or line[0] in "*+.":
-            if line.lower().startswith(".model"):
+        if not line or line[0] in "*+":
+            continue
+        first = line.split()[0]
+        word = first.lower().split(";", 1)[0]
+        if word.startswith("."):
+            if word not in MODEL_DIRECTIVES:
+                raise ValueError(f"{where}: directive {first!r} is not allowed")
+            if word == ".model":
                 kind = model_shape(line)[1]
                 if kind not in ENGINE_MODEL_TYPES:
                     raise ValueError(f"{where}: model type {kind!r} is not allowed")
             continue
-        if line[0].lower() not in ENGINE_ELEMENTS:
-            raise ValueError(f"{where}: element {line.split()[0]!r} is not allowed")
+        if word == SHELL_COMMAND or not word or word[0] not in ENGINE_ELEMENTS:
+            raise ValueError(f"{where}: element {first!r} is not allowed")
 
 
 def add_models(
@@ -516,6 +530,11 @@ def safe_file_name(file_name: str) -> str:
     return stem[:80] + ".json"
 
 
+# Requests run in a thread pool: two installs at once must not both check the folder before
+# either writes, nor clear the cache in the middle of the other one.
+_install_lock = threading.Lock()
+
+
 def install_model_file(text: str, file_name: str) -> tuple[ModelFile, Path]:
     """Check a model file sent by the editor and write it in the user's model folder (#472).
 
@@ -534,18 +553,19 @@ def install_model_file(text: str, file_name: str) -> tuple[ModelFile, Path]:
         model_file = ModelFile.model_validate(json.loads(text))
     except (json.JSONDecodeError, ValidationError) as error:
         raise ValueError(f"{name}: {error}") from error
-    library = load_library()
-    load_model_files(library, directory, strict=False, skip=name)
-    add_models(library, model_file, name)  # raises ValueError if a model is refused
-    # Replace a file whose name differs only by case, keeping its name, on any OS.
-    existing = directory.is_dir() and [
-        p for p in directory.iterdir() if p.name.lower() == name.lower()
-    ]
-    path = existing[0] if existing else directory / name
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    except OSError as error:
-        raise ValueError(f"{name}: cannot write {path}: {error.strerror or error}") from error
-    get_library.cache_clear()
+    with _install_lock:
+        library = load_library()
+        load_model_files(library, directory, strict=False, skip=name)
+        add_models(library, model_file, name)  # raises ValueError if a model is refused
+        # Replace a file whose name differs only by case, keeping its name, on any OS.
+        existing = directory.is_dir() and [
+            p for p in directory.iterdir() if p.name.lower() == name.lower()
+        ]
+        path = existing[0] if existing else directory / name
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        except OSError as error:
+            raise ValueError(f"{name}: cannot write {path}: {error.strerror or error}") from error
+        get_library.cache_clear()
     return model_file, path
