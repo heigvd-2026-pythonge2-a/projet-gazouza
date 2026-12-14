@@ -38,6 +38,14 @@ Chaque sonde est marquée sur le schéma avec le nom de sa courbe, dans la coule
 sur le graphique : un point sur le fil (ou l'étiquette) cliqué pour une tension, un anneau sur la première broche du
 composant pour un courant (le sens où il est compté positif), et un losange au centre du composant pour sa puissance.
 
+Pour une **source commandée** à quatre broches (`E`, `G`, `F` ou `H`), la simulation renvoie un
+courant par broche (compté positif lorsqu'il **entre** dans la broche) : `i(F1:+)`, `i(F1:-)`,
+`i(F1:c+)` et `i(F1:c-)` (de même pour `E`, `G` et `H`). Les broches `+` et `-` donnent le
+courant de sortie ; les broches `c+` et `c-` donnent le courant de commande pour une source `F` ou
+`H`, et `0 A` pour une source `E` ou `G` (dont l'entrée en tension est idéale). Un clic avec la
+sonde sur le composant trace son courant de sortie (`i(F1:+)`), et <kbd>Alt</kbd> + clic mesure sa
+puissance instantanée (`p(F1)`), comme pour un transistor.
+
 ### La puissance dans un composant
 
 Garde <kbd>Alt</kbd> enfoncé avec l'outil sonde (le curseur devient un thermomètre) et clique sur un
