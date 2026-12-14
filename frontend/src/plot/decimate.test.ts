@@ -226,4 +226,40 @@ describe("decimatePlotDataForView", () => {
     // while still catching accidental quadratic regressions.
     expect(elapsedMs).toBeLessThan(5000);
   });
+
+  it("skips scanning hidden series when visibleMask is provided (#699)", () => {
+    const n = 5000;
+    const xValues = Array.from({ length: n }, (_, i) => i * 1e-4);
+    const visibleY = Array.from({ length: n }, (_, i) => Math.sin(i * 0.05));
+    const hiddenBacking = Array.from({ length: n }, (_, i) => i);
+    const guardedHidden = new Proxy(hiddenBacking, {
+      get(target, prop) {
+        if (prop === "length") return target.length;
+        throw new Error(`Hidden series index ${String(prop)} must not be read`);
+      },
+    });
+
+    const decimated = decimatePlotDataForView({
+      xValues,
+      yArrays: [visibleY, guardedHidden],
+      xMin: xValues[0]!,
+      xMax: xValues[n - 1]!,
+      widthPx: 250,
+      visibleMask: [true, false],
+    });
+    expect(decimated.isDecimated).toBe(true);
+    expect(decimated.data[1]).toBeInstanceOf(Float64Array);
+    expect((decimated.data[2] as (number | null)[]).every((v) => v === null)).toBe(true);
+
+    const sliced = decimatePlotDataForView({
+      xValues,
+      yArrays: [visibleY, guardedHidden],
+      xMin: 0.1,
+      xMax: 0.11,
+      widthPx: 250,
+      visibleMask: [true, false],
+    });
+    expect(sliced.isDecimated).toBe(false);
+    expect((sliced.data[2] as (number | null)[]).every((v) => v === null)).toBe(true);
+  });
 });

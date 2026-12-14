@@ -247,35 +247,39 @@ function computeAxisBounds(
   xMin: number,
   xMax: number,
 ): { min: number; max: number; ticks: number[] } {
-  const matchingSeries = plotData.series.filter((s) => s.unit === unit && visibleNames.has(s.name));
-  const ysInRange: number[] = [];
-  const ysAll: number[] = [];
+  let hasInRange = false;
+  let inRangeMin = Infinity;
+  let inRangeMax = -Infinity;
+  let hasAll = false;
+  let allMin = Infinity;
+  let allMax = -Infinity;
 
-  for (const s of matchingSeries) {
+  for (const s of plotData.series) {
+    if (s.unit !== unit || !visibleNames.has(s.name)) continue;
     const yArr = plotData.data[s.seriesIndex];
     if (!yArr) continue;
-    for (let i = 0; i < plotData.xValues.length; i++) {
+    const len = Math.min(plotData.xValues.length, yArr.length);
+    for (let i = 0; i < len; i++) {
       const x = plotData.xValues[i];
       const y = yArr[i];
       if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(y)) continue;
-      ysAll.push(y);
+      hasAll = true;
+      if (y < allMin) allMin = y;
+      if (y > allMax) allMax = y;
       if (x >= xMin && x <= xMax) {
-        ysInRange.push(y);
+        hasInRange = true;
+        if (y < inRangeMin) inRangeMin = y;
+        if (y > inRangeMax) inRangeMax = y;
       }
     }
   }
 
-  const samples = ysInRange.length > 0 ? ysInRange : ysAll;
-  if (samples.length === 0) {
+  if (!hasAll) {
     return { min: -1, max: 1, ticks: [-1, -0.5, 0, 0.5, 1] };
   }
 
-  let rawMin = samples[0]!;
-  let rawMax = samples[0]!;
-  for (const y of samples) {
-    if (y < rawMin) rawMin = y;
-    if (y > rawMax) rawMax = y;
-  }
+  let rawMin = hasInRange ? inRangeMin : allMin;
+  let rawMax = hasInRange ? inRangeMax : allMax;
 
   if (rawMin === rawMax) {
     const pad = rawMin === 0 ? 1 : Math.max(0.5, Math.abs(rawMin) * 0.1);
@@ -339,39 +343,6 @@ function sameVisibleLegend(
   );
 }
 
-function decimateSegment(points: readonly Point2D[], plotWidth: number): Point2D[] {
-  if (points.length <= 2500 || plotWidth <= 0) return [...points];
-  const bucketSize = 0.5;
-  const buckets = new Map<number, Point2D[]>();
-  for (const p of points) {
-    const key = Math.floor(p.x / bucketSize);
-    const list = buckets.get(key);
-    if (list) list.push(p);
-    else buckets.set(key, [p]);
-  }
-  const result: Point2D[] = [];
-  for (const list of buckets.values()) {
-    if (list.length <= 2) {
-      result.push(...list);
-      continue;
-    }
-    let minPt = list[0]!;
-    let maxPt = list[0]!;
-    for (const pt of list) {
-      if (pt.y < minPt.y) minPt = pt;
-      if (pt.y > maxPt.y) maxPt = pt;
-    }
-    if (minPt === maxPt) {
-      result.push(minPt);
-    } else if (minPt.x <= maxPt.x) {
-      result.push(minPt, maxPt);
-    } else {
-      result.push(maxPt, minPt);
-    }
-  }
-  return result;
-}
-
 /**
  * Resolve a cursor's X position: the continuous `xProp` when given (cursors placed between
  * samples, #243), otherwise the X value of sample `indexProp`.
@@ -414,7 +385,9 @@ function formatSingleCursorLine(
     const yText = yVal !== null ? formatSI(yVal, s.unit) : "—";
     parts.push(`${s.name}: ${yText}`);
   }
-  return parts.length > 0 ? `${label} (${xText}) : ${parts.join(", ")}` : `${label} : ${xText}`;
+  return parts.length > 0
+    ? t("plot.export.cursorReadout", { label, x: xText, values: parts.join(", ") })
+    : t("plot.export.cursorOnly", { label, x: xText });
 }
 
 /**
@@ -582,10 +555,48 @@ export function buildPlotExportLayout(
       lastIdx = Math.min(nPts - 1, lastIdx + 1);
     }
 
+    const shouldDecimate = plotWidth > 0 && lastIdx - firstIdx + 1 > 2500;
+    const round2 = (v: number) => Number(v.toFixed(2));
+
     const traces: TracePath[] = visibleSeries.map((s) => {
       const yArr = plotData.data[s.seriesIndex];
       const segments: Point2D[][] = [];
       let current: Point2D[] = [];
+      let curKey: number | null = null;
+      let countInBucket = 0;
+      let minX = 0;
+      let minY = Infinity;
+      let minOrder = -1;
+      let maxX = 0;
+      let maxY = -Infinity;
+      let maxOrder = -1;
+      let order = 0;
+
+      const flushBucket = () => {
+        if (countInBucket === 0) return;
+        const pMin: Point2D = { x: round2(minX), y: round2(minY) };
+        if (minOrder === maxOrder || (pMin.x === round2(maxX) && pMin.y === round2(maxY))) {
+          current.push(pMin);
+        } else {
+          const pMax: Point2D = { x: round2(maxX), y: round2(maxY) };
+          if (minOrder < maxOrder) {
+            current.push(pMin, pMax);
+          } else {
+            current.push(pMax, pMin);
+          }
+        }
+        curKey = null;
+        countInBucket = 0;
+      };
+
+      const closeSegment = () => {
+        flushBucket();
+        if (current.length > 0) {
+          segments.push(current);
+          current = [];
+        }
+      };
+
       if (yArr && nPts > 0) {
         for (let i = firstIdx; i <= lastIdx; i++) {
           const xVal = plotData.xValues[i];
@@ -597,20 +608,45 @@ export function buildPlotExportLayout(
             typeof yVal !== "number" ||
             !Number.isFinite(yVal)
           ) {
-            if (current.length > 0) {
-              segments.push(decimateSegment(current, plotWidth));
-              current = [];
-            }
+            closeSegment();
             continue;
           }
           const px = mapX(xVal);
           const py = mapYForUnit(yVal, s.unit);
           if (py === null || !Number.isFinite(px) || !Number.isFinite(py)) continue;
-          current.push({ x: Number(px.toFixed(2)), y: Number(py.toFixed(2)) });
+
+          if (!shouldDecimate) {
+            current.push({ x: round2(px), y: round2(py) });
+            continue;
+          }
+
+          const key = Math.floor(px / 0.5);
+          if (curKey !== key) {
+            flushBucket();
+            curKey = key;
+            minX = px;
+            minY = py;
+            minOrder = order;
+            maxX = px;
+            maxY = py;
+            maxOrder = order;
+            countInBucket = 1;
+          } else {
+            if (py < minY) {
+              minY = py;
+              minX = px;
+              minOrder = order;
+            }
+            if (py > maxY) {
+              maxY = py;
+              maxX = px;
+              maxOrder = order;
+            }
+            countInBucket++;
+          }
+          order++;
         }
-        if (current.length > 0) {
-          segments.push(decimateSegment(current, plotWidth));
-        }
+        closeSegment();
       }
       return { name: s.name, color: s.color, segments };
     });
@@ -703,8 +739,12 @@ export function buildPlotExportLayout(
           .map((t) => `${t.name}: ${formatSignedSI(t.delta!, t.unit)}`);
         const deltaSummary =
           deltaParts.length > 0
-            ? `Δ : ${dxText}${freqPart} — ${deltaParts.join(", ")}`
-            : `Δ : ${dxText}${freqPart}`;
+            ? t("plot.export.deltaReadout", {
+                dx: dxText,
+                freq: freqPart,
+                values: deltaParts.join(", "),
+              })
+            : t("plot.export.deltaOnly", { dx: dxText, freq: freqPart });
         readoutLines.push({
           text: deltaSummary,
           color: LIGHT.text,
@@ -1146,7 +1186,7 @@ export async function exportPlotImage(
 ): Promise<Blob | null> {
   if (charts.length === 0) return null;
   const format: PlotImageFormat = options.format ?? "png";
-  const filename = `${options.filenameBase ?? "courbes"}.${format}`;
+  const filename = `${options.filenameBase ?? t("plot.export.filenameCurves")}.${format}`;
   const blob =
     format === "svg"
       ? new Blob([buildPlotSvg(charts, options)], { type: "image/svg+xml" })

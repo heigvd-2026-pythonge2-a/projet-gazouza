@@ -581,7 +581,7 @@ function CurveSection({
   };
 
   const handleExportRawCsv = () =>
-    void saveCsvFile(buildRawCsv(result), `psice-${result.analysis}-brut.csv`);
+    void saveCsvFile(buildRawCsv(result), t("plot.csv.filenameRaw", { analysis: result.analysis }));
   const rawExportHint =
     result.analysis === "ac" ? t("plot.csv.rawHintAc") : t("plot.csv.rawHintAll");
 
@@ -669,7 +669,6 @@ function CurveSection({
       )}
       {bodeData ? (
         <BodeChart
-          key={`${bodeData.gain.xValues.length}:${bodeData.gain.xMin}:${bodeData.gain.xMax}`}
           bode={bodeData}
           visibleNames={visibleNames}
           gainUnit={gainUnit}
@@ -679,7 +678,6 @@ function CurveSection({
         />
       ) : plotData ? (
         <MultiTranChart
-          key={`${plotData.xValues.length}:${plotData.xMin}:${plotData.xMax}`}
           plotData={plotData}
           visibleNames={visibleNames}
           groups={chartGroups}

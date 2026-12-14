@@ -417,7 +417,7 @@ export function PlotToolbar({
                 <label
                   style={{ display: "inline-flex", alignItems: "center", gap: 4, color: UI.muted }}
                 >
-                  <span>sur :</span>
+                  <span>{t("plot.toolbar.onTrace")}</span>
                   <select
                     aria-label={t("plot.toolbar.searchTraceAria")}
                     value={cursorJump.selectedTrace}
@@ -1337,6 +1337,7 @@ interface ChartViewState {
   startIdx: number;
   endIdx: number;
   totalPoints: number;
+  decimatedMask: boolean[] | null;
 }
 
 const RESIZE_DECIMATE_THRESHOLD_PX = 32;
@@ -1346,10 +1347,14 @@ function decimateForChart(
   min: number,
   max: number,
   widthPx: number,
+  visibleNames: ReadonlySet<string>,
 ): DecimatedPlotView {
   const yArrays: ArrayLike<number | null | undefined>[] = [];
+  const visibleMask: boolean[] = [];
   for (let i = 1; i < pd.data.length; i++) {
     yArrays.push(pd.data[i]!);
+    const series = pd.series[i - 1];
+    visibleMask.push(series ? visibleNames.has(series.name) : true);
   }
   return decimatePlotDataForView({
     xValues: pd.xValues,
@@ -1358,6 +1363,7 @@ function decimateForChart(
     xMax: max,
     widthPx,
     xLog: pd.xLog,
+    visibleMask,
   });
 }
 
@@ -1367,9 +1373,18 @@ function viewCoversRange(
   min: number,
   max: number,
   width: number,
+  visibleNames: ReadonlySet<string>,
 ): boolean {
   const n = pd.xValues.length;
   if (!prev || prev.totalPoints !== n) return false;
+  if (prev.decimatedMask) {
+    if (prev.decimatedMask.length !== pd.series.length) return false;
+    for (let i = 0; i < pd.series.length; i++) {
+      if (visibleNames.has(pd.series[i]!.name) && !prev.decimatedMask[i]) {
+        return false;
+      }
+    }
+  }
   if (!prev.isDecimated) {
     if (prev.startIdx === 0 && prev.endIdx === n - 1) return true;
     const loCovered = prev.startIdx === 0 || (pd.xValues[prev.startIdx] ?? -Infinity) <= min;
@@ -1431,6 +1446,9 @@ export function TranChart({
   const uplotRef = useRef<uPlot | null>(null);
   const lastSizeRef = useRef<{ width: number; height: number } | null>(null);
   const lastViewRef = useRef<ChartViewState | null>(null);
+  const syncedSeriesRef = useRef<TranPlotData["series"]>([]);
+  const syncedBoundsRef = useRef<{ xMin: number; xMax: number } | null>(null);
+  const createdPlotDataRef = useRef<TranPlotData | null>(null);
   const syncingScaleRef = useRef(false);
   const theme = useThemeStore((s) => s.theme);
 
@@ -1529,6 +1547,17 @@ export function TranChart({
     xRangeRef.current = xRange;
   });
 
+  const scaleKeys = Array.from(
+    new Set([
+      plotData.leftAxis?.scale ?? "",
+      plotData.rightAxis?.scale ?? "",
+      ...plotData.series.map((s) => s.unit),
+    ]),
+  )
+    .sort()
+    .join(",");
+  const structureKey = `${plotData.xLog ? 1 : 0}|${plotData.xUnit}|${plotData.xLabel}|${plotData.leftAxis?.scale ?? ""}:${plotData.leftAxis?.label ?? ""}|${plotData.rightAxis?.scale ?? ""}:${plotData.rightAxis?.label ?? ""}|${scaleKeys}`;
+
   const applyViewToInstance = useCallback(
     (
       instance: uPlot,
@@ -1536,10 +1565,21 @@ export function TranChart({
       min: number,
       max: number,
       width: number,
-      options: { updateScale: boolean; notifyParent: boolean },
+      options: {
+        updateScale: boolean;
+        notifyParent: boolean;
+        resetScales?: boolean;
+        forceSetData?: boolean;
+      },
+      visible: ReadonlySet<string> = stateRef.current.visibleNames,
     ) => {
-      if (!viewCoversRange(lastViewRef.current, pd, min, max, width)) {
-        const view = decimateForChart(pd, min, max, width);
+      if (
+        options.forceSetData ||
+        !viewCoversRange(lastViewRef.current, pd, min, max, width, visible)
+      ) {
+        const view = decimateForChart(pd, min, max, width, visible);
+        const coversFull =
+          !view.isDecimated && view.startIdx === 0 && view.endIdx === pd.xValues.length - 1;
         lastViewRef.current = {
           min,
           max,
@@ -1548,14 +1588,16 @@ export function TranChart({
           startIdx: view.startIdx,
           endIdx: view.endIdx,
           totalPoints: pd.xValues.length,
+          decimatedMask: coversFull ? null : pd.series.map((s) => visible.has(s.name)),
         };
         if (typeof instance.setData === "function") {
+          const resetScales = options.resetScales ?? false;
           if (typeof instance.batch === "function") {
             const prevSync = syncingScaleRef.current;
             syncingScaleRef.current = !options.notifyParent;
             try {
               instance.batch(() => {
-                instance.setData(view.data, false);
+                instance.setData(view.data, resetScales);
                 instance.setScale("x", { min, max });
               });
             } finally {
@@ -1563,7 +1605,7 @@ export function TranChart({
             }
             return;
           }
-          instance.setData(view.data, false);
+          instance.setData(view.data, resetScales);
         }
       }
       if (options.updateScale) {
@@ -1590,12 +1632,14 @@ export function TranChart({
     import("uplot").then(({ default: UPlot }) => {
       if (cancelled) return;
 
+      const stInit = stateRef.current;
+      const pd = stInit.plotData;
       const palette = PALETTES[theme];
       const width = Math.max(260, Math.floor(boxSize.width || host.clientWidth || 480));
       const initialHeight = chartHeightRef.current;
 
       const scales: Record<string, uPlot.Scale> = {
-        x: plotData.xLog
+        x: pd.xLog
           ? {
               time: false,
               distr: 3,
@@ -1604,9 +1648,9 @@ export function TranChart({
             }
           : { time: false },
       };
-      if (plotData.leftAxis) scales[plotData.leftAxis.scale] = { auto: true };
-      if (plotData.rightAxis) scales[plotData.rightAxis.scale] = { auto: true };
-      for (const s of plotData.series) {
+      if (pd.leftAxis) scales[pd.leftAxis.scale] = { auto: true };
+      if (pd.rightAxis) scales[pd.rightAxis.scale] = { auto: true };
+      for (const s of pd.series) {
         if (!scales[s.unit]) scales[s.unit] = { auto: true };
       }
 
@@ -1635,7 +1679,7 @@ export function TranChart({
         {
           scale: "x",
           side: 2,
-          label: plotData.xLabel,
+          label: pd.xLabel,
           labelSize: 18,
           size: 28,
           font: "11px system-ui, sans-serif",
@@ -1643,26 +1687,21 @@ export function TranChart({
           stroke: palette.text,
           grid: { stroke: palette.border, width: 1 },
           ticks: { stroke: palette.inputBorder, width: 1 },
-          ...(plotData.xLog
+          ...(pd.xLog
             ? {
                 splits: (_u, _axisIdx, scaleMin, scaleMax) =>
                   computeLogAxisSplits(scaleMin, scaleMax),
               }
             : {}),
-          values: (_u, splits) => splits.map((v) => formatAxisTick(v, plotData.xUnit)),
+          values: (_u, splits) => splits.map((v) => formatAxisTick(v, pd.xUnit)),
         },
       ];
-      if (plotData.leftAxis) {
-        axes.push(makeYAxis(plotData.leftAxis, 3, hasVisibleLeft, true));
+      if (pd.leftAxis) {
+        axes.push(makeYAxis(pd.leftAxis, 3, stInit.hasVisibleLeft, true));
       }
-      if (plotData.rightAxis) {
+      if (pd.rightAxis) {
         axes.push(
-          makeYAxis(
-            plotData.rightAxis,
-            plotData.leftAxis ? 1 : 3,
-            hasVisibleRight,
-            !plotData.leftAxis,
-          ),
+          makeYAxis(pd.rightAxis, pd.leftAxis ? 1 : 3, stInit.hasVisibleRight, !pd.leftAxis),
         );
       }
 
@@ -1680,12 +1719,12 @@ export function TranChart({
         axes,
         series: [
           {},
-          ...plotData.series.map((s) => ({
+          ...pd.series.map((s) => ({
             label: s.name,
             scale: s.unit,
             stroke: s.color,
             width: 2,
-            show: stateRef.current.visibleNames.has(s.name),
+            show: stInit.visibleNames.has(s.name),
             points: { show: false },
           })),
         ],
@@ -1701,7 +1740,14 @@ export function TranChart({
               const curWidth = lastSizeRef.current?.width ?? width;
               if (
                 !pendingDecimate &&
-                !viewCoversRange(lastViewRef.current, st.plotData, min, max, curWidth)
+                !viewCoversRange(
+                  lastViewRef.current,
+                  st.plotData,
+                  min,
+                  max,
+                  curWidth,
+                  st.visibleNames,
+                )
               ) {
                 pendingDecimate = true;
                 queueMicrotask(() => {
@@ -1755,9 +1801,13 @@ export function TranChart({
       };
 
       const initialRange = xRangeRef.current;
-      const initMin = initialRange?.min ?? plotData.xMin;
-      const initMax = initialRange?.max ?? plotData.xMax;
-      const initialView = decimateForChart(plotData, initMin, initMax, width);
+      const initMin = initialRange?.min ?? pd.xMin;
+      const initMax = initialRange?.max ?? pd.xMax;
+      const initialView = decimateForChart(pd, initMin, initMax, width, stInit.visibleNames);
+      const initCoversFull =
+        !initialView.isDecimated &&
+        initialView.startIdx === 0 &&
+        initialView.endIdx === pd.xValues.length - 1;
       lastViewRef.current = {
         min: initMin,
         max: initMax,
@@ -1765,12 +1815,18 @@ export function TranChart({
         isDecimated: initialView.isDecimated,
         startIdx: initialView.startIdx,
         endIdx: initialView.endIdx,
-        totalPoints: plotData.xValues.length,
+        totalPoints: pd.xValues.length,
+        decimatedMask: initCoversFull
+          ? null
+          : pd.series.map((s) => stInit.visibleNames.has(s.name)),
       };
 
       const instance = new UPlot(opts, initialView.data, host);
       uplotRef.current = instance;
       lastSizeRef.current = { width, height: initialHeight };
+      syncedSeriesRef.current = pd.series;
+      syncedBoundsRef.current = { xMin: pd.xMin, xMax: pd.xMax };
+      createdPlotDataRef.current = pd;
 
       if (initialRange) {
         syncingScaleRef.current = true;
@@ -2111,6 +2167,9 @@ export function TranChart({
         uplotRef.current = null;
         lastSizeRef.current = null;
         lastViewRef.current = null;
+        syncedSeriesRef.current = [];
+        syncedBoundsRef.current = null;
+        createdPlotDataRef.current = null;
       };
     });
 
@@ -2118,9 +2177,90 @@ export function TranChart({
       cancelled = true;
       teardown?.();
     };
-    // Rebuild uPlot only when dataset, theme, or locale changes so resizing and toggling traces preserve zoom.
+    // Rebuild uPlot only when structural axes, scales, log mode, theme, or locale change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plotData, theme, locale]);
+  }, [structureKey, theme, locale]);
+
+  // Update series metadata and aligned waveform data in-place when structure stays compatible.
+  useEffect(() => {
+    const instance = uplotRef.current;
+    if (!instance || createdPlotDataRef.current === plotData) return;
+
+    const prevSeries = syncedSeriesRef.current;
+    const nextSeries = plotData.series;
+    let firstDiff = 0;
+    const sharedLen = Math.min(prevSeries.length, nextSeries.length);
+    while (
+      firstDiff < sharedLen &&
+      prevSeries[firstDiff]!.name === nextSeries[firstDiff]!.name &&
+      prevSeries[firstDiff]!.unit === nextSeries[firstDiff]!.unit &&
+      prevSeries[firstDiff]!.color === nextSeries[firstDiff]!.color
+    ) {
+      firstDiff++;
+    }
+
+    if (firstDiff < prevSeries.length || nextSeries.length !== prevSeries.length) {
+      if (typeof instance.delSeries === "function") {
+        for (let idx = prevSeries.length; idx > firstDiff; idx--) {
+          instance.delSeries(idx);
+        }
+      }
+      if (typeof instance.addSeries === "function") {
+        for (let idx = firstDiff; idx < nextSeries.length; idx++) {
+          const s = nextSeries[idx]!;
+          instance.addSeries({
+            label: s.name,
+            scale: s.unit,
+            stroke: s.color,
+            width: 2,
+            show: stateRef.current.visibleNames.has(s.name),
+            points: { show: false },
+          });
+        }
+      }
+    }
+    syncedSeriesRef.current = nextSeries;
+    createdPlotDataRef.current = plotData;
+
+    const prevBounds = syncedBoundsRef.current;
+    const sameBounds =
+      prevBounds !== null && prevBounds.xMin === plotData.xMin && prevBounds.xMax === plotData.xMax;
+    syncedBoundsRef.current = { xMin: plotData.xMin, xMax: plotData.xMax };
+
+    let targetMin = plotData.xMin;
+    let targetMax = plotData.xMax;
+    if (xRangeRef.current) {
+      targetMin = xRangeRef.current.min;
+      targetMax = xRangeRef.current.max;
+    } else if (sameBounds) {
+      const curMin = instance.scales.x?.min;
+      const curMax = instance.scales.x?.max;
+      if (
+        typeof curMin === "number" &&
+        typeof curMax === "number" &&
+        Number.isFinite(curMin) &&
+        Number.isFinite(curMax) &&
+        curMax > curMin
+      ) {
+        targetMin = Math.max(plotData.xMin, curMin);
+        targetMax = Math.min(plotData.xMax, curMax);
+        if (targetMax <= targetMin) {
+          targetMin = plotData.xMin;
+          targetMax = plotData.xMax;
+        }
+      }
+    }
+
+    const curWidth =
+      lastSizeRef.current?.width ??
+      Math.max(260, Math.floor(chartHostRef.current?.clientWidth || 480));
+    applyViewToInstance(instance, plotData, targetMin, targetMax, curWidth, {
+      updateScale: true,
+      notifyParent: false,
+      resetScales: true,
+      forceSetData: true,
+    });
+  }, [plotData, applyViewToInstance]);
 
   // Synchronize external X zoom (used to link Bode Gain and Phase charts).
   useEffect(() => {
@@ -2158,7 +2298,16 @@ export function TranChart({
     const pd = stateRef.current.plotData;
     const curMin = instance.scales.x?.min ?? pd.xMin;
     const curMax = instance.scales.x?.max ?? pd.xMax;
-    if (!viewCoversRange(lastViewRef.current, pd, curMin, curMax, width)) {
+    if (
+      !viewCoversRange(
+        lastViewRef.current,
+        pd,
+        curMin,
+        curMax,
+        width,
+        stateRef.current.visibleNames,
+      )
+    ) {
       applyViewToInstance(instance, pd, curMin, curMax, width, {
         updateScale: true,
         notifyParent: false,
@@ -2166,10 +2315,29 @@ export function TranChart({
     }
   }, [boxSize.width, chartHeight, applyViewToInstance]);
 
-  // Toggle individual series and Y-axis visibility, and redraw cursors without losing zoom.
+  // Toggle individual series and Y-axis visibility, decimate newly shown series if needed, and redraw cursors.
   useEffect(() => {
     const instance = uplotRef.current;
     if (!instance) return;
+    const curWidth =
+      lastSizeRef.current?.width ??
+      Math.max(260, Math.floor(chartHostRef.current?.clientWidth || 480));
+    const curMin = instance.scales.x?.min ?? plotData.xMin;
+    const curMax = instance.scales.x?.max ?? plotData.xMax;
+    if (
+      lastViewRef.current &&
+      !viewCoversRange(lastViewRef.current, plotData, curMin, curMax, curWidth, visibleNames)
+    ) {
+      applyViewToInstance(
+        instance,
+        plotData,
+        curMin,
+        curMax,
+        curWidth,
+        { updateScale: false, notifyParent: false },
+        visibleNames,
+      );
+    }
     if (plotData.leftAxis && instance.axes[1]) {
       instance.axes[1].show = hasVisibleLeft;
     }
@@ -2197,6 +2365,7 @@ export function TranChart({
     c1YAxis,
     c2YAxis,
     markers,
+    applyViewToInstance,
   ]);
 
   const canUseCursors = showCursors && cursorMode !== "horizontal" && c1X !== c2X;
@@ -2206,8 +2375,8 @@ export function TranChart({
     [effectiveMeasureScope, c1X, c2X],
   );
   const measurements = useMemo(
-    () => computeTraceMeasurements(plotData, visibleNames, measureRange),
-    [plotData, visibleNames, measureRange],
+    () => (showReadout ? computeTraceMeasurements(plotData, visibleNames, measureRange) : []),
+    [showReadout, plotData, visibleNames, measureRange],
   );
 
   const resetZoom = () => {
@@ -2296,7 +2465,7 @@ export function TranChart({
           onResetZoom={resetZoom}
           exportCsvDisabled={!plotData.series.some((s) => visibleNames.has(s.name))}
           onExportCsv={() =>
-            void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
+            void saveCsvFile(buildPlotCsv(plotData, visibleNames), t("plot.csv.filenameCurves"))
           }
           onExportRawCsv={onExportRawCsv}
           exportRawCsvDisabled={plotData.series.length === 0 || plotData.xValues.length === 0}
@@ -2304,7 +2473,7 @@ export function TranChart({
           onToggleCursors={localCursors.onToggleCursors}
           cursorJump={localCursors.cursorJump}
           yAxisControls={localCursors.yAxisControls}
-          exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="courbes" />}
+          exportControls={<PlotExportButton getCharts={getExportCharts} />}
         />
       )}
 

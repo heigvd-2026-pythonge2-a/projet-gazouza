@@ -170,7 +170,7 @@ export function TraceEquationBar({
             aria-autocomplete="list"
             aria-controls={isOpen ? listboxId : undefined}
             aria-activedescendant={isOpen ? `${listboxId}-opt-${safeActiveIndex}` : undefined}
-            placeholder="ex. v(in) - v(out), v(out) * i(R1)"
+            placeholder={t("plot.equation.placeholder")}
             value={value}
             onChange={(e) => {
               setValue(e.target.value);
@@ -293,7 +293,7 @@ export function TraceEquationBar({
           )}
         </div>
         <button type="submit" style={PLOT_BTN}>
-          Ajouter
+          {t("plot.equation.addButton")}
         </button>
       </form>
 

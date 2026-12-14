@@ -14,6 +14,8 @@ export interface DecimateViewOptions {
   widthPx: number;
   /** Whether the X axis is logarithmic (`log10`). */
   xLog?: boolean;
+  /** Optional per-series visibility mask; hidden series are skipped during decimation/slicing. */
+  visibleMask?: readonly boolean[];
 }
 
 export interface DecimatedPlotView {
@@ -93,9 +95,10 @@ function emptyAlignedData(seriesCount: number): uPlot.AlignedData {
  *   buffers (falling back to `(number | null)[]` only for series that contain non-finite gaps).
  */
 export function decimatePlotDataForView(options: DecimateViewOptions): DecimatedPlotView {
-  const { xValues, yArrays, xMin, xMax, widthPx, xLog = false } = options;
+  const { xValues, yArrays, xMin, xMax, widthPx, xLog = false, visibleMask } = options;
   const n = xValues.length;
   const seriesCount = yArrays.length;
+  const isSeriesVisible = (s: number) => !visibleMask || Boolean(visibleMask[s]);
 
   if (n === 0) {
     return {
@@ -146,7 +149,12 @@ export function decimatePlotDataForView(options: DecimateViewOptions): Decimated
     }
     const endExclusive = endIdx + 1;
     const xSlice = sliceArrayLike(xValues, startIdx, endExclusive) as number[] | Float64Array;
-    const ySlices = yArrays.map((arr) => sliceArrayLike(arr, startIdx, endExclusive));
+    const sliceLen = endExclusive - startIdx;
+    const ySlices = yArrays.map((arr, s) =>
+      isSeriesVisible(s)
+        ? sliceArrayLike(arr, startIdx, endExclusive)
+        : new Array<number | null>(sliceLen).fill(null),
+    );
     return {
       data: [xSlice, ...ySlices] as uPlot.AlignedData,
       isDecimated: false,
@@ -157,26 +165,29 @@ export function decimatePlotDataForView(options: DecimateViewOptions): Decimated
 
   const maxOut = 2 + 2 * buckets;
   const xBuf = new Float64Array(maxOut);
-  const yBufs: (Float64Array | (number | null)[])[] = new Array(seriesCount);
+  const yBufs: (Float64Array | (number | null)[] | null)[] = new Array(seriesCount);
   for (let s = 0; s < seriesCount; s++) {
-    yBufs[s] = new Float64Array(maxOut);
+    yBufs[s] = isSeriesVisible(s) ? new Float64Array(maxOut) : null;
   }
   let outLen = 0;
 
   const ensureNullableBuffer = (s: number): (number | null)[] => {
-    const cur = yBufs[s]!;
-    if (!(cur instanceof Float64Array)) return cur;
+    const cur = yBufs[s];
+    if (Array.isArray(cur)) return cur;
     const arr = new Array<number | null>(maxOut);
-    for (let i = 0; i < outLen; i++) {
-      arr[i] = cur[i]!;
+    if (cur) {
+      for (let i = 0; i < outLen; i++) {
+        arr[i] = cur[i]!;
+      }
     }
     yBufs[s] = arr;
     return arr;
   };
 
   const writeSample = (s: number, slot: number, raw: number | null | undefined) => {
+    const buf = yBufs[s];
+    if (!buf) return;
     const val = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
-    const buf = yBufs[s]!;
     if (val === null) {
       const nullable = ensureNullableBuffer(s);
       nullable[slot] = null;
@@ -188,6 +199,7 @@ export function decimatePlotDataForView(options: DecimateViewOptions): Decimated
   const pushSinglePoint = (srcIdx: number) => {
     xBuf[outLen] = xValues[srcIdx] ?? 0;
     for (let s = 0; s < seriesCount; s++) {
+      if (!isSeriesVisible(s)) continue;
       const yArr = yArrays[s]!;
       writeSample(s, outLen, srcIdx < yArr.length ? yArr[srcIdx] : undefined);
     }
@@ -237,6 +249,7 @@ export function decimatePlotDataForView(options: DecimateViewOptions): Decimated
         xBuf[outLen + 1] = xValues[bEnd] ?? 0;
 
         for (let s = 0; s < seriesCount; s++) {
+          if (!isSeriesVisible(s)) continue;
           const yArr = yArrays[s]!;
           const limit = Math.min(bEnd, yArr.length - 1);
           let minVal = Infinity;
@@ -283,6 +296,9 @@ export function decimatePlotDataForView(options: DecimateViewOptions): Decimated
 
   const xOut = outLen === maxOut ? xBuf : xBuf.subarray(0, outLen);
   const yOut = yBufs.map((buf) => {
+    if (!buf) {
+      return new Array<number | null>(outLen).fill(null);
+    }
     if (buf instanceof Float64Array) {
       return outLen === maxOut ? buf : buf.subarray(0, outLen);
     }
