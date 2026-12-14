@@ -102,6 +102,8 @@ def read_file(arguments: dict[str, Any], suffixes: tuple[str, ...], max_bytes: i
     if not path.name.lower().endswith(suffixes):
         raise ToolError(f"Only {', '.join(suffixes)} files can be read, not {path.name!r}.")
     try:
+        if path.exists() and not path.is_file():  # a folder named 'x.psice', a device...
+            raise ToolError(f"{path} is not a file.")
         if path.stat().st_size > max_bytes:
             raise ToolError(f"{path.name} is larger than {max_bytes // 1024} kB.")
         return path.read_bytes()
@@ -121,6 +123,8 @@ def load_schematic(arguments: dict[str, Any]) -> Schematic:
     else:
         content = arguments["schematic"]
     if isinstance(content, dict) and content.get("format") == FILE_FORMAT:
+        if "version" in content and content["version"] != FILE_VERSION:  # as the editor does
+            raise ToolError(f"File version {content.get('version')!r} is not supported.")
         content = content.get("doc")
     try:
         return Schematic.model_validate(content)
@@ -167,7 +171,7 @@ def simulate(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ToolError(f"`samples` must be a whole number from 0 to {MAX_SAMPLES}.")
     signals = arguments.get("signals")
     if signals is not None and (
-        not isinstance(signals, list) or not all(isinstance(s, str) for s in signals)
+        not isinstance(signals, list) or not all(isinstance(s, str) and s.strip() for s in signals)
     ):
         raise ToolError('`signals` must be a list of names, e.g. ["v(out)", "i(R1)"].')
 
@@ -187,7 +191,8 @@ def import_asc(arguments: dict[str, Any]) -> dict[str, Any]:
             text = decode(read_file(arguments, (".asc",), MAX_ASC_BYTES))
         except AscFormatError as exc:
             raise ToolError(str(exc)) from exc
-        title = title or Path(str(arguments["path"])).name.removesuffix(".asc")
+        name = Path(str(arguments["path"])).name
+        title = title or (name[:-4] if name.lower().endswith(".asc") else name)  # '.ASC' too
     else:
         text = str(arguments["text"])
     result = import_ltspice(AscImportRequest(text=text, title=title))
@@ -286,6 +291,8 @@ def ac_summary(trace: Trace, freqs: list[float], samples: int) -> dict[str, Any]
     """Gain in dB and phase in degrees, the peak and the -3 dB frequency after it."""
     imag = trace.imag or [0.0] * len(trace.values)
     points = [complex(re, im) for re, im in zip(trace.values, imag, strict=False)]
+    if not points:  # a trace without values: nothing to summarize
+        return {"samples": [], "samples_columns": ["frequency", "gain_db", "phase_deg"]}
     db = [20 * math.log10(abs(p)) if abs(p) > 0 else -math.inf for p in points]
     phase = [math.degrees(cmath.phase(p)) for p in points]
     peak = max(range(len(db)), key=db.__getitem__)
