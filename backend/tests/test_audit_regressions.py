@@ -36,6 +36,8 @@ client = TestClient(app)
         ".include C:/secret.lib",
         ".control\nshell calc\n.endc",
         ".subckt X a b\n.tran 1m\n.ends X",
+        ".model Q1 NPN\rshell calc",  # a lone \r ends a line for ngspice (review of #704)
+        ".model Q1 NPN\r\n.include x.lib",
     ],
 )
 def test_a_model_text_cannot_run_a_command(text: str) -> None:

@@ -392,7 +392,7 @@ def model_shape(text: str) -> tuple[str, str | int]:
 def check_engine_rules(where: str, text: str) -> None:
     """Refuse what the engine would refuse: other elements (A...), model types, directives
     (.include, .control...) or the 'shell' command."""
-    for raw in text.split("\n"):
+    for raw in text.splitlines():  # like runner.py: a lone CR ends a line too
         line = raw.strip()
         if not line or line[0] in "*+":
             continue
