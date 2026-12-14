@@ -141,6 +141,8 @@ function translateSimulationFailed(
       return translate(locale, "diag.SIMULATION_FAILED.badMaxRawBytes");
     case "cancelled":
       return translate(locale, "diag.SIMULATION_FAILED.cancelled");
+    case "unexpected":
+      return translate(locale, "diag.SIMULATION_FAILED.unexpected");
     case "netlist_too_large": {
       const bytes = numParam(params, "bytes");
       const maxBytes = numParam(params, "max_bytes");

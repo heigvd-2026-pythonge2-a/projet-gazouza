@@ -337,6 +337,8 @@ export const fr = {
   "diag.SIMULATION_FAILED.badMaxRawBytes":
     "La taille maximale du fichier de résultats doit être strictement positive.",
   "diag.SIMULATION_FAILED.cancelled": "La simulation a été annulée.",
+  "diag.SIMULATION_FAILED.unexpected":
+    "La simulation s'est arrêtée sur une erreur inattendue de Psice.",
   "diag.SIMULATION_FAILED.netlistTooLarge":
     "La netlist SPICE dépasse la taille maximale autorisée ({bytes} > {maxBytes} octets).",
   "diag.SIMULATION_FAILED.ngspiceNotFound":
