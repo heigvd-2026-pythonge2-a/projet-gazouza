@@ -42,6 +42,9 @@ FILE_VERSION = 1
 MAX_SCHEMATIC_BYTES = 2 * 1024 * 1024
 
 DEFAULT_SAMPLES = 10
+# The engine waits up to an hour (the editor has a Stop button). The MCP server answers one
+# request at a time and cannot be stopped: a diverging circuit must not block it that long.
+SIMULATION_TIMEOUT_SECONDS = 60.0
 MAX_SAMPLES = 200
 ANALYSIS = TypeAdapter(Analysis)
 
@@ -102,6 +105,8 @@ def read_file(arguments: dict[str, Any], suffixes: tuple[str, ...], max_bytes: i
     if not path.name.lower().endswith(suffixes):
         raise ToolError(f"Only {', '.join(suffixes)} files can be read, not {path.name!r}.")
     try:
+        if path.exists() and not path.is_file():  # a folder named 'x.psice', a device...
+            raise ToolError(f"{path} is not a file.")
         if path.stat().st_size > max_bytes:
             raise ToolError(f"{path.name} is larger than {max_bytes // 1024} kB.")
         return path.read_bytes()
@@ -121,6 +126,10 @@ def load_schematic(arguments: dict[str, Any]) -> Schematic:
     else:
         content = arguments["schematic"]
     if isinstance(content, dict) and content.get("format") == FILE_FORMAT:
+        version = content.get("version")
+        # As the editor does (store/fileFormat.ts): exactly 1, not missing, not true (== 1).
+        if isinstance(version, bool) or version != FILE_VERSION:
+            raise ToolError(f"File version {version!r} is not supported.")
         content = content.get("doc")
     try:
         return Schematic.model_validate(content)
@@ -167,13 +176,13 @@ def simulate(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ToolError(f"`samples` must be a whole number from 0 to {MAX_SAMPLES}.")
     signals = arguments.get("signals")
     if signals is not None and (
-        not isinstance(signals, list) or not all(isinstance(s, str) for s in signals)
+        not isinstance(signals, list) or not all(isinstance(s, str) and s.strip() for s in signals)
     ):
         raise ToolError('`signals` must be a list of names, e.g. ["v(out)", "i(R1)"].')
 
     # Same steps as POST /api/simulate (app/main.py).
     netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
-    result = run_simulation(netlist, request.analysis)
+    result = run_simulation(netlist, request.analysis, timeout=SIMULATION_TIMEOUT_SECONDS)
     result.warnings += led_warnings(request.schematic, result, nodes=nodes)
     return summarize(result, signals, samples)
 
@@ -187,7 +196,8 @@ def import_asc(arguments: dict[str, Any]) -> dict[str, Any]:
             text = decode(read_file(arguments, (".asc",), MAX_ASC_BYTES))
         except AscFormatError as exc:
             raise ToolError(str(exc)) from exc
-        title = title or Path(str(arguments["path"])).name.removesuffix(".asc")
+        name = Path(str(arguments["path"])).name
+        title = title or (name[:-4] if name.lower().endswith(".asc") else name)  # '.ASC' too
     else:
         text = str(arguments["text"])
     result = import_ltspice(AscImportRequest(text=text, title=title))
@@ -286,17 +296,21 @@ def ac_summary(trace: Trace, freqs: list[float], samples: int) -> dict[str, Any]
     """Gain in dB and phase in degrees, the peak and the -3 dB frequency after it."""
     imag = trace.imag or [0.0] * len(trace.values)
     points = [complex(re, im) for re, im in zip(trace.values, imag, strict=False)]
+    if not points:  # a trace without values: nothing to summarize
+        return {"samples": [], "samples_columns": ["frequency", "gain_db", "phase_deg"]}
     db = [20 * math.log10(abs(p)) if abs(p) > 0 else -math.inf for p in points]
     phase = [math.degrees(cmath.phase(p)) for p in points]
     peak = max(range(len(db)), key=db.__getitem__)
+    # A null signal is -inf dB everywhere: no maximum and no -3 dB point to give (review #708).
+    has_peak = math.isfinite(db[peak])
     summary: dict[str, Any] = {
         "gain_db_first": db[0],
         "gain_db_last": db[-1],
         "gain_db_max": db[peak],
-        "frequency_at_max": freqs[peak] if peak < len(freqs) else None,
+        "frequency_at_max": freqs[peak] if has_peak and peak < len(freqs) else None,
     }
     target = db[peak] - 3
-    for i in range(peak + 1, min(len(db), len(freqs))):
+    for i in range(peak + 1, min(len(db), len(freqs)) if has_peak else 0):
         if db[i] <= target:
             summary["cutoff_3db_after_max"] = crossing(freqs, db, i, target)
             break

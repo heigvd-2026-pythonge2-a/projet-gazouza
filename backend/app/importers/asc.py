@@ -1191,6 +1191,18 @@ def _on_segment(point: tuple[int, int], wire: AscWire) -> bool:
     return collinear and inside
 
 
+def _diagonal_points(points: set[tuple[int, int]], wire: AscWire) -> list[tuple[int, int]]:
+    """The points of `points` strictly inside a diagonal wire. A point on it has whole
+    coordinates: there are gcd(dx, dy) - 1 such places. Whichever is fewer, those places or
+    the points, is checked, so thousands of diagonal wires do not take minutes."""
+    dx, dy = wire.x2 - wire.x1, wire.y2 - wire.y1
+    steps = math.gcd(dx, dy)
+    if steps - 1 <= len(points):
+        places = ((wire.x1 + dx // steps * i, wire.y1 + dy // steps * i) for i in range(1, steps))
+        return [place for place in places if place in points]
+    return [point for point in points if _on_segment(point, wire)]
+
+
 def _touching(
     points: set[tuple[int, int]], wires: list[AscWire]
 ) -> Iterator[tuple[tuple[int, int], AscWire]]:
@@ -1216,10 +1228,8 @@ def _touching(
             ys, (low, high) = columns.get(wire.x1, []), sorted((wire.y1, wire.y2))
             for y in ys[bisect_right(ys, low) : bisect_left(ys, high)]:
                 yield (wire.x1, y), wire
-        else:  # a diagonal wire: rare, checked against every point
-            for point in points:
-                if _on_segment(point, wire):
-                    yield point, wire
+        else:  # a diagonal wire: rare, but a file may hold thousands of them
+            yield from ((point, wire) for point in _diagonal_points(points, wire))
 
 
 def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[Wire]]:

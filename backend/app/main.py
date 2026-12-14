@@ -13,6 +13,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.imports import router as imports_router
 from app.api.library import router as library_router
@@ -36,7 +37,61 @@ from app.netlist.leds import led_warnings
 
 logger = logging.getLogger(__name__)
 
+# The largest request body: a schematic or an .asc file is far smaller (the .asc import stops at
+# 1 MiB). A bigger body is refused before it is read in memory.
+MAX_REQUEST_BYTES = 8 * 1024 * 1024
+
+
+class BodyLimit:
+    """Refuse a request body larger than `limit` with HTTP 413: by its Content-Length, or
+    while it is received when it has none (chunked)."""
+
+    def __init__(self, app: ASGIApp, limit: int = MAX_REQUEST_BYTES) -> None:
+        self.app = app
+        self.limit = limit
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        length = dict(scope["headers"]).get(b"content-length")
+        if length is not None and (not length.isdigit() or int(length) > self.limit):
+            await _too_large(scope, receive, send)
+            return
+        received = 0
+        refused = False  # the 413 is sent: whatever the route answers next is dropped
+
+        async def limited() -> Message:
+            nonlocal received, refused
+            if refused:  # the route reads again after the 413: nothing more is read
+                return {"type": "http.disconnect"}
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.limit:
+                    refused = True
+                    await _too_large(scope, receive, send)
+                    return {"type": "http.disconnect"}  # the route stops reading
+            return message
+
+        async def guarded(message: Message) -> None:
+            if not refused:
+                await send(message)
+
+        try:
+            await self.app(scope, limited, guarded)
+        except Exception:
+            if not refused:  # a real error: the server reports it
+                raise
+
+
+async def _too_large(scope: Scope, receive: Receive, send: Send) -> None:
+    response = JSONResponse({"detail": "Requête trop volumineuse."}, status_code=413)
+    await response(scope, receive, send)
+
+
 app = FastAPI(title="Psice API", version="0.1.0")
+app.add_middleware(BodyLimit)
 app.include_router(library_router)
 app.include_router(imports_router)
 app.include_router(models_router)
@@ -213,10 +268,40 @@ def _ndjson_line(event: SimulationProgressEvent | SimulationResultEvent) -> str:
     return event.model_dump_json() + "\n"
 
 
+# At most this many simulations at once: each one is an ngspice process (a sweep runs several).
+# The others wait for a free place, or give up when their client leaves.
+MAX_SIMULATIONS = 4
+_simulations = threading.BoundedSemaphore(MAX_SIMULATIONS)
+WAIT_POLL_SECONDS = 0.1
+
+
 def _simulate(
     request: SimulationRequest,
     cancel: threading.Event,
     on_progress: ProgressCallback | None = None,
+) -> SimulationResult:
+    while not _simulations.acquire(timeout=WAIT_POLL_SECONDS):
+        if cancel.is_set():  # stopped while waiting: nobody reads the result
+            return SimulationResult(
+                analysis=request.analysis.kind,
+                errors=[
+                    Diagnostic(
+                        code="SIMULATION_FAILED",
+                        message="La simulation a été arrêtée.",
+                        params={"variant": "cancelled"},
+                    )
+                ],
+            )
+    try:
+        return _simulate_now(request, cancel, on_progress)
+    finally:
+        _simulations.release()
+
+
+def _simulate_now(
+    request: SimulationRequest,
+    cancel: threading.Event,
+    on_progress: ProgressCallback | None,
 ) -> SimulationResult:
     # Netlist errors stop here: the engine returns them without starting ngspice.
     # ngspice errors come back as diagnostics too: always HTTP 200.
