@@ -327,7 +327,6 @@ VSVersionInfo(
         "pkg_resources",
         "bottle",
         "pytest",
-        "unittest",
         "tkinter"
     )) {
         $pyinstallerArgs += @("--exclude-module", $excludedModule)

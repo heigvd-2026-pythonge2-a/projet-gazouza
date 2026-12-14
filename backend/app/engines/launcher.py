@@ -1870,6 +1870,39 @@ def get_file_association_status() -> dict[str, Any]:
     }
 
 
+def _configure_win32_kernel32(kernel32: object) -> None:
+    """Configure ctypes argtypes/restype on real Win32 functions to avoid HANDLE truncation."""
+    import ctypes
+
+    func_ptr_type = getattr(ctypes, "_FuncPtr", None)
+    if func_ptr_type is None:
+        return
+    create_mutex_fn = getattr(kernel32, "CreateMutexW", None)
+    if isinstance(create_mutex_fn, func_ptr_type):
+        create_mutex_fn.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        create_mutex_fn.restype = ctypes.c_void_p
+    get_last_error_fn = getattr(kernel32, "GetLastError", None)
+    if isinstance(get_last_error_fn, func_ptr_type):
+        get_last_error_fn.argtypes = []
+        get_last_error_fn.restype = ctypes.c_uint32
+    release_mutex_fn = getattr(kernel32, "ReleaseMutex", None)
+    if isinstance(release_mutex_fn, func_ptr_type):
+        release_mutex_fn.argtypes = [ctypes.c_void_p]
+        release_mutex_fn.restype = ctypes.c_int
+    open_process_fn = getattr(kernel32, "OpenProcess", None)
+    if isinstance(open_process_fn, func_ptr_type):
+        open_process_fn.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        open_process_fn.restype = ctypes.c_void_p
+    get_exit_code_fn = getattr(kernel32, "GetExitCodeProcess", None)
+    if isinstance(get_exit_code_fn, func_ptr_type):
+        get_exit_code_fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        get_exit_code_fn.restype = ctypes.c_int
+    close_handle_fn = getattr(kernel32, "CloseHandle", None)
+    if isinstance(close_handle_fn, func_ptr_type):
+        close_handle_fn.argtypes = [ctypes.c_void_p]
+        close_handle_fn.restype = ctypes.c_int
+
+
 def _acquire_single_instance_mutex() -> tuple[Any | None, bool]:
     """Acquire the Windows single-instance named mutex.
 
@@ -1885,6 +1918,7 @@ def _acquire_single_instance_mutex() -> tuple[Any | None, bool]:
         if windll is None:
             return None, False
         kernel32 = windll.kernel32
+        _configure_win32_kernel32(kernel32)
         handle = kernel32.CreateMutexW(None, True, _SINGLE_INSTANCE_MUTEX_NAME)
         last_error = kernel32.GetLastError()
         if not handle:
@@ -1909,6 +1943,7 @@ def _release_single_instance_mutex(handle: Any | None) -> None:
         if windll is None:
             return
         kernel32 = windll.kernel32
+        _configure_win32_kernel32(kernel32)
         try:
             kernel32.ReleaseMutex(handle)
         finally:
@@ -1930,6 +1965,7 @@ def _is_process_alive(pid: int) -> bool:
             if windll is None:
                 return False
             kernel32 = windll.kernel32
+            _configure_win32_kernel32(kernel32)
             handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
             if not handle:
                 return False
