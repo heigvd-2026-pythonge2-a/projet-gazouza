@@ -25,9 +25,18 @@ import {
 } from "./plotData";
 import { PlotExportButton } from "./PlotExportButton";
 import type { ExportChartSpec } from "./imageExport";
-import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_TABLE_CELL } from "./plotStyles";
+import {
+  PLOT_ACTIVE_BTN,
+  PLOT_BTN,
+  PLOT_TABLE,
+  PLOT_TABLE_CELL,
+  PLOT_TABLE_LABEL_CELL,
+} from "./plotStyles";
 import { useCursorNavigation } from "./useCursorNavigation";
 import { formatSI, formatSignedSI } from "./siFormat";
+
+const BODE_CURSOR_COL_WIDTHS = ["22%", "12%", "22%", "22%", "22%"] as const;
+const BODE_MEAS_COL_WIDTHS = ["24%", "22%", "32%", "22%"] as const;
 
 interface BodeChartProps {
   bode: BodePlotData;
@@ -275,23 +284,16 @@ export function BodeChart({
 
       {showCursors && (
         <div style={{ overflowX: "auto" }}>
-          <table
-            aria-label={t("plot.table.cursorsAria")}
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: 12,
-              background: UI.panel,
-              border: `1px solid ${UI.border}`,
-              borderRadius: 6,
-            }}
-          >
+          <table aria-label={t("plot.table.cursorsAria")} style={{ ...PLOT_TABLE, minWidth: 560 }}>
+            <colgroup>
+              {BODE_CURSOR_COL_WIDTHS.map((width, idx) => (
+                <col key={idx} style={{ width }} />
+              ))}
+            </colgroup>
             <thead>
               <tr style={{ color: UI.muted }}>
-                <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
-                <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
-                  {t("plot.table.quantity")}
-                </th>
+                <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.signal")}</th>
+                <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.quantity")}</th>
                 <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
                   {t("plot.table.cursor1")}
                 </th>
@@ -303,10 +305,12 @@ export function BodeChart({
             </thead>
             <tbody>
               <tr>
-                <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
+                <td style={{ ...PLOT_TABLE_LABEL_CELL, fontWeight: 600 }} title={bode.gain.xLabel}>
                   {bode.gain.xLabel}
                 </td>
-                <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>f</td>
+                <td style={PLOT_TABLE_LABEL_CELL} title="f">
+                  f
+                </td>
                 <td style={PLOT_TABLE_CELL}>{formatSI(gainReadout.x1, "Hz")}</td>
                 <td style={PLOT_TABLE_CELL}>{formatSI(gainReadout.x2, "Hz")}</td>
                 <td style={PLOT_TABLE_CELL}>{formatSignedSI(gainReadout.dx, "Hz")}</td>
@@ -339,18 +343,16 @@ function BodeMeasurementsTable({
       <div style={{ overflowX: "auto" }}>
         <table
           aria-label={t("plot.bode.measurements.tableAria")}
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            fontSize: 12,
-            background: UI.panel,
-            border: `1px solid ${UI.border}`,
-            borderRadius: 6,
-          }}
+          style={{ ...PLOT_TABLE, minWidth: 480 }}
         >
+          <colgroup>
+            {BODE_MEAS_COL_WIDTHS.map((width, idx) => (
+              <col key={idx} style={{ width }} />
+            ))}
+          </colgroup>
           <thead>
             <tr style={{ color: UI.muted }}>
-              <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
+              <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.signal")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.maxGain")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.cutoff")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.bandwidth")}</th>
@@ -359,7 +361,7 @@ function BodeMeasurementsTable({
           <tbody>
             {measurements.map((m) => (
               <tr key={m.name}>
-                <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
+                <td style={PLOT_TABLE_LABEL_CELL} title={m.name}>
                   <span
                     style={{
                       display: "inline-block",
@@ -400,10 +402,12 @@ function BodeTraceRows({
   phase: CursorTraceDelta | undefined;
 }) {
   const t = useT();
+  const gainLabel = t("plot.axis.gainShort");
+  const phaseLabel = t("plot.axis.phaseShort");
   return (
     <>
       <tr>
-        <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
+        <td style={PLOT_TABLE_LABEL_CELL} title={gain.name}>
           <span
             style={{
               display: "inline-block",
@@ -416,8 +420,8 @@ function BodeTraceRows({
           />
           {gain.name}
         </td>
-        <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }}>
-          {t("plot.axis.gainShort")}
+        <td style={{ ...PLOT_TABLE_LABEL_CELL, color: UI.muted }} title={gainLabel}>
+          {gainLabel}
         </td>
         <td style={PLOT_TABLE_CELL}>{gain.v1 !== null ? formatSI(gain.v1, gain.unit) : "—"}</td>
         <td style={PLOT_TABLE_CELL}>{gain.v2 !== null ? formatSI(gain.v2, gain.unit) : "—"}</td>
@@ -427,9 +431,9 @@ function BodeTraceRows({
       </tr>
       {phase && (
         <tr>
-          <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }} />
-          <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }}>
-            {t("plot.axis.phaseShort")}
+          <td style={{ ...PLOT_TABLE_LABEL_CELL, color: UI.muted }} />
+          <td style={{ ...PLOT_TABLE_LABEL_CELL, color: UI.muted }} title={phaseLabel}>
+            {phaseLabel}
           </td>
           <td style={PLOT_TABLE_CELL}>{phase.v1 !== null ? formatSI(phase.v1, "°") : "—"}</td>
           <td style={PLOT_TABLE_CELL}>{phase.v2 !== null ? formatSI(phase.v2, "°") : "—"}</td>

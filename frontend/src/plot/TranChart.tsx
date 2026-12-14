@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -53,7 +54,14 @@ import {
 } from "./plotData";
 import { PlotExportButton } from "./PlotExportButton";
 import type { ExportChartSpec } from "./imageExport";
-import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT, PLOT_TABLE_CELL } from "./plotStyles";
+import {
+  PLOT_ACTIVE_BTN,
+  PLOT_BTN,
+  PLOT_INPUT,
+  PLOT_TABLE,
+  PLOT_TABLE_CELL,
+  PLOT_TABLE_LABEL_CELL,
+} from "./plotStyles";
 import { type CursorJumpControls } from "./useCursorNavigation";
 import {
   usePlotCursors,
@@ -174,14 +182,18 @@ function clampChartHeight(height: number): number {
   if (!Number.isFinite(height)) return MIN_CHART_HEIGHT;
   return Math.min(MAX_CHART_HEIGHT, Math.max(MIN_CHART_HEIGHT, Math.round(height)));
 }
-const READOUT_TABLE_STYLE = {
-  width: "100%",
-  borderCollapse: "collapse" as const,
-  fontSize: 12,
-  background: UI.panel,
-  border: `1px solid ${UI.border}`,
-  borderRadius: 6,
-};
+const CURSOR_TABLE_STYLE: CSSProperties = { ...PLOT_TABLE, minWidth: 540 };
+const CURSOR_COL_WIDTHS = ["22%", "26%", "26%", "26%"] as const;
+
+function CursorTableCols() {
+  return (
+    <colgroup>
+      {CURSOR_COL_WIDTHS.map((width, idx) => (
+        <col key={idx} style={{ width }} />
+      ))}
+    </colgroup>
+  );
+}
 
 const CURSOR_MODE_OPTIONS: ReadonlyArray<{
   id: CursorMode;
@@ -628,10 +640,11 @@ export function CursorReadoutTable({
   const t = useT();
   return (
     <div style={{ overflowX: "auto" }}>
-      <table aria-label={t("plot.table.cursorsAria")} style={READOUT_TABLE_STYLE}>
+      <table aria-label={t("plot.table.cursorsAria")} style={CURSOR_TABLE_STYLE}>
+        <CursorTableCols />
         <thead>
           <tr style={{ color: UI.muted }}>
-            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
+            <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.signal")}</th>
             <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
               {t("plot.table.cursor1")}
             </th>
@@ -643,7 +656,9 @@ export function CursorReadoutTable({
         </thead>
         <tbody>
           <tr>
-            <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>{xLabel}</td>
+            <td style={{ ...PLOT_TABLE_LABEL_CELL, fontWeight: 600 }} title={xLabel}>
+              {xLabel}
+            </td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.x1, xUnit)}</td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.x2, xUnit)}</td>
             <td style={PLOT_TABLE_CELL}>
@@ -653,7 +668,7 @@ export function CursorReadoutTable({
           </tr>
           {readout.traces.map((t) => (
             <tr key={t.name}>
-              <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
+              <td style={PLOT_TABLE_LABEL_CELL} title={t.name}>
                 <span
                   style={{
                     display: "inline-block",
@@ -682,12 +697,16 @@ export function CursorReadoutTable({
 /** Cursor readout table for horizontal cursors (`H1`, `H2`, and `ΔY`). */
 export function HorizontalCursorReadoutTable({ readout }: { readout: HorizontalCursorReadout }) {
   const t = useT();
+  const levelLabel = readout.deltaUnit
+    ? axisLabelForUnit(readout.deltaUnit)
+    : t("plot.table.level", { y1: readout.y1Unit, y2: readout.y2Unit });
   return (
     <div style={{ overflowX: "auto" }}>
-      <table aria-label={t("plot.table.cursorsAria")} style={READOUT_TABLE_STYLE}>
+      <table aria-label={t("plot.table.cursorsAria")} style={CURSOR_TABLE_STYLE}>
+        <CursorTableCols />
         <thead>
           <tr style={{ color: UI.muted }}>
-            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.quantity")}</th>
+            <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.quantity")}</th>
             <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
               {`H1 (${readout.y1Unit})`}
             </th>
@@ -699,10 +718,8 @@ export function HorizontalCursorReadoutTable({ readout }: { readout: HorizontalC
         </thead>
         <tbody>
           <tr>
-            <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
-              {readout.deltaUnit
-                ? axisLabelForUnit(readout.deltaUnit)
-                : t("plot.table.level", { y1: readout.y1Unit, y2: readout.y2Unit })}
+            <td style={{ ...PLOT_TABLE_LABEL_CELL, fontWeight: 600 }} title={levelLabel}>
+              {levelLabel}
             </td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.y1, readout.y1Unit)}</td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.y2, readout.y2Unit)}</td>
@@ -729,12 +746,17 @@ export function CrossCursorReadoutTable({
   readout: CrossCursorReadout;
 }) {
   const t = useT();
+  const levelLabel = readout.deltaYUnit
+    ? axisLabelForUnit(readout.deltaYUnit)
+    : t("plot.table.level", { y1: readout.y1Unit, y2: readout.y2Unit });
+  const slopeLabel = t("plot.table.slope");
   return (
     <div style={{ overflowX: "auto" }}>
-      <table aria-label={t("plot.table.cursorsAria")} style={READOUT_TABLE_STYLE}>
+      <table aria-label={t("plot.table.cursorsAria")} style={CURSOR_TABLE_STYLE}>
+        <CursorTableCols />
         <thead>
           <tr style={{ color: UI.muted }}>
-            <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.quantity")}</th>
+            <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.quantity")}</th>
             <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
               {t("plot.table.cursor1")}
             </th>
@@ -746,7 +768,9 @@ export function CrossCursorReadoutTable({
         </thead>
         <tbody>
           <tr>
-            <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>{xLabel}</td>
+            <td style={{ ...PLOT_TABLE_LABEL_CELL, fontWeight: 600 }} title={xLabel}>
+              {xLabel}
+            </td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.x1, xUnit)}</td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.x2, xUnit)}</td>
             <td style={PLOT_TABLE_CELL}>
@@ -755,10 +779,8 @@ export function CrossCursorReadoutTable({
             </td>
           </tr>
           <tr>
-            <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
-              {readout.deltaYUnit
-                ? axisLabelForUnit(readout.deltaYUnit)
-                : t("plot.table.level", { y1: readout.y1Unit, y2: readout.y2Unit })}
+            <td style={{ ...PLOT_TABLE_LABEL_CELL, fontWeight: 600 }} title={levelLabel}>
+              {levelLabel}
             </td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.y1, readout.y1Unit)}</td>
             <td style={PLOT_TABLE_CELL}>{formatSI(readout.y2, readout.y2Unit)}</td>
@@ -769,8 +791,8 @@ export function CrossCursorReadoutTable({
             </td>
           </tr>
           <tr>
-            <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
-              {t("plot.table.slope")}
+            <td style={{ ...PLOT_TABLE_LABEL_CELL, fontWeight: 600 }} title={slopeLabel}>
+              {slopeLabel}
             </td>
             <td style={PLOT_TABLE_CELL}>—</td>
             <td style={PLOT_TABLE_CELL}>—</td>
@@ -781,6 +803,9 @@ export function CrossCursorReadoutTable({
     </div>
   );
 }
+
+const MEAS_COLS_WITH_RISE = ["20%", "16%", "16%", "16%", "16%", "16%"] as const;
+const MEAS_COLS_NO_RISE = ["24%", "19%", "19%", "19%", "19%"] as const;
 
 export function MeasurementsTable({
   measurements,
@@ -797,6 +822,7 @@ export function MeasurementsTable({
 }) {
   const t = useT();
   if (measurements.length === 0) return null;
+  const colWidths = showRiseTime ? MEAS_COLS_WITH_RISE : MEAS_COLS_NO_RISE;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div
@@ -845,18 +871,16 @@ export function MeasurementsTable({
       <div style={{ overflowX: "auto" }}>
         <table
           aria-label={t("plot.measurements.tableAria")}
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            fontSize: 12,
-            background: UI.panel,
-            border: `1px solid ${UI.border}`,
-            borderRadius: 6,
-          }}
+          style={{ ...PLOT_TABLE, minWidth: showRiseTime ? 620 : 520 }}
         >
+          <colgroup>
+            {colWidths.map((width, idx) => (
+              <col key={idx} style={{ width }} />
+            ))}
+          </colgroup>
           <thead>
             <tr style={{ color: UI.muted }}>
-              <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
+              <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.signal")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.measurements.peak")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.measurements.peakToPeak")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.measurements.mean")}</th>
@@ -867,7 +891,7 @@ export function MeasurementsTable({
           <tbody>
             {measurements.map((m) => (
               <tr key={m.name}>
-                <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
+                <td style={PLOT_TABLE_LABEL_CELL} title={m.name}>
                   <span
                     style={{
                       display: "inline-block",
