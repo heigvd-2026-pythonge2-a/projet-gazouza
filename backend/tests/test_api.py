@@ -40,9 +40,18 @@ def test_health() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_netlist_of_a_fixture() -> None:
-    response = client.post("/api/netlist", json=fixture_request("rc_tran"))
-    expected = json.loads((FIXTURES_DIR / "rc_tran" / "netlist.json").read_text("utf-8"))
+# Every circuit of shared/fixtures/ (audit #697: the route was only tested with rc_tran).
+CIRCUITS = sorted(p.name for p in FIXTURES_DIR.iterdir() if (p / "schematic.json").is_file())
+
+
+def test_the_six_fixtures_are_tested() -> None:
+    assert len(CIRCUITS) == 6, CIRCUITS
+
+
+@pytest.mark.parametrize("circuit", CIRCUITS)
+def test_netlist_of_a_fixture(circuit: str) -> None:
+    response = client.post("/api/netlist", json=fixture_request(circuit))
+    expected = json.loads((FIXTURES_DIR / circuit / "netlist.json").read_text("utf-8"))
     assert response.status_code == 200
     assert response.json() == expected
 
@@ -131,7 +140,7 @@ def has_ngspice() -> bool:
 
 @pytest.mark.ngspice
 @pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
-@pytest.mark.parametrize("circuit", ["divider_op", "rc_tran", "half_wave_rectifier"])
+@pytest.mark.parametrize("circuit", CIRCUITS)
 def test_simulate_with_real_ngspice_matches_the_fixture(circuit: str) -> None:
     # The whole chain: schematic -> netlist (Damien) -> ngspice (Antoine) -> results.
     response = client.post("/api/simulate", json=fixture_request(circuit))
