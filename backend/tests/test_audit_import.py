@@ -58,3 +58,16 @@ def test_dc_on_a_resistor_is_not_a_sweep() -> None:
     )
     assert not isinstance(result.analysis, DcAnalysis)
     assert any("pas une source" in w for w in result.warnings)
+
+
+def test_a_wide_lin_sweep_gives_a_finite_number_of_points_per_decade() -> None:
+    result = import_asc(
+        asc(
+            "SYMBOL voltage 0 0 R0",
+            "SYMATTR InstName V1",
+            "SYMATTR Value AC 1",
+            "TEXT 0 200 Left 2 !.ac lin 1000 1e-200 1e200",
+        )
+    )
+    assert result.analysis is not None
+    assert result.analysis.points_per_decade == 3  # ceil(999 / 400 decades), not 1 from inf

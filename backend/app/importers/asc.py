@@ -375,7 +375,8 @@ def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_
             )
             continue
         primary, secondary, transformer = made
-        _unique_transformer_name(transformer, placed, transformers, result)
+        replaced = used | {primary.component.id, secondary.component.id}
+        _unique_transformer_name(transformer, placed, replaced, transformers, result)
         used |= {primary.component.id, secondary.component.id}
         transformers[primary.component.id] = transformer
     return [
@@ -388,15 +389,23 @@ def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_
 def _unique_transformer_name(
     transformer: _Placed,
     placed: list[_Placed],
+    replaced: set[str],
     transformers: dict[str, _Placed],
     result: AscImport,
 ) -> None:
-    """Rename `transformer` ('K1' -> 'K1_2') if its netlist name ('XK1') is that of a part
-    kept in the schematic: the inductors it replaces do not count."""
+    """Rename `transformer` ('K1' -> 'K1_2') if its name or its netlist name ('XK1') is the
+    name or the netlist name of a part kept in the schematic. `replaced`: ids of the coupled
+    inductors, which leave the schematic."""
     component = transformer.component
-    others = [p.component for p in placed if p.component.type != "inductor"]
+    library = get_library()
+    others = [p.component for p in placed if p.component.id not in replaced]
     others += [t.component for t in transformers.values()]
-    taken = {n.upper() for c in others if c.name for n in (c.name, spice_name(c.name, "X"))}
+    taken = {
+        n.upper()
+        for c in others
+        if c.name
+        for n in (c.name, spice_name(c.name, library[c.type].prefix))
+    }
     name = base = component.name or "K"
     number = 2
     while name.upper() in taken or spice_name(name, "X").upper() in taken:
