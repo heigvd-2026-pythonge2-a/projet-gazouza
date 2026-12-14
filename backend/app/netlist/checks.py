@@ -548,7 +548,7 @@ def minimum_points(analysis: Analysis) -> float:
         return abs(analysis.stop - analysis.start) / analysis.step + 1
     if isinstance(analysis, AcAnalysis):
         low, high = sorted((analysis.start_frequency, analysis.stop_frequency))
-        # Not log10(high / low): 1e200 / 1e-200 overflows to inf.
+        # Not log10(high / low): 1e300 / 1e-300 overflows to inf.
         return (math.log10(high) - math.log10(low)) * analysis.points_per_decade + 1
     return 1
 
