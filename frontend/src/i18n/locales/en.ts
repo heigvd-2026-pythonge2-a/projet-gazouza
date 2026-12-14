@@ -327,6 +327,7 @@ export const en: Record<MessageKey, string> = {
   "diag.SIMULATION_FAILED.badMaxRawBytes":
     "The maximum result file size must be strictly positive.",
   "diag.SIMULATION_FAILED.cancelled": "The simulation was cancelled.",
+  "diag.SIMULATION_FAILED.unexpected": "The simulation stopped on an unexpected error of Psice.",
   "diag.SIMULATION_FAILED.netlistTooLarge":
     "The SPICE netlist exceeds the maximum allowed size ({bytes} > {maxBytes} bytes).",
   "diag.SIMULATION_FAILED.ngspiceNotFound":

@@ -85,3 +85,42 @@ def test_an_unexpected_error_ends_the_stream_with_a_failed_result(
     assert events[-1]["type"] == "result"
     [error] = events[-1]["result"]["errors"]
     assert (error["code"], error["params"]) == ("SIMULATION_FAILED", {"variant": "unexpected"})
+
+
+def test_a_sweep_through_the_route_keeps_one_warning_per_led(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The wiring in _simulate(): each step's LED warnings go through _keep_worst."""
+    from app.engines import StepRunResult
+    from app.models import SimulationRequest, SimulationResult, Trace
+    from tests.test_led_warnings import led_circuit
+
+    def runner(netlist, analysis, config, cancel_event):  # type: ignore[no-untyped-def]
+        steps = []
+        for index, (value, amps) in enumerate(zip(config.values, (0.04, 0.09, 0.06), strict=True)):
+            traces = [
+                Trace(name="i(D1)", kind="current", unit="A", component_id="d1", values=[amps]),
+                Trace(name="v(a)", kind="voltage", unit="V", net="a", values=[2.0]),
+            ]
+            steps.append(
+                StepRunResult(index, value, SimulationResult(analysis="op", traces=traces))
+            )
+        return StepSweepResult(config.target_kind, config.target, config.unit, [], steps)
+
+    original = main_module.run_step
+    monkeypatch.setattr(main_module, "run_step",
+                        lambda *args: original(*args, runner=runner))  # fmt: skip
+    request = SimulationRequest.model_validate(
+        {
+            "schematic": led_circuit("5", "100").model_dump(by_alias=True),
+            "analysis": {"kind": "op"},
+            "step": {
+                "target": "component",
+                "component_id": "r1",
+                "values": {"kind": "list", "values": [10, 20, 30]},
+            },  # fmt: skip
+        }
+    )
+    result = main_module._simulate(request, threading.Event())
+    overcurrent = [w for w in result.warnings if w.code == "LED_OVERCURRENT"]
+    assert [w.params["current_ma"] for w in overcurrent] == [90]
