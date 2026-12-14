@@ -85,7 +85,10 @@ Tout ce que Psice ne sait pas reprendre est **signalé par un avertissement** en
 d'être ignoré en silence. Par exemple :
 
 - une directive inconnue (`.meas`, `.step`…) : « La directive … est ignorée » ;
-- plusieurs analyses : seule la première est gardée ;
+- plusieurs analyses : seule la première est gardée ; un `.dc` qui balaie autre chose qu'une source
+  n'est pas repris ;
+- deux composants du même nom, ou un transformateur qui prendrait le nom d'un autre composant : le
+  second est renommé (`R1_2`) ;
 - un nombre de cycles sur une source `PULSE` ou `SIN` ;
 - un couplage `K` de plus de deux bobines, plus faible que 0,95 ou dont une inductance est une
   formule : les bobines restent, sans couplage, et un avertissement dit pourquoi ;
@@ -97,7 +100,7 @@ d'être ignoré en silence. Par exemple :
   ou un nœud sans étiquette (`V(N001)`), ou une formule vide (`V=`) : elle n'est pas reprise, et le
   message donne la formule et ce qui ne va pas (par exemple « le nœud « N001 » n'existe pas ») ;
 - une source `PWL` qui se répète (`REPEAT`), lit ses points dans un fichier (`file=`) ou a un
-  facteur d'échelle (`TIME_SCALE_FACTOR`, `VALUE_SCALE_FACTOR`) : la forme d'onde n'est pas reprise ;
+  facteur d'échelle (`TIME_SCALE_FACTOR`, `VALUE_SCALE_FACTOR`), ou une forme d'onde `EXP` : la forme d'onde n'est pas reprise et la source vaut 0 (V ou A) ;
 - une valeur absente : la valeur par défaut est utilisée ;
 - deux étiquettes différentes sur le même nœud : LTspice n'en fait qu'un nœud, Psice garde le
   nom de la première ; une étiquette reliée à la masse devient une masse ;
