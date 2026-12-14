@@ -50,6 +50,14 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
  * any drawing, but a damaged file with a position of 10⁷ no longer freezes the page (#497).
  */
 export const MAX_COORDINATE = 10_000;
+export const MAX_COMPONENTS = 5_000;
+export const MAX_WIRES = 10_000;
+export const MAX_JUNCTIONS = 10_000;
+export const MAX_TEXTS = 5_000;
+export const MAX_WIRE_POINTS = 1_000;
+export const MAX_PARAMS = 64;
+export const MAX_PARAM_LENGTH = 10_000;
+const FORBIDDEN_PARAM_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const inRange = (n: unknown): n is number =>
   Number.isInteger(n) && Math.abs(n as number) <= MAX_COORDINATE;
@@ -110,9 +118,15 @@ function component(v: unknown): PlacedComponent {
   const params: Record<string, string> = {};
   if (v.params !== undefined) {
     if (!isObject(v.params)) return fail(t("store.file.params", { id: v.id }));
-    for (const [k, value] of Object.entries(v.params)) {
+    const entries = Object.entries(v.params);
+    if (entries.length > MAX_PARAMS) return fail(t("store.file.tooManyParams", { id: v.id }));
+    for (const [k, value] of entries) {
+      if (FORBIDDEN_PARAM_KEYS.has(k)) continue;
       if (typeof value !== "string") {
         return fail(t("store.file.param", { id: v.id, name: k }));
+      }
+      if (value.length > MAX_PARAM_LENGTH) {
+        return fail(t("store.file.paramTooLong", { id: v.id, name: k }));
       }
       params[k] = value;
     }
@@ -192,6 +206,10 @@ export function readDoc(raw: unknown): EditorDoc {
     return fail(t("store.file.incompleteContent"));
   }
 
+  if (raw.components.length > MAX_COMPONENTS) return fail(t("store.file.tooManyComponents"));
+  if (raw.junctions.length > MAX_JUNCTIONS) return fail(t("store.file.tooManyJunctions"));
+  if (raw.wires.length > MAX_WIRES) return fail(t("store.file.tooManyWires"));
+
   const components = raw.components.map(component);
   const junctions: EditorJunction[] = raw.junctions.map((j: unknown) => {
     if (!isObject(j) || typeof j.id !== "string") return fail(t("store.file.missingJunctionId"));
@@ -205,6 +223,9 @@ export function readDoc(raw: unknown): EditorDoc {
     if (!isObject(w) || typeof w.id !== "string" || !Array.isArray(w.points)) {
       return fail(t("store.file.invalidWire"));
     }
+    if (w.points.length > MAX_WIRE_POINTS) {
+      return fail(t("store.file.tooManyWirePoints", { id: w.id }));
+    }
     return {
       id: w.id,
       from: wireEnd(w.from, ids),
@@ -216,7 +237,9 @@ export function readDoc(raw: unknown): EditorDoc {
   if (raw.texts !== undefined && !Array.isArray(raw.texts)) {
     return fail(t("store.file.invalidTexts"));
   }
-  const texts: EditorText[] = (raw.texts ?? []).map((item: unknown) => {
+  const rawTexts = raw.texts ?? [];
+  if (rawTexts.length > MAX_TEXTS) return fail(t("store.file.tooManyTexts"));
+  const texts: EditorText[] = rawTexts.map((item: unknown) => {
     if (!isObject(item) || typeof item.id !== "string" || typeof item.content !== "string") {
       return fail(t("store.file.invalidText"));
     }

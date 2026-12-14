@@ -211,8 +211,10 @@ Ce qu'une formule peut lire :
 | `sin`, `cos`, `exp`, `ln`, `log10`, `sqrt`, `abs`, `min`, `max`, `pow`, `u` | les fonctions (`u(x)` : 1 si x > 0, sinon 0)                                                       |
 | `a > b ? x : y`                                                             | une condition : `x` si `a > b`, sinon `y`                                                          |
 
-Psice vérifie la formule avant la simulation : un caractère interdit, des parenthèses qui ne vont
-pas par paires, un nom inconnu ou un nœud sans étiquette donnent une erreur `BAD_VALUE` sur la
+Psice vérifie la formule avant la simulation : une formule vide, un caractère interdit, des
+parenthèses qui ne vont pas par paires, un nom inconnu, un nœud sans étiquette, deux termes sans
+opérateur entre eux (`v(in) i(V1)`), un opérateur sans rien après (`2*v(in)+`) ou un nombre collé à
+des lettres qui ne sont pas un préfixe (`2pi` : écris `2*pi`) donnent une erreur `BAD_VALUE` sur la
 source, avec la cause.
 
 ## Formes d'onde des sources
@@ -231,6 +233,11 @@ Pour **Point par point**, écris les points comme dans LTspice : un temps (en se
 valeur (en volts ou en ampères), et ainsi de suite, séparés par des espaces, des virgules ou des
 retours à la ligne. Les suffixes marchent (`1m`, `10u`). Entre deux points, la valeur varie en
 ligne droite ; après le dernier, elle reste constante.
+
+Dans l'inspecteur, le champ des points prend toute la largeur et plusieurs lignes, comme le
+contenu d'un texte libre : <kbd>Entrée</kbd> passe à la ligne (on peut écrire un point par
+ligne), <kbd>Ctrl+Entrée</kbd> valide, <kbd>Échap</kbd> annule la saisie. Un champ vidé reprend
+ses anciens points quand on le quitte.
 
 - `0 0 1m 5` : rampe de 0 à 5 V en 1 ms, puis 5 V ;
 - `0 0 1m 0 1.001m 5` : 0 V jusqu'à 1 ms, puis un échelon de 5 V (montée en 1 µs) ;

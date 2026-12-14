@@ -360,7 +360,7 @@ function translateExpression(
   subject: string | undefined,
   locale: Locale,
 ): string | undefined {
-  const names = ["char", "probe", "node", "name"] as const;
+  const names = ["char", "probe", "node", "name", "near", "number"] as const;
   const values: Record<string, string> = {};
   for (const name of names) {
     const value = strParam(p, name);

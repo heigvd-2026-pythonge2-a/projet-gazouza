@@ -6,6 +6,7 @@ import { t, translateDiagnostic } from "../i18n";
 import {
   analysisSources,
   namesNets,
+  registerStopSimulation,
   simulatedDoc,
   toAnalysis,
   toParameterStep,
@@ -16,6 +17,8 @@ import { saveNewFile } from "./fileActions";
 
 /** Cancels the simulation in progress, if any. */
 let stop: AbortController | null = null;
+/** Monotonically incremented on each run attempt so superseded runs cannot overwrite newer state. */
+let runId = 0;
 
 /** The request for the current document and analysis, or why there is none. */
 function request(): { request: SimulationRequest } | { error: string } {
@@ -53,13 +56,14 @@ export async function runSimulation(): Promise<void> {
     stopSimulation();
     return;
   }
+  const id = ++runId;
   const s = useEditorStore.getState();
   const built = request();
   if ("error" in built) {
     s.setSimulating(false, built.error);
     return;
   }
-  const doc = s.doc;
+  const { doc, pressedButton, analysis, parameterStep } = s;
   const controller = new AbortController();
   stop = controller;
   s.setSimulating(true);
@@ -67,7 +71,7 @@ export async function runSimulation(): Promise<void> {
     const result = await simulateStream(built.request, {
       signal: controller.signal,
       onProgress: (progress) => {
-        if (stop === controller && !controller.signal.aborted) {
+        if (id === runId && stop === controller && !controller.signal.aborted) {
           useEditorStore.getState().setSimulationProgress(progress);
         }
       },
@@ -83,27 +87,39 @@ export async function runSimulation(): Promise<void> {
         .then((n) => n.nets ?? {})
         .catch(() => ({}));
     }
+    if (id !== runId) return;
     // Stopped while the nodes were fetched (that error is swallowed above): drop the result.
     if (controller.signal.aborted) {
-      if (stop === null || stop === controller) useEditorStore.getState().setSimulating(false);
+      useEditorStore.getState().setSimulating(false);
       return;
     }
     const now = useEditorStore.getState();
-    // Edited meanwhile: the result is of another schematic, it would show as stale at once.
-    if (now.doc !== doc) {
+    // Edited meanwhile: the result is of another schematic/settings, it would show as stale at once.
+    if (
+      now.doc !== doc ||
+      now.pressedButton !== pressedButton ||
+      now.analysis !== analysis ||
+      now.parameterStep !== parameterStep
+    ) {
       now.setSimulating(false, t("editor.sim.action.changedDuringSim"));
       return;
     }
     now.setSimulation(result, nets);
     now.setSimulating(false);
   } catch (error: unknown) {
+    if (id !== runId) return;
     const aborted = error instanceof ApiError && error.kind === "aborted";
-    // Stopped to run again (`resimulateOperatingPoint`): the new run shows its own state.
-    if (aborted && stop !== null && stop !== controller) return;
     useEditorStore.getState().setSimulating(false, aborted ? null : message(error));
   } finally {
     if (stop === controller) stop = null;
   }
+}
+
+/** Aborts the in-flight simulation without touching the store (the caller updates it). */
+function abortInFlight() {
+  runId++;
+  stop?.abort();
+  stop = null;
 }
 
 /**
@@ -113,15 +129,20 @@ export async function runSimulation(): Promise<void> {
  */
 export function resimulateOperatingPoint(): void {
   if (useEditorStore.getState().simulation?.result.analysis !== "op") return;
-  stopSimulation();
+  abortInFlight();
   void runSimulation();
 }
 
 /** Stops the simulation in progress (its result is dropped). */
 export function stopSimulation() {
-  stop?.abort();
-  stop = null;
+  const wasRunning = stop !== null;
+  abortInFlight();
+  if (wasRunning && useEditorStore.getState().simulating) {
+    useEditorStore.getState().setSimulating(false, null);
+  }
 }
+
+registerStopSimulation(abortInFlight);
 
 /** Name proposed for an exported netlist. */
 export const NETLIST_FILE_NAME = "schema.cir";

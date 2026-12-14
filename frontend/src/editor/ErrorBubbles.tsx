@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, type CSSProperties, type RefObject } from "react";
 
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import {
   componentBox,
   componentProblems,
@@ -46,6 +46,7 @@ function Bubble({
   title,
   x,
   y,
+  canvasWidth,
   container,
   onPick,
 }: {
@@ -55,17 +56,25 @@ function Bubble({
   title: string;
   x: number;
   y: number;
+  canvasWidth?: number;
   container: RefObject<HTMLDivElement | null>;
   onPick: () => void;
 }) {
   const t = useT();
   const ref = useRef<HTMLButtonElement>(null);
-  // After every render (the canvas redraws the bubbles whenever the view moves or resizes):
-  // centre the box under the arrow, then slide it back inside the canvas if it sticks out.
+  // Centre the box under the arrow, then slide it back inside the canvas if it sticks out.
   useLayoutEffect(() => {
     const el = ref.current;
     const area = container.current?.getBoundingClientRect();
-    if (!el || !area) return;
+    if (
+      !el ||
+      !area ||
+      !Number.isFinite(x) ||
+      !problem.message ||
+      (canvasWidth !== undefined && canvasWidth <= 0)
+    ) {
+      return;
+    }
     el.style.transform = CENTRED;
     const box = el.getBoundingClientRect();
     if (box.width === 0) return;
@@ -73,7 +82,7 @@ function Bubble({
     if (box.left < area.left + MARGIN) shift = area.left + MARGIN - box.left;
     else if (box.right > area.right - MARGIN) shift = area.right - MARGIN - box.right;
     if (shift !== 0) el.style.transform = `${CENTRED} translateX(${shift}px)`;
-  });
+  }, [x, problem.message, container, canvasWidth]);
 
   const { color, background } = STYLES[problem.level];
   return (
@@ -133,22 +142,25 @@ function Bubble({
  * and left out of the PNG export of the stage. Clicking a component's bubble calls `onPick` with
  * the component and the field to correct (null for the name); a simulation's, `onPickMark`.
  */
-export function ErrorBubbles({
+export const ErrorBubbles = memo(function ErrorBubbles({
   doc,
   viewport,
+  canvasWidth,
   onPick,
   marks = [],
   onPickMark,
 }: {
   doc: EditorDoc;
   viewport: Viewport;
+  canvasWidth?: number;
   onPick: (comp: string, param: string | null) => void;
   marks?: DiagnosticMark[];
   onPickMark?: (mark: DiagnosticMark) => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const container = useRef<HTMLDivElement>(null);
-  const problems = componentProblems(doc);
+  const problems = useMemo(() => (locale ? componentProblems(doc) : []), [doc, locale]);
   if (problems.length === 0 && marks.length === 0) return null;
   const at = (x: number, y: number) => ({
     x: x * GRID * viewport.scale + viewport.x,
@@ -170,6 +182,7 @@ export function ErrorBubbles({
             label={c.name ?? c.params.net ?? c.id}
             title={t("editor.bubbles.fixInInspector")}
             {...at((box.min.x + box.max.x) / 2, box.max.y + GAP)}
+            canvasWidth={canvasWidth}
             container={container}
             onPick={() => onPick(p.comp, p.param)}
           />
@@ -184,10 +197,11 @@ export function ErrorBubbles({
           }
           title={t("editor.bubbles.selectTargets")}
           {...at(m.anchor.x, m.anchor.y)}
+          canvasWidth={canvasWidth}
           container={container}
           onPick={() => onPickMark?.(m)}
         />
       ))}
     </div>
   );
-}
+});

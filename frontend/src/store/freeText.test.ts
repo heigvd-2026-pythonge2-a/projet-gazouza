@@ -26,7 +26,7 @@ import {
   textLayout,
   type EditorDoc,
 } from "./document";
-import { NEW_TEXT, clipAnchor, useEditorStore } from "./editorStore";
+import { clipAnchor, defaultText, useEditorStore } from "./editorStore";
 import { FileFormatError, parseDoc, serializeDoc } from "./fileFormat";
 import { fixtureDoc } from "./testFixtures";
 
@@ -120,7 +120,9 @@ describe("store actions", () => {
     store().startText();
     expect(store().tool).toEqual({ kind: "text" });
     store().placeText({ x: 3, y: 1 });
-    expect(store().doc.texts).toEqual([{ id: "t1", position: { x: 3, y: 1 }, content: NEW_TEXT }]);
+    expect(store().doc.texts).toEqual([
+      { id: "t1", position: { x: 3, y: 1 }, content: defaultText() },
+    ]);
     expect(store().selection).toEqual(["t1"]);
     expect(store().tool).toEqual({ kind: "select" });
     // Without the text tool, a click places nothing.
@@ -136,7 +138,7 @@ describe("store actions", () => {
     store().setTextContent("t1", "So");
     store().setTextContent("t1", "Sortie");
     store().undo();
-    expect(store().doc.texts[0]?.content).toBe(NEW_TEXT);
+    expect(store().doc.texts[0]?.content).toBe(defaultText());
     store().undo();
     expect(store().doc.texts).toEqual([]);
   });
@@ -488,5 +490,9 @@ describe("box measured with the real font (#536)", () => {
     setTextMeasure((line) => line.length * 0.1);
     const box = textBounds({ id: "t1", position: { x: 2, y: 1 }, content: "abcdefghij" });
     expect(box.max.x).toBeCloseTo(3);
+  });
+
+  it("uses the active locale for newly placed text", () => {
+    expect(defaultText()).toBe("Texte");
   });
 });

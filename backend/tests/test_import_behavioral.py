@@ -56,22 +56,30 @@ def test_formulas_are_kept(symbol: str, value: str, psice_type: str, formula: st
 
 
 @pytest.mark.parametrize(
-    ("symbol", "value"),
+    ("symbol", "value", "cause"),
     [
-        ("bv", "V=if(V(in)>1,1,0)"),  # LTspice function
-        ("bv", "V=.5+2.5*Random(time/50n)"),
-        ("bv", "V=V(in)*{gain}"),  # a parameter
-        ("bv", "V=V(nowhere)"),  # a node without a label
-        ("bv", "V=V(in)*I(R1)"),  # the current of a resistor
-        ("bv", "I=1m"),  # a current on the voltage symbol
-        ("bi", "V=1"),
-        ("bv", "2*V(in)"),  # no 'V='
+        ("bv", "V=if(V(in)>1,1,0)", {"reason": "expression_name", "detail": "if"}),  # LTspice
+        ("bv", "V=.5+2.5*Random(time/50n)", {"reason": "expression_name", "detail": "Random"}),
+        ("bv", "V=V(in)*{gain}", {"reason": "expression_char", "detail": "{"}),  # a parameter
+        ("bv", "V=V(nowhere)", {"reason": "expression_node", "detail": "nowhere"}),  # no label
+        ("bv", "V=V(in)*I(R1)", {"reason": "expression_source", "detail": "I(R1)"}),
+        ("bv", "V=", {"reason": "expression_empty"}),  # nothing after the '=' (review of #681)
+        ("bv", "I=1m", {}),  # a current on the voltage symbol
+        ("bi", "V=1", {}),
+        ("bv", "2*V(in)", {}),  # no 'V='
     ],
 )
-def test_other_formulas_are_left_out(symbol: str, value: str) -> None:
+def test_other_formulas_are_left_out(symbol: str, value: str, cause: dict) -> None:
     result = import_asc(circuit(symbol, value))
     assert b1(result) is None
-    assert result.error_params == [{"variant": "behavioral_value", "name": "B1", "value": value}]
+    assert result.error_params == [
+        {"variant": "behavioral_value", "name": "B1", "value": value, **cause}
+    ]
+
+
+def test_the_message_says_why_a_formula_is_left_out() -> None:
+    result = import_asc(circuit("bv", "V=2*V(N001)"))
+    assert "le nœud « N001 » n'existe pas" in result.errors[0]
 
 
 def test_a_b_source_without_value_says_so_once() -> None:

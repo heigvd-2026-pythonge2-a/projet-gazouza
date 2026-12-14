@@ -105,7 +105,14 @@ export type Tool =
   | { kind: "probe"; plus?: SignalProbe };
 
 /** Content of a free text just placed, selected in the properties panel to be typed over. */
-export const NEW_TEXT = "Texte";
+export const defaultText = () => t("store.text.default");
+
+let onStopSimulation: (() => void) | null = null;
+
+/** Registers the callback that aborts an in-flight simulation when the document is replaced. */
+export function registerStopSimulation(fn: () => void) {
+  onStopSimulation = fn;
+}
 
 /**
  * Grid point of a clip that follows the mouse while pasting: the middle of its items, rounded,
@@ -423,6 +430,11 @@ function freshDocument(doc: EditorDoc) {
     simulation: null,
     probes: [],
     pressedButton: null,
+    simulating: false,
+    simulationProgress: null,
+    simulationError: null,
+    reportHighlight: null,
+    notice: null,
   };
 }
 
@@ -490,13 +502,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   animation: { on: false, electrons: false, playing: true, speed: 1 },
   analysis: DEFAULT_ANALYSIS,
   parameterStep: DEFAULT_STEP,
-  simulating: false,
-  simulationProgress: null,
-  simulationError: null,
-  notice: null,
   showValues: true,
-  reportHighlight: null,
-  pressedButton: null,
 
   setTool: (tool) => set({ tool, draft: null, wirePart: null, segments: [], notice: null }),
 
@@ -507,6 +513,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       wirePart: null,
       segments: [],
       draft: null,
+      notice: null,
     }),
 
   placeAt: (position) =>
@@ -575,12 +582,34 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   pressButton: (id) => set({ pressedButton: id }),
 
   startWiring: () =>
-    set({ tool: { kind: "wire" }, selection: [], wirePart: null, segments: [], draft: null }),
+    set({
+      tool: { kind: "wire" },
+      selection: [],
+      wirePart: null,
+      segments: [],
+      draft: null,
+      notice: null,
+    }),
 
-  startText: () => set({ tool: { kind: "text" }, selection: [], wirePart: null, draft: null }),
+  startText: () =>
+    set({
+      tool: { kind: "text" },
+      selection: [],
+      wirePart: null,
+      segments: [],
+      draft: null,
+      notice: null,
+    }),
 
   startProbe: () =>
-    set({ tool: { kind: "probe" }, selection: [], wirePart: null, segments: [], draft: null }),
+    set({
+      tool: { kind: "probe" },
+      selection: [],
+      wirePart: null,
+      segments: [],
+      draft: null,
+      notice: null,
+    }),
 
   probeAt: (target, mode = false) =>
     set((s) => {
@@ -612,7 +641,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   placeText: (position) =>
     set((s) => {
       if (s.tool.kind !== "text") return {};
-      const added = addText(s.doc, position, NEW_TEXT);
+      const added = addText(s.doc, position, defaultText());
       return {
         ...change(s, added.doc),
         selection: [added.id],
@@ -688,6 +717,18 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         return { tool: { ...s.tool, rotation: rotateCw(s.tool.rotation, step) } };
       }
       if (s.tool.kind === "paste") {
+        if (step === 45) {
+          const clip = s.tool.clip;
+          const ids = new Set(docIds(clip));
+          const comps = clip.components;
+          const notice =
+            comps.length > 0 && !comps.some((c) => canTurnDiagonally(c.type))
+              ? { notice: t("store.notice.diagonal") }
+              : { notice: null };
+          const texts = rotateTexts(clip, ids, "ccw");
+          const next = comps.length === 0 ? texts : rotateComponents(texts, ids, 45);
+          return { tool: { ...s.tool, clip: next }, ...notice };
+        }
         return {
           tool: { ...s.tool, clip: turnClip(s.tool.clip, clipAnchor(s.tool.clip), "rotate") },
         };
@@ -784,21 +825,25 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   setReportHighlight: (highlight) => set({ reportHighlight: highlight }),
 
-  newDocument: () =>
+  newDocument: () => {
+    onStopSimulation?.();
     set((s) => ({
       ...freshDocument(emptyDoc()),
       analysis: forgetSources(s),
       parameterStep: stopStep(s),
-    })),
+    }));
+  },
 
   // An older file may have pins touching without a wire: connect them, without marking it changed.
-  openDocument: (doc, unsaved = false) =>
+  openDocument: (doc, unsaved = false) => {
+    onStopSimulation?.();
     set((s) => ({
       ...freshDocument(tidy(doc)),
       ...(unsaved ? { savedDoc: emptyDoc() } : {}),
       analysis: forgetSources(s),
       parameterStep: stopStep(s),
-    })),
+    }));
+  },
 
   markSaved: (doc) => set({ savedDoc: doc }),
 
@@ -816,7 +861,23 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       }
       const kept = s.selection.filter((id) => !picked.includes(id));
       const added = picked.filter((id) => !s.selection.includes(id));
-      return { selection: [...kept, ...added], wirePart: null, history: seal(s.history) };
+      const selection = [...kept, ...added];
+      const selectedIds = new Set(selection);
+      const pickedSegments = mode === "inside" ? segmentsInRect(s.doc, r) : [];
+      const samePart = (a: WirePart, b: WirePart) =>
+        a.wire === b.wire && a.kind === b.kind && a.index === b.index;
+      const keptSegments = s.segments.filter(
+        (seg) => !selectedIds.has(seg.wire) && !pickedSegments.some((p) => samePart(p, seg)),
+      );
+      const addedSegments = pickedSegments.filter(
+        (p) => !selectedIds.has(p.wire) && !s.segments.some((seg) => samePart(p, seg)),
+      );
+      return {
+        selection,
+        segments: [...keptSegments, ...addedSegments],
+        wirePart: null,
+        history: seal(s.history),
+      };
     }),
 
   selectWirePart: (part) =>
@@ -848,8 +909,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   cancel: () => {
     const s = get();
     if (s.draft) s.removeLastBend();
-    else if (s.tool.kind !== "select") set({ tool: { kind: "select" } });
-    else set({ selection: [], wirePart: null, segments: [] });
+    else if (s.tool.kind !== "select") set({ tool: { kind: "select" }, notice: null });
+    else set({ selection: [], wirePart: null, segments: [], notice: null });
   },
 
   selectAll: () =>

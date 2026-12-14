@@ -604,6 +604,40 @@ def _extract_voltage_net(var_name: str) -> str | None:
     return None
 
 
+_CONTROLLED_SOURCE_PREFIXES: tuple[str, ...] = ("e", "g", "f", "h")
+_CONTROLLED_SOURCE_PINS: tuple[str, ...] = ("+", "-", "c+", "c-")
+
+
+def _negate_values(values: list[float]) -> list[float]:
+    """Negate a list of floats without introducing -0.0."""
+    return [0.0 if value == 0.0 else -value for value in values]
+
+
+def _extract_controlled_sense_sources(netlist: str) -> dict[str, str]:
+    """Map F*/H* lowercase component names to their control sense voltage source name."""
+    sense_sources: dict[str, str] = {}
+    in_subckt = False
+    for index, line in enumerate(netlist.replace("\r\n", "\n").replace("\r", "\n").splitlines()):
+        if index == 0:
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("*"):
+            continue
+        tokens = stripped.split()
+        first = tokens[0].lower()
+        if first == ".subckt":
+            in_subckt = True
+            continue
+        if first == ".ends":
+            in_subckt = False
+            continue
+        if in_subckt or first.startswith("."):
+            continue
+        if first.startswith(("f", "h")) and len(tokens) >= 4:
+            sense_sources[first] = tokens[3].lower()
+    return sense_sources
+
+
 _PIN_CURRENT_PARAMS: dict[str, tuple[tuple[str, str], ...]] = {
     "q": (("ic", "C"), ("ib", "B"), ("ie", "E")),
     "m": (("id", "D"), ("ig", "G"), ("is", "S")),
@@ -759,6 +793,7 @@ def _build_traces(
                 pin_currents_by_lower[pin_key] = (priority, col, imag_col)
 
     traces: list[Trace] = []
+    controlled_sense_sources = _extract_controlled_sense_sources(netlist_result.netlist)
 
     for net in netlist_result.nets:
         if net == "0":
@@ -789,6 +824,62 @@ def _build_traces(
 
     for spice_name, component_id in netlist_result.components.items():
         comp_lower = spice_name.lower()
+        if comp_lower.startswith(_CONTROLLED_SOURCE_PREFIXES):
+            matched = current_by_lower.get(comp_lower)
+            if matched is None:
+                continue
+            _, out_real, raw_out_imag = matched
+            out_imag = raw_out_imag if include_imag and raw_out_imag is not None else None
+            n_points = len(out_real)
+            if comp_lower.startswith(("e", "g")):
+                ctrl_real = [0.0] * n_points
+                ctrl_imag = [0.0] * n_points if include_imag else None
+            else:
+                ctrl_matched = current_by_lower.get(f"v__psice_{comp_lower}")
+                if ctrl_matched is None:
+                    fallback_name = controlled_sense_sources.get(comp_lower)
+                    if fallback_name:
+                        ctrl_matched = current_by_lower.get(fallback_name)
+                if ctrl_matched is not None and len(ctrl_matched[1]) == n_points:
+                    ctrl_real = ctrl_matched[1]
+                    ctrl_imag = (
+                        ctrl_matched[2]
+                        if include_imag and ctrl_matched[2] is not None
+                        else ([0.0] * n_points if include_imag else None)
+                    )
+                else:
+                    ctrl_real = [0.0] * n_points
+                    ctrl_imag = [0.0] * n_points if include_imag else None
+
+            pin_series = (
+                ("+", out_real, out_imag),
+                (
+                    "-",
+                    _negate_values(out_real),
+                    _negate_values(out_imag) if out_imag is not None else None,
+                ),
+                ("c+", ctrl_real, ctrl_imag),
+                (
+                    "c-",
+                    _negate_values(ctrl_real),
+                    _negate_values(ctrl_imag) if ctrl_imag is not None else None,
+                ),
+            )
+            for pin_name, real_values, imag_values in pin_series:
+                traces.append(
+                    Trace.model_construct(
+                        name=f"i({spice_name}:{pin_name})",
+                        kind="current",
+                        unit="A",
+                        net=None,
+                        component_id=component_id,
+                        pin=pin_name,
+                        values=real_values,
+                        imag=imag_values,
+                    )
+                )
+            continue
+
         matched = current_by_lower.get(comp_lower)
         if matched is not None:
             _, real_values, imag_values = matched

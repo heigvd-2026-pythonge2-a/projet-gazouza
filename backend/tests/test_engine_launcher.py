@@ -384,17 +384,34 @@ def test_launcher_app_preserves_api_and_schema_routes(tmp_path: Path) -> None:
 def test_launcher_app_serves_static_frontend_dist(tmp_path: Path) -> None:
     dist_dir = tmp_path / "dist"
     _touch(dist_dir / "index.html", "<!doctype html><html><body>Psice UI</body></html>")
-    _touch(dist_dir / "assets" / "app.js", "console.log('psice');")
+    _touch(dist_dir / "favicon.svg", "<svg></svg>")
+    _touch(dist_dir / "assets" / "app-abc123.js", "console.log('psice');")
 
     app = launcher.create_launcher_app(frontend_dist=dist_dir)
     with TestClient(app, base_url="http://127.0.0.1:8000") as client:
         index_res = client.get("/")
         assert index_res.status_code == 200
         assert "Psice UI" in index_res.text
+        assert index_res.headers.get("cache-control") == "no-cache"
+        assert "etag" in index_res.headers
+        assert "last-modified" in index_res.headers
 
-        asset_res = client.get("/assets/app.js")
+        revalidated_res = client.get("/", headers={"If-None-Match": index_res.headers["etag"]})
+        assert revalidated_res.status_code == 304
+        assert revalidated_res.headers.get("cache-control") == "no-cache"
+
+        explicit_index_res = client.get("/index.html")
+        assert explicit_index_res.status_code == 200
+        assert explicit_index_res.headers.get("cache-control") == "no-cache"
+
+        favicon_res = client.get("/favicon.svg")
+        assert favicon_res.status_code == 200
+        assert favicon_res.headers.get("cache-control") == "no-cache"
+
+        asset_res = client.get("/assets/app-abc123.js")
         assert asset_res.status_code == 200
         assert "console.log('psice');" in asset_res.text
+        assert "no-cache" not in asset_res.headers.get("cache-control", "")
 
         missing_res = client.get("/assets/missing.js")
         assert missing_res.status_code == 404
@@ -412,6 +429,7 @@ def test_launcher_app_serves_french_fallback_when_dist_missing(
         root_res = client.get("/")
         assert root_res.status_code == 200
         assert "text/html" in root_res.headers["content-type"]
+        assert root_res.headers.get("cache-control") == "no-cache"
         assert "Interface frontend non compilée" in root_res.text
         assert "pnpm build" in root_res.text
         assert "--dev-url" in root_res.text

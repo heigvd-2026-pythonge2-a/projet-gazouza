@@ -146,4 +146,28 @@ describe("what touches the rectangle (#93)", () => {
     store().selectInRect(rectFrom(p(-1, 0), p(5, 0)), "touching", true);
     expect(store().selection).toEqual([b!.id]);
   });
+
+  it("updates wire segments when toggling an inside selection rectangle", () => {
+    const { doc, wire } = zigzag();
+    store().openDocument(doc);
+    // Select segment 3 (10,5)-(10,10).
+    store().selectInRect(rectFrom(p(9, 4), p(11, 11)), "inside");
+    expect(store().segments).toEqual([{ wire, kind: "segment", index: 3 }]);
+
+    // Shift + rectangle around segment 1 (5,0)-(5,5) adds it while keeping segment 3.
+    store().selectInRect(rectFrom(p(4, -1), p(6, 6)), "inside", true);
+    expect(store().segments).toEqual([
+      { wire, kind: "segment", index: 3 },
+      { wire, kind: "segment", index: 1 },
+    ]);
+
+    // Shift + rectangle around segment 3 again toggles it off.
+    store().selectInRect(rectFrom(p(9, 4), p(11, 11)), "inside", true);
+    expect(store().segments).toEqual([{ wire, kind: "segment", index: 1 }]);
+
+    // Shift + rectangle holding the whole wire selects the whole wire and drops partial segments.
+    store().selectInRect(rectFrom(p(-1, -1), p(16, 11)), "inside", true);
+    expect(store().selection).toEqual([wire]);
+    expect(store().segments).toEqual([]);
+  });
 });
