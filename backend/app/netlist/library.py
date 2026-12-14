@@ -393,7 +393,7 @@ def _logical_lines(text: str) -> list[str]:
     """The lines of a SPICE text, each with its '+' continuations joined to it, without blank
     lines. A comment line does not end a continued line (manufacturers put some inside)."""
     lines: list[str] = []
-    for raw in text.split("\n"):
+    for raw in text.splitlines():  # like runner.py: a lone CR ends a line too
         line = raw.strip()
         if not line or line[0] == "*":
             continue
