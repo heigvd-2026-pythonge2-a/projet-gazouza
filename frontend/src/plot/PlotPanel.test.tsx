@@ -2925,4 +2925,50 @@ describe("PlotPanel", () => {
       expect(phaseChart!.scales.x).toEqual({ min: 10, max: fMax });
     });
   });
+
+  it("uses fixed table layout and explicit column widths on cursor and measurement tables (#627)", async () => {
+    const user = userEvent.setup();
+    const expectFixedCols = (table: HTMLElement, widths: readonly string[]) => {
+      expect(table).toHaveStyle({ tableLayout: "fixed" });
+      const cols = Array.from(table.querySelectorAll("colgroup > col")) as HTMLElement[];
+      expect(cols.map((col) => col.style.width)).toEqual(widths);
+    };
+
+    act(() => editorState().setSimulation(rcResult));
+    const { unmount } = render(<PlotPanel />);
+    const cursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    expectFixedCols(cursorTable, ["22%", "26%", "26%", "26%"]);
+
+    const tranMeasTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+    expectFixedCols(tranMeasTable, ["20%", "16%", "16%", "16%", "16%", "16%"]);
+
+    await user.click(screen.getByRole("button", { name: "Horizontal" }));
+    expectFixedCols(screen.getByRole("table", { name: "Mesures des curseurs" }), [
+      "22%",
+      "26%",
+      "26%",
+      "26%",
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Croix" }));
+    expectFixedCols(screen.getByRole("table", { name: "Mesures des curseurs" }), [
+      "22%",
+      "26%",
+      "26%",
+      "26%",
+    ]);
+
+    act(() => editorState().setSimulation(dcResult));
+    const dcMeasTable = await screen.findByRole("table", { name: "Mesures sur les courbes" });
+    expectFixedCols(dcMeasTable, ["24%", "19%", "19%", "19%", "19%"]);
+
+    unmount();
+
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+    const bodeCursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    expectFixedCols(bodeCursorTable, ["22%", "12%", "22%", "22%", "22%"]);
+    const bodeMeasTable = screen.getByRole("table", { name: "Mesures de Bode" });
+    expectFixedCols(bodeMeasTable, ["24%", "22%", "32%", "22%"]);
+  });
 });
