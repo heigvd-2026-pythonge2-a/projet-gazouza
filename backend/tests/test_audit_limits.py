@@ -142,11 +142,21 @@ def test_a_folder_is_not_a_file(tmp_path: Path) -> None:
                                       analysis={"kind": "op"})  # fmt: skip
 
 
-def test_an_envelope_of_another_version_is_refused(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("envelope", "said"),
+    [
+        ({"version": 99}, "version 99"),
+        ({}, "version None"),
+        ({"version": True}, "version True"),
+    ],  # fmt: skip
+)
+def test_an_envelope_of_another_version_is_refused(
+    tmp_path: Path, envelope: dict, said: str
+) -> None:
     path = tmp_path / "circuit.psice"
     doc = fixture("divider_op", "schematic.json")
-    path.write_text(json.dumps({"format": "psice-schematic", "version": 99, "doc": doc}), "utf-8")
-    assert "version 99" in refused("build_netlist", path=str(path), analysis={"kind": "op"})
+    path.write_text(json.dumps({"format": "psice-schematic", **envelope, "doc": doc}), "utf-8")
+    assert said in refused("build_netlist", path=str(path), analysis={"kind": "op"})
 
 
 def test_an_empty_signal_name_is_refused() -> None:
@@ -167,3 +177,23 @@ def test_an_upper_case_asc_file_keeps_its_title(tmp_path: Path) -> None:
     result = call("import_asc", path=str(path))
     assert result["isError"] is False
     assert result["structuredContent"]["file"]["doc"]["title"] == "FILTRE"
+
+
+def test_a_null_ac_signal_has_no_maximum_and_no_cutoff() -> None:
+    trace = result_of("lowpass_ac").traces[0]
+    trace.values, trace.imag = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+    summary = tools.ac_summary(trace, [10.0, 100.0, 1000.0], 3)
+    assert summary["frequency_at_max"] is None
+    assert "cutoff_3db_after_max" not in summary
+
+
+def test_the_mcp_simulation_has_a_short_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict = {}
+
+    def engine(netlist, analysis, **options):  # type: ignore[no-untyped-def]
+        seen.update(options)
+        return result_of("divider_op")
+
+    monkeypatch.setattr(tools, "run_simulation", engine)
+    call("simulate", schematic=fixture("divider_op", "schematic.json"), analysis={"kind": "op"})
+    assert seen == {"timeout": tools.SIMULATION_TIMEOUT_SECONDS}

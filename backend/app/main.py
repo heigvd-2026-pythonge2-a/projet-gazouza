@@ -63,8 +63,10 @@ class BodyLimit:
 
         async def limited() -> Message:
             nonlocal received, refused
+            if refused:  # the route reads again after the 413: nothing more is read
+                return {"type": "http.disconnect"}
             message = await receive()
-            if message["type"] == "http.request" and not refused:
+            if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > self.limit:
                     refused = True

@@ -42,6 +42,9 @@ FILE_VERSION = 1
 MAX_SCHEMATIC_BYTES = 2 * 1024 * 1024
 
 DEFAULT_SAMPLES = 10
+# The engine waits up to an hour (the editor has a Stop button). The MCP server answers one
+# request at a time and cannot be stopped: a diverging circuit must not block it that long.
+SIMULATION_TIMEOUT_SECONDS = 60.0
 MAX_SAMPLES = 200
 ANALYSIS = TypeAdapter(Analysis)
 
@@ -123,8 +126,10 @@ def load_schematic(arguments: dict[str, Any]) -> Schematic:
     else:
         content = arguments["schematic"]
     if isinstance(content, dict) and content.get("format") == FILE_FORMAT:
-        if "version" in content and content["version"] != FILE_VERSION:  # as the editor does
-            raise ToolError(f"File version {content.get('version')!r} is not supported.")
+        version = content.get("version")
+        # As the editor does (store/fileFormat.ts): exactly 1, not missing, not true (== 1).
+        if isinstance(version, bool) or version != FILE_VERSION:
+            raise ToolError(f"File version {version!r} is not supported.")
         content = content.get("doc")
     try:
         return Schematic.model_validate(content)
@@ -177,7 +182,7 @@ def simulate(arguments: dict[str, Any]) -> dict[str, Any]:
 
     # Same steps as POST /api/simulate (app/main.py).
     netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
-    result = run_simulation(netlist, request.analysis)
+    result = run_simulation(netlist, request.analysis, timeout=SIMULATION_TIMEOUT_SECONDS)
     result.warnings += led_warnings(request.schematic, result, nodes=nodes)
     return summarize(result, signals, samples)
 
@@ -296,14 +301,16 @@ def ac_summary(trace: Trace, freqs: list[float], samples: int) -> dict[str, Any]
     db = [20 * math.log10(abs(p)) if abs(p) > 0 else -math.inf for p in points]
     phase = [math.degrees(cmath.phase(p)) for p in points]
     peak = max(range(len(db)), key=db.__getitem__)
+    # A null signal is -inf dB everywhere: no maximum and no -3 dB point to give (review #708).
+    has_peak = math.isfinite(db[peak])
     summary: dict[str, Any] = {
         "gain_db_first": db[0],
         "gain_db_last": db[-1],
         "gain_db_max": db[peak],
-        "frequency_at_max": freqs[peak] if peak < len(freqs) else None,
+        "frequency_at_max": freqs[peak] if has_peak and peak < len(freqs) else None,
     }
     target = db[peak] - 3
-    for i in range(peak + 1, min(len(db), len(freqs))):
+    for i in range(peak + 1, min(len(db), len(freqs)) if has_peak else 0):
         if db[i] <= target:
             summary["cutoff_3db_after_max"] = crossing(freqs, db, i, target)
             break

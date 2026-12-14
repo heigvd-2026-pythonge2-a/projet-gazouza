@@ -30,6 +30,9 @@ sans l'enveloppe de l'éditeur), soit par son chemin (`path`). Un `.asc` se donn
 
 ### Résumé d'une simulation
 
+Le serveur MCP traite une demande à la fois et n'a pas de bouton Arrêter : une simulation y est
+arrêtée au bout d'**une minute** (une heure dans l'éditeur).
+
 Une simulation peut produire des dizaines de milliers de points : `simulate` ne les renvoie pas
 tous. Pour chaque tension et chaque courant :
 
