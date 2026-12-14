@@ -3,21 +3,11 @@ name: CI
 on:
   push:
     branches: [main]
-    paths:
-      - 'backend/**'
-      - 'frontend/**'
-      - 'shared/**'
-      - 'build.ps1'
-      - '.pre-commit-config.yaml'
-      - '.github/scripts/**'
-      - '.github/workflows/ci.yml'
-      - 'docs/format-schema.md'
-      - 'website/src/content/docs/guide/*.md'
-      - 'website/src/content/docs/developpeurs/api.md'
-  # Every pull request runs this workflow, so that the "CI OK" job below always reports:
-  # it is the check the ruleset of main requires. The `changes` job decides which parts
-  # actually need to run. No `branches` filter: a stacked PR (based on another feature
-  # branch) needs "CI OK" too, since it is retargeted to main when its base is merged.
+  # Every pull request (and every push to main) runs this workflow, so that the "CI OK" job
+  # below always reports: it is required by the main ruleset and checked by release.yml.
+  # The `changes` job decides which parts actually need to run. No `branches` filter on PRs:
+  # a stacked PR (based on another feature branch) needs "CI OK" too, since it is retargeted
+  # to main when its base is merged.
   pull_request:
 
 permissions:
@@ -25,7 +15,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -44,22 +34,27 @@ jobs:
       - name: Détection des fichiers modifiés
         id: filter
         shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          # A push to main is already filtered by the `paths` of the trigger.
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}")
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" "${{ github.sha }}")
+          else
             echo "code=true" >> "$GITHUB_OUTPUT"
             echo "backend_docs=false" >> "$GITHUB_OUTPUT"
             echo "website=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          files=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.sha }}")
           echo "$files"
           code='^(backend/|frontend/|shared/|build\.ps1$|\.pre-commit-config\.yaml$|\.github/scripts/|\.github/workflows/ci\.yml$)'
           backend_docs='^(docs/format-schema\.md$|website/src/content/docs/guide/[^/]+\.md$|website/src/content/docs/developpeurs/api\.md$)'
           website='^(website/|\.github/workflows/(ci|pages)\.yml$)'
           if echo "$files" | grep -qE "$code"; then echo "code=true" >> "$GITHUB_OUTPUT"; else echo "code=false" >> "$GITHUB_OUTPUT"; fi
           if echo "$files" | grep -qE "$backend_docs"; then echo "backend_docs=true" >> "$GITHUB_OUTPUT"; else echo "backend_docs=false" >> "$GITHUB_OUTPUT"; fi
-          if echo "$files" | grep -qE "$website"; then echo "website=true" >> "$GITHUB_OUTPUT"; else echo "website=false" >> "$GITHUB_OUTPUT"; fi
+          # On main, pages.yml builds and deploys the site.
+          if [ "${{ github.event_name }}" = "pull_request" ] && echo "$files" | grep -qE "$website"; then echo "website=true" >> "$GITHUB_OUTPUT"; else echo "website=false" >> "$GITHUB_OUTPUT"; fi
 
   backend:
     name: Backend (uv, ruff, pytest & coverage)
@@ -250,7 +245,7 @@ jobs:
   coverage-badge:
     name: Badge de couverture (main uniquement)
     needs: backend
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.backend.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -46,16 +46,17 @@ jobs:
           fi
 
           # 2. Commit must be reachable from origin/main
-          git fetch origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
             echo "::error::Le tag '$TAG' ($GITHUB_SHA) ne pointe pas sur un commit de main."
             exit 1
           fi
 
           # 3. Required "CI OK" check run must have succeeded on this commit
-          ci_ok=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+          ci_ok=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?check_name=CI%20OK&status=completed" \
             --paginate \
-            --jq '[.check_runs[] | select(.name == "CI OK" and .status == "completed" and .conclusion == "success")] | length')
+            --jq '.check_runs[] | select(.conclusion == "success") | "ok"' \
+            | wc -l | tr -d ' ')
           if [ "${ci_ok:-0}" -lt 1 ]; then
             echo "::error::La vérification 'CI OK' n'est pas verte sur le commit $GITHUB_SHA. Pose le tag sur un commit de main dont la CI est verte."
             exit 1
@@ -64,7 +65,7 @@ jobs:
   build:
     name: Build de l'application (build.ps1)
     needs: validate
-    if: always() && (needs.validate.result == 'success' || needs.validate.result == 'skipped')
+    if: ${{ !cancelled() && (needs.validate.result == 'success' || needs.validate.result == 'skipped') }}
     runs-on: windows-latest
 
     steps:
@@ -153,7 +154,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           prerelease=""
-          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          case "${TAG%%+*}" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$TAG" Psice.zip \
             --repo "${{ github.repository }}" \
             --title "Psice $TAG" \
