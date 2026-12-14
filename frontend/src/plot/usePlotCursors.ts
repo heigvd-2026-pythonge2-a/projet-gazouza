@@ -210,9 +210,16 @@ export function usePlotCursors(params: {
     if (!enabled) return EMPTY_Y_AXES;
     const units: PlotUnit[] = [];
     if (plotData.leftAxis) units.push(plotData.leftAxis.scale);
-    if (plotData.rightAxis) units.push(plotData.rightAxis.scale);
+    if (plotData.rightAxis && !units.includes(plotData.rightAxis.scale)) {
+      units.push(plotData.rightAxis.scale);
+    }
+    for (const s of plotData.series) {
+      if (visibleNames.has(s.name) && s.unit && !units.includes(s.unit)) {
+        units.push(s.unit);
+      }
+    }
     return units;
-  }, [enabled, plotData.leftAxis, plotData.rightAxis]);
+  }, [enabled, plotData.leftAxis, plotData.rightAxis, plotData.series, visibleNames]);
 
   const placeholder =
     plotData.xUnit === "s"

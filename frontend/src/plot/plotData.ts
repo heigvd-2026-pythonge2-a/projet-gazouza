@@ -112,6 +112,8 @@ export interface TranPlotData {
 export interface BodePlotData {
   gain: TranPlotData;
   phase: TranPlotData;
+  /** Raw linear magnitudes (`|H|`) aligned with `gain.series` (`seriesIndex - 1`). */
+  linearMagnitudes?: (number | null)[][];
 }
 
 export interface CursorTraceDelta {
@@ -552,26 +554,54 @@ export function buildBodePlotData(
   const xMax = xValues[xValues.length - 1] ?? xMin;
   const xLabel = axisLabelFor(result.axis.name, result.axis.unit);
 
-  const yUnit: PlotUnit = gainUnit === "linear" ? "V/V" : "dB";
-  const yAxisLabel = gainUnit === "linear" ? t("plot.axis.gainLinear") : t("plot.axis.gainDb");
-
   const gainArrays: (number | null)[][] = [];
   const phaseArrays: (number | null)[][] = [];
+  const linearMagnitudes: (number | null)[][] = [];
   const gainSeries: PlotSeriesMeta[] = [];
   const phaseSeries: PlotSeriesMeta[] = [];
 
   traces.forEach((trace, idx) => {
     const color = TRACE_COLORS[idx % TRACE_COLORS.length] ?? "#2563eb";
-    const imag = trace.imag ?? [];
+    const imag = trace.imag;
+    const isCurrent = trace.kind === "current" || trace.unit === "A";
+    const traceGainUnit: PlotUnit = gainUnit === "linear" ? (isCurrent ? "A" : "V/V") : "dB";
     const gains: (number | null)[] = [];
     const phases: (number | null)[] = [];
-    let prevPhase: number | null = null;
+    const linearMags: (number | null)[] = new Array(indices.length);
+    const reVals: (number | null)[] = new Array(indices.length);
+    const imVals: (number | null)[] = new Array(indices.length);
+    let maxMag = 0;
 
-    for (const i of indices) {
-      const re = trace.values[i] ?? 0;
-      const im = imag[i] ?? 0;
+    for (let k = 0; k < indices.length; k++) {
+      const i = indices[k]!;
+      const re = finiteNumber(trace.values[i]);
+      const im = imag ? finiteNumber(imag[i]) : null;
+      if (re === null || im === null) {
+        linearMags[k] = null;
+        reVals[k] = null;
+        imVals[k] = null;
+        continue;
+      }
       const mag = Math.hypot(re, im);
       if (!Number.isFinite(mag)) {
+        linearMags[k] = null;
+        reVals[k] = null;
+        imVals[k] = null;
+        continue;
+      }
+      linearMags[k] = mag;
+      reVals[k] = re;
+      imVals[k] = im;
+      if (mag > maxMag) maxMag = mag;
+    }
+
+    // Suppress phase unwrapping across numerical zeros so rounding noise cannot offset subsequent phase by ±360°.
+    const phaseFloor = Math.max(maxMag * 1e-12, 1e-15);
+    let prevPhase: number | null = null;
+
+    for (let k = 0; k < indices.length; k++) {
+      const mag = linearMags[k]!;
+      if (mag === null) {
         gains.push(null);
         phases.push(null);
         continue;
@@ -581,11 +611,11 @@ export function buildBodePlotData(
       } else {
         gains.push(linearToDb(mag));
       }
-      if (mag <= 0) {
+      if (mag <= phaseFloor) {
         phases.push(null);
         continue;
       }
-      let deg = (Math.atan2(im, re) * 180) / Math.PI;
+      let deg = (Math.atan2(imVals[k]!, reVals[k]!) * 180) / Math.PI;
       if (prevPhase !== null) {
         while (deg - prevPhase > 180) deg -= 360;
         while (deg - prevPhase < -180) deg += 360;
@@ -596,11 +626,12 @@ export function buildBodePlotData(
 
     gainArrays.push(gains);
     phaseArrays.push(phases);
+    linearMagnitudes.push(linearMags);
     gainSeries.push({
       seriesIndex: idx + 1,
       name: trace.name,
       kind: trace.kind,
-      unit: yUnit,
+      unit: traceGainUnit,
       color,
     });
     phaseSeries.push({
@@ -612,20 +643,33 @@ export function buildBodePlotData(
     });
   });
 
+  const gainAxes =
+    gainUnit === "linear"
+      ? buildAxesForSeries(gainSeries)
+      : {
+          leftAxis: { scale: "dB" as const, label: t("plot.axis.gainDb") },
+          rightAxis: null,
+          hasVoltage: false,
+          hasCurrent: false,
+        };
+  const hasVoltageTrace = traces.some((tr) => tr.kind !== "current" && tr.unit !== "A");
+  const hasCurrentTrace = traces.some((tr) => tr.kind === "current" || tr.unit === "A");
+
   return {
+    linearMagnitudes,
     gain: {
       xLabel,
       xUnit: result.axis.unit,
       xLog: true,
       xValues,
-      leftAxis: { scale: yUnit, label: yAxisLabel },
-      rightAxis: null,
+      leftAxis: gainAxes.leftAxis,
+      rightAxis: gainAxes.rightAxis,
       series: gainSeries,
       data: [xValues, ...gainArrays],
       xMin,
       xMax,
-      hasVoltage: true,
-      hasCurrent: false,
+      hasVoltage: gainUnit === "linear" ? hasVoltageTrace : true,
+      hasCurrent: gainUnit === "linear" ? hasCurrentTrace : false,
     },
     phase: {
       xLabel,
@@ -747,18 +791,37 @@ export interface CursorInputContext {
 
 const NO_SI_PREFIX_UNITS = new Set(["dB", "°", "V/V"]);
 const UNIT_INPUT_RE =
-  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])(v\/v|hz|db|°|v|a|w|s)|\s*(v\/v|hz|db|°|v|a|w|s))$/i;
+  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])(v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°|j|v|a|w|s)|\s*(v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°|j|v|a|w|s))$/i;
 
 function canonicalUnit(rawUnit: string): PlotUnit | "s" | "Hz" | null {
   switch (rawUnit.toLowerCase()) {
     case "v/v":
       return "V/V";
+    case "v/s":
+      return "V/s";
+    case "a/s":
+      return "A/s";
+    case "w/s":
+      return "W/s";
+    case "v·s":
+    case "v.s":
+    case "v*s":
+      return "V·s";
+    case "a·s":
+    case "a.s":
+    case "a*s":
+      return "A·s";
     case "hz":
       return "Hz";
     case "db":
       return "dB";
+    case "ohm":
+    case "ω":
+      return "Ω";
     case "°":
       return "°";
+    case "j":
+      return "J";
     case "v":
       return "V";
     case "a":
@@ -1583,11 +1646,15 @@ export function computeLogXRange(
   if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) {
     return [null, null];
   }
-  if (min <= 0 || max <= 0) {
-    return [min, max];
-  }
   const lo = Math.min(min, max);
   const hi = Math.max(min, max);
+  if (hi <= 0) {
+    return [null, null];
+  }
+  if (lo <= 0) {
+    const fallbackLo = hi / 10;
+    return fallbackLo > 0 && Number.isFinite(fallbackLo) ? [fallbackLo, hi] : [null, null];
+  }
   if (lo === hi) {
     return [lo / 10, hi * 10];
   }
@@ -2119,27 +2186,46 @@ export interface BodeTraceMeasurement {
   bandwidthHz: number | null;
 }
 
+interface LogCrossing {
+  freq: number;
+  direction: "rising" | "falling";
+  startIdx: number;
+  endIdx: number;
+}
+
+function isValidLogY(v: number | null | undefined): v is number {
+  return typeof v === "number" && (Number.isFinite(v) || v === -Infinity);
+}
+
 function findLogCrossings(
   xValues: readonly number[],
   yValues: readonly (number | null)[],
   target: number,
-): number[] {
+  linearMags?: readonly (number | null)[],
+): LogCrossing[] {
   const n = Math.min(xValues.length, yValues.length);
   if (n === 0 || !Number.isFinite(target)) return [];
 
-  const crossings: number[] = [];
-  const pushCrossing = (freq: number) => {
+  const crossings: LogCrossing[] = [];
+  const pushCrossing = (
+    freq: number,
+    direction: "rising" | "falling",
+    startIdx: number,
+    endIdx: number,
+  ) => {
     if (!Number.isFinite(freq) || freq <= 0) return;
     const prev = crossings[crossings.length - 1];
-    if (prev !== undefined && Math.abs(freq - prev) <= Math.max(freq, prev) * 1e-9) return;
-    crossings.push(freq);
+    if (prev !== undefined && Math.abs(freq - prev.freq) <= Math.max(freq, prev.freq) * 1e-9) {
+      return;
+    }
+    crossings.push({ freq, direction, startIdx, endIdx });
   };
 
   let i = 0;
   while (i < n) {
     const f0 = finiteNumber(xValues[i]);
-    const g0 = finiteNumber(yValues[i]);
-    if (f0 === null || f0 <= 0 || g0 === null) {
+    const g0 = yValues[i];
+    if (f0 === null || f0 <= 0 || !isValidLogY(g0)) {
       i++;
       continue;
     }
@@ -2149,24 +2235,26 @@ function findLogCrossings(
       let j = i;
       while (j + 1 < n) {
         const fNext = finiteNumber(xValues[j + 1]);
-        const gNext = finiteNumber(yValues[j + 1]);
+        const gNext = yValues[j + 1];
         if (fNext === null || fNext <= 0 || gNext !== target) break;
         j++;
       }
 
-      const prevG = i > 0 ? finiteNumber(yValues[i - 1]) : null;
-      const nextG = j + 1 < n ? finiteNumber(yValues[j + 1]) : null;
-      const prevD = prevG !== null ? prevG - target : null;
-      const nextD = nextG !== null ? nextG - target : null;
+      const prevG = i > 0 ? yValues[i - 1] : null;
+      const nextG = j + 1 < n ? yValues[j + 1] : null;
+      const prevD = isValidLogY(prevG) ? prevG - target : null;
+      const nextD = isValidLogY(nextG) ? nextG - target : null;
 
-      if (
-        (prevD !== null &&
-          nextD !== null &&
-          ((prevD < 0 && nextD > 0) || (prevD > 0 && nextD < 0))) ||
-        (prevD !== null && prevD > 0 && nextD === null) ||
-        (prevD === null && nextD !== null && nextD > 0)
-      ) {
-        pushCrossing(f0);
+      if (prevD !== null && nextD !== null) {
+        if (prevD < 0 && nextD > 0) {
+          pushCrossing(f0, "rising", i - 1, j + 1);
+        } else if (prevD > 0 && nextD < 0) {
+          pushCrossing(f0, "falling", i - 1, j + 1);
+        }
+      } else if (prevD !== null && prevD > 0 && nextD === null) {
+        pushCrossing(f0, "falling", i - 1, j);
+      } else if (prevD === null && nextD !== null && nextD > 0) {
+        pushCrossing(f0, "rising", i, j + 1);
       }
 
       i = j + 1;
@@ -2175,13 +2263,29 @@ function findLogCrossings(
 
     if (i + 1 < n) {
       const f1 = finiteNumber(xValues[i + 1]);
-      const g1 = finiteNumber(yValues[i + 1]);
-      if (f1 !== null && f1 > f0 && g1 !== null) {
+      const g1 = yValues[i + 1];
+      if (f1 !== null && f1 > f0 && isValidLogY(g1)) {
         const d1 = g1 - target;
         if ((d0 > 0 && d1 < 0) || (d0 < 0 && d1 > 0)) {
-          const t = (target - g0) / (g1 - g0);
-          const fCross = Math.pow(10, Math.log10(f0) + t * (Math.log10(f1) - Math.log10(f0)));
-          pushCrossing(fCross);
+          const direction: "rising" | "falling" = d0 < 0 ? "rising" : "falling";
+          let t: number;
+          if (Number.isFinite(g0) && Number.isFinite(g1)) {
+            t = (target - g0) / (g1 - g0);
+          } else {
+            // Exact transmission zeros (|H| = 0 -> -Infinity dB) interpolate in linear magnitude.
+            const targetMag = dbToLinear(target);
+            const m0 =
+              (linearMags ? finiteNumber(linearMags[i]) : null) ??
+              (g0 === -Infinity ? 0 : dbToLinear(g0));
+            const m1 =
+              (linearMags ? finiteNumber(linearMags[i + 1]) : null) ??
+              (g1 === -Infinity ? 0 : dbToLinear(g1));
+            t = m1 !== m0 ? (targetMag - m0) / (m1 - m0) : NaN;
+          }
+          if (Number.isFinite(t)) {
+            const fCross = Math.pow(10, Math.log10(f0) + t * (Math.log10(f1) - Math.log10(f0)));
+            pushCrossing(fCross, direction, i, i + 1);
+          }
         }
       }
     }
@@ -2192,10 +2296,19 @@ function findLogCrossings(
   return crossings;
 }
 
+function hasNullBetween(arr: readonly (number | null)[], a: number, b: number): boolean {
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  for (let i = lo; i <= hi; i++) {
+    if (arr[i] === null) return true;
+  }
+  return false;
+}
+
 /**
  * Compute automatic Bode diagram measurements (`maxGainDb`, −3 dB `cutoffFreqsHz`, and
  * `bandwidthHz`) for visible traces (or all traces when `visibleNames` is omitted). Works with
- * both dB and linear (`V/V`) Bode datasets.
+ * both dB and linear (`V/V` or `A`) Bode datasets.
  */
 export function computeBodeMeasurements(
   bodeData: BodePlotData,
@@ -2207,6 +2320,7 @@ export function computeBodeMeasurements(
     .filter((s) => !visibleNames || visibleNames.has(s.name))
     .map((s) => {
       const rawGain = bodeData.gain.data[s.seriesIndex];
+      const rawLinear = bodeData.linearMagnitudes?.[s.seriesIndex - 1];
       if (!rawGain || xValues.length === 0) {
         return {
           name: s.name,
@@ -2217,26 +2331,56 @@ export function computeBodeMeasurements(
         };
       }
 
-      const isLinear = s.unit === "V/V";
+      const isLinear = s.unit !== "dB";
       const n = Math.min(xValues.length, rawGain.length);
       const gainsDb = new Array<number | null>(n);
+      const linearMags = new Array<number | null>(n);
       let maxGainDb = -Infinity;
+      let peakIdx = -1;
 
       for (let i = 0; i < n; i++) {
         const f = finiteNumber(xValues[i]);
-        const v = finiteNumber(rawGain[i]);
-        if (f === null || f <= 0 || v === null) {
+        if (f === null || f <= 0) {
           gainsDb[i] = null;
+          linearMags[i] = null;
           continue;
         }
-        const db = isLinear ? linearToDb(v) : v;
-        gainsDb[i] = db;
-        if (db !== null && db > maxGainDb) {
-          maxGainDb = db;
+        const lin = rawLinear
+          ? finiteNumber(rawLinear[i])
+          : isLinear
+            ? finiteNumber(rawGain[i])
+            : null;
+        if (lin !== null) {
+          linearMags[i] = lin;
+          const db = lin === 0 ? -Infinity : linearToDb(lin);
+          gainsDb[i] = db;
+          if (db !== null && Number.isFinite(db) && db > maxGainDb) {
+            maxGainDb = db;
+            peakIdx = i;
+          }
+          continue;
+        }
+        if (rawLinear || isLinear) {
+          gainsDb[i] = null;
+          linearMags[i] = null;
+          continue;
+        }
+        const raw = rawGain[i];
+        if (raw === -Infinity) {
+          gainsDb[i] = -Infinity;
+          linearMags[i] = 0;
+          continue;
+        }
+        const v = finiteNumber(raw);
+        gainsDb[i] = v;
+        linearMags[i] = v !== null ? dbToLinear(v) : null;
+        if (v !== null && v > maxGainDb) {
+          maxGainDb = v;
+          peakIdx = i;
         }
       }
 
-      if (!Number.isFinite(maxGainDb)) {
+      if (!Number.isFinite(maxGainDb) || peakIdx < 0) {
         return {
           name: s.name,
           color: s.color,
@@ -2246,11 +2390,21 @@ export function computeBodeMeasurements(
         };
       }
 
-      const cutoffFreqsHz = findLogCrossings(xValues, gainsDb, maxGainDb - 3);
-      const bandwidthHz =
-        cutoffFreqsHz.length >= 2
-          ? cutoffFreqsHz[cutoffFreqsHz.length - 1]! - cutoffFreqsHz[0]!
-          : null;
+      const crossings = findLogCrossings(xValues, gainsDb, maxGainDb - 3, linearMags);
+      const cutoffFreqsHz = crossings.map((c) => c.freq);
+      let lowerRising: LogCrossing | null = null;
+      let upperFalling: LogCrossing | null = null;
+      for (const c of crossings) {
+        if (c.endIdx <= peakIdx) {
+          lowerRising =
+            c.direction === "rising" && !hasNullBetween(gainsDb, c.endIdx, peakIdx) ? c : null;
+        } else if (c.startIdx >= peakIdx) {
+          upperFalling =
+            c.direction === "falling" && !hasNullBetween(gainsDb, peakIdx, c.startIdx) ? c : null;
+          break;
+        }
+      }
+      const bandwidthHz = lowerRising && upperFalling ? upperFalling.freq - lowerRising.freq : null;
 
       return {
         name: s.name,
@@ -2325,41 +2479,31 @@ export function computeTraceMeasurements(
     .filter((s) => visibleNames.has(s.name))
     .map((s) => {
       const yArr = plotData.data[s.seriesIndex];
-      const visitSamples = (visit: (x: number, y: number) => boolean | void) => {
+      const visitSamples = (visit: (x: number, y: number | null) => boolean | void) => {
         if (!yArr) return;
         if (loX !== null && hiX !== null) {
           const startY = interpolateAt(plotData.xValues, yArr, loX, plotData.xLog);
-          if (startY !== null && visit(loX, startY) === false) return;
+          if (visit(loX, startY) === false) return;
           for (let i = scanStart; i <= scanEnd; i++) {
             const x = plotData.xValues[i];
-            const y = yArr[i];
-            if (
-              typeof x === "number" &&
-              Number.isFinite(x) &&
-              x > loX &&
-              x < hiX &&
-              typeof y === "number" &&
-              Number.isFinite(y)
-            ) {
-              if (visit(x, y) === false) return;
+            if (typeof x === "number" && Number.isFinite(x) && x > loX && x < hiX) {
+              const y = yArr[i];
+              const yVal = typeof y === "number" && Number.isFinite(y) ? y : null;
+              if (visit(x, yVal) === false) return;
             }
           }
           if (hiX > loX) {
             const endY = interpolateAt(plotData.xValues, yArr, hiX, plotData.xLog);
-            if (endY !== null) visit(hiX, endY);
+            visit(hiX, endY);
           }
           return;
         }
         for (let i = loIdx; i <= hiIdx; i++) {
           const x = plotData.xValues[i];
-          const y = yArr[i];
-          if (
-            typeof x === "number" &&
-            Number.isFinite(x) &&
-            typeof y === "number" &&
-            Number.isFinite(y)
-          ) {
-            if (visit(x, y) === false) return;
+          if (typeof x === "number" && Number.isFinite(x)) {
+            const y = yArr[i];
+            const yVal = typeof y === "number" && Number.isFinite(y) ? y : null;
+            if (visit(x, yVal) === false) return;
           }
         }
       };
@@ -2367,7 +2511,8 @@ export function computeTraceMeasurements(
       let count = 0;
       let min = Infinity;
       let max = -Infinity;
-      let firstX = 0;
+      let validSpan = 0;
+      let hasPrev = false;
       let prevX = 0;
       let prevY = 0;
       let area = 0;
@@ -2376,19 +2521,29 @@ export function computeTraceMeasurements(
       let sumYSq = 0;
 
       visitSamples((x, y) => {
+        if (y === null) {
+          // Do not bridge integration intervals across missing/undefined samples.
+          hasPrev = false;
+          return;
+        }
         const ySq = y * y;
         if (count === 0) {
-          firstX = x;
           min = y;
           max = y;
         } else {
           if (y < min) min = y;
           if (y > max) max = y;
-          const dx = x - prevX;
-          area += ((prevY + y) / 2) * dx;
-          // Exact integral of y(t)² over each piecewise-linear segment: (a² + a·b + b²) / 3 · dx.
-          areaSq += ((prevY * prevY + prevY * y + ySq) / 3) * dx;
         }
+        if (hasPrev) {
+          const dx = x - prevX;
+          if (dx > 0) {
+            validSpan += dx;
+            area += ((prevY + y) / 2) * dx;
+            // Exact integral of y(t)² over each piecewise-linear segment: (a² + a·b + b²) / 3 · dx.
+            areaSq += ((prevY * prevY + prevY * y + ySq) / 3) * dx;
+          }
+        }
+        hasPrev = true;
         prevX = x;
         prevY = y;
         sumY += y;
@@ -2411,9 +2566,8 @@ export function computeTraceMeasurements(
         };
       }
 
-      const span = prevX - firstX;
-      const mean = span > 0 ? area / span : sumY / count;
-      const meanSq = span > 0 ? areaSq / span : sumYSq / count;
+      const mean = validSpan > 0 ? area / validSpan : sumY / count;
+      const meanSq = validSpan > 0 ? areaSq / validSpan : sumYSq / count;
       const rms = Math.sqrt(Math.max(0, meanSq));
 
       let riseTime: number | null = null;
@@ -2421,14 +2575,19 @@ export function computeTraceMeasurements(
         const ySpan = max - min;
         const y10 = min + 0.1 * ySpan;
         const y90 = min + 0.9 * ySpan;
-        let hasPrev = false;
+        let hasRisePrev = false;
         let rPrevX = 0;
         let rPrevY = 0;
         let t10: number | null = null;
 
         visitSamples((x, y) => {
-          if (!hasPrev) {
-            hasPrev = true;
+          if (y === null) {
+            hasRisePrev = false;
+            t10 = null;
+            return;
+          }
+          if (!hasRisePrev) {
+            hasRisePrev = true;
             rPrevX = x;
             rPrevY = y;
             return;
@@ -2579,7 +2738,7 @@ export function buildRawCsv(result: SimulationResult): string | null {
     const rows = indices.map((i) => {
       const cells = [formatCsvNumber(result.axis!.values[i])];
       for (const t of traces) {
-        cells.push(formatCsvNumber(t.values[i]), formatCsvNumber(t.imag?.[i] ?? 0));
+        cells.push(formatCsvNumber(t.values[i]), formatCsvNumber(t.imag?.[i]));
       }
       return cells.join(",");
     });

@@ -435,6 +435,9 @@ export function FftChart({
               </span>
             )}
           </div>
+          {fft?.aliasingRisk && (
+            <div style={{ color: UI.muted, fontSize: 11 }}>{t("plot.fft.aliasingHint")}</div>
+          )}
 
           <div
             ref={boxRef}

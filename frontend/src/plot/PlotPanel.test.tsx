@@ -2971,4 +2971,65 @@ describe("PlotPanel", () => {
     const bodeMeasTable = screen.getByRole("table", { name: "Mesures de Bode" });
     expectFixedCols(bodeMeasTable, ["24%", "22%", "32%", "22%"]);
   });
+
+  it("uses A for linear Bode currents, shows FFT aliasing hint on adaptive steps, and jumps to equation units (#699)", async () => {
+    const user = userEvent.setup();
+    const r1Id = acResult.traces!.find((t) => t.name === "i(R1)")!.component_id!;
+    act(() => {
+      editorState().openDocument(fixtureDoc("lowpass_ac"));
+      editorState().setSimulation(acResult, { out: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ component: r1Id });
+    });
+
+    const { unmount } = render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Linéaire (V/V)" }));
+
+    const cursorTable = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(cursorTable).getAllByText(/[µm]?A/).length).toBeGreaterThan(0);
+
+    unmount();
+
+    const adaptiveTran: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1e-6, 2e-6, 0.002, 0.005, 0.01] },
+      traces: [
+        {
+          name: "v(in)",
+          kind: "voltage",
+          unit: "V",
+          net: "in",
+          component_id: null,
+          values: [0, 5, 0, 5, 5, 0],
+          imag: null,
+        },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          net: null,
+          component_id: "r1",
+          values: [0.001, 0.005, 0.001, 0.005, 0.005, 0.001],
+          imag: null,
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().clearProbes();
+      editorState().setSimulation(adaptiveTran);
+    });
+    render(<PlotPanel />);
+    await user.click(screen.getByRole("button", { name: "FFT" }));
+    expect(screen.getByText(/repliement spectral/i)).toBeInTheDocument();
+
+    // Add an impedance equation (in Ω) alongside V and A, then jump C1 using 500Ω (range 0..1 kΩ).
+    const eqInput = screen.getByLabelText("Ajouter une équation de trace");
+    await user.type(eqInput, "v(in) / i(R1){enter}");
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    await user.clear(c1Input);
+    await user.type(c1Input, "500Ω{enter}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

@@ -134,16 +134,18 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
   légende pour l'**isoler** seule sur le graphique ; un second double-clic sur la même trace
   restaure la sélection précédente. En **`.tran`** et **`.dc`**, les tensions
   utilisent l'axe gauche et les courants l'axe droit ; en **`.ac`**, les courants cochés
-  partagent le même axe gauche que les tensions (en `dB` ou en `V/V`).
+  partagent l'axe gauche `dB` en mode décibels, ou utilisent l'axe droit en `A` lorsque le gain
+  est affiché en mode linéaire.
 - **Plusieurs graphiques (`.tran`, `.dc`)** : clique sur _Ajouter un graphique_ (ou _Séparer par
   grandeur_) pour répartir tensions et courants sur plusieurs graphiques empilés avec leur propre
   axe vertical. Chaque courbe peut être déplacée d'un graphique à l'autre depuis son en-tête, et
   tout graphique ajouté peut être fermé (ses courbes reviennent sur le premier). Le zoom horizontal
   et les curseurs restent synchronisés sur tous les graphiques.
-- **Diagramme de Bode (`.ac`)** : deux graphiques liés (**gain en dB ou linéaire en V/V** et
+- **Diagramme de Bode (`.ac`)** : deux graphiques liés (**gain en dB ou linéaire** et
   **phase en degrés**) sur une **échelle de fréquence logarithmique**. Les boutons `dB` /
   `Linéaire (V/V)` basculent l'unité du gain et des curseurs pendant toute la session (en mode
-  `dB` comme en mode `V/V`, toutes les grandeurs cochées partagent l'axe gauche ; la lecture
+  `dB`, toutes les grandeurs cochées partagent l'axe gauche ; en mode linéaire, les tensions
+  utilisent l'axe gauche en `V/V` et les courants l'axe droit en `A` — la lecture
   directe en `V/V` suppose une source AC d'amplitude 1 V) ; le zoom et les curseurs restent
   synchronisés entre les deux graphiques.
 - **Balayage DC (`.dc`)** : trace les tensions et courants en fonction de la valeur de la source
@@ -274,7 +276,11 @@ En analyse transitoire (**`.tran`**), le bouton **FFT** affiche le spectre fréq
 temporelle sous le graphique principal :
 
 - **Rééchantillonnage automatique** : les pas de temps variables de ngspice sont rééchantillonnés
-  linéairement sur une grille uniforme avant le calcul de la transformée de Fourier rapide.
+  linéairement sur une grille uniforme avant le calcul de la transformée de Fourier rapide. Comme ce
+  rééchantillonnage n'applique pas de filtre anti-repliement, un pas de temps adaptatif ou
+  sous-échantillonné peut provoquer du repliement spectral (**aliasing**) si le circuit contient des
+  composantes rapides au-dessus de `fs / 2` ; une note discrète le signale alors au-dessus du
+  spectre.
 - **Choix de la trace** : le menu **Trace** permet de passer d'un signal temporel à un autre.
 - **Échelle et fenêtrage** : bascule entre l'amplitude **Linéaire** et **dB**, ainsi qu'entre la
   fenêtre de **Hann** (par défaut, qui limite les fuites spectrales) et la fenêtre

@@ -1303,6 +1303,8 @@ export const en: Record<MessageKey, string> = {
   "plot.fft.noTrace": "No time-domain trace available for the FFT.",
   "plot.fft.peak": "Main peak:",
   "plot.fft.peakDc": "— (DC signal)",
+  "plot.fft.aliasingHint":
+    "Adaptive or downsampled time steps: spectral aliasing may occur without anti-aliasing filtering.",
   "plot.fft.errorTooFewPoints": "At least 4 time points are needed to compute the FFT.",
   "plot.fft.errorZeroDuration":
     "The simulation duration must be strictly positive to compute the FFT.",
