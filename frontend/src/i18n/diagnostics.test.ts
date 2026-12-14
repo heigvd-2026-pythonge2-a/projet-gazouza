@@ -50,6 +50,8 @@ const IMPORT_VARIANTS = [
   "controlled_value",
   "controlling_missing",
   "controlling_source",
+  "behavioral_value",
+  "behavioral_missing",
   "too_large",
   "bad_coordinates",
   "not_asc",
