@@ -42,7 +42,7 @@ describe("setLibrary", () => {
       ["connection", ["ground", "label", "switch", "push_button"]],
       ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
-      ["controlled", ["vcvs", "vccs", "cccs", "ccvs"]],
+      ["controlled", ["vcvs", "vccs", "cccs", "ccvs", "behavioral_voltage", "behavioral_current"]],
       ["transformer", ["transformer"]],
     ]);
   });
@@ -178,7 +178,7 @@ describe("semiconductor and op-amp symbols", () => {
       ["connection", ["ground", "label", "switch", "push_button"]],
       ["semiconductor", ["diode", "zener", "zener_ideal", "led", "npn", "pnp", "nmos", "pmos"]],
       ["amplifier", ["opamp", "opamp_real"]],
-      ["controlled", ["vcvs", "vccs", "cccs", "ccvs"]],
+      ["controlled", ["vcvs", "vccs", "cccs", "ccvs", "behavioral_voltage", "behavioral_current"]],
       ["transformer", ["transformer"]],
     ]);
   });
@@ -367,6 +367,11 @@ describe("mainParam", () => {
     expect(mainParam(getDef("resistor"), {})?.name).toBe("resistance");
     expect(mainParam(getDef("label"), { net: "out" })?.name).toBe("net");
     expect(mainParam(getDef("ground"), {})).toBeNull();
+  });
+
+  it("is the formula of a B source (#614)", () => {
+    expect(mainParam(getDef("behavioral_voltage"), {})?.name).toBe("expression");
+    expect(mainParam(getDef("behavioral_current"), {})?.name).toBe("expression");
   });
 
   it("follows the waveform of a source", () => {

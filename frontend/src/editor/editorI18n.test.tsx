@@ -3,15 +3,20 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useLocaleStore } from "../i18n";
-import { serializeDoc, setLibrary } from "../store";
+import { Stage, Layer } from "react-konva";
+import Konva from "konva";
+import { installFakeCanvas } from "../test/canvas";
+import { defaultText, serializeDoc, setLibrary } from "../store";
 import { fixtureDoc, fixtureLibrary, fixtureResult } from "../store/testFixtures";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { AnimateButton, AnimationControls } from "./AnimationControls";
 import { CloseDialog } from "./CloseDialog";
 import { componentMenu } from "./componentMenu";
+import { SchematicCanvas } from "./Editor";
 import { EmptyCanvasHint } from "./EmptyCanvasHint";
 import { ErrorBubbles } from "./ErrorBubbles";
 import { openDroppedFile } from "./fileActions";
+import { FreeText } from "./FreeText";
 import { Inspector } from "./Inspector";
 import { LibraryGate } from "./LibraryGate";
 import { Palette } from "./Palette";
@@ -20,9 +25,13 @@ import { RecoveryPrompt } from "./RecoveryPrompt";
 import { runSimulation } from "./simulationActions";
 import { SimulationControls, SimulationReport } from "./SimulationControls";
 import { StatusBar } from "./StatusBar";
+import { CanvasColorsContext } from "./theme";
+import { PALETTES } from "../store";
 import { EditorToolbar } from "./Toolbar";
 import { answerUnsavedQuestion, askBeforeDroppingChanges } from "./unsavedDialog";
 import { ValuePopover } from "./ValuePopover";
+
+installFakeCanvas();
 
 beforeEach(() => {
   resetEditorStore();
@@ -325,5 +334,25 @@ describe("Editor panels in English (#521)", () => {
     expect(editorState().simulationError).toBe(
       "The schematic is empty: place components before simulating.",
     );
+  });
+
+  it("translates defaultText, empty FreeText, and SchematicCanvas a11y/zoom in English", () => {
+    expect(defaultText()).toBe("Text");
+
+    render(
+      <Stage width={200} height={200}>
+        <CanvasColorsContext value={PALETTES.light}>
+          <Layer>
+            <FreeText text={{ id: "t1", position: { x: 0, y: 0 }, content: "" }} />
+          </Layer>
+        </CanvasColorsContext>
+      </Stage>,
+    );
+    const emptyTextNode = Konva.stages.at(-1)!.findOne<Konva.Text>("Text")!;
+    expect(emptyTextNode.text()).toBe("(empty text)");
+
+    render(<SchematicCanvas />);
+    expect(screen.getByRole("region", { name: "Schematic editor" })).toBeInTheDocument();
+    expect(screen.getByText("100%")).toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 import type { KonvaEventObject } from "konva/lib/Node";
 import { Group, Rect, Text } from "react-konva";
 
+import { useT } from "../i18n";
 import {
   TEXT_FONT_SIZE,
   TEXT_LINE_HEIGHT,
@@ -22,8 +23,6 @@ setTextMeasure(measureTextLine);
 
 /** Space between the frame of a text and the selection ring round it, in grid units. */
 const FRAME_GAP = 0.15;
-/** Shown instead of an empty text, so it can still be seen and selected. */
-const EMPTY = "(texte vide)";
 
 interface FreeTextProps {
   text: EditorText;
@@ -75,11 +74,13 @@ export function FreeText({
   onMove,
   onDoubleClick,
 }: FreeTextProps) {
+  const translate = useT();
   const colors = useCanvasColors();
   const empty = t.content === "";
+  const emptyLabel = translate("editor.freeText.empty");
   // Everything is drawn in the block before the turn, in a group put on the turned box: lying
   // across it (the lines going up) or along it, never upside down (#517).
-  const layout = textLayout(empty ? { ...t, content: EMPTY, italic: true } : t);
+  const layout = textLayout(empty ? { ...t, content: emptyLabel, italic: true } : t);
   const { box } = layout;
   const style = textStyle(t);
   const fill = textFill(style.color, colors);
@@ -144,7 +145,7 @@ export function FreeText({
           />
         )}
         <Text
-          text={empty ? EMPTY : t.content}
+          text={empty ? emptyLabel : t.content}
           // The box is measured (or estimated): the text must neither wrap nor be cut at its edge.
           width={layout.width * GRID}
           wrap="none"

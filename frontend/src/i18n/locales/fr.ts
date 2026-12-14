@@ -97,6 +97,8 @@ export const fr = {
   "lib.category.controlled": "Sources commandées",
   "lib.category.transformer": "Transformateurs",
 
+  "lib.component.behavioral_current": "Source de courant à formule (B)",
+  "lib.component.behavioral_voltage": "Source de tension à formule (B)",
   "lib.component.capacitor": "Condensateur",
   "lib.component.current_source": "Source de courant",
   "lib.component.diode": "Diode",
@@ -121,6 +123,8 @@ export const fr = {
   "lib.component.ccvs": "Source de tension commandée en courant (H)",
   "lib.component.vccs": "Source de courant commandée en tension (G)",
   "lib.component.vcvs": "Source de tension commandée en tension (E)",
+  "lib.tile.behavioral_current": "Source B (I)",
+  "lib.tile.behavioral_voltage": "Source B (V)",
   "lib.tile.cccs": "Source F",
   "lib.tile.ccvs": "Source H",
   "lib.tile.transformer": "Transfo",
@@ -159,6 +163,8 @@ export const fr = {
   "lib.param.zener.model": "Tension Zener",
   "lib.param.label.ic": "Tension initiale",
   "lib.param.zener_ideal.vz": "Tension Zener",
+  "lib.param.behavioral_voltage.expression": "Formule de la tension",
+  "lib.param.behavioral_current.expression": "Formule du courant",
   "lib.param.voltage_source.points": "Points (temps en s, tension en V)",
   "lib.param.current_source.points": "Points (temps en s, courant en A)",
   "lib.param.transformer.ratio": "Rapport de transformation",
@@ -257,6 +263,20 @@ export const fr = {
   "diag.BAD_VALUE.tranStart":
     "Le début de l'enregistrement ({start}) doit être avant la fin de la simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
+  "diag.BAD_VALUE.expressionChar":
+    "{subject} : le caractère « {char} » n'a pas sa place dans une formule.",
+  "diag.BAD_VALUE.expressionParens": "{subject} : les parenthèses ne vont pas par paires.",
+  "diag.BAD_VALUE.expressionProbe": "{subject} : « {probe} » : v() prend un ou deux nœuds.",
+  "diag.BAD_VALUE.expressionNode":
+    "{subject} : le nœud « {node} » n'existe pas : nomme-le avec une étiquette.",
+  "diag.BAD_VALUE.expressionSource":
+    "{subject} : « {probe} » : i() prend le nom d'une source de tension du schéma.",
+  "diag.BAD_VALUE.expressionName": "{subject} : « {name} » n'est pas connu dans une formule.",
+  "diag.BAD_VALUE.expressionEmpty": "{subject} : la formule est vide.",
+  "diag.BAD_VALUE.expressionSyntax":
+    "{subject} : la formule est mal construite près de « {near} » : il faut un opérateur (+, -, *, /…) entre deux termes, et un terme après chaque opérateur.",
+  "diag.BAD_VALUE.expressionNumber":
+    "{subject} : « {number} » : un nombre ne peut être suivi que d'un préfixe (k, m, u, meg…) ; pour multiplier, écris * (2*pi).",
   "diag.BAD_VALUE.pointsValue": "{subject} : « {value} » n'est pas un nombre.",
   "diag.BAD_VALUE.pointsOdd":
     "{subject} : {count} nombres : il faut des couples « temps valeur », donc un nombre pair.",
@@ -445,6 +465,10 @@ export const fr = {
   "diag.IMPORT.unknownSymbol":
     "Le symbole « {symbol} » ({name}) n'est pas pris en charge par Psice.",
   "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
+  "diag.IMPORT.behavioralValue":
+    "{name} : la formule « {value} » n'est pas reprise (fonction propre à LTspice, paramètre ou nom que Psice ne connaît pas). Place une source à formule de Psice à la main.",
+  "diag.IMPORT.behavioralMissing":
+    "{name} n'a pas de formule. Place une source à formule de Psice à la main.",
   "diag.IMPORT.unsupportedWaveform":
     "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE, SIN et PWL).",
   "diag.IMPORT.controlledValue":
@@ -488,7 +512,9 @@ export const fr = {
   "store.file.unknownComponentType": "type de composant inconnu « {type} »",
   "store.file.rotation": "{id} : rotation invalide",
   "store.file.params": "{id} : paramètres invalides",
+  "store.file.tooManyParams": "{id} : trop de paramètres",
   "store.file.param": "{id} : paramètre {name} invalide",
+  "store.file.paramTooLong": "{id} : paramètre {name} trop long",
   "store.file.wireMissingComp": "fil relié à un composant absent ({comp})",
   "store.file.wireUnknownPin": "fil relié à une broche inconnue ({comp}.{pin})",
   "store.file.wireMissingJunction": "fil relié à une jonction absente",
@@ -497,6 +523,11 @@ export const fr = {
   "store.file.unknownFormat": "format inconnu",
   "store.file.unsupportedVersion": "version {version} non prise en charge",
   "store.file.incompleteContent": "contenu incomplet",
+  "store.file.tooManyComponents": "trop de composants",
+  "store.file.tooManyWires": "trop de fils",
+  "store.file.tooManyJunctions": "trop de jonctions",
+  "store.file.tooManyTexts": "trop de textes",
+  "store.file.tooManyWirePoints": "{id} : trop de points sur le fil",
   "store.file.missingJunctionId": "jonction sans identifiant",
   "store.file.invalidWire": "fil invalide",
   "store.file.invalidTexts": "textes invalides",
@@ -615,6 +646,7 @@ export const fr = {
 
   "store.notice.diagonal": "Seuls les composants à deux broches se tournent de 45°.",
   "store.notice.wireLoop": "Fil non ajouté : ces deux points sont déjà reliés par des fils.",
+  "store.text.default": "Texte",
 
   "editor.palette.wire": "Fil",
   "editor.palette.heading": "Composants",
@@ -1109,9 +1141,12 @@ export const fr = {
   "editor.file.model.apiError": "Impossible d'ajouter ce fichier de modèles : {message}",
   "editor.file.model.reloadError":
     "Le fichier de modèles est installé, mais la bibliothèque n'a pas pu être rechargée : les nouveaux modèles apparaîtront au prochain démarrage de Psice.",
+  "editor.canvas.aria": "Éditeur de schéma",
   "editor.canvas.fitTitle": "Ajuster la vue au circuit (touche F)",
   "editor.canvas.fitLabel": "Ajuster",
+  "editor.canvas.zoomPercent": "{percent} %",
   "editor.canvas.dropHint": "Déposer pour ouvrir le schéma",
+  "editor.freeText.empty": "(texte vide)",
   "plot.axis.time": "Temps",
   "plot.axis.frequency": "Fréquence",
   "plot.axis.voltage": "Tension (V)",
@@ -1374,6 +1409,8 @@ export const fr = {
   "api.unreachable": "Le serveur de simulation est injoignable.",
   "api.httpError": "Le serveur de simulation a renvoyé une erreur (HTTP {status}).",
   "api.invalid": "Réponse illisible du serveur de simulation ({request}).",
+  "api.tooLarge":
+    "Le résultat de la simulation est trop gros pour être affiché : réduis le nombre de points de l'analyse.",
   "api.demoUnavailable":
     "La démo en ligne ne simule que les circuits d'exemple, tels quels : installez Psice pour simuler les vôtres.",
 } as const;

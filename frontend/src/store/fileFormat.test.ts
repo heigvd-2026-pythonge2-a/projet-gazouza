@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import { addComponent, addWire, emptyDoc, pinPosition } from "./document";
-import { FileFormatError, MAX_COORDINATE, parseDoc, serializeDoc } from "./fileFormat";
+import {
+  FileFormatError,
+  MAX_COMPONENTS,
+  MAX_COORDINATE,
+  MAX_JUNCTIONS,
+  MAX_PARAMS,
+  MAX_PARAM_LENGTH,
+  MAX_TEXTS,
+  MAX_WIRES,
+  MAX_WIRE_POINTS,
+  parseDoc,
+  serializeDoc,
+} from "./fileFormat";
 import { fixtureDoc, fixtureNames } from "./testFixtures";
 
 /** A file content with `doc` replaced by `patch` applied to a valid document. */
@@ -162,5 +174,126 @@ describe("parseDoc rejects coordinates out of range (#497)", () => {
     expectInvalid(farPoint, /position invalide/);
     const doc = parseDoc(withFirst({ name_offset: { x: 1e8, y: 0 } }));
     expect(doc.components[0]!.name_offset).toBeUndefined();
+  });
+});
+
+describe("parseDoc bounds and prototype safety", () => {
+  it("ignores __proto__, constructor, and prototype keys in params without polluting Object.prototype", () => {
+    const raw = JSON.stringify({
+      format: "psice-schematic",
+      version: 1,
+      doc: {
+        components: [
+          {
+            id: "c1",
+            type: "resistor",
+            position: { x: 0, y: 0 },
+            rotation: 0,
+            params: {
+              resistance: "1k",
+              ["__proto__"]: { polluted: true },
+              constructor: "bad",
+              prototype: "bad",
+            },
+          },
+        ],
+        wires: [],
+        junctions: [],
+      },
+    });
+    // Build raw JSON with a real "__proto__" key (JSON.stringify ignores non-own __proto__).
+    const withProto = raw.replace(
+      '"resistance":"1k"',
+      '"resistance":"1k","__proto__":{"polluted":true}',
+    );
+    const parsed = parseDoc(withProto);
+    expect(parsed.components[0]!.params).toEqual({ resistance: "1k" });
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(parsed.components[0]!.params, "constructor")).toBe(
+      false,
+    );
+    expect(Object.prototype.hasOwnProperty.call(parsed.components[0]!.params, "prototype")).toBe(
+      false,
+    );
+  });
+
+  it("rejects documents exceeding array or parameter limits", () => {
+    const tooManyComps = fileWith((d) => ({
+      ...d,
+      components: Array.from({ length: MAX_COMPONENTS + 1 }, (_, i) => ({
+        id: `c${i}`,
+        type: "resistor",
+        position: { x: 0, y: 0 },
+        rotation: 0,
+      })),
+    }));
+    expectInvalid(tooManyComps, /trop de composants/);
+
+    const tooManyWires = fileWith((d) => ({
+      ...d,
+      wires: Array.from({ length: MAX_WIRES + 1 }, (_, i) => ({
+        id: `w${i}`,
+        from: { x: 0, y: 0 },
+        to: { x: 1, y: 0 },
+        points: [],
+      })),
+    }));
+    expectInvalid(tooManyWires, /trop de fils/);
+
+    const tooManyJunctions = fileWith((d) => ({
+      ...d,
+      junctions: Array.from({ length: MAX_JUNCTIONS + 1 }, (_, i) => ({
+        id: `j${i}`,
+        position: { x: 0, y: 0 },
+      })),
+    }));
+    expectInvalid(tooManyJunctions, /trop de jonctions/);
+
+    const tooManyTexts = fileWith((d) => ({
+      ...d,
+      texts: Array.from({ length: MAX_TEXTS + 1 }, (_, i) => ({
+        id: `t${i}`,
+        position: { x: 0, y: 0 },
+        content: "a",
+      })),
+    }));
+    expectInvalid(tooManyTexts, /trop de textes/);
+
+    const tooManyPoints = fileWith((d) => ({
+      ...d,
+      wires: [
+        {
+          id: "w1",
+          from: { x: 0, y: 0 },
+          to: { x: 1, y: 0 },
+          points: Array.from({ length: MAX_WIRE_POINTS + 1 }, () => ({ x: 0, y: 0 })),
+        },
+      ],
+    }));
+    expectInvalid(tooManyPoints, /trop de points/);
+
+    const manyParams: Record<string, string> = {};
+    for (let i = 0; i <= MAX_PARAMS; i++) manyParams[`p${i}`] = "1";
+    const tooManyParams = fileWith((d) => ({
+      ...d,
+      components: [
+        { id: "c1", type: "resistor", position: { x: 0, y: 0 }, rotation: 0, params: manyParams },
+      ],
+    }));
+    expectInvalid(tooManyParams, /trop de paramètres/);
+
+    const paramTooLong = fileWith((d) => ({
+      ...d,
+      components: [
+        {
+          id: "c1",
+          type: "resistor",
+          position: { x: 0, y: 0 },
+          rotation: 0,
+          params: { resistance: "1".repeat(MAX_PARAM_LENGTH + 1) },
+        },
+      ],
+    }));
+    expectInvalid(paramTooLong, /trop long/);
   });
 });

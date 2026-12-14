@@ -1,6 +1,6 @@
 import Konva from "konva";
 import { useEffect, useMemo, useRef } from "react";
-import { Circle, Group, Line } from "react-konva";
+import { Circle, Group, Layer, Line } from "react-konva";
 
 import type { SimulationResult } from "../api/client";
 import { ledColor, ledIntensities, type EditorDoc } from "../store";
@@ -19,43 +19,54 @@ const HALO = [
 
 /**
  * LEDs lit by the simulation (#294): their triangle filled with their colour and a soft halo
- * around them, as bright as their current (see `ledIntensity`). Drawn below the symbols. For a
- * transient result the brightness follows the animation time, frame by frame, without
- * re-rendering React.
+ * around them, as bright as their current (see `ledIntensity`). Drawn on its own layer below the
+ * symbols so transient playback does not redraw the whole schematic layer every frame.
  */
 export function LedGlow({
   doc,
   result,
   animated,
+  playing = true,
 }: {
   doc: EditorDoc;
   result: SimulationResult;
   /** Transient result being animated: the brightness follows the animation time. */
   animated: boolean;
+  /** Whether transient playback is running (stops the Konva animation when paused). */
+  playing?: boolean;
 }) {
   const leds = useMemo(() => doc.components.filter((c) => c.type === "led"), [doc]);
-  const initial = useMemo(
-    () => ledIntensities(doc, result, animated ? getAnimationTime() : 0),
-    [doc, result, animated],
-  );
+  const initial = useMemo(() => {
+    // Recompute when playback pauses/resumes so the React prop matches the imperative opacity.
+    void playing;
+    return ledIntensities(doc, result, animated ? getAnimationTime() : 0);
+  }, [doc, result, animated, playing]);
+  const layerRef = useRef<Konva.Layer>(null);
   const groups = useRef(new Map<string, Konva.Group>());
 
   useEffect(() => {
-    if (!animated) return;
-    const layer = groups.current.values().next().value?.getLayer();
+    const layer = layerRef.current;
     if (!layer) return;
-    const animation = new Konva.Animation(() => {
-      const now = ledIntensities(doc, result, getAnimationTime());
+    const update = () => {
+      const now = ledIntensities(doc, result, animated ? getAnimationTime() : 0);
       for (const [id, group] of groups.current) group.opacity(now.get(id) ?? 0);
-    }, layer);
+    };
+    if (!animated || !playing) {
+      update();
+      layer.batchDraw();
+      return;
+    }
+    const animation = new Konva.Animation(update, layer);
     animation.start();
     return () => {
       animation.stop();
     };
-  }, [animated, doc, result]);
+  }, [animated, playing, doc, result, leds.length]);
+
+  if (leds.length === 0) return null;
 
   return (
-    <>
+    <Layer ref={layerRef} name="led-glow" listening={false}>
       {leds.map((c) => {
         const color = ledColor(c.params);
         return (
@@ -84,6 +95,6 @@ export function LedGlow({
           </Group>
         );
       })}
-    </>
+    </Layer>
   );
 }

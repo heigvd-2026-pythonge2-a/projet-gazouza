@@ -450,3 +450,65 @@ describe("files and simulation", () => {
     expect(store().simulationProgress).toBeNull();
   });
 });
+
+describe("paste rotation and notice clearing", () => {
+  it("supports Shift+R (45°) rotation in paste mode and warns when no component turns diagonally", () => {
+    dropResistor({ x: 0, y: 0 });
+    store().startText();
+    store().placeText({ x: 4, y: 0 });
+    store().selectAll();
+    store().copy();
+    store().paste();
+    expect(store().tool.kind).toBe("paste");
+
+    store().rotate(45);
+    const tool = store().tool;
+    const clip = tool.kind === "paste" ? tool.clip : null;
+    expect(clip?.components[0]?.rotation).toBe(45);
+    expect(clip?.texts[0]?.rotation).toBe(90);
+    expect(store().notice).toBeNull();
+
+    // Three-pin component cannot turn by 45°: sets the diagonal notice.
+    store().cancel();
+    store().newDocument();
+    store().dropComponent("opamp", { x: 0, y: 0 });
+    store().copy();
+    store().paste();
+    store().rotate(45);
+    expect(store().notice).toMatch(/45°/);
+  });
+
+  it("clears notice on startPlacing, startWiring, startText, startProbe, and cancel", () => {
+    const triggerNotice = () => {
+      store().startPlacing("opamp");
+      store().rotate(45);
+      expect(store().notice).not.toBeNull();
+    };
+
+    triggerNotice();
+    store().startPlacing("resistor");
+    expect(store().notice).toBeNull();
+
+    triggerNotice();
+    store().startWiring();
+    expect(store().notice).toBeNull();
+
+    triggerNotice();
+    store().startText();
+    expect(store().notice).toBeNull();
+
+    triggerNotice();
+    store().startProbe();
+    expect(store().notice).toBeNull();
+
+    triggerNotice();
+    store().cancel();
+    expect(store().notice).toBeNull();
+
+    store().dropComponent("opamp", { x: 0, y: 0 });
+    store().rotate(45);
+    expect(store().notice).not.toBeNull();
+    store().cancel();
+    expect(store().notice).toBeNull();
+  });
+});

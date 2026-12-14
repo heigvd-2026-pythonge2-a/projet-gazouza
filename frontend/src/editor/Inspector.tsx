@@ -227,9 +227,13 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
               options={p.kind === "choice" ? p.options : undefined}
               valueField={p.name === mainValue?.name}
               // The points of a PWL source are a list (#616): the whole width, over several lines
-              // (they may be separated by line breaks), never left empty.
-              required={(p.kind === "value" && !p.optional) || p.kind === "points"}
-              wide={p.kind === "choice" || p.kind === "points"}
+              // (they may be separated by line breaks), never left empty. A formula (#614) too.
+              required={
+                (p.kind === "value" && !p.optional) ||
+                p.kind === "points" ||
+                p.kind === "expression"
+              }
+              wide={p.kind === "choice" || p.kind === "points" || p.kind === "expression"}
               multiline={p.kind === "points"}
               problem={
                 c.type === "label" && p.name === "net"

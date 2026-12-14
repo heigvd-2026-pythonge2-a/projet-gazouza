@@ -97,6 +97,8 @@ export const en: Record<MessageKey, string> = {
   "lib.category.controlled": "Controlled sources",
   "lib.category.transformer": "Transformers",
 
+  "lib.component.behavioral_current": "Current source given by a formula (B)",
+  "lib.component.behavioral_voltage": "Voltage source given by a formula (B)",
   "lib.component.capacitor": "Capacitor",
   "lib.component.current_source": "Current source",
   "lib.component.diode": "Diode",
@@ -121,6 +123,8 @@ export const en: Record<MessageKey, string> = {
   "lib.component.ccvs": "Current-controlled voltage source (H)",
   "lib.component.vccs": "Voltage-controlled current source (G)",
   "lib.component.vcvs": "Voltage-controlled voltage source (E)",
+  "lib.tile.behavioral_current": "B source (I)",
+  "lib.tile.behavioral_voltage": "B source (V)",
   "lib.tile.cccs": "F source",
   "lib.tile.ccvs": "H source",
   "lib.tile.transformer": "Transformer",
@@ -159,6 +163,8 @@ export const en: Record<MessageKey, string> = {
   "lib.param.zener.model": "Zener voltage",
   "lib.param.label.ic": "Initial voltage",
   "lib.param.zener_ideal.vz": "Zener voltage",
+  "lib.param.behavioral_voltage.expression": "Voltage formula",
+  "lib.param.behavioral_current.expression": "Current formula",
   "lib.param.voltage_source.points": "Points (time in s, voltage in V)",
   "lib.param.current_source.points": "Points (time in s, current in A)",
   "lib.param.transformer.ratio": "Turns ratio",
@@ -255,6 +261,19 @@ export const en: Record<MessageKey, string> = {
   "diag.BAD_VALUE.tranStart":
     "The recording start ({start}) must come before the end of the simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "The analysis contains an infinite or invalid value.",
+  "diag.BAD_VALUE.expressionChar": '{subject}: the character "{char}" has no place in a formula.',
+  "diag.BAD_VALUE.expressionParens": "{subject}: the parentheses do not pair up.",
+  "diag.BAD_VALUE.expressionProbe": '{subject}: "{probe}": v() takes one or two nodes.',
+  "diag.BAD_VALUE.expressionNode":
+    '{subject}: the node "{node}" does not exist: name it with a label.',
+  "diag.BAD_VALUE.expressionSource":
+    '{subject}: "{probe}": i() takes the name of a voltage source of the schematic.',
+  "diag.BAD_VALUE.expressionName": '{subject}: "{name}" is not known in a formula.',
+  "diag.BAD_VALUE.expressionEmpty": "{subject}: the formula is empty.",
+  "diag.BAD_VALUE.expressionSyntax":
+    '{subject}: the formula is badly built near "{near}": put an operator (+, -, *, /…) between two terms, and a term after each operator.',
+  "diag.BAD_VALUE.expressionNumber":
+    '{subject}: "{number}": a number can only be followed by a prefix (k, m, u, meg…); to multiply, write * (2*pi).',
   "diag.BAD_VALUE.pointsValue": '{subject}: "{value}" is not a number.',
   "diag.BAD_VALUE.pointsOdd":
     '{subject}: {count} numbers: points are "time value" pairs, so the count must be even.',
@@ -433,6 +452,9 @@ export const en: Record<MessageKey, string> = {
     '.ac analysis: several sources have an "AC" amplitude ({sources}); Psice uses only one: {input} is the input.',
   "diag.IMPORT.unknownSymbol": 'The symbol "{symbol}" ({name}) is not supported by Psice.',
   "diag.IMPORT.badOrientation": '{name}: unknown orientation "{orientation}".',
+  "diag.IMPORT.behavioralValue":
+    '{name}: the formula "{value}" is not imported (an LTspice function, a parameter or a name Psice does not know). Place a Psice formula source by hand.',
+  "diag.IMPORT.behavioralMissing": "{name} has no formula. Place a Psice formula source by hand.",
   "diag.IMPORT.unsupportedWaveform":
     "{name}: the {waveform} waveform is not supported (only DC, PULSE, SIN and PWL).",
   "diag.IMPORT.controlledValue":
@@ -474,7 +496,9 @@ export const en: Record<MessageKey, string> = {
   "store.file.unknownComponentType": 'unknown component type "{type}"',
   "store.file.rotation": "{id}: invalid rotation",
   "store.file.params": "{id}: invalid parameters",
+  "store.file.tooManyParams": "{id}: too many parameters",
   "store.file.param": "{id}: invalid parameter {name}",
+  "store.file.paramTooLong": "{id}: parameter {name} too long",
   "store.file.wireMissingComp": "wire connected to missing component ({comp})",
   "store.file.wireUnknownPin": "wire connected to unknown pin ({comp}.{pin})",
   "store.file.wireMissingJunction": "wire connected to missing junction",
@@ -483,6 +507,11 @@ export const en: Record<MessageKey, string> = {
   "store.file.unknownFormat": "unknown format",
   "store.file.unsupportedVersion": "unsupported version {version}",
   "store.file.incompleteContent": "incomplete content",
+  "store.file.tooManyComponents": "too many components",
+  "store.file.tooManyWires": "too many wires",
+  "store.file.tooManyJunctions": "too many junctions",
+  "store.file.tooManyTexts": "too many texts",
+  "store.file.tooManyWirePoints": "{id}: too many wire points",
   "store.file.missingJunctionId": "junction missing id",
   "store.file.invalidWire": "invalid wire",
   "store.file.invalidTexts": "invalid texts",
@@ -594,6 +623,7 @@ export const en: Record<MessageKey, string> = {
 
   "store.notice.diagonal": "Only two-pin components can be rotated by 45°.",
   "store.notice.wireLoop": "Wire not added: these two points are already connected by wires.",
+  "store.text.default": "Text",
 
   "editor.palette.wire": "Wire",
   "editor.palette.heading": "Components",
@@ -1077,9 +1107,12 @@ export const en: Record<MessageKey, string> = {
   "editor.file.model.apiError": "Unable to add this model file: {message}",
   "editor.file.model.reloadError":
     "The model file is installed, but the library could not be reloaded: the new models will appear the next time Psice starts.",
+  "editor.canvas.aria": "Schematic editor",
   "editor.canvas.fitTitle": "Fit view to circuit (F key)",
   "editor.canvas.fitLabel": "Fit",
+  "editor.canvas.zoomPercent": "{percent}%",
   "editor.canvas.dropHint": "Drop to open schematic",
+  "editor.freeText.empty": "(empty text)",
   "plot.axis.time": "Time",
   "plot.axis.frequency": "Frequency",
   "plot.axis.voltage": "Voltage (V)",
@@ -1337,6 +1370,8 @@ export const en: Record<MessageKey, string> = {
   "api.unreachable": "The simulation server is unreachable.",
   "api.httpError": "The simulation server returned an error (HTTP {status}).",
   "api.invalid": "Unreadable response from the simulation server ({request}).",
+  "api.tooLarge":
+    "The simulation result is too large to display: reduce the number of points of the analysis.",
   "api.demoUnavailable":
     "The online demo only simulates the built-in example circuits as-is: install Psice to simulate your own.",
 };

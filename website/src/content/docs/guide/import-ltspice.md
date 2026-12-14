@@ -52,6 +52,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
 - Les **bobines couplées** (`K1 L1 L2 1`) : les deux bobines deviennent un **transformateur**
   nommé `K1`, de rapport √(L1 / L2) et d'inductance du primaire L1 ; `L1` est le primaire. Le
   transformateur de Psice est parfait : un couplage de 0,95 à 1 devient 1, avec un avertissement.
+- Les **sources à formule** `B` (symboles `bv`, `bi` et `bi2`) : `V=2*V(in)` devient une
+  [source à formule](/projet-gazouza/guide/composants/#sources-à-formule) de Psice, de formule
+  `2*V(in)` ; la puissance `**` de LTspice devient `^`.
 - Les **formes d'onde** des sources (`PULSE`, `SIN`, `PWL`, continu). Les temps relatifs d'une
   `PWL` (`+1m` : 1 ms après le point précédent) deviennent des temps absolus.
 - Les **composants réels** que la bibliothèque de Psice connaît, avec leur vrai modèle : un
@@ -89,6 +92,10 @@ d'être ignoré en silence. Par exemple :
 - une source commandée décrite par une formule, une table, `Laplace=` ou `POLY`, ou un `F` / `H`
   sans source de commande, ou dont la source de commande n'est pas une source de tension de 0 V (sert déjà à un autre, ou est balayée par `.dc`) :
   elle n'est pas reprise ;
+- une source `B` dont la formule utilise une fonction propre à LTspice (`if`, `Random`,
+  `absdelay`…), un paramètre `{X}`, le courant d'autre chose qu'une source de tension (`I(R1)`)
+  ou un nœud sans étiquette (`V(N001)`), ou une formule vide (`V=`) : elle n'est pas reprise, et le
+  message donne la formule et ce qui ne va pas (par exemple « le nœud « N001 » n'existe pas ») ;
 - une source `PWL` qui se répète (`REPEAT`), lit ses points dans un fichier (`file=`) ou a un
   facteur d'échelle (`TIME_SCALE_FACTOR`, `VALUE_SCALE_FACTOR`) : la forme d'onde n'est pas reprise ;
 - une valeur absente : la valeur par défaut est utilisée ;
