@@ -226,7 +226,15 @@ export function usePlotCursors(params: {
       ? t("plot.cursor.placeholder.time")
       : plotData.xUnit === "A"
         ? t("plot.cursor.placeholder.current")
-        : t("plot.cursor.placeholder.voltage");
+        : plotData.xUnit === "°C"
+          ? t("plot.cursor.placeholder.temperature")
+          : plotData.xUnit === "Ω"
+            ? t("plot.cursor.placeholder.resistance")
+            : plotData.xUnit === "F"
+              ? t("plot.cursor.placeholder.capacitance")
+              : plotData.xUnit === "H"
+                ? t("plot.cursor.placeholder.inductance")
+                : t("plot.cursor.placeholder.voltage");
 
   const cursorNav = useCursorNavigation({
     xUnit: plotData.xUnit,

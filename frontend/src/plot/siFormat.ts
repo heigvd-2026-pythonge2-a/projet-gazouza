@@ -13,8 +13,8 @@ const PREFIXES: readonly [number, string][] = [
   [1e-12, "p"],
 ];
 
-/** Units that are never scaled with SI metric prefixes (decibels, degrees, linear gain). */
-const NO_PREFIX_UNITS = new Set(["dB", "°", "V/V"]);
+/** Units that are never scaled with SI metric prefixes (decibels, degrees, Celsius, linear gain). */
+const NO_PREFIX_UNITS = new Set(["dB", "°", "°C", "V/V"]);
 
 /** Pick the SI prefix and scale factor for `value` (returns `1, ""` for zero). */
 function pickPrefix(value: number): [number, string] {
@@ -24,8 +24,8 @@ function pickPrefix(value: number): [number, string] {
 }
 
 /**
- * Format a numeric value with an appropriate SI prefix (unless the unit is `dB`, `°`, or `V/V`),
- * e.g. `1,25 ms`, `-5 mA`, `-3,01 dB`, `0,707 V/V`, or `-45°`.
+ * Format a numeric value with an appropriate SI prefix (unless the unit is `dB`, `°`, `°C`, or `V/V`),
+ * e.g. `1,25 ms`, `-5 mA`, `-3,01 dB`, `0,707 V/V`, `25 °C`, or `-45°`.
  * Uses the active language's number formatting to match the rest of the application.
  */
 export function formatSI(value: number, unit: string, maxFractionDigits = 3): string {

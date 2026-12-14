@@ -20,13 +20,21 @@ describe("formatSI", () => {
     expect(formatSI(2.5e6, "Hz")).toMatch(/^2[.,]5 MHz$/);
   });
 
-  it("does not scale decibels, degrees, or linear gain (V/V) with SI prefixes", () => {
+  it("does not scale decibels, degrees, Celsius temperature, or linear gain (V/V) with SI prefixes", () => {
     expect(formatSI(-3.01, "dB")).toMatch(/^-3[.,]01 dB$/);
     expect(formatSI(0.7071, "V/V")).toMatch(/^0[.,]707 V\/V$/);
     expect(formatSI(10, "V/V")).toBe("10 V/V");
     expect(formatSI(0.00125, "V/V")).toMatch(/^0[.,]00125 V\/V$/);
     expect(formatSI(-45, "°")).toBe("-45°");
     expect(formatSI(1200, "°")).toMatch(/^1.?200°$/);
+    expect(formatSI(25, "°C")).toBe("25 °C");
+    expect(formatSI(-40, "°C")).toBe("-40 °C");
+    expect(formatSI(125, "°C")).toBe("125 °C");
+    expect(formatSI(0, "°C")).toBe("0 °C");
+    expect(formatSI(1200, "°C")).toMatch(/^1.?200 °C$/);
+    expect(formatSignedSI(50, "°C")).toBe("+50 °C");
+    expect(formatSI(-0.002, "V/°C")).toBe("-2 mV/°C");
+    expect(formatSignedSI(-0.002, "V/°C")).toBe("-2 mV/°C");
   });
 
   it("handles non-finite values", () => {
