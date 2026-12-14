@@ -45,13 +45,6 @@ def parse_points(text: str) -> list[tuple[float, float]]:
             count=len(numbers),
         )
     pairs = list(zip(numbers[::2], numbers[1::2], strict=True))
-    if len(pairs) > MAX_POINTS:
-        raise PointsError(
-            "points_too_many",
-            f"{len(pairs)} points, {MAX_POINTS} au plus.",
-            count=len(pairs),
-            max=MAX_POINTS,
-        )
     times = tokens[::2]
     if pairs and pairs[0][0] < 0:
         raise PointsError(
@@ -74,11 +67,9 @@ def parse_points(text: str) -> list[tuple[float, float]]:
 
 
 def _as_written(time: float) -> float:
-    """The time as ngspice reads it from the netlist (format_points)."""
-    try:
-        return parse_value(format_value(time))
-    except InvalidValueError:  # not finite: kept, the netlist refuses it later
-        return time
+    """The time as ngspice reads it from the netlist (format_points). `time` is finite:
+    parse_value refuses the others."""
+    return parse_value(format_value(time))
 
 
 def format_points(pairs: list[tuple[float, float]]) -> str:

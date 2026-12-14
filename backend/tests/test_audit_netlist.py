@@ -3,7 +3,9 @@ times equal once written, an AC range written backwards, a .tran step that round
 
 import pytest
 
+from app.importers.asc import import_asc
 from app.models import AcAnalysis, OpAnalysis, Schematic, TranAnalysis
+from app.netlist.checks import minimum_points
 from app.netlist.generate import generate_netlist
 from app.netlist.pwl import MAX_POINTS, PointsError, parse_points
 from tests.test_led_warnings import led_circuit
@@ -23,24 +25,34 @@ def errors(schematic: Schematic, analysis=None) -> list[tuple[str, dict]]:  # ty
     return [(e.code, e.params) for e in result.errors]
 
 
-@pytest.mark.parametrize("net", ["gnd", "GND", "time", "Time"])
+@pytest.mark.parametrize("net", ["gnd", "GND", "time", "Time", "frequency", "FREQUENCY"])
 def test_reserved_node_names_are_refused(net: str) -> None:
     assert errors(with_label(net)) == [("BAD_LABEL_NAME", {"value": net, "variant": "reserved"})]
 
 
-@pytest.mark.parametrize("net", ["gnd1", "timer", "masse"])
+@pytest.mark.parametrize("net", ["gnd1", "timer", "freq", "masse"])
 def test_names_close_to_reserved_ones_are_accepted(net: str) -> None:
     assert errors(with_label(net)) == []
 
 
-@pytest.mark.parametrize("name", ["V__psice_R1", "R__PSICE_x"])
-def test_synthetic_names_are_refused(name: str) -> None:
+@pytest.mark.parametrize(
+    ("comp_type", "name"),
+    [("voltage_source", "V__psice_R1"), ("resistor", "R__PSICE_x")],  # a valid prefix each
+)
+def test_synthetic_names_are_refused(comp_type: str, name: str) -> None:
     schematic = led_circuit("5", "1k")
-    comp = next(c for c in schematic.components if c.type == "resistor")
+    comp = next(c for c in schematic.components if c.type == comp_type)
     comp.name = name
     found = errors(schematic)
     assert [code for code, _ in found] == ["BAD_PREFIX"]
     assert found[0][1]["variant"] == "reserved"
+
+
+def test_an_ac_range_of_400_decades_is_counted() -> None:
+    schematic = led_circuit("5", "1k")
+    analysis = AcAnalysis(input_source_id=source_id(schematic), start_frequency=1e-200,
+                          stop_frequency=1e200)  # fmt: skip
+    assert minimum_points(analysis) == pytest.approx(400 * 20 + 1)  # not inf (review of #705)
 
 
 # --- PWL -----------------------------------------------------------------------------------
@@ -89,3 +101,14 @@ def test_an_ac_analysis_on_one_frequency_is_accepted() -> None:
 )
 def test_a_tran_step_that_rounds_to_zero_is_refused(analysis: TranAnalysis) -> None:
     assert errors(led_circuit("5", "1k"), analysis) == [("BAD_VALUE", {"variant": "analysis"})]
+
+
+@pytest.mark.parametrize(
+    ("flag", "label"),
+    [("time", "N_time"), ("Frequency", "N_Frequency")],  # 'gnd' is a ground
+)
+def test_an_imported_flag_with_a_reserved_name_is_renamed(flag: str, label: str) -> None:
+    text = "Version 4\nSHEET 1 880 680\nWIRE 0 0 64 0\nFLAG 0 0 " + flag + "\n"
+    result = import_asc(text)
+    nets = [c.params["net"] for c in result.schematic.components if c.type == "label"]
+    assert nets == [label]

@@ -57,11 +57,11 @@ c'est presque toujours un **oubli de câblage** : Psice préfère t'arrêter.
 
 ## Étiquettes de nœud
 
-| Code              | Ce que ça veut dire                                                                           | Comment corriger                                                                                                                                                             |
-| ----------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LABEL_CONFLICT`  | Un même nœud porte plusieurs noms (`in` et `out` sur des fils reliés).                        | Garde une seule étiquette, ou sépare les fils.                                                                                                                               |
-| `LABEL_ON_GROUND` | Une étiquette est posée sur un fil relié à la masse.                                          | Supprime l'étiquette : ce nœud s'appelle déjà `0`.                                                                                                                           |
-| `BAD_LABEL_NAME`  | Le nom n'est pas valide (`2out`, `n1`), ou c'est `gnd` ou `time`, réservés par le simulateur. | Lettres, chiffres et `_`, en commençant par une lettre, et pas de nom de la forme `n1`, `n2`… (réservés aux nœuds automatiques). Pour la masse, utilise le symbole de masse. |
+| Code              | Ce que ça veut dire                                                                                        | Comment corriger                                                                                                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LABEL_CONFLICT`  | Un même nœud porte plusieurs noms (`in` et `out` sur des fils reliés).                                     | Garde une seule étiquette, ou sépare les fils.                                                                                                                               |
+| `LABEL_ON_GROUND` | Une étiquette est posée sur un fil relié à la masse.                                                       | Supprime l'étiquette : ce nœud s'appelle déjà `0`.                                                                                                                           |
+| `BAD_LABEL_NAME`  | Le nom n'est pas valide (`2out`, `n1`), ou c'est `gnd`, `time` ou `frequency`, réservés par le simulateur. | Lettres, chiffres et `_`, en commençant par une lettre, et pas de nom de la forme `n1`, `n2`… (réservés aux nœuds automatiques). Pour la masse, utilise le symbole de masse. |
 
 ## Analyses
 

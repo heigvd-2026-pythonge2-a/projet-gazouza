@@ -38,8 +38,9 @@ from app.netlist.writer import tran_max_step
 
 AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
 # Node names ngspice gives a meaning of its own: 'gnd' is the ground (a label 'gnd' would
-# short its node to it), 'time' is the x axis of a .tran (v(time) would be lost).
-RESERVED_NODE_NAMES = frozenset({"gnd", "time"})
+# short its node to it), 'time' and 'frequency' are the x axis of a .tran and a .ac
+# (v(time) would be lost, and an .op or .dc read as another analysis).
+RESERVED_NODE_NAMES = frozenset({"gnd", "time", "frequency"})
 # The netlist adds sources named V__psice_<name> to read some currents (app/engines): a
 # component may not take such a name.
 SYNTHETIC_NAME_PART = "__psice_"
@@ -292,8 +293,9 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
             if value.lower() in RESERVED_NODE_NAMES:
                 report.error(
                     "BAD_LABEL_NAME",
-                    f"« {shown(value)} » n'est pas un nom de nœud valide : gnd et time sont "
-                    "réservés par le simulateur (pour la masse, utilise le symbole de masse).",
+                    f"« {shown(value)} » n'est pas un nom de nœud valide : gnd, time et "
+                    "frequency sont réservés par le simulateur (pour la masse, utilise le "
+                    "symbole de masse).",
                     target,
                     params={"value": shown(value), "variant": "reserved"},
                 )
@@ -546,7 +548,8 @@ def minimum_points(analysis: Analysis) -> float:
         return abs(analysis.stop - analysis.start) / analysis.step + 1
     if isinstance(analysis, AcAnalysis):
         low, high = sorted((analysis.start_frequency, analysis.stop_frequency))
-        return math.log10(high / low) * analysis.points_per_decade + 1
+        # Not log10(high / low): 1e200 / 1e-200 overflows to inf.
+        return (math.log10(high) - math.log10(low)) * analysis.points_per_decade + 1
     return 1
 
 
