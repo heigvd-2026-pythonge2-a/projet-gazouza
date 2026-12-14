@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useEditorStore } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
-import { editorState, resetEditorStore } from "../test/editorStore";
+import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { AnimateButton, AnimationControls } from "./AnimationControls";
+import { setAnimationTime } from "./animationClock";
 
 beforeEach(resetEditorStore);
 
@@ -97,5 +98,23 @@ describe("AnimationControls", () => {
       useEditorStore.getState().moveSelection({ x: 1, y: 0 });
     });
     expect(screen.getByText(/Schéma modifié depuis la simulation/)).toBeInTheDocument();
+  });
+
+  it("formats sub-nanosecond times in ps and fs", () => {
+    act(() => {
+      dropComponent("resistor", { x: 0, y: 0 });
+      editorState().setSimulation({
+        analysis: "tran",
+        axis: { name: "time", unit: "s", values: [0, 5e-13] },
+        traces: [],
+      });
+      editorState().setAnimation({ on: true });
+      setAnimationTime(5e-14, false);
+    });
+    render(<AnimationControls />);
+    expect(screen.getByText(/t = 50 fs \/ 500 fs/)).toBeInTheDocument();
+
+    act(() => setAnimationTime(5e-12, true));
+    expect(screen.getByText(/t = 5 ps \/ 500 fs/)).toBeInTheDocument();
   });
 });

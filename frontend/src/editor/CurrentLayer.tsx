@@ -117,17 +117,17 @@ export function CurrentLayer({
     setAnimationTime(start);
   }, [result, start]);
 
+  const active = !transient || settings.playing;
+
   useEffect(() => {
     const layer = layerRef.current;
     if (!layer) return;
     let sinceRefresh = 0;
-    const animation = new Konva.Animation((frame) => {
-      if (!frame) return;
-      const dt = Math.min(frame.timeDiff, 100) / 1000;
+    const step = (dt: number) => {
       const s = settingsRef.current;
 
       let t = getAnimationTime();
-      if (transient && s.playing && end > start) {
+      if (transient && s.playing && end > start && dt > 0) {
         t += (dt * s.speed * (end - start)) / playbackSeconds;
         if (t > end) t = start + ((t - start) % (end - start));
         sinceRefresh += dt * 1000;
@@ -136,7 +136,7 @@ export function CurrentLayer({
         setAnimationTime(t, notify);
       }
       // Paused: nothing moves (the dots stay where they are).
-      const moving = !transient || s.playing;
+      const moving = (!transient || s.playing) && dt > 0;
 
       const flows = steadyFlows ?? applyFlowPlan(plan, componentCurrents(result, t));
       const next: GridPoint[] = [];
@@ -151,12 +151,35 @@ export function CurrentLayer({
         for (let d = first; d <= len; d += SPACING) next.push(pointAt(edge.path, d));
       }
       dots.current = next;
+    };
+
+    if (!active) {
+      step(0);
+      layer.batchDraw();
+      return;
+    }
+
+    const animation = new Konva.Animation((frame) => {
+      if (!frame) return;
+      step(Math.min(frame.timeDiff, 100) / 1000);
     }, layer);
     animation.start();
     return () => {
       animation.stop();
     };
-  }, [plan, steadyFlows, peaks, drawn, result, imax, start, end, transient, playbackSeconds]);
+  }, [
+    active,
+    plan,
+    steadyFlows,
+    peaks,
+    drawn,
+    result,
+    imax,
+    start,
+    end,
+    transient,
+    playbackSeconds,
+  ]);
 
   return (
     <Layer ref={layerRef} listening={false}>
