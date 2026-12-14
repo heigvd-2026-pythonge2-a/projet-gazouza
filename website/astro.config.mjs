@@ -43,16 +43,8 @@ export default defineConfig({
             { label: "Composants", slug: "guide/composants" },
             { label: "Valeurs et unités", slug: "guide/valeurs-et-unites" },
             { label: "Analyses", slug: "guide/analyses" },
-            {
-              label: "Courbes et sondes",
-              slug: "guide/courbes-et-sondes",
-              badge: { text: "En cours", variant: "caution" },
-            },
-            {
-              label: "Import LTspice (.asc)",
-              slug: "guide/import-ltspice",
-              badge: { text: "En cours", variant: "caution" },
-            },
+            { label: "Courbes et sondes", slug: "guide/courbes-et-sondes" },
+            { label: "Import LTspice (.asc)", slug: "guide/import-ltspice" },
             { label: "Messages d'erreur", slug: "guide/erreurs" },
             { label: "Raccourcis clavier", slug: "guide/raccourcis" },
           ],

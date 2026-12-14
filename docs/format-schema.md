@@ -1,8 +1,7 @@
 # Format de schéma Psice — version 2
 
-> **Proposition** de Damien, relue par Noé (éditeur), Antoine (simulation) et Noémi (sondes).
-> Une fois validée, elle remplace le brouillon de `backend/app/models/` dans une PR dédiée
-> (`feat/schematic-contract`), avec la migration de `shared/fixtures/`.
+Spécification du format de schéma `.psice` (version 2), implémentée par les modèles Pydantic de
+`backend/app/models/` et les circuits de référence de `shared/fixtures/`.
 
 ## 1. Principe
 
@@ -15,21 +14,6 @@ relient deux extrémités. **Chaque fil dit explicitement à quoi il est accroch
 - Chaque type de composant est décrit **une seule fois** dans la bibliothèque (broches, paramètres,
   ligne SPICE). Ajouter un composant ne demande aucune ligne de code.
 - La sonde est directe : un clic sur un fil donne son nœud.
-
-### Ce qui change par rapport au brouillon sur `main` (version 1)
-
-| | Version 1 (brouillon) | Version 2 (proposée) |
-| --- | --- | --- |
-| Connexion des fils | Géométrique : polyligne `points` | Explicite : `from` / `to` |
-| Points en T | Fil qui touche le milieu d'un autre | Objet `junction` |
-| Nom d'un nœud | Non défini | Composant `label` |
-| `name` des masses et étiquettes | Obligatoire (`GND1`, `GND2`) | Absent |
-| Dessin des symboles | Non défini | Dans l'éditeur (`frontend/src/store/library.ts`) |
-| Erreurs | `message`, `component_id`, `wire_id` | `code` (liste fermée), `message`, `targets` |
-| `version` | `1` | `2` |
-
-**Inchangé** : `position`, `rotation`, `mirror`, `params`, ids courts (`c1`, `w1`), analyse séparée
-du schéma (`SimulationRequest`, clé `kind`, nombres en unités SI).
 
 ## 2. Structure d'un fichier
 
@@ -167,7 +151,7 @@ déclenche que si l'utilisateur vide un champ.
 | `type` | Broche | Rôle | Ligne SPICE |
 | --- | --- | --- | --- |
 | `ground` | `1` | Relie son nœud à la masse : le nœud s'appelle `0`. | aucune |
-| `label` | `1` | Donne un nom au nœud : `params.net = "out"`. `params.direction` (`none`, `input`, `output`, `bidir`) ne change que le dessin ; absent, il vaut `none`. | aucune |
+| `label` | `1` | Donne un nom au nœud : `params.net = "out"`. `params.direction` (`auto` par défaut dans la bibliothèque, `none`, `input`, `output`, `bidir`) ne change que le dessin ; absent d'un ancien fichier, il vaut `none`. `params.ic` (facultatif) fixe la tension initiale en `.tran`. | aucune |
 
 Ces deux types n'ont **pas** de `name` : on peut poser autant de masses qu'on veut, et le nom d'une
 étiquette est uniquement dans `params.net` (pas de doublon).
@@ -388,8 +372,7 @@ Une source a une **forme d'onde**, utilisée pour `.op`, `.tran` et `.dc` :
 ```
 
 Dans le schéma : `"params": { "waveform": "pulse", "v1": "0", "v2": "5", ... }`.
-La valeur de `waveform` s'écrit en **minuscules** (`dc`, `pulse`, `sin`, `pwl`), comme dans les
-fixtures de `main`. Une source `pwl` (#616) a un seul paramètre, `points` (de type `points`) :
+La valeur de `waveform` s'écrit en **minuscules** (`dc`, `pulse`, `sin`, `pwl`). Une source `pwl` (#616) a un seul paramètre, `points` (de type `points`) :
 `"params": { "waveform": "pwl", "points": "0 0 1m 5" }` donne `PWL(0 0 1m 5)` ; les nombres sont
 réécrits par le backend (`0,0 1ms 5V` devient `0 0 1m 5`), seuls des nombres atteignent la netlist.
 Des points faux donnent `BAD_VALUE` avec un `variant` `points_value`, `points_odd`,
@@ -427,7 +410,7 @@ V1 in 0 DC 0 AC 1
 C'est plus simple pour l'étudiant (il choisit la source dans la fenêtre d'analyse), et un oubli ne
 peut plus casser le diagramme de Bode.
 
-## 6. Analyses (inchangé par rapport à `main`)
+## 6. Analyses
 
 L'analyse est envoyée **à côté** du schéma : `SimulationRequest = { schematic, analysis }`.
 Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
@@ -463,8 +446,6 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
   réglage proposé à l'étudiant ; `max_step` reste un réglage avancé facultatif. Au-delà de
   200 000 points, un avertissement (pas un refus, #409) se calcule avec ce minimum
   (`minimum_points()` dans `checks.py`).
-
-  La fixture `rc_tran` (`.tran 0 5m 0 10u` sur `main`) devient `.tran 10u 5m 0 10u` à la migration.
 
 ### Balayage d'un paramètre (`.step`, #608, #611)
 
@@ -517,9 +498,7 @@ et `step_count`. **Pas encore envoyés** : `run_parameter_sweep` (moteur) n'a pa
    2. un nœud qui touche une étiquette prend son nom ;
    3. les autres s'appellent `n1`, `n2`… dans l'ordre où on les rencontre en parcourant les
       composants (ordre de la liste), puis leurs broches (ordre de la bibliothèque).
-4. **Écrire l'en-tête** : `* ` suivi du `title` du schéma (ou `* Psice` s'il n'y en a pas). Les
-   fixtures de `main` commencent par `* divider_op` / `* rc_tran` : à la migration, on leur donne
-   un `title` et on met à jour leur `netlist.cir` en conséquence.
+4. **Écrire l'en-tête** : `* ` suivi du `title` du schéma (ou `* Psice` s'il n'y en a pas).
 5. **Écrire une ligne par composant** (sauf masses et étiquettes), en remplissant le modèle `spice`.
    `{name}` est le **nom SPICE** : le `name` du composant, précédé de `X` pour un sous-circuit
    (préfixe `X`) dont le nom ne commence pas déjà par `X`, **sans tenir compte de la casse**
@@ -677,9 +656,9 @@ pas de `POST`) ; flux plutôt que polling (pas de table de tâches dans le backe
 la fermeture de la connexion, #241). `POST /api/simulate` ne change pas. Exemple et détails :
 page « API du backend » du site.
 
-## 10. Questions tranchées
+## 10. Décisions d'architecture
 
-Ces questions étaient ouvertes dans la proposition ; voici ce qui a été décidé.
+Décisions d'architecture retenues pour la version 2.
 
 | Question | Décision |
 | --- | --- |
