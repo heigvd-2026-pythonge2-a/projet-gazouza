@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import logging
 import math
 import threading
 from collections.abc import AsyncIterator, Callable
@@ -17,7 +18,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.api.imports import router as imports_router
 from app.api.library import router as library_router
 from app.api.models import router as models_router
-from app.api.step import add_new, run_step
+from app.api.step import run_step
 from app.engines import run_simulation
 from app.models import (
     Analysis,
@@ -33,6 +34,8 @@ from app.models import (
 from app.netlist.generate import generate_netlist as build_netlist
 from app.netlist.generate import netlist_and_nodes
 from app.netlist.leds import led_warnings
+
+logger = logging.getLogger(__name__)
 
 # The largest request body: a schematic or an .asc file is far smaller (the .asc import stops at
 # 1 MiB). A bigger body is refused before it is read in memory.
@@ -222,7 +225,14 @@ async def _simulation_events(
             if not engine.done() and progress is not None and progress != sent:
                 sent = progress
                 yield _ndjson_line(SimulationProgressEvent(progress=progress))
-        yield _ndjson_line(SimulationResultEvent(result=engine.result()))
+        try:
+            result = engine.result()
+        except Exception:
+            # The progress lines are already sent: an HTTP 500 is no longer possible, and a cut
+            # stream would leave the editor waiting. The last line is a failed result instead.
+            logger.exception("Simulation failed unexpectedly")
+            result = _unexpected_failure(request)
+        yield _ndjson_line(SimulationResultEvent(result=result))
     finally:
         # Stop button (the client closes the stream) or end of the result: ngspice must stop.
         cancel.set()
@@ -232,6 +242,19 @@ async def _simulation_events(
         # Stream closed early: nobody awaits the engine any more. Read its outcome when it ends
         # so that an unexpected error is not reported as "exception was never retrieved".
         engine.add_done_callback(_ignore_outcome)
+
+
+def _unexpected_failure(request: SimulationRequest) -> SimulationResult:
+    return SimulationResult(
+        analysis=request.analysis.kind,
+        errors=[
+            Diagnostic(
+                code="SIMULATION_FAILED",
+                message="La simulation s'est arrêtée sur une erreur inattendue de Psice.",
+                params={"variant": "unexpected"},
+            )
+        ],
+    )
 
 
 def _ignore_outcome(future: "asyncio.Future[SimulationResult]") -> None:
@@ -285,13 +308,29 @@ def _simulate_now(
         result = run_step(request.schematic, request.analysis, request.step, netlist, cancel)
         for step in result.steps:  # a LED may only burn out for some of the values
             one = SimulationResult(analysis=result.analysis, axis=step.axis, traces=step.traces)
-            new = led_warnings(request.schematic, one, nodes=nodes)
-            add_new(result.warnings, new)
+            for warning in led_warnings(request.schematic, one, nodes=nodes):
+                _keep_worst(result.warnings, warning)
         return result
     result = _run_engine(netlist, request.analysis, cancel, on_progress)
     # A LED that would burn out is only known once the currents are computed (#293).
     result.warnings += led_warnings(request.schematic, result, nodes=nodes)
     return result
+
+
+# The number that says how bad a LED warning is, by code.
+LED_SEVERITY = {"LED_OVERCURRENT": "current_ma", "LED_REVERSE_VOLTAGE": "voltage_v"}
+
+
+def _keep_worst(warnings: list[Diagnostic], new: Diagnostic) -> None:
+    """Add a LED warning of one step of a sweep: one per LED and code, the worst value of all
+    the steps (the message names the current, so it differs from one value to the next)."""
+    key = LED_SEVERITY.get(new.code)
+    for i, old in enumerate(warnings):
+        if (old.code, old.targets) == (new.code, new.targets):
+            if key and float(new.params.get(key, 0)) > float(old.params.get(key, 0)):
+                warnings[i] = new
+            return
+    warnings.append(new)
 
 
 def _run_engine(
