@@ -1,4 +1,11 @@
-import { useId, useRef, type CSSProperties, type KeyboardEvent } from "react";
+import {
+  useId,
+  useRef,
+  type ChangeEvent,
+  type CSSProperties,
+  type FocusEvent,
+  type KeyboardEvent,
+} from "react";
 
 import { useT } from "../i18n";
 import {
@@ -56,9 +63,15 @@ function Field(props: {
    * takes back the text it had when it got the focus (#377).
    */
   required?: boolean;
+  /**
+   * A field over several lines (the points of a PWL source, #616): Enter starts a new line and
+   * Ctrl+Enter keeps what was typed, as in the content of a free text.
+   */
+  multiline?: boolean;
   onChange: (value: string) => void;
 }) {
-  const { label, value, unit, options, valueField, field, wide, required, onChange } = props;
+  const { label, value, unit, options, valueField, field, wide, required, multiline, onChange } =
+    props;
   const problem: ValueProblem | null =
     typeof props.problem === "string"
       ? { level: "error", message: props.problem }
@@ -71,8 +84,9 @@ function Field(props: {
   const atFocus = useRef(value);
 
   // Enter keeps what was typed, Escape takes it back; both give the keys back to the schematic.
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (e.key !== "Enter" && e.key !== "Escape") return;
+    if (multiline && e.key === "Enter" && !e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     // Escape must not also reach the app (it would leave full screen or clear the selection).
     e.stopPropagation();
@@ -82,6 +96,34 @@ function Field(props: {
     }
     // Enter leaves `edited` set: the blur handler needs it to put back an emptied name.
     e.currentTarget.blur();
+  };
+  /** What the text field does, on one line (`input`) or several (`textarea`). */
+  const textProps = {
+    id,
+    value,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      edited.current = true;
+      onChange(e.target.value);
+    },
+    onFocus: () => {
+      edited.current = false;
+      atFocus.current = value;
+      // The edits typed from now on are one undo step of their own, for Escape.
+      useEditorStore.getState().sealHistory();
+    },
+    onBlur: (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      // After Escape `edited` is false: the undo already put the old text back.
+      if (required && edited.current && e.currentTarget.value.trim() === "") {
+        if (atFocus.current.trim() !== "") onChange(atFocus.current);
+      }
+      edited.current = false;
+    },
+    onKeyDown,
+    ...(valueField ? { [VALUE_FIELD_ATTR]: "" } : {}),
+    [FIELD_ATTR]: field,
+    spellCheck: false,
+    "aria-invalid": problem?.level === "error" ? true : undefined,
+    "aria-describedby": problem ? `${id}-problem` : undefined,
   };
   return (
     <div style={{ marginBottom: 8, minWidth: 0, ...(wide ? { gridColumn: "1 / -1" } : {}) }}>
@@ -114,35 +156,11 @@ function Field(props: {
               </option>
             ))}
           </select>
+        ) : multiline ? (
+          // A text input drops the line breaks of pasted text: "0 0⏎1m 5" would become "0 01m 5".
+          <textarea {...textProps} rows={3} style={{ ...controlStyle, resize: "vertical" }} />
         ) : (
-          <input
-            id={id}
-            value={value}
-            onChange={(e) => {
-              edited.current = true;
-              onChange(e.target.value);
-            }}
-            onFocus={() => {
-              edited.current = false;
-              atFocus.current = value;
-              // The edits typed from now on are one undo step of their own, for Escape.
-              useEditorStore.getState().sealHistory();
-            }}
-            onBlur={(e) => {
-              // After Escape `edited` is false: the undo already put the old text back.
-              if (required && edited.current && e.currentTarget.value.trim() === "") {
-                if (atFocus.current.trim() !== "") onChange(atFocus.current);
-              }
-              edited.current = false;
-            }}
-            onKeyDown={onKeyDown}
-            {...(valueField ? { [VALUE_FIELD_ATTR]: "" } : {})}
-            {...{ [FIELD_ATTR]: field }}
-            spellCheck={false}
-            aria-invalid={problem?.level === "error" ? true : undefined}
-            aria-describedby={problem ? `${id}-problem` : undefined}
-            style={controlStyle}
-          />
+          <input {...textProps} style={controlStyle} />
         )}
         {unit && <span style={{ padding: "0 8px", color: UI.faint }}>{unit}</span>}
       </div>
@@ -208,8 +226,11 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
               unit={p.unit}
               options={p.kind === "choice" ? p.options : undefined}
               valueField={p.name === mainValue?.name}
-              required={p.kind === "value" && !p.optional}
-              wide={p.kind === "choice"}
+              // The points of a PWL source are a list (#616): the whole width, over several lines
+              // (they may be separated by line breaks), never left empty.
+              required={(p.kind === "value" && !p.optional) || p.kind === "points"}
+              wide={p.kind === "choice" || p.kind === "points"}
+              multiline={p.kind === "points"}
               problem={
                 c.type === "label" && p.name === "net"
                   ? netNameProblem(value)

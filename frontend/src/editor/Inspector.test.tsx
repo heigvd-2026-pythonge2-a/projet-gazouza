@@ -186,6 +186,35 @@ describe("Inspector", () => {
     expect(screen.queryByLabelText("Tension continue")).not.toBeInTheDocument();
   });
 
+  it("edits the points of a PWL source over several lines, on the whole width", async () => {
+    const user = userEvent.setup();
+    dropComponent("voltage_source");
+    render(<Inspector />);
+    await user.selectOptions(screen.getByLabelText("Forme d'onde"), "Point par point (PWL)");
+    const points = screen.getByLabelText("Points (temps en s, tension en V)");
+    expect(points.tagName).toBe("TEXTAREA");
+    expect(points).toHaveValue("0 0 1m 5");
+    expect(points.closest("[style*='grid-column']")).not.toBeNull();
+
+    // Enter starts a new line (a separator, as in LTspice); Ctrl+Enter keeps the points.
+    await user.clear(points);
+    await user.type(points, "0 0{Enter}1m 5{Enter}2m 0");
+    expect(points).toHaveFocus();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(points).not.toHaveFocus();
+    expect(editorState().doc.components[0]!.params.points).toBe("0 0\n1m 5\n2m 0");
+
+    // Emptied then left: the points it had when the field got the focus come back.
+    await user.clear(points);
+    await user.tab();
+    expect(editorState().doc.components[0]!.params.points).toBe("0 0\n1m 5\n2m 0");
+
+    // Escape takes back what was typed.
+    await user.type(points, " 3m 1");
+    await user.keyboard("{Escape}");
+    expect(editorState().doc.components[0]!.params.points).toBe("0 0\n1m 5\n2m 0");
+  });
+
   it("checks node names and has nothing to edit on a ground", async () => {
     const user = userEvent.setup();
     const label = dropComponent("label");
