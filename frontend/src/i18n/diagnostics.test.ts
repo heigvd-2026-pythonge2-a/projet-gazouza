@@ -261,6 +261,17 @@ describe("formula of a B source (#614)", () => {
       'B1: "x" is not known in a formula.',
       "B1 : « x » n'est pas connu dans une formule.",
     ],
+    [{ variant: "expression_empty" }, "B1: the formula is empty.", "B1 : la formule est vide."],
+    [
+      { variant: "expression_syntax", near: "+" },
+      'B1: the formula is badly built near "+": put an operator (+, -, *, /…) between two terms, and a term after each operator.',
+      "B1 : la formule est mal construite près de « + » : il faut un opérateur (+, -, *, /…) entre deux termes, et un terme après chaque opérateur.",
+    ],
+    [
+      { variant: "expression_number", number: "2pi" },
+      'B1: "2pi": a number can only be followed by a prefix (k, m, u, meg…); to multiply, write * (2*pi).',
+      "B1 : « 2pi » : un nombre ne peut être suivi que d'un préfixe (k, m, u, meg…) ; pour multiplier, écris * (2*pi).",
+    ],
   ];
 
   it.each(cases)("translates %o", (params, english, french) => {

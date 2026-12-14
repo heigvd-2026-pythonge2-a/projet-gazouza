@@ -64,6 +64,9 @@ def test_netlist_line(psice_type: str, line: str) -> None:
         "max(v(in), 0.5) + u(time - 1m) * 2.5meg + 1e-3 + .5",
         "v(in) > 0.5 ? 5 : 0",
         "pow(v(in), 2) + abs(-1)",
+        "2*-v(in) + !0",  # unary operators
+        "v(in) >= 1 && v(out) != 0 || time ** 2 == 0",  # two-character operators
+        "1k*i(V1)",  # a SPICE prefix stays allowed
     ],
 )
 def test_good_formulas(text: str) -> None:
@@ -85,6 +88,22 @@ def test_good_formulas(text: str) -> None:
         ("2*x", "expression_name", {"name": "x"}),
         ("sinus(time)", "expression_name", {"name": "sinus"}),
         ("time(1)", "expression_name", {"name": "time"}),
+        # Review of #680: names ending in v or i are not probes.
+        ("deriv(in)", "expression_name", {"name": "deriv"}),
+        ("div(in, 2)", "expression_name", {"name": "div"}),
+        # An empty formula (also the 'V=' of an LTspice import, #681).
+        ("", "expression_empty", {}),
+        ("   ", "expression_empty", {}),
+        # A formula ngspice cannot read, or reads otherwise (review of #680).
+        ("2*v(in)+", "expression_syntax", {"near": "+"}),
+        ("v(in) i(V1)", "expression_syntax", {"near": "i(V1)"}),
+        ("*2", "expression_syntax", {"near": "*"}),
+        ("sin()", "expression_syntax", {"near": ")"}),
+        ("(v(in))(2)", "expression_syntax", {"near": "("}),
+        ("v(in) = 1", "expression_syntax", {"near": "="}),
+        ("2v(in)", "expression_number", {"number": "2v"}),
+        ("2pi*time", "expression_number", {"number": "2pi"}),
+        ("1ms", "expression_number", {"number": "1ms"}),
     ],
 )
 def test_bad_formulas(text: str, variant: str, params: dict) -> None:

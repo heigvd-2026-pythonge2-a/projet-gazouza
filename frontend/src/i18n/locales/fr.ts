@@ -272,6 +272,11 @@ export const fr = {
   "diag.BAD_VALUE.expressionSource":
     "{subject} : « {probe} » : i() prend le nom d'une source de tension du schéma.",
   "diag.BAD_VALUE.expressionName": "{subject} : « {name} » n'est pas connu dans une formule.",
+  "diag.BAD_VALUE.expressionEmpty": "{subject} : la formule est vide.",
+  "diag.BAD_VALUE.expressionSyntax":
+    "{subject} : la formule est mal construite près de « {near} » : il faut un opérateur (+, -, *, /…) entre deux termes, et un terme après chaque opérateur.",
+  "diag.BAD_VALUE.expressionNumber":
+    "{subject} : « {number} » : un nombre ne peut être suivi que d'un préfixe (k, m, u, meg…) ; pour multiplier, écris * (2*pi).",
   "diag.BAD_VALUE.pointsValue": "{subject} : « {value} » n'est pas un nombre.",
   "diag.BAD_VALUE.pointsOdd":
     "{subject} : {count} nombres : il faut des couples « temps valeur », donc un nombre pair.",

@@ -5,8 +5,10 @@ beginner can act on, instead of an ngspice error after the run:
 
 - only the characters of a formula: no braces, quotes or semicolons, nothing that could
   start another SPICE line;
-- balanced parentheses;
+- not empty, and balanced parentheses;
 - known names only: the functions and constants of ngspice;
+- built like a formula: an operator between two terms, none at the end, a number written
+  alone ('2*pi', not '2pi', which ngspice reads as 2 pico);
 - `v(node)` and `v(node1, node2)` name nodes the schematic has (a label, or 0 for the
   ground), and `i(V1)` a voltage source of the schematic.
 """
@@ -14,10 +16,16 @@ beginner can act on, instead of an ngspice error after the run:
 import re
 
 ALLOWED = re.compile(r"[A-Za-z0-9_.+\-*/^(),<>=!&|?: \t]*")
-# A number with its SPICE suffix ('1k', '2.5meg', '1e-3', '.5'): read whole before the names.
-NUMBER = re.compile(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[A-Za-z]*")
+# A number with the letters stuck to it ('1k', '2.5meg', '1e-3', '.5', '2pi'): read whole
+# before the names, then the letters are checked against the SPICE suffixes.
+NUMBER = re.compile(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?P<letters>[A-Za-z]*)")
+SUFFIXES = {"", "f", "p", "n", "u", "m", "k", "meg", "g", "t", "mil"}
 NAME = re.compile(r"[A-Za-z_]\w*")
-PROBE = re.compile(r"([vViI])\s*\(([^()]*)\)")
+# v(...) or i(...), not the end of a longer name ('deriv(in)', 'div(in, 2)').
+PROBE = re.compile(r"(?<![A-Za-z0-9_])([vViI])\s*\(([^()]*)\)")
+# Operators between two terms. Two-character ones are read first ('<=' is not '<' then '=').
+BINARY = ("**", "<=", ">=", "==", "!=", "&&", "||", "+", "-", "*", "/", "^", "<", ">", "?", ":")
+UNARY = ("+", "-", "!")
 
 FUNCTIONS = {
     "abs", "acos", "acosh", "asin", "asinh", "atan", "atanh", "ceil", "cos", "cosh", "exp",
@@ -42,6 +50,8 @@ def check_expression(text: str, nodes: set[str], sources: set[str]) -> None:
     `nodes`: the node names of the schematic (labels), lower case, '0' included.
     `sources`: the names of its voltage sources, lower case.
     """
+    if not text.strip():
+        raise ExpressionError("expression_empty", "la formule est vide.")
     if not ALLOWED.fullmatch(text):
         char = next(c for c in text if not ALLOWED.fullmatch(c))
         raise ExpressionError(
@@ -77,26 +87,80 @@ def check_expression(text: str, nodes: set[str], sources: set[str]) -> None:
                 f"« {match[0]} » : i() prend le nom d'une source de tension du schéma.",
                 probe=match[0],
             )
-    _check_names(PROBE.sub("0", text))
+    _check_syntax(text, PROBE.sub(lambda m: "0".ljust(len(m[0])), text))
 
 
-def _check_names(text: str) -> None:
-    """Every word is a number, a function followed by '(' or a constant."""
+def _syntax_error(near: str) -> ExpressionError:
+    return ExpressionError(
+        "expression_syntax",
+        f"la formule est mal construite près de « {near} » : il faut un opérateur (+, -, *, /…) "
+        "entre deux termes, et un terme après chaque opérateur.",
+        near=near,
+    )
+
+
+def _check_syntax(original: str, text: str) -> None:
+    """Every word is a number, a function followed by '(' or a constant, and the terms and
+    operators alternate. `text` is `original` with each probe replaced by '0' padded to the
+    same length, so that a position is the same in both (for the message)."""
     position = 0
+    want_term = True  # at the start, after '(', ',' or an operator
     while position < len(text):
-        number = NUMBER.match(text, position)
-        if number:
-            position = number.end()
-            continue
-        name = NAME.match(text, position)
-        if not name:
+        char = text[position]
+        if char in " \t":
             position += 1
             continue
-        word = name[0]
-        called = text[name.end() :].lstrip().startswith("(")
-        known = word.lower() in (FUNCTIONS if called else CONSTANTS)
-        if not known:
-            raise ExpressionError(
-                "expression_name", f"« {word} » n'est pas connu dans une formule.", name=word
-            )
-        position = name.end()
+        number = NUMBER.match(text, position)
+        name = None if number else NAME.match(text, position)
+        if number or name:
+            match = number or name
+            assert match is not None
+            end = match.end()
+            while end < len(text) and text[end] == " " and original[end] != " ":
+                end += 1  # a probe ('i(V1)') is a '0' padded with spaces in `text`
+            word = original[match.start() : end]
+            if not want_term:
+                raise _syntax_error(word)
+            if number and number["letters"].lower() not in SUFFIXES:
+                raise ExpressionError(
+                    "expression_number",
+                    f"« {word} » : un nombre ne peut être suivi que d'un préfixe (k, m, u, "
+                    "meg…) ; pour multiplier, écris * (2*pi).",
+                    number=word,
+                )
+            position = match.end()
+            if name:
+                called = text[position:].lstrip().startswith("(")
+                if name[0].lower() not in (FUNCTIONS if called else CONSTANTS):
+                    raise ExpressionError(
+                        "expression_name",
+                        f"« {word} » n'est pas connu dans une formule.",
+                        name=word,
+                    )
+                if called:  # its '(' comes next, then a term
+                    continue
+            want_term = False
+            continue
+        if char == "(":
+            if not want_term:
+                raise _syntax_error("(")
+            position += 1
+            continue
+        if char in "),":
+            if want_term:
+                raise _syntax_error(char)
+            want_term = char == ","
+            position += 1
+            continue
+        if want_term:
+            if char not in UNARY:
+                raise _syntax_error(char)
+            position += 1
+            continue
+        operator = next((op for op in BINARY if text.startswith(op, position)), None)
+        if operator is None:  # '!' or '=' or '&' alone between two terms
+            raise _syntax_error(char)
+        position += len(operator)
+        want_term = True
+    if want_term:
+        raise _syntax_error(original.strip()[-1])

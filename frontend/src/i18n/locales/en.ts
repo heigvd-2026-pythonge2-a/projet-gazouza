@@ -269,6 +269,11 @@ export const en: Record<MessageKey, string> = {
   "diag.BAD_VALUE.expressionSource":
     '{subject}: "{probe}": i() takes the name of a voltage source of the schematic.',
   "diag.BAD_VALUE.expressionName": '{subject}: "{name}" is not known in a formula.',
+  "diag.BAD_VALUE.expressionEmpty": "{subject}: the formula is empty.",
+  "diag.BAD_VALUE.expressionSyntax":
+    '{subject}: the formula is badly built near "{near}": put an operator (+, -, *, /…) between two terms, and a term after each operator.',
+  "diag.BAD_VALUE.expressionNumber":
+    '{subject}: "{number}": a number can only be followed by a prefix (k, m, u, meg…); to multiply, write * (2*pi).',
   "diag.BAD_VALUE.pointsValue": '{subject}: "{value}" is not a number.',
   "diag.BAD_VALUE.pointsOdd":
     '{subject}: {count} numbers: points are "time value" pairs, so the count must be even.',
