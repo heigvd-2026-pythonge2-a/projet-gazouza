@@ -1,0 +1,361 @@
+{
+  "version": 2,
+  "title": "Alimentation avec transformateur",
+  "components": [
+    {
+      "id": "c1",
+      "type": "voltage_source",
+      "position": {
+        "x": 0,
+        "y": 4
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {
+        "waveform": "sin",
+        "dc": "5",
+        "v1": "0",
+        "v2": "5",
+        "delay": "0",
+        "rise": "1n",
+        "fall": "1n",
+        "width": "1m",
+        "period": "2m",
+        "offset": "0",
+        "amplitude": "230",
+        "frequency": "50",
+        "sin_delay": "0",
+        "damping": "0",
+        "phase": "0",
+        "points": "0 0 1m 5"
+      },
+      "name": "V1"
+    },
+    {
+      "id": "c2",
+      "type": "transformer",
+      "position": {
+        "x": 6,
+        "y": 4
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {
+        "ratio": "10",
+        "inductance": "10"
+      },
+      "name": "T1"
+    },
+    {
+      "id": "c3",
+      "type": "diode",
+      "position": {
+        "x": 12,
+        "y": 2
+      },
+      "rotation": 270,
+      "mirror": false,
+      "params": {
+        "model": "D_RECT"
+      },
+      "name": "D1"
+    },
+    {
+      "id": "c4",
+      "type": "capacitor",
+      "position": {
+        "x": 16,
+        "y": 6
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {
+        "capacitance": "100u"
+      },
+      "name": "C1"
+    },
+    {
+      "id": "c5",
+      "type": "resistor",
+      "position": {
+        "x": 20,
+        "y": 6
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {
+        "resistance": "1k"
+      },
+      "name": "R1"
+    },
+    {
+      "id": "c6",
+      "type": "label",
+      "position": {
+        "x": -1,
+        "y": 2
+      },
+      "rotation": 180,
+      "mirror": false,
+      "params": {
+        "net": "in",
+        "direction": "input",
+        "ic": ""
+      }
+    },
+    {
+      "id": "c7",
+      "type": "label",
+      "position": {
+        "x": 8,
+        "y": 0
+      },
+      "rotation": 270,
+      "mirror": false,
+      "params": {
+        "net": "sec",
+        "direction": "auto",
+        "ic": ""
+      }
+    },
+    {
+      "id": "c8",
+      "type": "label",
+      "position": {
+        "x": 16,
+        "y": 0
+      },
+      "rotation": 270,
+      "mirror": false,
+      "params": {
+        "net": "out",
+        "direction": "output",
+        "ic": ""
+      }
+    },
+    {
+      "id": "c9",
+      "type": "ground",
+      "position": {
+        "x": 0,
+        "y": 8
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c10",
+      "type": "ground",
+      "position": {
+        "x": 4,
+        "y": 8
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c11",
+      "type": "ground",
+      "position": {
+        "x": 8,
+        "y": 8
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c12",
+      "type": "ground",
+      "position": {
+        "x": 16,
+        "y": 10
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c13",
+      "type": "ground",
+      "position": {
+        "x": 20,
+        "y": 10
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    }
+  ],
+  "junctions": [
+    {
+      "id": "j1",
+      "position": {
+        "x": 16,
+        "y": 2
+      }
+    }
+  ],
+  "wires": [
+    {
+      "id": "w1",
+      "from": {
+        "comp": "c6",
+        "pin": "1"
+      },
+      "to": {
+        "comp": "c1",
+        "pin": "+"
+      },
+      "points": []
+    },
+    {
+      "id": "w2",
+      "from": {
+        "comp": "c1",
+        "pin": "+"
+      },
+      "to": {
+        "comp": "c2",
+        "pin": "P1"
+      },
+      "points": []
+    },
+    {
+      "id": "w3",
+      "from": {
+        "comp": "c1",
+        "pin": "-"
+      },
+      "to": {
+        "comp": "c9",
+        "pin": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w4",
+      "from": {
+        "comp": "c2",
+        "pin": "P2"
+      },
+      "to": {
+        "comp": "c10",
+        "pin": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w5",
+      "from": {
+        "comp": "c2",
+        "pin": "S2"
+      },
+      "to": {
+        "comp": "c11",
+        "pin": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w6",
+      "from": {
+        "comp": "c7",
+        "pin": "1"
+      },
+      "to": {
+        "comp": "c2",
+        "pin": "S1"
+      },
+      "points": []
+    },
+    {
+      "id": "w7",
+      "from": {
+        "comp": "c2",
+        "pin": "S1"
+      },
+      "to": {
+        "comp": "c3",
+        "pin": "A"
+      },
+      "points": []
+    },
+    {
+      "id": "w8",
+      "from": {
+        "comp": "c3",
+        "pin": "K"
+      },
+      "to": {
+        "junction": "j1"
+      },
+      "points": []
+    },
+    {
+      "id": "w9",
+      "from": {
+        "junction": "j1"
+      },
+      "to": {
+        "comp": "c4",
+        "pin": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w10",
+      "from": {
+        "junction": "j1"
+      },
+      "to": {
+        "comp": "c8",
+        "pin": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w11",
+      "from": {
+        "junction": "j1"
+      },
+      "to": {
+        "comp": "c5",
+        "pin": "1"
+      },
+      "points": [
+        {
+          "x": 20,
+          "y": 2
+        }
+      ]
+    },
+    {
+      "id": "w12",
+      "from": {
+        "comp": "c4",
+        "pin": "2"
+      },
+      "to": {
+        "comp": "c12",
+        "pin": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w13",
+      "from": {
+        "comp": "c5",
+        "pin": "2"
+      },
+      "to": {
+        "comp": "c13",
+        "pin": "1"
+      },
+      "points": []
+    }
+  ],
+  "texts": []
+}
