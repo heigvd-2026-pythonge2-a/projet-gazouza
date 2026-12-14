@@ -25,6 +25,7 @@ export type ExprNode =
   | { kind: "constant"; name: "pi" | "e"; value: number }
   | { kind: "axis"; name: string }
   | { kind: "signal"; rawCall: string; traceName: string }
+  | { kind: "ground" }
   | { kind: "unary"; op: "+" | "-"; operand: ExprNode }
   | { kind: "binary"; op: "+" | "-" | "*" | "/" | "^"; left: ExprNode; right: ExprNode }
   | { kind: "call"; callee: string; args: ExprNode[] };
@@ -186,7 +187,11 @@ function parseSiMultiplier(suffix: string): number {
   throw new ParseError(t("plot.equation.unknownSuffix", { suffix }));
 }
 
-function readNumberToken(source: string, start: number): { token: Token; nextPos: number } {
+function readNumberToken(
+  source: string,
+  start: number,
+  allowDecimalComma = true,
+): { token: Token; nextPos: number } {
   let i = start;
   let numericText = "";
 
@@ -209,8 +214,13 @@ function readNumberToken(source: string, start: number): { token: Token; nextPos
         numericText += source[i]!;
         i++;
       }
-    } else if (source[i] === "," && i + 1 < source.length && isDigit(source[i + 1]!)) {
-      // Accept French decimal comma when digits appear on both sides, keeping `min(a, b)` intact.
+    } else if (
+      allowDecimalComma &&
+      source[i] === "," &&
+      i + 1 < source.length &&
+      isDigit(source[i + 1]!)
+    ) {
+      // Accept French decimal comma outside function calls so `min(0,5)` parses as two args.
       numericText += ".";
       i++;
       while (i < source.length && isDigit(source[i]!)) {
@@ -272,6 +282,7 @@ function readNumberToken(source: string, start: number): { token: Token; nextPos
 
 function tokenizeExpression(source: string): Token[] {
   const tokens: Token[] = [];
+  const parenStack: ("call" | "group")[] = [];
   let i = 0;
 
   while (i < source.length) {
@@ -281,7 +292,8 @@ function tokenizeExpression(source: string): Token[] {
       continue;
     }
     if (isDigit(ch) || (ch === "." && i + 1 < source.length && isDigit(source[i + 1]!))) {
-      const { token, nextPos } = readNumberToken(source, i);
+      const allowDecimalComma = parenStack[parenStack.length - 1] !== "call";
+      const { token, nextPos } = readNumberToken(source, i, allowDecimalComma);
       tokens.push(token);
       i = nextPos;
       continue;
@@ -309,6 +321,29 @@ function tokenizeExpression(source: string): Token[] {
     };
     const mapped = singleType[ch];
     if (mapped) {
+      if (mapped === "lparen") {
+        const prevTok = tokens[tokens.length - 1];
+        if (
+          prevTok?.type === "ident" &&
+          (prevTok.raw.toLowerCase() === "v" || prevTok.raw.toLowerCase() === "i")
+        ) {
+          // Raw-scan `v(...)` / `i(...)` contents so net names like `3V3` are not tokenized as SI numbers.
+          tokens.push({ type: "lparen", raw: "(", start: i, end: i + 1 });
+          let j = i + 1;
+          while (j < source.length && source[j] !== ")" && source[j] !== "(") {
+            j++;
+          }
+          if (j >= source.length || source[j] === "(") {
+            throw new ParseError(t("plot.equation.missingCloseParen"));
+          }
+          tokens.push({ type: "rparen", raw: ")", start: j, end: j + 1 });
+          i = j + 1;
+          continue;
+        }
+        parenStack.push(prevTok?.type === "ident" ? "call" : "group");
+      } else if (mapped === "rparen") {
+        parenStack.pop();
+      }
       tokens.push({ type: mapped, raw: ch, start: i, end: i + 1 });
       i++;
       continue;
@@ -418,13 +453,16 @@ class ExpressionParser {
     return base;
   }
 
-  private resolveSignal(prefix: "v" | "i", target: string): { rawCall: string; traceName: string } {
+  private resolveSignal(prefix: "v" | "i", target: string): ExprNode {
     const candidate = `${prefix}(${target})`;
     const exact = this.exactTraces.get(candidate) ?? this.lowerTraces.get(candidate.toLowerCase());
-    if (!exact) {
-      throw new ParseError(t("plot.equation.unknownSignal", { name: candidate }));
+    if (exact) {
+      return { kind: "signal", rawCall: candidate, traceName: exact.name };
     }
-    return { rawCall: candidate, traceName: exact.name };
+    if (prefix === "v" && target === "0") {
+      return { kind: "ground" };
+    }
+    throw new ParseError(t("plot.equation.unknownSignal", { name: candidate }));
   }
 
   private parseSignalCall(prefix: "v" | "i", lparen: Token): ExprNode {
@@ -478,13 +516,12 @@ class ExpressionParser {
       return {
         kind: "binary",
         op: "-",
-        left: { kind: "signal", ...first },
-        right: { kind: "signal", ...second },
+        left: first,
+        right: second,
       };
     }
 
-    const resolved = this.resolveSignal(prefix, parts[0]!);
-    return { kind: "signal", ...resolved };
+    return this.resolveSignal(prefix, parts[0]!);
   }
 
   private parsePrimary(): ExprNode {
@@ -608,6 +645,7 @@ function isConstantExpr(node: ExprNode): boolean {
       return true;
     case "axis":
     case "signal":
+    case "ground":
       return false;
     case "unary":
       return isConstantExpr(node.operand);
@@ -771,6 +809,11 @@ function evaluateNode(
       return {
         values: ctx.axisValues.slice(),
         dim: dimensionForUnit(ctx.axisUnit),
+      };
+    case "ground":
+      return {
+        values: new Array<number>(n).fill(0),
+        dim: dimensionForUnit("V"),
       };
     case "signal": {
       const trace = traceMap.get(node.traceName);

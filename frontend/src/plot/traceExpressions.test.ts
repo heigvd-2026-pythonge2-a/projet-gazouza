@@ -253,6 +253,56 @@ describe("evaluateTraceExpression", () => {
     });
   });
 
+  it("disambiguates decimal comma from function argument commas, parses numeric net names, and resolves ground v(0) (#699)", () => {
+    const fnNoSpace = evaluateTraceExpression("min(0,5) + max(1,5,2)", TRAN_CTX);
+    expect(fnNoSpace.ok).toBe(true);
+    if (fnNoSpace.ok) {
+      expect(fnNoSpace.value.values).toEqual([5, 5, 5]);
+    }
+
+    const groupedDecimal = evaluateTraceExpression("min((0,5), 1)", TRAN_CTX);
+    expect(groupedDecimal.ok).toBe(true);
+    if (groupedDecimal.ok) {
+      expect(groupedDecimal.value.values).toEqual([0.5, 0.5, 0.5]);
+    }
+
+    const numericNetCtx: ExpressionContext = {
+      axisName: "time",
+      axisUnit: "s",
+      axisValues: [0, 0.001, 0.002],
+      traces: [
+        ...SAMPLE_TRACES,
+        { name: "v(3V3)", kind: "voltage", unit: "V", values: [3.3, 3.3, 3.3] },
+        { name: "v(5V_rail)", kind: "voltage", unit: "V", values: [5, 5, 5] },
+      ],
+    };
+    const net3v3 = evaluateTraceExpression("v(3V3) + v(5V_rail)", numericNetCtx);
+    expect(net3v3.ok).toBe(true);
+    if (net3v3.ok) {
+      expect(net3v3.value.unit).toBe("V");
+      expect(net3v3.value.values[0]).toBeCloseTo(8.3, 9);
+    }
+
+    const gndOnly = evaluateTraceExpression("v(0)", TRAN_CTX);
+    expect(gndOnly.ok).toBe(true);
+    if (gndOnly.ok) {
+      expect(gndOnly.value.unit).toBe("V");
+      expect(gndOnly.value.values).toEqual([0, 0, 0]);
+    }
+
+    const diffGround = evaluateTraceExpression("v(out, 0)", TRAN_CTX);
+    expect(diffGround.ok).toBe(true);
+    if (diffGround.ok) {
+      expect(diffGround.value.unit).toBe("V");
+      expect(diffGround.value.values).toEqual([0, 2, 4]);
+    }
+
+    expect(evaluateTraceExpression("i(0)", TRAN_CTX)).toEqual({
+      ok: false,
+      error: "Signal inconnu : i(0)",
+    });
+  });
+
   it("allows adding/subtracting incompatible units with a non-blocking French warning", () => {
     const mixed = evaluateTraceExpression("v(out) + i(R1)", TRAN_CTX);
     expect(mixed.ok).toBe(true);

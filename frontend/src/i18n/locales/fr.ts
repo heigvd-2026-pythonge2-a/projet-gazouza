@@ -1340,6 +1340,8 @@ export const fr = {
   "plot.fft.noTrace": "Aucune trace temporelle disponible pour la FFT.",
   "plot.fft.peak": "Pic principal :",
   "plot.fft.peakDc": "— (signal continu)",
+  "plot.fft.aliasingHint":
+    "Pas de temps adaptatifs ou sous-échantillonnés : un repliement spectral (aliasing) est possible sans filtrage anti-repliement.",
   "plot.fft.errorTooFewPoints":
     "Au moins 4 points temporels sont nécessaires pour calculer la FFT.",
   "plot.fft.errorZeroDuration":

@@ -97,10 +97,15 @@ export function BodeChart({
     return list;
   }, [bode, visibleNames]);
 
-  const availableYUnits = useMemo<PlotUnit[]>(
-    () => [bode.gain.leftAxis?.scale ?? "dB", "°"],
-    [bode.gain.leftAxis],
-  );
+  const availableYUnits = useMemo<PlotUnit[]>(() => {
+    const units: PlotUnit[] = [];
+    if (bode.gain.leftAxis) units.push(bode.gain.leftAxis.scale);
+    if (bode.gain.rightAxis && !units.includes(bode.gain.rightAxis.scale)) {
+      units.push(bode.gain.rightAxis.scale);
+    }
+    if (!units.includes("°")) units.push("°");
+    return units;
+  }, [bode.gain.leftAxis, bode.gain.rightAxis]);
 
   const handleMoveCursor = useCallback((which: "c1" | "c2", x: number) => {
     if (which === "c1") setRawC1X(x);
@@ -156,12 +161,14 @@ export function BodeChart({
   );
 
   const cutoffMarkers = useMemo<PlotMarker[]>(() => {
-    const yAxis: PlotUnit = gainUnit === "linear" ? "V/V" : "dB";
+    const unitByName = new Map(bode.gain.series.map((s) => [s.name, s.unit]));
+    const fallbackAxis: PlotUnit = gainUnit === "linear" ? "V/V" : "dB";
     const list: PlotMarker[] = [];
     for (const m of bodeMeasurements) {
       if (m.maxGainDb === null || m.cutoffFreqsHz.length === 0) continue;
       const cutoffDb = m.maxGainDb - 3;
-      const y = gainUnit === "linear" ? dbToLinear(cutoffDb) : cutoffDb;
+      const yAxis = unitByName.get(m.name) ?? fallbackAxis;
+      const y = yAxis === "dB" ? cutoffDb : dbToLinear(cutoffDb);
       for (const freq of m.cutoffFreqsHz) {
         list.push({
           x: freq,
@@ -173,7 +180,7 @@ export function BodeChart({
       }
     }
     return list;
-  }, [bodeMeasurements, gainUnit]);
+  }, [bode.gain.series, bodeMeasurements, gainUnit]);
 
   const resetZoom = () => {
     setXRange({ min: bode.gain.xMin, max: bode.gain.xMax });
@@ -183,7 +190,7 @@ export function BodeChart({
     (): readonly ExportChartSpec[] => [
       {
         id: "gain",
-        title: bode.gain.leftAxis?.label ?? t("plot.axis.gainShort"),
+        title: bode.gain.leftAxis?.label ?? bode.gain.rightAxis?.label ?? t("plot.axis.gainShort"),
         plotData: bode.gain,
         visibleNames,
         xRange,

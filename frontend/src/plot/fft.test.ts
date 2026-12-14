@@ -252,4 +252,34 @@ describe("computeFft", () => {
     expect(res.error).toBeNull();
     expect(res.sampleCount).toBe(128);
   });
+
+  it("ignores numerical zero noise, detects small AC ripple on large DC, and flags aliasingRisk (#699)", () => {
+    const xs = Array.from({ length: 1025 }, (_, i) => (i / 1024) * 0.01);
+
+    // Symmetric float noise (~1e-17) with zero DC mean must report no peak.
+    const zeroNoise = xs.map((_, i) => (i % 2 === 0 ? 1e-17 : -1e-17));
+    const zeroRes = computeFft(xs, zeroNoise, { maxPoints: 1024 });
+    expect(zeroRes.error).toBeNull();
+    expect(zeroRes.peakFreqHz).toBeNull();
+    expect(zeroRes.peakMagnitude).toBeNull();
+    expect(zeroRes.aliasingRisk).toBe(false);
+
+    // 1 uV AC ripple riding on a 1000 V DC offset is well above 1e-12 * 1000 V = 1 nV.
+    const bigDcRipple = xs.map((t) => 1000 + 1e-6 * Math.sin(2 * Math.PI * 1000 * t));
+    const rippleRes = computeFft(xs, bigDcRipple, { maxPoints: 1024 });
+    expect(rippleRes.error).toBeNull();
+    expect(rippleRes.peakFreqHz).toBeCloseTo(1000, 6);
+    expect(rippleRes.peakMagnitude!).toBeCloseTo(1e-6, 9);
+
+    // Downsampled input (xs.length - 1 > n) flags aliasingRisk.
+    const downsampled = computeFft(xs, bigDcRipple, { maxPoints: 128 });
+    expect(downsampled.aliasingRisk).toBe(true);
+
+    // Adaptive SPICE steps with dtUniform > 2 * minInputDt flags aliasingRisk.
+    const adaptiveX = [0, 1e-6, 2e-6, 0.002, 0.004, 0.006, 0.008, 0.01];
+    const adaptiveY = adaptiveX.map((t) => Math.sin(2 * Math.PI * 500 * t));
+    const adaptiveRes = computeFft(adaptiveX, adaptiveY);
+    expect(adaptiveRes.error).toBeNull();
+    expect(adaptiveRes.aliasingRisk).toBe(true);
+  });
 });

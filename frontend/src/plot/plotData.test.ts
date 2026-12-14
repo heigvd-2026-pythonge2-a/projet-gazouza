@@ -59,6 +59,7 @@ import {
   visibleYAxes,
   wheelZoomFactor,
   withDerivedProbes,
+  type TranPlotData,
 } from "./plotData";
 
 const opResult = dividerOpResult as SimulationResult;
@@ -192,9 +193,55 @@ describe("buildBodePlotData", () => {
 
     const fcIdx = nearestIndex(linearBode.gain.xValues, 1000, true);
     const fcX = linearBode.gain.xValues[fcIdx]!;
-    const readout = computeCursorReadout(linearBode.gain, fcX, fcX, new Set(["v(out)"]));
+    const readout = computeCursorReadout(linearBode.gain, fcX, fcX, new Set(["v(out)", "i(R1)"]));
     expect(readout.traces[0]!.v1).toBeCloseTo(Math.SQRT1_2, 2);
     expect(readout.traces[0]!.unit).toBe("V/V");
+    const iR1Series = linearBode.gain.series.find((s) => s.name === "i(R1)")!;
+    expect(iR1Series.unit).toBe("A");
+    expect(linearBode.gain.rightAxis).toEqual({ scale: "A", label: "Courant (A)" });
+    expect(readout.traces.find((tr) => tr.name === "i(R1)")!.unit).toBe("A");
+  });
+
+  it("keeps missing imag samples null and avoids +-360 phase jumps on near-zero rounding noise (#699)", () => {
+    const missingImag = buildBodePlotData({
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [10, 100] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          component_id: null,
+          values: [1, 0.5],
+          imag: null,
+        },
+      ],
+    })!;
+    expect(missingImag.gain.data[1]).toEqual([null, null]);
+    expect(missingImag.phase.data[1]).toEqual([null, null]);
+
+    const acZeroNoise: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [10, 100, 1000] },
+      traces: [
+        {
+          name: "v(notch)",
+          kind: "voltage",
+          unit: "V",
+          net: "notch",
+          component_id: null,
+          // Near-zero rounding noise flips angle by ~180 deg at 100 Hz; must not offset 1 kHz by 360 deg.
+          values: [1, -1e-17, 1],
+          imag: [0, 1e-17, -0.001],
+        },
+      ],
+    };
+    const bode = buildBodePlotData(acZeroNoise)!;
+    const phases = bode.phase.data[1] as (number | null)[];
+    expect(phases[0]).toBeCloseTo(0, 6);
+    expect(phases[1]).toBeNull();
+    expect(phases[2]).toBeCloseTo(-0.0573, 3);
   });
 });
 
@@ -688,6 +735,33 @@ describe("computeTraceMeasurements (#111)", () => {
     expect(edgeMeas[1]!.rms).toBeCloseTo(4, 8);
     expect(edgeMeas[2]!.rms).toBeCloseTo(Math.sqrt(12.5), 8);
   });
+
+  it("does not bridge mean, RMS, or riseTime across null or NaN gaps (#699)", () => {
+    const plotWithGap: TranPlotData = {
+      xLabel: "Temps (s)",
+      xUnit: "s",
+      xLog: false,
+      xValues: [0, 1, 2, 3, 4],
+      leftAxis: { scale: "V", label: "Tension (V)" },
+      rightAxis: null,
+      series: [{ seriesIndex: 1, name: "v(gap)", kind: "voltage", unit: "V", color: "#2563eb" }],
+      data: [
+        [0, 1, 2, 3, 4],
+        [0, 10, null, Number.NaN, 20],
+      ],
+      xMin: 0,
+      xMax: 4,
+      hasVoltage: true,
+      hasCurrent: false,
+    };
+
+    const [gapMeas] = computeTraceMeasurements(plotWithGap, new Set(["v(gap)"]));
+    // Only defined over [0, 1] (mean=5, meanSq=100/3) and isolated point x=4 (span=1, no jump [1..4]).
+    expect(gapMeas!.mean).toBeCloseTo(5, 8);
+    expect(gapMeas!.rms).toBeCloseTo(Math.sqrt(100 / 3), 8);
+    // Rising ramp hits 10% before gap (in [0..1]) and reaches 90% only after gap (at x=4) -> no continuous rise time.
+    expect(gapMeas!.riseTime).toBeNull();
+  });
 });
 
 describe("interpolateAt (#243)", () => {
@@ -762,7 +836,62 @@ describe("parseCursorInput (#243)", () => {
     expect(parseCursorInput("1MA", "s")).toEqual({ kind: "y", value: 1e6, unit: "A" });
     expect(parseCursorInput("-3dB", "Hz")).toEqual({ kind: "y", value: -3, unit: "dB" });
     expect(parseCursorInput("0,707 V/V", "Hz")).toEqual({ kind: "y", value: 0.707, unit: "V/V" });
+    expect(parseCursorInput("1mA", { xUnit: "Hz", yUnits: ["V/V", "A", "°"] })).toEqual({
+      kind: "y",
+      value: 0.001,
+      unit: "A",
+    });
     expect(parseCursorInput("-45°", "Hz")).toEqual({ kind: "y", value: -45, unit: "°" });
+    expect(parseCursorInput("1kΩ", { xUnit: "s", yUnits: ["Ω"] })).toEqual({
+      kind: "y",
+      value: 1000,
+      unit: "Ω",
+    });
+    expect(parseCursorInput("500 ohm", { xUnit: "s", yUnits: ["Ω"] })).toEqual({
+      kind: "y",
+      value: 500,
+      unit: "Ω",
+    });
+    expect(parseCursorInput("2Ω", { xUnit: "s", yUnits: ["Ω"] })).toEqual({
+      kind: "y",
+      value: 2,
+      unit: "Ω",
+    });
+    expect(parseCursorInput("1,5mJ", { xUnit: "s", yUnits: ["J"] })).toEqual({
+      kind: "y",
+      value: 0.0015,
+      unit: "J",
+    });
+    expect(parseCursorInput("10mV/s", { xUnit: "s", yUnits: ["V/s"] })).toEqual({
+      kind: "y",
+      value: 0.01,
+      unit: "V/s",
+    });
+    expect(parseCursorInput("2kA/s", { xUnit: "s", yUnits: ["A/s"] })).toEqual({
+      kind: "y",
+      value: 2000,
+      unit: "A/s",
+    });
+    expect(parseCursorInput("5W/s", { xUnit: "s", yUnits: ["W/s"] })).toEqual({
+      kind: "y",
+      value: 5,
+      unit: "W/s",
+    });
+    expect(parseCursorInput("2mV·s", { xUnit: "s", yUnits: ["V·s"] })).toEqual({
+      kind: "y",
+      value: 0.002,
+      unit: "V·s",
+    });
+    expect(parseCursorInput("2V.s", { xUnit: "s", yUnits: ["V·s"] })).toEqual({
+      kind: "y",
+      value: 2,
+      unit: "V·s",
+    });
+    expect(parseCursorInput("3uA*s", { xUnit: "s", yUnits: ["A·s"] })).toEqual({
+      kind: "y",
+      value: 3e-6,
+      unit: "A·s",
+    });
   });
 
   it("rejects empty, malformed, or incompatible inputs with French messages", () => {
@@ -1233,7 +1362,7 @@ describe("buildRawCsv (#487)", () => {
       ],
     };
     expect(buildRawCsv(noImagDescending)).toBe(
-      'Fréquence (Hz),"v(""a,b"") Re (V)","v(""a,b"") Im (V)"\n100,1,0\n1000,0.25,0',
+      'Fréquence (Hz),"v(""a,b"") Re (V)","v(""a,b"") Im (V)"\n100,1,\n1000,0.25,',
     );
   });
 
@@ -1265,7 +1394,7 @@ describe("buildRawCsv (#487)", () => {
       ],
     };
     expect(buildRawCsv(partialAc)).toBe(
-      "Fréquence (Hz),v(out) Re (V),v(out) Im (V)\n10,1,-0.5\n100,,0",
+      "Fréquence (Hz),v(out) Re (V),v(out) Im (V)\n10,1,-0.5\n100,,",
     );
   });
 });
@@ -1837,8 +1966,13 @@ describe("horizontal & cross cursor helpers (#270)", () => {
 
     // Non-decade sweeps and arbitrary zoomed bounds stay exact without clipping or padding.
     expect(computeLogXRange(20, 20_000)).toEqual([20, 20_000]);
+    expect(computeLogXRange(20_000, 20)).toEqual([20, 20_000]);
     expect(computeLogXRange(34.72, 1842.5)).toEqual([34.72, 1842.5]);
     expect(computeLogXRange(1000, 1000)).toEqual([100, 10_000]);
+    expect(computeLogXRange(0, 1000)).toEqual([100, 1000]);
+    expect(computeLogXRange(-5, 1000)).toEqual([100, 1000]);
+    expect(computeLogXRange(-10, -1)).toEqual([null, null]);
+    expect(computeLogXRange(0, 0)).toEqual([null, null]);
     expect(computeLogXRange(null, 1000)).toEqual([null, null]);
   });
 
@@ -2047,6 +2181,65 @@ describe("computeBodeMeasurements (#606)", () => {
     expect(flat!.maxGainDb).toBeCloseTo(0, 6);
     expect(flat!.cutoffFreqsHz).toEqual([]);
     expect(flat!.bandwidthHz).toBeNull();
+  });
+
+  it("returns null bandwidth for a notch filter and finds passband around peak with >3 dB ripple or exact zeros (#699)", () => {
+    const notchSim: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [10, 100, 1000, 10000, 100000] },
+      traces: [
+        {
+          name: "v(notch)",
+          kind: "voltage",
+          unit: "V",
+          net: "notch",
+          component_id: null,
+          // Exact zero at 1 kHz: crosses -3 dB on falling [100..1000] and rising [1000..10000].
+          values: [1, 1, 0, 1, 1],
+          imag: [0, 0, 0, 0, 0],
+        },
+      ],
+    };
+    const [notch] = computeBodeMeasurements(buildBodePlotData(notchSim)!);
+    expect(notch!.cutoffFreqsHz).toHaveLength(2);
+    expect(notch!.bandwidthHz).toBeNull();
+
+    const rippleBandpass: SimulationResult = {
+      analysis: "ac",
+      axis: {
+        name: "frequency",
+        unit: "Hz",
+        values: [10, 100, 300, 500, 1000, 2000, 10000],
+      },
+      traces: [
+        {
+          name: "v(bp)",
+          kind: "voltage",
+          unit: "V",
+          net: "bp",
+          component_id: null,
+          // Side lobe above -3 dB around 100 Hz, main peak (1.0) at 1000 Hz bounded by [500..2000].
+          values: [0.1, 0.8, 0.5, 0.85, 1.0, 0.85, 0],
+          imag: [0, 0, 0, 0, 0, 0, 0],
+        },
+      ],
+    };
+    const [ripple] = computeBodeMeasurements(buildBodePlotData(rippleBandpass)!);
+    expect(ripple!.cutoffFreqsHz).toHaveLength(4);
+    expect(ripple!.cutoffFreqsHz[2]).toBeGreaterThan(300);
+    expect(ripple!.cutoffFreqsHz[2]).toBeLessThan(500);
+    expect(ripple!.cutoffFreqsHz[3]).toBeGreaterThan(2000);
+    expect(ripple!.bandwidthHz).toBeCloseTo(
+      ripple!.cutoffFreqsHz[3]! - ripple!.cutoffFreqsHz[2]!,
+      6,
+    );
+
+    const linCurrentBode = buildBodePlotData(acResult, "linear")!;
+    const [curMeas] = computeBodeMeasurements(linCurrentBode, new Set(["i(R1)"]));
+    expect(curMeas!.name).toBe("i(R1)");
+    expect(curMeas!.cutoffFreqsHz).toHaveLength(1);
+    expect(curMeas!.cutoffFreqsHz[0]!).toBeGreaterThan(990);
+    expect(curMeas!.cutoffFreqsHz[0]!).toBeLessThan(1010);
   });
 });
 
