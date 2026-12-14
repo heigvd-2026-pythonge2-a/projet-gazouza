@@ -141,10 +141,8 @@ if (-not $SkipFrontendBuild) {
     }
     Push-Location $FrontendDir
     try {
-        if (-not (Test-Path -LiteralPath (Join-Path $FrontendDir "node_modules") -PathType Container)) {
-            Invoke-Checked -StepName "Installing frontend dependencies (pnpm install --frozen-lockfile)" -Action {
-                pnpm install --frozen-lockfile
-            }
+        Invoke-Checked -StepName "Installing frontend dependencies (pnpm install --frozen-lockfile)" -Action {
+            pnpm install --frozen-lockfile
         }
         Invoke-Checked -StepName "Building frontend (pnpm build)" -Action {
             pnpm build
@@ -174,6 +172,119 @@ try {
     }
     New-Item -ItemType Directory -Path $BuildRoot, $WorkRoot, $DistRoot -Force | Out-Null
 
+    # Stage ngspice without the unused XSPICE codemodels (only spice2poly.cm is loaded by spinit).
+    $StagedNgspiceDir = Join-Path $WorkRoot "vendor_ngspice"
+    if (Test-Path -LiteralPath $StagedNgspiceDir) {
+        Remove-Item -LiteralPath $StagedNgspiceDir -Recurse -Force
+    }
+    Copy-Item -LiteralPath $NgspiceDir -Destination $StagedNgspiceDir -Recurse -Force
+    foreach ($unusedCodemodel in @("analog.cm", "digital.cm", "table.cm", "tlines.cm", "xtradev.cm", "xtraevt.cm")) {
+        $unusedCodemodelPath = Join-Path $StagedNgspiceDir "lib\ngspice\$unusedCodemodel"
+        if (Test-Path -LiteralPath $unusedCodemodelPath -PathType Leaf) {
+            Remove-Item -LiteralPath $unusedCodemodelPath -Force
+        }
+    }
+
+    # Resolve the version string and generate Windows PE version info.
+    $packageJsonPath = Join-Path $FrontendDir "package.json"
+    $packageJson = Get-Content -LiteralPath $packageJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $packageVersion = (([string]$packageJson.version).Trim() -replace '^v', '') -replace '-dev$', ''
+    $trimmedVersion = if ($Version) { $Version.Trim() } else { "" }
+    if ($trimmedVersion -match '^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$') {
+        $resolvedVersion = $Matches[1]
+    }
+    else {
+        $resolvedVersion = "$packageVersion-dev"
+    }
+    if ($resolvedVersion -match '^(\d+)\.(\d+)\.(\d+)') {
+        $verMajor = [int]$Matches[1]
+        $verMinor = [int]$Matches[2]
+        $verPatch = [int]$Matches[3]
+    }
+    else {
+        $verMajor = 0
+        $verMinor = 0
+        $verPatch = 0
+    }
+    $verTuple = "$verMajor, $verMinor, $verPatch, 0"
+    $safeVersion = $resolvedVersion -replace "'", "\'"
+    $fileDescription = "Psice $([char]0x2014) Simulateur de circuits"
+    $legalCopyright = "Copyright (c) 2026 No$([char]0x00E9) Guenin, No$([char]0x00E9)mi Vo$([char]0x00E9)lin, Damien Bignens, Antoine Bezen$([char]0x00E7)on (HEIG-VD)"
+
+    $VersionInfoFile = Join-Path $WorkRoot "version_info.txt"
+    $versionInfoContent = @"
+# -*- coding: utf-8 -*-
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=($verTuple),
+    prodvers=($verTuple),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable(
+        '040904B0',
+        [
+          StringStruct('CompanyName', 'HEIG-VD'),
+          StringStruct('FileDescription', '$fileDescription'),
+          StringStruct('FileVersion', '$safeVersion'),
+          StringStruct('InternalName', 'Psice'),
+          StringStruct('LegalCopyright', '$legalCopyright'),
+          StringStruct('OriginalFilename', 'Psice.exe'),
+          StringStruct('ProductName', 'Psice'),
+          StringStruct('ProductVersion', '$safeVersion')
+        ]
+      )
+    ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"@
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($VersionInfoFile, $versionInfoContent, $utf8NoBom)
+
+    # Generate Windows application manifest with Per-Monitor V2 DPI awareness.
+    $ManifestFile = Join-Path $WorkRoot "Psice.manifest"
+    $manifestContent = @'
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{e2011457-1546-43c5-a5fe-008deee3d3f0}"/>
+      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/>
+      <supportedOS Id="{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}"/>
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}"/>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+    </windowsSettings>
+  </application>
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>
+    </dependentAssembly>
+  </dependency>
+</assembly>
+'@
+    [System.IO.File]::WriteAllText($ManifestFile, $manifestContent, $utf8NoBom)
+
     $pyinstallerArgs = @(
         "run", "pyinstaller",
         "--noconfirm",
@@ -185,8 +296,10 @@ try {
         "--workpath", $WorkRoot,
         "--specpath", $BuildRoot,
         "--paths", $BackendDir,
+        "--version-file", $VersionInfoFile,
+        "--manifest", $ManifestFile,
         "--add-data", "$FrontendDist;frontend/dist",
-        "--add-data", "$NgspiceDir;vendor/ngspice",
+        "--add-data", "$StagedNgspiceDir;vendor/ngspice",
         "--add-data", "$LibraryDir;app/netlist/library",
         "--add-data", "$LicenseFile;.",
         "--add-data", "$ThirdPartyLicensesFile;.",
@@ -204,6 +317,21 @@ try {
         "--collect-binaries", "pythonnet",
         "--hidden-import", "clr"
     )
+
+    foreach ($excludedModule in @(
+        "OpenSSL",
+        "watchfiles",
+        "yaml",
+        "websockets",
+        "setuptools",
+        "pkg_resources",
+        "bottle",
+        "pytest",
+        "unittest",
+        "tkinter"
+    )) {
+        $pyinstallerArgs += @("--exclude-module", $excludedModule)
+    }
 
     # Bundle the multi-size Windows application icon.
     if (Test-Path -LiteralPath $IconFile -PathType Leaf) {
@@ -224,6 +352,27 @@ try {
 }
 finally {
     Pop-Location
+}
+
+Write-Host "==> Deduplicating bundled DLLs and pruning unused webview artifacts" -ForegroundColor Cyan
+$internalDir = Join-Path $AppDistDir "_internal"
+if (Test-Path -LiteralPath $internalDir -PathType Container) {
+    $ngspiceInternalBin = Join-Path $internalDir "vendor\ngspice\bin"
+    foreach ($dll in @("sndfile.dll", "samplerate.dll", "libomp140.x86_64.dll")) {
+        $canonicalDll = Join-Path $ngspiceInternalBin $dll
+        if (Test-Path -LiteralPath $canonicalDll -PathType Leaf) {
+            Get-ChildItem -LiteralPath $internalDir -Recurse -File -Filter $dll |
+                Where-Object { $_.FullName -ne $canonicalDll } |
+                Remove-Item -Force
+        }
+    }
+
+    Get-ChildItem -LiteralPath $internalDir -Recurse -File |
+        Where-Object {
+            $_.Name -eq "pywebview-android.jar" -or
+            ($_.Name -eq "WebView2Loader.dll" -and $_.FullName -match '\\win-(x86|arm64)\\')
+        } |
+        Remove-Item -Force
 }
 
 Write-Host "==> Copying license notices into $AppDistDir" -ForegroundColor Cyan

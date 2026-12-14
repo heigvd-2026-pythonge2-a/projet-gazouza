@@ -4,7 +4,7 @@ import math
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -664,11 +664,14 @@ def run_parameter_sweep(
     deadline = time.monotonic() + float(timeout)
     cancelled = False
     timed_out = False
+    stop_on_error = threading.Event()
 
     def _run_one(step_index: int, val: float, step_netlist: NetlistResult) -> StepRunResult | None:
         nonlocal cancelled, timed_out
         if cancel_event is not None and cancel_event.is_set():
             cancelled = True
+            return None
+        if stop_on_error.is_set():
             return None
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -707,6 +710,10 @@ def run_parameter_sweep(
                     updated_errors.append(err)
             if replaced:
                 sim_result = sim_result.model_copy(update={"errors": updated_errors})
+        if sim_result.errors:
+            if any(err.code == "SIMULATION_TIMEOUT" for err in sim_result.errors):
+                timed_out = True
+            stop_on_error.set()
         return StepRunResult(step_index=step_index, value=val, result=sim_result)
 
     steps: list[StepRunResult] = []
@@ -717,10 +724,17 @@ def run_parameter_sweep(
                 executor.submit(_run_one, idx, val, step_nl)
                 for idx, (val, step_nl) in enumerate(zip(values_list, step_netlists, strict=True))
             ]
-            for future in futures:
-                item = future.result()
+            for future in as_completed(futures):
+                try:
+                    item = future.result()
+                except CancelledError:
+                    continue
                 if item is not None:
                     steps.append(item)
+                    if item.result.errors:
+                        stop_on_error.set()
+                        for pending in futures:
+                            pending.cancel()
         steps.sort(key=lambda s: s.step_index)
     else:
         for idx, (val, step_nl) in enumerate(zip(values_list, step_netlists, strict=True)):
@@ -728,6 +742,8 @@ def run_parameter_sweep(
             if item is None:
                 break
             steps.append(item)
+            if item.result.errors:
+                break
 
     if cancel_event is not None and cancel_event.is_set():
         cancelled = True
