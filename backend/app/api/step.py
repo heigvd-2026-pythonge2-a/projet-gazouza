@@ -139,7 +139,8 @@ def _target(
         )
     unit = STEPPABLE_UNITS.get(component.type)
     is_source = component.type in ("voltage_source", "current_source")
-    if unit is None or (is_source and component.params.get("waveform", "dc") != "dc"):
+    waveform = component.params.get("waveform", "dc").strip()  # the checks strip it too
+    if unit is None or (is_source and waveform != "dc"):
         name = component.name or spice_name
         return Diagnostic(
             code="STEP_INVALID",
