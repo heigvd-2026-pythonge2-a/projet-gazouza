@@ -34,7 +34,7 @@ from starlette.datastructures import URLPath
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import BaseRoute, Match, Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -912,7 +912,26 @@ class _ApiAppRoute(BaseRoute):
 
 
 async def _fallback_endpoint(_request: Request) -> HTMLResponse:
-    return HTMLResponse(content=build_fallback_html(), status_code=200)
+    return HTMLResponse(
+        content=build_fallback_html(),
+        status_code=200,
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+class _FrontendStaticFiles(StaticFiles):
+    """StaticFiles adding ``Cache-Control: no-cache`` to unhashed entry points.
+
+    Forces WebView2 to revalidate ``index.html`` (and root files such as ``favicon.svg``)
+    via ETag/Last-Modified on every launch so a new build is never masked by Chromium's
+    heuristic cache, while hashed bundles under ``assets/`` remain cacheable.
+    """
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if not path.replace("\\", "/").lstrip("/").startswith("assets/"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def create_launcher_app(
@@ -960,7 +979,7 @@ def create_launcher_app(
         routes.append(
             Mount(
                 "/",
-                app=StaticFiles(directory=str(resolved_dist), html=True),
+                app=_FrontendStaticFiles(directory=str(resolved_dist), html=True),
                 name="frontend",
             )
         )

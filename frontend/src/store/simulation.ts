@@ -357,7 +357,8 @@ const PREFIXES: [number, string][] = [
 
 /** 0.0045, "A" -> "4,5 mA" (FR) or "4.5 mA" (EN); 3 significant digits, SI prefixes. */
 export function formatSI(value: number, unit: string): string {
-  if (value === 0 || !Number.isFinite(value)) return `0 ${unit}`;
+  if (!Number.isFinite(value)) return "—";
+  if (value === 0) return `0 ${unit}`;
   const abs = Math.abs(value);
   const [factor, prefix] = PREFIXES.find(([f]) => abs >= f * 0.9995) ?? [1e-12, "p"];
   const raw = String(Number((value / factor).toPrecision(3)));

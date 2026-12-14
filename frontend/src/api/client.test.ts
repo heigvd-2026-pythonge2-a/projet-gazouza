@@ -40,7 +40,10 @@ async function failure(call: Promise<unknown>): Promise<ApiError> {
   return error as ApiError;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("API client", () => {
   it("returns the JSON of a successful answer, sent as JSON", async () => {
@@ -328,6 +331,32 @@ describe("simulateStream (#242)", () => {
         ),
     );
     expect((await failure(simulateStream(request))).kind).toBe("unreachable");
+  });
+
+  it("says the result is too large instead of « unreachable » (#668)", async () => {
+    // Joining the pieces of a result line over the string limit of JavaScript.
+    stubFetch(
+      async () =>
+        new Response(
+          new NativeReadableStream<Uint8Array>({
+            start(controller) {
+              controller.error(new RangeError("Invalid string length"));
+            },
+          }),
+        ),
+    );
+    const read = await failure(simulateStream(request));
+    expect(read.kind).toBe("tooLarge");
+    expect(read.message).toBe(
+      "Le résultat de la simulation est trop gros pour être affiché : réduis le nombre de points de l'analyse.",
+    );
+
+    // Parsing a line that holds too many values.
+    stubFetch(async () => new Response(JSON.stringify({ type: "result", result: {} }) + "\n"));
+    vi.spyOn(JSON, "parse").mockImplementationOnce(() => {
+      throw new RangeError("Invalid array length");
+    });
+    expect((await failure(simulateStream(request))).kind).toBe("tooLarge");
   });
 
   describe("in the online demo (mode demo)", () => {

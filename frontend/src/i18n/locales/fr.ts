@@ -430,6 +430,16 @@ export const fr = {
   "diag.IMPORT.opampPinout.many":
     "{name} : les broches {pins} ne sont reliées à rien. Le symbole LTspice « {symbol} » n'a peut-être pas le brochage habituel des amplis-op : vérifie ses liaisons dans Psice.",
   "diag.IMPORT.directiveIgnored": "La directive « {directive} » est ignorée.",
+  "diag.IMPORT.coupledTransformer":
+    "{primary} et {secondary}, couplées par {name}, deviennent le transformateur {name} (rapport {ratio}, inductance du primaire {inductance}).",
+  "diag.IMPORT.couplingRounded":
+    "{name} : le couplage {coupling} devient 1, car le transformateur de Psice est parfait.",
+  "diag.IMPORT.couplingWeak":
+    "{name} : le couplage {coupling} est trop faible pour un transformateur (au moins 0,95) : les bobines restent sans couplage.",
+  "diag.IMPORT.couplingMany":
+    "{name} couple plus de deux bobines : le transformateur de Psice n'en a que deux, les bobines restent sans couplage.",
+  "diag.IMPORT.couplingTaken":
+    "{name} : {inductor} est déjà couplée par un autre K, {name} est ignoré.",
   "diag.IMPORT.directiveUnreadable": "La directive « {directive} » n'a pas pu être lue.",
   "diag.IMPORT.severalAnalyses": "Plusieurs analyses : seule la première est gardée.",
   "diag.IMPORT.dcLinearOnly":
@@ -452,6 +462,12 @@ export const fr = {
   "diag.IMPORT.badOrientation": "{name} : orientation « {orientation} » inconnue.",
   "diag.IMPORT.unsupportedWaveform":
     "{name} : la forme d'onde {waveform} n'est pas prise en charge (seulement DC, PULSE, SIN et PWL).",
+  "diag.IMPORT.controlledValue":
+    "{name} : la valeur « {value} » d'une source commandée n'est pas prise en charge (seulement un gain, et pour F ou H le nom de la source de commande).",
+  "diag.IMPORT.controllingMissing":
+    "{name} n'a pas de source de commande. Place le F ou le H de Psice à la main.",
+  "diag.IMPORT.controllingSource":
+    "{name} : la source de commande « {source} » doit être une source de tension de 0 V, utilisée par un seul F ou H. Place le F ou le H de Psice à la main.",
   "diag.IMPORT.tooLarge": "Le fichier est trop volumineux pour un schéma LTspice.",
   "diag.IMPORT.badCoordinates": "Ligne {line} : coordonnées invalides.",
   "diag.IMPORT.notAsc": "Ce fichier n'est pas un schéma LTspice (.asc) : « Version » attendu.",
@@ -487,7 +503,9 @@ export const fr = {
   "store.file.unknownComponentType": "type de composant inconnu « {type} »",
   "store.file.rotation": "{id} : rotation invalide",
   "store.file.params": "{id} : paramètres invalides",
+  "store.file.tooManyParams": "{id} : trop de paramètres",
   "store.file.param": "{id} : paramètre {name} invalide",
+  "store.file.paramTooLong": "{id} : paramètre {name} trop long",
   "store.file.wireMissingComp": "fil relié à un composant absent ({comp})",
   "store.file.wireUnknownPin": "fil relié à une broche inconnue ({comp}.{pin})",
   "store.file.wireMissingJunction": "fil relié à une jonction absente",
@@ -496,6 +514,11 @@ export const fr = {
   "store.file.unknownFormat": "format inconnu",
   "store.file.unsupportedVersion": "version {version} non prise en charge",
   "store.file.incompleteContent": "contenu incomplet",
+  "store.file.tooManyComponents": "trop de composants",
+  "store.file.tooManyWires": "trop de fils",
+  "store.file.tooManyJunctions": "trop de jonctions",
+  "store.file.tooManyTexts": "trop de textes",
+  "store.file.tooManyWirePoints": "{id} : trop de points sur le fil",
   "store.file.missingJunctionId": "jonction sans identifiant",
   "store.file.invalidWire": "fil invalide",
   "store.file.invalidTexts": "textes invalides",
@@ -614,6 +637,7 @@ export const fr = {
 
   "store.notice.diagonal": "Seuls les composants à deux broches se tournent de 45°.",
   "store.notice.wireLoop": "Fil non ajouté : ces deux points sont déjà reliés par des fils.",
+  "store.text.default": "Texte",
 
   "editor.palette.wire": "Fil",
   "editor.palette.heading": "Composants",
@@ -1108,9 +1132,12 @@ export const fr = {
   "editor.file.model.apiError": "Impossible d'ajouter ce fichier de modèles : {message}",
   "editor.file.model.reloadError":
     "Le fichier de modèles est installé, mais la bibliothèque n'a pas pu être rechargée : les nouveaux modèles apparaîtront au prochain démarrage de Psice.",
+  "editor.canvas.aria": "Éditeur de schéma",
   "editor.canvas.fitTitle": "Ajuster la vue au circuit (touche F)",
   "editor.canvas.fitLabel": "Ajuster",
+  "editor.canvas.zoomPercent": "{percent} %",
   "editor.canvas.dropHint": "Déposer pour ouvrir le schéma",
+  "editor.freeText.empty": "(texte vide)",
   "plot.axis.time": "Temps",
   "plot.axis.frequency": "Fréquence",
   "plot.axis.voltage": "Tension (V)",
@@ -1373,6 +1400,8 @@ export const fr = {
   "api.unreachable": "Le serveur de simulation est injoignable.",
   "api.httpError": "Le serveur de simulation a renvoyé une erreur (HTTP {status}).",
   "api.invalid": "Réponse illisible du serveur de simulation ({request}).",
+  "api.tooLarge":
+    "Le résultat de la simulation est trop gros pour être affiché : réduis le nombre de points de l'analyse.",
   "api.demoUnavailable":
     "La démo en ligne ne simule que les circuits d'exemple, tels quels : installez Psice pour simuler les vôtres.",
 } as const;

@@ -34,9 +34,10 @@ const HEALTH_TIMEOUT_MS = 5_000;
  * - "timeout": no answer within the time limit;
  * - "aborted": cancelled by the caller (e.g. the user stopped a simulation);
  * - "http": the backend answered with an error status (`status`, and its `detail`);
- * - "invalid": the backend answered, but not with the expected JSON.
+ * - "invalid": the backend answered, but not with the expected JSON;
+ * - "tooLarge": the result is too big for the page to read (#668).
  */
-export type ApiErrorKind = "unreachable" | "timeout" | "aborted" | "http" | "invalid";
+export type ApiErrorKind = "unreachable" | "timeout" | "aborted" | "http" | "invalid" | "tooLarge";
 
 /** A failed request. `message` is localized for the user and can be shown as is. */
 export class ApiError extends Error {
@@ -161,11 +162,21 @@ async function request<T>(
   }
 }
 
+/**
+ * A result too big for the page (#668): one JavaScript string holds at most ~536 M characters
+ * (`RangeError: Invalid string length`), and the result arrives as one JSON line. Without this,
+ * the user read « server unreachable » after waiting for the whole simulation.
+ */
+const isTooLarge = (error: unknown) => error instanceof RangeError;
+
+const tooLarge = (cause: unknown) => new ApiError("tooLarge", t("api.tooLarge"), { cause });
+
 function parseStreamEvent(line: string, what: string): SimulationEvent {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
   } catch (error: unknown) {
+    if (isTooLarge(error)) throw tooLarge(error);
     throw new ApiError("invalid", t("api.invalid", { request: what }), { cause: error });
   }
   if (typeof parsed !== "object" || parsed === null) {
@@ -258,6 +269,8 @@ export async function simulateStream(
     finished = true;
   } catch (error: unknown) {
     if (error instanceof ApiError) throw error;
+    // Joining the pieces of the result line, or decoding them, went over the string limit.
+    if (isTooLarge(error) && !signal?.aborted) throw tooLarge(error);
     throw classifyFetchError(error, signal, timeout, timeoutMs);
   } finally {
     if (!finished) void reader.cancel().catch(() => {});

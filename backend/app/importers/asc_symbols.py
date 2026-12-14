@@ -64,6 +64,20 @@ SYMBOLS: dict[str, SymbolDef] = {
     "europeanresistor": SymbolDef("resistor", (("1", 16, 16), ("2", 16, 96)), "resistance"),
     "europeancap": SymbolDef("capacitor", (("1", 16, 0), ("2", 16, 64)), "capacitance"),
     "europeanpolcap": SymbolDef("capacitor", (("1", 16, 0), ("2", 16, 64)), "capacitance"),
+    # Controlled sources (#615), pins read in e.asy, e2.asy, g.asy, g2.asy, f.asy and h.asy.
+    # LTspice's G has its "+" at the bottom; e2 and g2 swap the control pins.
+    "e": SymbolDef("vcvs", (("+", 0, 16), ("-", 0, 96), ("c+", -48, 32), ("c-", -48, 80)), "gain"),
+    "e2": SymbolDef("vcvs", (("+", 0, 16), ("-", 0, 96), ("c+", -48, 80), ("c-", -48, 32)), "gain"),
+    "g": SymbolDef(
+        "vccs", (("+", 0, 96), ("-", 0, 16), ("c+", -48, 32), ("c-", -48, 80)), "transconductance"
+    ),
+    "g2": SymbolDef(
+        "vccs", (("+", 0, 96), ("-", 0, 16), ("c+", -48, 80), ("c-", -48, 32)), "transconductance"
+    ),
+    # F and H have two pins: their value names the voltage source the control current flows
+    # through ('V1 10'). Their c+ and c- are placed on that source (asc._controlled_sources).
+    "f": SymbolDef("cccs", (("+", 0, 0), ("-", 0, 80)), "gain"),
+    "h": SymbolDef("ccvs", (("+", 0, 16), ("-", 0, 96)), "transresistance"),
 }
 
 # Real op-amps of the LTspice library (OpAmps\LT1055, OpAmps\opamp2...) share one outline.
@@ -97,6 +111,10 @@ PREFIXES = {
     "pnp": "Q",
     "nmos": "M",
     "pmos": "M",
+    "vcvs": "E",
+    "vccs": "G",
+    "cccs": "F",
+    "ccvs": "H",
 }
 
 

@@ -29,10 +29,12 @@ const WARNING = UI.warning;
 export function ValuePopover({
   componentId,
   viewport,
+  canvasWidth,
   onClose,
 }: {
   componentId: string;
   viewport: Viewport;
+  canvasWidth?: number;
   onClose: () => void;
 }) {
   const t = useT();
@@ -68,29 +70,58 @@ export function ValuePopover({
     input.current?.select();
   }, []);
 
-  // After every render (the view may have moved): above the component, or under it when the top
-  // of the canvas is too close; slid sideways to stay inside the canvas.
+  const value = !gone ? (component.params[param.name] ?? "") : "";
+  const problem = !gone ? paramProblem(component.type, param, value) : null;
+  const problemColor = problem?.level === "warning" ? WARNING : UI.error;
+  const problemMessage = problem?.message ?? null;
+  const more = !gone && def !== null && visibleParams(def, component.params).length > 1;
+  const box = component ? componentBox(component) : null;
+  const minX = box?.min.x;
+  const maxX = box?.max.x;
+  const minY = box?.min.y;
+  const maxY = box?.max.y;
+
+  // When the component box, view, or error text height changes: place above the component, or
+  // under it when the top of the canvas is too close; slid sideways to stay inside the canvas.
   useLayoutEffect(() => {
     const el = ref.current;
     const area = el?.parentElement?.getBoundingClientRect();
-    if (!el || !area || !component) return;
-    const box = componentBox(component);
+    if (
+      !el ||
+      !area ||
+      minX === undefined ||
+      maxX === undefined ||
+      minY === undefined ||
+      maxY === undefined ||
+      (canvasWidth !== undefined && canvasWidth <= 0)
+    ) {
+      return;
+    }
+    void problemMessage;
+    void more;
     const scale = GRID * viewport.scale;
-    const x = ((box.min.x + box.max.x) / 2) * scale + viewport.x;
-    const above = (box.min.y - GAP) * scale + viewport.y;
-    const below = (box.max.y + GAP) * scale + viewport.y;
+    const x = ((minX + maxX) / 2) * scale + viewport.x;
+    const above = (minY - GAP) * scale + viewport.y;
+    const below = (maxY + GAP) * scale + viewport.y;
     const { width, height } = el.getBoundingClientRect();
     const top = above - height >= MARGIN ? above - height : below;
     const left = Math.max(Math.min(x - width / 2, area.width - MARGIN - width), MARGIN);
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
-  });
+  }, [
+    minX,
+    maxX,
+    minY,
+    maxY,
+    viewport.x,
+    viewport.y,
+    viewport.scale,
+    problemMessage,
+    more,
+    canvasWidth,
+  ]);
 
   if (gone) return null;
-  const value = component.params[param.name] ?? "";
-  const problem = paramProblem(component.type, param, value);
-  const problemColor = problem?.level === "warning" ? WARNING : UI.error;
-  const more = def !== null && visibleParams(def, component.params).length > 1;
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter" && e.key !== "Escape") return;

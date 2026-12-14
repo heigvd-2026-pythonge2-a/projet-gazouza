@@ -20,15 +20,19 @@ const control: CSSProperties = {
 
 /** Time in seconds with an SI prefix, e.g. "1,25 ms". */
 function formatTime(t: number, numLocale: string): string {
+  if (!Number.isFinite(t)) return "—";
+  if (t === 0) return "0 s";
   const units: [number, string][] = [
     [1, "s"],
     [1e-3, "ms"],
     [1e-6, "µs"],
     [1e-9, "ns"],
+    [1e-12, "ps"],
+    [1e-15, "fs"],
   ];
-  const [scale, unit] = units.find(([u]) => Math.abs(t) >= u) ?? [1e-9, "ns"];
+  const [scale, unit] = units.find(([u]) => Math.abs(t) >= u) ?? [1e-15, "fs"];
   const value = (t / scale).toLocaleString(numLocale, { maximumFractionDigits: 2 });
-  return `${t === 0 ? "0" : value} ${t === 0 ? "s" : unit}`;
+  return `${value} ${unit}`;
 }
 
 function TimeReadout({ end }: { end: number }) {
