@@ -229,7 +229,18 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
                 )
         else:
             new_name = _spice_name(name, prefix, taken_by_file)
-            if new_name != name:
+            if new_name.upper() in taken_in_netlist:  # the same InstName twice in the file
+                base, number = new_name, 2
+                while new_name.upper() in taken_by_file | taken_in_netlist:
+                    new_name, number = f"{base}_{number}", number + 1
+                result.warn(
+                    f"{name} est renommé {new_name} : un autre composant porte déjà ce nom "
+                    "dans la netlist.",
+                    "renamed_taken",
+                    name=name,
+                    new_name=new_name,
+                )
+            elif new_name != name:
                 result.warn(
                     f"{name} est renommé {new_name} : en SPICE, le nom de ce composant doit "
                     f"commencer par {prefix}.",
@@ -364,6 +375,7 @@ def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_
             )
             continue
         primary, secondary, transformer = made
+        _unique_transformer_name(transformer, placed, transformers, result)
         used |= {primary.component.id, secondary.component.id}
         transformers[primary.component.id] = transformer
     return [
@@ -371,6 +383,33 @@ def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_
         for p in placed
         if p.component.id not in used or p.component.id in transformers
     ]
+
+
+def _unique_transformer_name(
+    transformer: _Placed,
+    placed: list[_Placed],
+    transformers: dict[str, _Placed],
+    result: AscImport,
+) -> None:
+    """Rename `transformer` ('K1' -> 'K1_2') if its netlist name ('XK1') is that of a part
+    kept in the schematic: the inductors it replaces do not count."""
+    component = transformer.component
+    others = [p.component for p in placed if p.component.type != "inductor"]
+    others += [t.component for t in transformers.values()]
+    taken = {n.upper() for c in others if c.name for n in (c.name, spice_name(c.name, "X"))}
+    name = base = component.name or "K"
+    number = 2
+    while name.upper() in taken or spice_name(name, "X").upper() in taken:
+        name, number = f"{base}_{number}", number + 1
+    if name != component.name:
+        result.warn(
+            f"{component.name} est renommé {name} : un autre composant porte déjà ce nom "
+            "dans la netlist.",
+            "renamed_taken",
+            name=component.name or "?",
+            new_name=name,
+        )
+        component.name = name
 
 
 def _transformer(
@@ -755,6 +794,11 @@ def _values(
     return params
 
 
+# A source whose waveform Psice cannot take (EXP, PWL REPEAT...): set to 0 rather than left at
+# the library's default (5 V), which would be a value nobody wrote. The message says it.
+SKIPPED_WAVEFORM = {"waveform": "dc", "dc": "0"}
+
+
 def _source(text: str, definition: SymbolDef, name: str, result: AscImport) -> dict[str, str]:
     """'PULSE(0 5 0 1n 1n 5m 10m) AC 1' or 'DC 5' or '5' -> Psice source parameters."""
     letter = "v" if definition.psice_type == "voltage_source" else "i"
@@ -779,7 +823,7 @@ def _source(text: str, definition: SymbolDef, name: str, result: AscImport) -> d
             name=name,
             waveform=function["kind"].upper(),
         )
-        return params
+        return dict(SKIPPED_WAVEFORM)
     params["waveform"] = kind
     args = function["args"].replace(",", " ").split()
     for slot, arg in zip(WAVEFORM_ARGS[kind], args, strict=False):
@@ -820,7 +864,7 @@ def _pwl(text: str, name: str, result: AscImport) -> dict[str, str]:
             name=name,
             waveform=variant,
         )
-        return {}
+        return dict(SKIPPED_WAVEFORM)
     # '+ 10m' (seen in LTspice's own examples) is the relative time '+10m'.
     tokens = re.sub(r"\+\s+", "+", plain["args"].replace(",", " ")).split()
     try:
@@ -1333,6 +1377,14 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
             args = _dc_args(args, result)
             source = by_name.get(args[0].lower()) if args else None
             values = _numbers(args[1:4])
+            if source is not None and source.type not in ("voltage_source", "current_source"):
+                result.warn(
+                    f"Analyse .dc : {source.name} n'est pas une source, elle ne peut pas être "
+                    "balayée.",
+                    "directive_unreadable",
+                    directive=directive,
+                )
+                source = None
             if source is not None and len(values) == 3 and values[2] > 0:
                 analysis = DcAnalysis(
                     source_id=source.id, start=values[0], stop=values[1], step=values[2]
@@ -1369,7 +1421,7 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
 def _per_decade(sweep: str, points: float, start: float, stop: float) -> int:
     """LTspice sweep -> points per decade. `oct`: N per octave is N x log2(10) per decade.
     `lin`: N points in all, spread on a log scale: the same number of points in all."""
-    decades = math.log10(stop / start)
+    decades = math.log10(stop) - math.log10(start)  # not stop / start: it can overflow
     if sweep == "oct":
         return max(1, round(points * math.log2(10)))
     if sweep == "lin":
