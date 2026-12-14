@@ -25,18 +25,20 @@ n'a aucun calcul géométrique à faire, et un composant déplacé garde ses fil
   "components": [ ... ],
   "junctions": [ ... ],
   "wires": [ ... ],
-  "texts": [ ... ]
+  "texts": [ ... ],
+  "parameters": [ ... ]
 }
 ```
 
-| Clé          | Contenu                                                                       |
-| ------------ | ----------------------------------------------------------------------------- |
-| `version`    | `2`, augmentée à chaque changement incompatible                               |
-| `title`      | Facultatif ; devient l'en-tête de la netlist (`* Circuit RC`)                 |
-| `components` | Les composants posés, y compris masses et étiquettes                          |
-| `junctions`  | Les points où des fils se rejoignent hors d'une broche (un « T »)             |
-| `wires`      | Les fils                                                                      |
-| `texts`      | Facultatif ; texte libre décoratif et sa mise en forme, ignoré par la netlist |
+| Clé          | Contenu                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| `version`    | `2`, augmentée à chaque changement incompatible                                          |
+| `title`      | Facultatif ; devient l'en-tête de la netlist (`* Circuit RC`)                            |
+| `components` | Les composants posés, y compris masses et étiquettes                                     |
+| `junctions`  | Les points où des fils se rejoignent hors d'une broche (un « T »)                        |
+| `wires`      | Les fils                                                                                 |
+| `texts`      | Facultatif ; texte libre décoratif et sa mise en forme, ignoré par la netlist            |
+| `parameters` | Facultatif ; paramètres du schéma pour les valeurs écrites comme formule (voir plus bas) |
 
 L'**analyse** n'est pas dans le schéma : elle est envoyée à côté
 (`{ schematic, analysis }`, voir [API du backend](/projet-gazouza/developpeurs/api/)).
@@ -87,6 +89,20 @@ Une extrémité de fil (`from`, `to`) a l'une de ces trois formes :
 `points` ne contient que les **coudes**, pour le dessin ; la netlist l'ignore. Un fil lâché au
 milieu d'un autre est **coupé en deux** par l'éditeur, avec une jonction : le backend ne voit
 jamais de « fil sur fil ».
+
+## Paramètres
+
+```json
+"parameters": [{ "name": "Rbase", "value": "1k" }]
+```
+
+Une valeur de composant écrite entre accolades est une formule des paramètres :
+`"resistance": "{2*Rbase}"`. Un paramètre (`name` : lettres, chiffres et `_`, casse ignorée)
+vaut un nombre (`1k`) ou une formule des autres (`2*Rbase`). La netlist reçoit une ligne
+`.param Rbase=1k` par paramètre, et `R1 in out {2*Rbase}`. Les règles complètes et les erreurs
+(`BAD_PARAMETER`) sont dans
+[`docs/format-schema.md`](https://github.com/heigvd-2026-pythonge2-a/projet-gazouza/blob/main/docs/format-schema.md),
+section 4.
 
 ## Texte libre
 
@@ -161,8 +177,8 @@ Chaque type de composant est décrit **une seule fois**, dans
    sont reliées).
 3. **Nommer les nœuds** : `0` pour la masse, puis le nom d'étiquette, sinon `n1`, `n2`… dans
    l'ordre des composants et de leurs broches.
-4. **Écrire** l'en-tête, une ligne par composant, les modèles utilisés, la ligne d'analyse, puis
-   `.end`.
+4. **Écrire** l'en-tête, les lignes `.param` des paramètres, une ligne par composant, les modèles
+   utilisés, la ligne d'analyse, puis `.end`.
 
 ```
 * Circuit RC

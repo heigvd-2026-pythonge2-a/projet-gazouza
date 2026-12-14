@@ -57,6 +57,28 @@ nom du composant concerné.
 simplement `10`.
 :::
 
+## Valeurs écrites comme formule
+
+Une valeur écrite **entre accolades** est une formule, calculée par ngspice avant la simulation :
+`{2*Rbase}`, `{max(Rbase, 3k)}`. Elle lit les **paramètres du schéma** : des valeurs nommées
+(`Rbase` = `1k`) qu'il suffit de changer une fois pour changer tous les composants qui s'en
+servent. Un paramètre vaut un nombre ou une formule des autres (`Rhaut` = `2*Rbase`).
+
+Dans une formule : les nombres avec leurs suffixes (`1k`, `4.7u`), `+ - * / ^`, les parenthèses,
+les fonctions des [sources à formule](/projet-gazouza/guide/composants/#sources-à-formule) (sauf
+`u()`, `u2()` et `uramp()`) et les noms des paramètres, sans tenir compte des majuscules. Pas de
+`v()`, `i()` ni `time` : la valeur est calculée une seule fois, avant la simulation. Pour suivre
+une tension, utilise une source à formule.
+
+Une formule fausse ou un paramètre inconnu donne l'erreur `BAD_VALUE` sur le composant, et un
+paramètre mal écrit l'erreur `BAD_PARAMETER` (voir
+[Messages d'erreur](/projet-gazouza/guide/erreurs/)).
+
+:::caution[Pas encore dans l'éditeur]
+La liste des paramètres ne se saisit pas encore dans l'éditeur (#612) : elle s'écrit pour l'instant
+dans le fichier `.psice` (clé `parameters`) ou par le [serveur MCP](/projet-gazouza/developpeurs/serveur-mcp/).
+:::
+
 ## Dans les fichiers
 
 Les valeurs sont enregistrées **telles que tu les as tapées** (`"10k"`) dans le fichier

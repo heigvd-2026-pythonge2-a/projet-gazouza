@@ -634,6 +634,26 @@ export function translateDiagnostic(
       }
       return diagnostic.message;
     }
+    case "BAD_PARAMETER": {
+      // A parameter of the schematic (#612): its name, or its value checked like a formula.
+      const variant = strParam(p, "variant");
+      const parameter = strParam(p, "parameter");
+      if (variant === "cycle") {
+        const cycle = strParam(p, "cycle");
+        return cycle !== undefined
+          ? translate(locale, "diag.BAD_PARAMETER.cycle", { cycle })
+          : diagnostic.message;
+      }
+      if (parameter === undefined) return diagnostic.message;
+      if (variant === "name" || variant === "reserved" || variant === "duplicate") {
+        return translate(locale, `diag.BAD_PARAMETER.${variant}`, { parameter });
+      }
+      if (variant?.startsWith("expression_")) {
+        const subject = translate(locale, "diag.BAD_PARAMETER.subject", { parameter });
+        return translateExpression(variant, p, subject, locale) ?? diagnostic.message;
+      }
+      return diagnostic.message;
+    }
     case "INITIAL_VOLTAGE": {
       const net = strParam(p, "net");
       const variant = strParam(p, "variant");

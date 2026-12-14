@@ -270,6 +270,17 @@ export const en: Record<MessageKey, string> = {
     '{subject}: "{probe}": i() takes the name of a voltage source of the schematic.',
   "diag.BAD_VALUE.expressionName": '{subject}: "{name}" is not known in a formula.',
   "diag.BAD_VALUE.expressionEmpty": "{subject}: the formula is empty.",
+  "diag.BAD_VALUE.expressionProbeValue":
+    '{subject}: "{probe}": a value is computed before the simulation and cannot read a voltage or a current; for that, use a formula source (B).',
+  "diag.BAD_PARAMETER.subject": 'Parameter "{parameter}"',
+  "diag.BAD_PARAMETER.name":
+    'Parameter "{parameter}": a name is made of letters, digits and _, starting with a letter.',
+  "diag.BAD_PARAMETER.reserved":
+    'Parameter "{parameter}": this name is already that of a function or a constant of the formulas.',
+  "diag.BAD_PARAMETER.duplicate":
+    'Parameter "{parameter}": another parameter already has this name (case does not matter).',
+  "diag.BAD_PARAMETER.cycle":
+    "The parameters {cycle} depend on each other: none of them can be computed.",
   "diag.BAD_VALUE.expressionSyntax":
     '{subject}: the formula is badly built near "{near}": put an operator (+, -, *, /…) between two terms, and a term after each operator.',
   "diag.BAD_VALUE.expressionNumber":
