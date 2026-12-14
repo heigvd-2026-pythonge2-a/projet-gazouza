@@ -21,6 +21,7 @@ import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
 import { PlotPanel } from "./PlotPanel";
 import { TranChart } from "./TranChart";
+import * as plotDataModule from "./plotData";
 import { buildPlotData, colorForTrace } from "./plotData";
 
 interface MockOpts {
@@ -47,7 +48,12 @@ interface MockOpts {
     splits?: (u: unknown, axisIdx: number, scaleMin: number, scaleMax: number) => number[];
     values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
   }>;
-  series?: Array<{ label?: string; scale?: string; stroke?: string; show?: boolean }>;
+  series?: Array<{
+    label?: string;
+    scale?: string;
+    stroke?: string | ((u: unknown, idx: number) => string);
+    show?: boolean;
+  }>;
   hooks?: {
     setScale?: Array<(u: unknown, key: string) => void>;
     draw?: Array<(u: unknown) => void>;
@@ -60,9 +66,12 @@ const mockInstances: Array<{
   over: HTMLDivElement;
   ctx: Record<string, unknown>;
   bbox: { left: number; top: number; width: number; height: number };
-  axes: Array<{ show?: boolean }>;
+  axes: Array<{ label?: string; show?: boolean }>;
+  series: Array<{ label?: string; scale?: string; show?: boolean }>;
   scales: Record<string, { min: number; max: number }>;
   setData: ReturnType<typeof vi.fn>;
+  addSeries: ReturnType<typeof vi.fn>;
+  delSeries: ReturnType<typeof vi.fn>;
   batch: ReturnType<typeof vi.fn>;
   setScale: ReturnType<typeof vi.fn<(key: string, limits: { min: number; max: number }) => void>>;
   setSeries: ReturnType<typeof vi.fn>;
@@ -78,10 +87,40 @@ vi.mock("uplot", () => {
     over: HTMLDivElement;
     ctx: Record<string, unknown> = {};
     bbox = { left: 0, top: 0, width: 400, height: 240 };
-    axes: Array<{ show?: boolean }>;
+    axes: Array<{ label?: string; show?: boolean }>;
+    series: Array<{ label?: string; scale?: string; show?: boolean }>;
     scales: Record<string, { min: number; max: number }>;
-    setData = vi.fn((nextData: ArrayLike<number | null | undefined>[]) => {
+    setData = vi.fn((nextData: ArrayLike<number | null | undefined>[], resetScales = true) => {
       this.data = nextData;
+      if (resetScales !== false) {
+        const xVals = nextData[0] ?? [0, 1];
+        if (xVals.length > 0) {
+          this.scales.x = this.applyXRange(xVals[0] ?? 0, xVals[xVals.length - 1] ?? 1);
+        }
+        this.syncYScales();
+      }
+    });
+    addSeries = vi.fn(
+      (
+        seriesOpts: {
+          label?: string;
+          scale?: string;
+          stroke?: string | ((u: unknown, idx: number) => string);
+          show?: boolean;
+        },
+        idx?: number,
+      ) => {
+        this.opts.series = this.opts.series ?? [{}];
+        const targetIdx = idx ?? this.opts.series.length;
+        this.opts.series.splice(targetIdx, 0, seriesOpts);
+        this.series = this.opts.series;
+      },
+    );
+    delSeries = vi.fn((idx: number) => {
+      if (this.opts.series && idx >= 1 && idx < this.opts.series.length) {
+        this.opts.series.splice(idx, 1);
+        this.series = this.opts.series;
+      }
     });
     batch = vi.fn((fn: (u: MockUPlot) => void) => {
       fn(this);
@@ -108,7 +147,11 @@ vi.mock("uplot", () => {
       const padTop = (opts.padding?.[0] ?? 0) * MockUPlot.pxRatio;
       this.bbox = { left: 0, top: padTop, width: 400, height: 240 };
       const xVals = data[0] ?? [0, 1];
-      this.axes = [{ show: true }, { show: true }, { show: true }];
+      this.axes = (opts.axes ?? [{}, {}, {}]).map((a) => ({
+        label: a.label,
+        show: a.show ?? true,
+      }));
+      this.series = opts.series ?? [];
       this.scales = {
         x: this.applyXRange(xVals[0] ?? 0, xVals[xVals.length - 1] ?? 1),
       };
@@ -3031,5 +3074,61 @@ describe("PlotPanel", () => {
     await user.clear(c1Input);
     await user.type(c1Input, "500Ω{enter}");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps uPlot instances alive when adding/removing equations or toggling FFT scale, and skips measurements when showReadout=false (#699)", async () => {
+    const user = userEvent.setup();
+    const measSpy = vi.spyOn(plotDataModule, "computeTraceMeasurements");
+
+    const tranPlot = buildPlotData(rcResult)!;
+    const { unmount: unmountTran } = render(
+      <TranChart
+        plotData={tranPlot}
+        visibleNames={new Set(["v(in)", "v(out)"])}
+        showReadout={false}
+      />,
+    );
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    expect(measSpy).not.toHaveBeenCalled();
+    unmountTran();
+    mockInstances.length = 0;
+
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+    render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const mainInstance = mockInstances[0]!;
+    expect(mainInstance.destroy).not.toHaveBeenCalled();
+
+    // Add a same-unit (V) equation: uPlot updates series/data in-place without recreation.
+    const eqInput = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(eqInput, "v(in) - v(out){enter}");
+    expect(mockInstances).toHaveLength(1);
+    expect(mainInstance.destroy).not.toHaveBeenCalled();
+    expect(mainInstance.addSeries).toHaveBeenCalled();
+
+    // Remove the equation: deleted in-place without recreating uPlot.
+    await user.click(screen.getByRole("button", { name: "Supprimer l'équation v(in) - v(out)" }));
+    expect(mockInstances).toHaveLength(1);
+    expect(mainInstance.destroy).not.toHaveBeenCalled();
+    expect(mainInstance.delSeries).toHaveBeenCalled();
+
+    // Open FFT, zoom X, then toggle Linear <-> dB: keeps the FFT uPlot instance and X zoom.
+    await user.click(screen.getByRole("button", { name: "FFT" }));
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const fftInstance = mockInstances[1]!;
+    const zoomedMin = 200;
+    const zoomedMax = 1500;
+    act(() => {
+      fftInstance.setScale("x", { min: zoomedMin, max: zoomedMax });
+    });
+
+    const fftRegion = screen.getByRole("region", { name: "Spectre FFT" });
+    await user.click(within(fftRegion).getByRole("button", { name: "dB" }));
+    expect(mockInstances).toHaveLength(2);
+    expect(fftInstance.destroy).not.toHaveBeenCalled();
+    expect(fftInstance.scales.x!.min).toBe(zoomedMin);
+    expect(fftInstance.scales.x!.max).toBe(zoomedMax);
   });
 });

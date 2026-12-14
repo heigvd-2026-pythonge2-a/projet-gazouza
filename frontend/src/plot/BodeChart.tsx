@@ -70,10 +70,25 @@ export function BodeChart({
   const [mode, setMode] = useState<InteractionMode>("zoom");
   const [rawC1X, setRawC1X] = useState(defaultC1X);
   const [rawC2X, setRawC2X] = useState(defaultC2X);
-  const [xRange, setXRange] = useState<XRange>({
+  const boundsKey = `${bode.gain.xMin}:${bode.gain.xMax}`;
+  const [rawXRange, setRawXRange] = useState<XRange & { boundsKey: string }>(() => ({
     min: bode.gain.xMin,
     max: bode.gain.xMax,
-  });
+    boundsKey,
+  }));
+  const xRange = useMemo<XRange>(
+    () =>
+      rawXRange.boundsKey === boundsKey
+        ? { min: rawXRange.min, max: rawXRange.max }
+        : { min: bode.gain.xMin, max: bode.gain.xMax },
+    [rawXRange, boundsKey, bode.gain.xMin, bode.gain.xMax],
+  );
+  const handleXRangeChange = useCallback(
+    (next: XRange) => {
+      setRawXRange({ ...next, boundsKey });
+    },
+    [boundsKey],
+  );
 
   const c1X = rawC1X >= bode.gain.xMin && rawC1X <= bode.gain.xMax ? rawC1X : defaultC1X;
   const c2X = rawC2X >= bode.gain.xMin && rawC2X <= bode.gain.xMax ? rawC2X : defaultC2X;
@@ -183,7 +198,7 @@ export function BodeChart({
   }, [bode.gain.series, bodeMeasurements, gainUnit]);
 
   const resetZoom = () => {
-    setXRange({ min: bode.gain.xMin, max: bode.gain.xMax });
+    handleXRangeChange({ min: bode.gain.xMin, max: bode.gain.xMax });
   };
 
   const getExportCharts = useCallback(
@@ -273,7 +288,7 @@ export function BodeChart({
         showControls={false}
         showReadout={false}
         xRange={xRange}
-        onXRangeChange={setXRange}
+        onXRangeChange={handleXRangeChange}
         controlledCursors={controlledCursors}
         markers={cutoffMarkers}
       />
@@ -285,7 +300,7 @@ export function BodeChart({
         showControls={false}
         showReadout={false}
         xRange={xRange}
-        onXRangeChange={setXRange}
+        onXRangeChange={handleXRangeChange}
         controlledCursors={controlledCursors}
       />
 

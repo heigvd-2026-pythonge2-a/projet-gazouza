@@ -22,6 +22,11 @@ vi.mock("uplot", () => {
     bbox = { left: 0, top: 0, width: 400, height: 240 };
     axes = [{ show: true }, { show: true }, { show: true }];
     scales: Record<string, { min: number; max: number }> = { x: { min: 0, max: 1 } };
+    series: Array<{ label?: string; scale?: string; show?: boolean }> = [];
+    setData = vi.fn();
+    addSeries = vi.fn();
+    delSeries = vi.fn();
+    batch = vi.fn((fn: (u: MockUPlot) => void) => fn(this));
     setScale = vi.fn();
     setSeries = vi.fn();
     setSize = vi.fn();
@@ -29,11 +34,16 @@ vi.mock("uplot", () => {
     destroy = vi.fn();
 
     constructor(
-      opts: { axes?: unknown[]; hooks?: { setScale?: Array<(u: unknown, key: string) => void> } },
+      opts: {
+        axes?: unknown[];
+        series?: Array<{ label?: string; scale?: string; show?: boolean }>;
+        hooks?: { setScale?: Array<(u: unknown, key: string) => void> };
+      },
       _data: unknown,
       host: HTMLElement,
     ) {
       this.opts = opts;
+      this.series = opts.series ?? [];
       host.appendChild(this.over);
     }
 
@@ -240,5 +250,74 @@ describe("Plot module in English (#521)", () => {
     expect(axisLabelForUnit("V·s")).toBe("Flux (V·s)");
     expect(axisLabelForUnit("A·s")).toBe("Charge (A·s)");
     expect(axisLabelForUnit("J")).toBe("Energy (J)");
+  });
+
+  it("leaks no hardcoded French UI strings or filenames across .tran/.ac/.dc/.op in English (#699)", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:en-csv");
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    const { unmount } = render(<PlotPanel />);
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(rcResult);
+    });
+
+    const addBtn = await screen.findByRole("button", { name: "Add" });
+    expect(addBtn).toBeInTheDocument();
+    const eqInput = screen.getByRole("combobox", { name: "Add a trace equation" });
+    expect(eqInput).toHaveAttribute("placeholder", "e.g. v(in) - v(out), v(out) * i(R1)");
+    expect(screen.getByText("on:")).toBeInTheDocument();
+    expect(screen.queryByText(/sur\s*:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ajouter" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "FFT" }));
+
+    // Open image export dialog too so all visible UI copy is mounted.
+    await user.click(screen.getByRole("button", { name: "Export image" }));
+    const frenchLeakPatterns = [
+      /\bsur\s*:/i,
+      /\bAjouter\b/,
+      /\bCourbes\b/,
+      /\bFréquence\b/,
+      /\bTension\b/,
+      /\bCourant\b/,
+      /\bPic principal\b/,
+      /\bMesures\b/,
+      /\bFermer\b/,
+    ];
+    const bodyText = document.body.textContent ?? "";
+    for (const pat of frenchLeakPatterns) {
+      expect(bodyText, `Unexpected French leak matching ${pat}`).not.toMatch(pat);
+    }
+
+    // Export CSV filenames are localized to English.
+    await user.click(screen.getByRole("button", { name: "Export CSV" }));
+    await user.click(screen.getByRole("button", { name: "CSV export options" }));
+    await user.click(screen.getByRole("menuitem", { name: /All raw values/ }));
+    const downloads = clickSpy.mock.contexts.map((el) => (el as HTMLAnchorElement).download);
+    expect(downloads).toContain("psice-curves.csv");
+    expect(downloads).toContain("psice-tran-raw.csv");
+
+    // Check .ac Bode and .op in English contain no French strings either.
+    unmount();
+    render(<PlotPanel />);
+    act(() => {
+      editorState().setSimulation(acResult);
+    });
+    expect(await screen.findByRole("table", { name: "Bode measurements" })).toBeInTheDocument();
+    for (const pat of frenchLeakPatterns) {
+      expect(document.body.textContent ?? "").not.toMatch(pat);
+    }
+
+    act(() => {
+      editorState().setSimulation(opResult);
+    });
+    expect(await screen.findByRole("table", { name: "Operating point" })).toBeInTheDocument();
+    for (const pat of frenchLeakPatterns) {
+      expect(document.body.textContent ?? "").not.toMatch(pat);
+    }
+    clickSpy.mockRestore();
   });
 });

@@ -1397,6 +1397,74 @@ describe("buildRawCsv (#487)", () => {
       "Fréquence (Hz),v(out) Re (V),v(out) Im (V)\n10,1,-0.5\n100,,",
     );
   });
+
+  it("neutralizes CSV formula prefixes in text cells while keeping negative numbers raw (#699)", () => {
+    const formulaOp: SimulationResult = {
+      analysis: "op",
+      axis: null,
+      traces: [
+        { name: "=SUM(A1)", kind: "voltage", unit: "V", net: "a", values: [-3.01], imag: null },
+        {
+          name: "+cmd",
+          kind: "voltage",
+          unit: "+V" as unknown as "V",
+          net: "b",
+          values: [1],
+          imag: null,
+        },
+        {
+          name: "-neg",
+          kind: "voltage",
+          unit: "-V" as unknown as "V",
+          net: "c",
+          values: [-2],
+          imag: null,
+        },
+        {
+          name: "@at",
+          kind: "voltage",
+          unit: "@V" as unknown as "V",
+          net: "d",
+          values: [0],
+          imag: null,
+        },
+        {
+          name: "\ttab",
+          kind: "voltage",
+          unit: "  =1" as unknown as "V",
+          net: "e",
+          values: [4],
+          imag: null,
+        },
+      ],
+    };
+    const opCsv = buildOpCsv(formulaOp)!;
+    const rows = opCsv.split("\n");
+    expect(rows[1]).toBe("'=SUM(A1),-3.01,V");
+    expect(rows[2]).toBe("'+cmd,1,'+V");
+    expect(rows[3]).toBe("'-neg,-2,'-V");
+    expect(rows[4]).toBe("'@at,0,'@V");
+    expect(rows[5]).toBe("'\ttab,4,'  =1");
+
+    const formulaTran: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001] },
+      traces: [
+        {
+          name: "=HYPERLINK(1)",
+          kind: "voltage",
+          unit: "V",
+          net: "x",
+          values: [-5, 5],
+          imag: null,
+        },
+      ],
+    };
+    const plot = buildPlotData(formulaTran)!;
+    const tranCsv = buildPlotCsv(plot, new Set(["=HYPERLINK(1)"]))!;
+    expect(tranCsv).toBe("Temps (s),'=HYPERLINK(1) (V)\n0,-5\n0.001,5");
+    expect(buildRawCsv(formulaTran)).toBe("Temps (s),'=HYPERLINK(1) (V)\n0,-5\n0.001,5");
+  });
 });
 
 describe("withDerivedProbes (differential) and colorForTrace (#167)", () => {

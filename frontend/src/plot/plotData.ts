@@ -2625,10 +2625,12 @@ export function computeTraceMeasurements(
 }
 
 function csvCell(value: string): string {
-  if (/[",\r\n]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
+  // Neutralize spreadsheet formula prefixes while keeping numeric formatting untouched.
+  const safe = /^[\t\r ]*[=+\-@]|^[\t\r]/.test(value) ? `'${value}` : value;
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return value;
+  return safe;
 }
 
 function formatCsvNumber(value: number | null | undefined): string {
