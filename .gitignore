@@ -67,3 +67,4 @@ desktop.ini
 # ==========================================
 # Réglages personnels Claude Code (les réglages d'équipe .claude/settings.json sont commités)
 .claude/settings.local.json
+.claude/worktrees/

@@ -19,11 +19,11 @@ Si c'est nécessaire, arrête-toi et signale-le à l'humain (il en parlera au pr
 |---|---|
 | `frontend/src/editor/`, `frontend/src/store/` | Noé Guenin |
 | `frontend/src/plot/` | Noémi Voélin |
-| `backend/app/models/`, `netlist/`, `importers/`, `api/`, `mcp/` | Damien Bignens |
-| `backend/app/engines/`, `backend/vendor/ngspice/`, `launcher.py`, `build.ps1` | Antoine Bezençon |
+| `backend/app/main.py`, `models/`, `netlist/`, `importers/`, `api/`, `mcp/`, `backend/pyproject.toml`, `uv.lock`, `docs/` | Damien Bignens |
+| `backend/app/engines/`, `backend/vendor/ngspice/`, `backend/app/engines/launcher.py`, `build.ps1`, `backend/pyproject.toml`, `uv.lock` | Antoine Bezençon |
 | `shared/fixtures/` | Tous (chaque fichier a un producteur, voir `shared/fixtures/README.md`) |
-| `website/` | Noé Guenin |
-| `.github/` (CI, modèles), configs racine, réglages du dépôt (labels, milestones, règles) | Noé Guenin (gère le dépôt ; changement à annoncer à l'équipe) |
+| `website/`, `docs/` | Noé Guenin |
+| `.github/` (CI, modèles), configs et docs racine (`README.md`, `AGENTS.md`, `CLAUDE.md`), `frontend/package.json`, `pnpm-lock.yaml`, réglages du dépôt | Noé Guenin (gère le dépôt ; changement à annoncer à l'équipe) |
 | `frontend/src/api/client.ts`, `frontend/src/App.tsx`, `frontend/src/layout/`, `frontend/src/i18n/` | À coordonner en équipe |
 
 [`.github/CODEOWNERS`](.github/CODEOWNERS) reprend ce tableau : GitHub demande la relecture du

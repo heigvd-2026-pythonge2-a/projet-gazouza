@@ -8,6 +8,7 @@
 /frontend/src/plot/          @VOELINNOEMI
 
 # Backend: library, netlist, importers, API, the API contract and the MCP server
+/backend/app/main.py         @Bignensdamien
 /backend/app/models/         @Bignensdamien
 /backend/app/netlist/        @Bignensdamien
 /backend/app/importers/      @Bignensdamien
@@ -23,7 +24,17 @@
 /website/                    @Guenin04
 /.github/                    @Guenin04
 
-# Root configuration and AI agent settings
+# Dependency manifests and lockfiles
+/backend/pyproject.toml      @Bignensdamien @AntoineBezencon
+/backend/uv.lock             @Bignensdamien @AntoineBezencon
+/frontend/package.json       @Guenin04 @VOELINNOEMI
+/frontend/pnpm-lock.yaml     @Guenin04 @VOELINNOEMI
+
+# Root configuration, documentation and AI agent settings
+/README.md                   @Guenin04
+/AGENTS.md                   @Guenin04
+/CLAUDE.md                   @Guenin04
+/docs/                       @Guenin04 @Bignensdamien
 /.claude/                    @Guenin04
 /.gemini/                    @Guenin04
 /.editorconfig               @Guenin04
