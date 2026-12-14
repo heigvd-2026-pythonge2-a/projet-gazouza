@@ -119,6 +119,7 @@ Broches à rotation 0, en unités de grille par rapport à `position` ; y vers l
 | `opamp_real` | idem + `V+` (0,−2), `V-` (0,2) | `model` (OA_GENERIC) |
 | `vcvs` (E), `ccvs` (H) | `+` (0,−2), `-` (0,2), `c+` (−2,−1), `c-` (−2,1) | `gain` (10) ; `transresistance` (1k) pour `ccvs` |
 | `vccs` (G), `cccs` (F) | idem | `transconductance` (1m) pour `vccs` ; `gain` (10) pour `cccs` |
+| `behavioral_voltage`, `behavioral_current` (B) | `+` (0,−2), `-` (0,2) | `expression` : formule (`2*v(in)`, `1m*sin(2*pi*50*time)`) ; `v(nœud)` lit un nœud nommé par une étiquette |
 | `transformer` | `P1` (−2,−2), `P2` (−2,2), `S1` (2,−2), `S2` (2,2) | `ratio` (10, primaire/secondaire), `inductance` (10, primaire, en H) |
 | `switch`, `push_button` | `1` (0,−2), `2` (0,2) | `state` (SW_OPEN ou SW_CLOSED) |
 | `ground` | `1` (0,0) | — |
