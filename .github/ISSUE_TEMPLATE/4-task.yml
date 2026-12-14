@@ -11,9 +11,9 @@ body:
     attributes:
       label: Type
       options:
-        - Documentation (type:docs)
-        - Tests (type:test)
-        - Outillage, CI, dépendances, refactor (type:chore)
+        - Documentation (type: docs)
+        - Tests (type: test)
+        - Outillage, CI, dépendances, refactor (type: chore)
     validations:
       required: true
   - type: textarea

@@ -52,7 +52,7 @@ Projet de groupe de 2ᵉ année — HEIG-VD.
 | MVP | Sauvegarde et ouverture des schémas (fichiers `.psice`) | Fait |
 | Important | Diodes, amplis-op, transistors (BJT, MOSFET), modèles `.model` / `.subckt` | Fait |
 | Important | Analyses AC (diagramme de Bode) et DC | Fait |
-| Important | Balayage de paramètres (`.step`) | Moteur seulement (#572), pas dans l'interface |
+| Important | Balayage de paramètres (`.step`) | En cours : moteur, API et éditeur faits ; affichage multi-courbes à faire (#608) |
 | Important | Animation du courant sur le schéma, annuler / rétablir, copier-coller | Fait |
 | Important | Import des schémas LTspice (.asc) (restreint aux composants supportés du périmètre) | Fait |
 | Important | Mesures sur les courbes (crête, moyenne, temps de montée) et export (PNG, CSV, netlist) | Fait |

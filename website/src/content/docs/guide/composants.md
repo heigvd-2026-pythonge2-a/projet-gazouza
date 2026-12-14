@@ -431,7 +431,7 @@ recopier tel quel à Claude.
 
 :::caution[Ce qui est refusé]
 Pour ta sécurité, un modèle ne peut pas lire de fichier (`.include`, `.lib`) ni utiliser
-d'élément que le moteur refuse (sources `B`, modèles XSPICE `A`). Il doit aussi remplacer un
+d'élément que le moteur refuse (par exemple les modèles XSPICE `A`). Il doit aussi remplacer un
 modèle de la même forme : un ampli-op réel attend un `.subckt` à 5 broches dans l'ordre
 `+`, `-`, `out`, `V+`, `V-` ; un NPN attend un `.model … NPN`. Un fichier refusé n'est pas
 installé par le bouton ; copié à la main dans le dossier, il est ignoré au démarrage (le reste

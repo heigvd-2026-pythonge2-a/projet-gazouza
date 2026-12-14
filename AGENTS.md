@@ -18,12 +18,12 @@ Si c'est nécessaire, arrête-toi et signale-le à l'humain (il en parlera au pr
 | Chemin | Propriétaire |
 |---|---|
 | `frontend/src/editor/`, `frontend/src/store/` | Noé Guenin |
-| `frontend/src/plot/` | Noémi Voélin |
-| `backend/app/models/`, `netlist/`, `importers/`, `api/`, `mcp/` | Damien Bignens |
-| `backend/app/engines/`, `backend/vendor/ngspice/`, `launcher.py`, `build.ps1` | Antoine Bezençon |
+| `frontend/src/plot/`, `frontend/package.json`, `pnpm-lock.yaml` | Noémi Voélin |
+| `backend/app/main.py`, `models/`, `netlist/`, `importers/`, `api/`, `mcp/`, `backend/pyproject.toml`, `uv.lock`, `docs/` | Damien Bignens |
+| `backend/app/engines/`, `backend/vendor/ngspice/`, `backend/app/engines/launcher.py`, `build.ps1`, `backend/pyproject.toml`, `uv.lock` | Antoine Bezençon |
 | `shared/fixtures/` | Tous (chaque fichier a un producteur, voir `shared/fixtures/README.md`) |
-| `website/` | Noé Guenin |
-| `.github/` (CI, modèles), configs racine, réglages du dépôt (labels, milestones, règles) | Noé Guenin (gère le dépôt ; changement à annoncer à l'équipe) |
+| `website/`, `docs/` | Noé Guenin |
+| `.github/` (CI, modèles), configs et docs racine (`README.md`, `AGENTS.md`, `CLAUDE.md`), `frontend/package.json`, `pnpm-lock.yaml`, réglages du dépôt | Noé Guenin (gère le dépôt ; changement à annoncer à l'équipe) |
 | `frontend/src/api/client.ts`, `frontend/src/App.tsx`, `frontend/src/layout/`, `frontend/src/i18n/` | À coordonner en équipe |
 
 [`.github/CODEOWNERS`](.github/CODEOWNERS) reprend ce tableau : GitHub demande la relecture du
@@ -37,7 +37,7 @@ quand tu travailles dans ces dossiers. Le reste se lit à la demande :
 
 | Fichier | Contenu | À lire avant de toucher |
 |---|---|---|
-| [`docs/format-schema.md`](docs/format-schema.md) | Format `.psice` (v2), traduction en netlist, erreurs (`Diagnostic`), réponse du backend, questions ouvertes | `backend/app/models/`, `netlist/`, `importers/`, la sérialisation dans `frontend/src/store/` |
+| [`docs/format-schema.md`](docs/format-schema.md) | Format `.psice` (v2), traduction en netlist, erreurs (`Diagnostic`), réponse du backend, décisions d'architecture | `backend/app/models/`, `netlist/`, `importers/`, la sérialisation dans `frontend/src/store/` |
 | [`docs/exemples-netlist.md`](docs/exemples-netlist.md) | Exemples complets entrée → netlist → réponse, dont un circuit faux | `backend/app/netlist/`, une nouvelle fixture |
 | [`shared/fixtures/README.md`](shared/fixtures/README.md) | Circuits de référence et producteur de chaque fichier | `shared/fixtures/`, les tests qui s'en servent |
 | [`docs/plan-damien.md`](docs/plan-damien.md) | Plan du backend par phase, décisions à prendre en équipe | une tâche backend, pour savoir ce qui est déjà prévu |
