@@ -153,6 +153,10 @@ def test_simulate_with_real_ngspice_matches_the_fixture(circuit: str) -> None:
     for got, want in zip(result.traces, expected.traces, strict=True):
         assert (got.net, got.component_id) == (want.net, want.component_id)
         assert got.values == pytest.approx(want.values, rel=1e-6, abs=1e-12), got.name
+        # The imaginary part of an AC trace too: with the real part it gives the phase.
+        assert (got.imag is None) == (want.imag is None), got.name
+        if want.imag is not None:
+            assert got.imag == pytest.approx(want.imag, rel=1e-6, abs=1e-12), got.name
 
 
 @pytest.mark.ngspice
