@@ -273,16 +273,18 @@ function useLateStopClick(simulating: boolean): (event: MouseEvent) => boolean {
     wasSimulating.current = simulating;
     if (!ended) return;
     shownAt.current = null;
+    const cancel = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
     const shown = () => {
+      cancel();
       shownAt.current ??= performance.now();
     };
     const frame = requestAnimationFrame(shown);
     // No frame may be drawn while the window is hidden: the button must not stay deaf until then.
     const timer = setTimeout(shown, FRAME_FALLBACK_MS);
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
-    };
+    return cancel;
   }, [simulating]);
   return (event) => !simulating && (shownAt.current === null || event.timeStamp < shownAt.current);
 }

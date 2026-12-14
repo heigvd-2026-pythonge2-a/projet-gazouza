@@ -343,6 +343,7 @@ describe("a click on Stop handled after the simulation ended (#667)", () => {
       frames.push(frame);
       return frames.length;
     });
+    const clearTimer = vi.spyOn(window, "clearTimeout");
     dropComponent("resistor");
     render(<SimulationControls />);
 
@@ -356,8 +357,10 @@ describe("a click on Stop handled after the simulation ended (#667)", () => {
     expect(editorState().simulating).toBe(false);
 
     // The frame that shows « Simulate » is drawn; a click older than it is still ignored.
+    clearTimer.mockClear();
     const shown = performance.now();
     act(() => frames.forEach((frame) => frame(shown)));
+    expect(clearTimer).toHaveBeenCalledTimes(1);
     clickAt(button, shown - 100);
     expect(editorState().simulating).toBe(false);
 
@@ -375,6 +378,7 @@ describe("a click on Stop handled after the simulation ended (#667)", () => {
   it("listens again after a while when no frame is drawn (hidden window)", async () => {
     hangingBackend();
     vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 1);
+    const cancelFrame = vi.spyOn(window, "cancelAnimationFrame");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     dropComponent("resistor");
     render(<SimulationControls />);
@@ -386,6 +390,7 @@ describe("a click on Stop handled after the simulation ended (#667)", () => {
     expect(editorState().simulating).toBe(false);
 
     act(() => vi.advanceTimersByTime(2000));
+    expect(cancelFrame).toHaveBeenCalledWith(1);
     clickAt(button, performance.now() + 100);
     expect(editorState().simulating).toBe(true);
 
