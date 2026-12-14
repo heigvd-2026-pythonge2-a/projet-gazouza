@@ -389,13 +389,26 @@ def model_shape(text: str) -> tuple[str, str | int]:
     return ("subckt", pins)
 
 
-def check_engine_rules(where: str, text: str) -> None:
-    """Refuse what the engine would refuse: other elements (A...), model types, directives
-    (.include, .control...) or the 'shell' command."""
+def _logical_lines(text: str) -> list[str]:
+    """The lines of a SPICE text, each with its '+' continuations joined to it, without blank
+    lines. A comment line does not end a continued line (manufacturers put some inside)."""
+    lines: list[str] = []
     for raw in text.split("\n"):
         line = raw.strip()
-        if not line or line[0] in "*+":
+        if not line or line[0] == "*":
             continue
+        if line[0] == "+" and lines:
+            lines[-1] += " " + line[1:].strip()
+        elif line[0] != "+":
+            lines.append(line)
+    return lines
+
+
+def check_engine_rules(where: str, text: str) -> None:
+    """Refuse what the engine would refuse: other elements (A...), model types, directives
+    (.include, .control...) or the 'shell' command. A line continued on '+' lines is checked
+    whole: a '.model' may give its type on its second line ('.model QX' / '+ NPN(...)')."""
+    for line in _logical_lines(text):
         first = line.split()[0]
         word = first.lower().split(";", 1)[0]
         if word.startswith("."):

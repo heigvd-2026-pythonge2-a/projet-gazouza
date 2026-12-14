@@ -43,6 +43,23 @@ def test_a_model_text_cannot_run_a_command(text: str) -> None:
         check_engine_rules("x.json", text)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        ".subckt X a b\nQ1 a b 0 QX\n.model QX\n+ NPN(Bf=100)\n.ends X",  # type on line 2
+        ".model QX\n* a comment inside\n+ NPN(Bf=100)",
+        ".subckt X a b\nR1 a\n+ b 1k\n.ends X",
+    ],
+)
+def test_a_line_continued_with_plus_is_checked_whole(text: str) -> None:
+    check_engine_rules("x.json", text)
+
+
+def test_a_continued_model_of_a_refused_type_is_refused() -> None:
+    with pytest.raises(ValueError, match="model type 'xyz'"):
+        check_engine_rules("x.json", ".model QY\n+ XYZ(a=1)")
+
+
 def test_a_switch_is_still_an_element() -> None:
     check_engine_rules("x.json", ".subckt X a b c d\nS1 a b c d SW1\n.model SW1 SW\n.ends X")
 
