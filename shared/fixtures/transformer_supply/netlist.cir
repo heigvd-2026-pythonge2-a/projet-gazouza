@@ -1,0 +1,16 @@
+* Alimentation avec transformateur
+V1 in 0 SIN(0 230 50 0 0 0)
+XT1 in 0 sec 0 PSICE_TRANSFORMER n=10 lp=10
+D1 sec out D_RECT
+C1 out 0 100u
+R1 out 0 1k
+.subckt PSICE_TRANSFORMER p1 p2 s1 s2 n=10 lp=10
+Lp p1 a {lp}
+Rp a p2 1m
+Ls s1 b {lp/(n*n)}
+Rs b s2 1m
+Kps Lp Ls 1
+.ends PSICE_TRANSFORMER
+.model D_RECT D(Is=10n N=1.9 Rs=0.04 Cjo=15p M=0.33 Vj=0.5 TT=3u BV=1000 IBV=5u)
+.tran 100u 60m 0 100u
+.end

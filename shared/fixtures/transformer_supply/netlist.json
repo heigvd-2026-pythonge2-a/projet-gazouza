@@ -1,0 +1,35 @@
+{
+  "netlist": "* Alimentation avec transformateur\nV1 in 0 SIN(0 230 50 0 0 0)\nXT1 in 0 sec 0 PSICE_TRANSFORMER n=10 lp=10\nD1 sec out D_RECT\nC1 out 0 100u\nR1 out 0 1k\n.subckt PSICE_TRANSFORMER p1 p2 s1 s2 n=10 lp=10\nLp p1 a {lp}\nRp a p2 1m\nLs s1 b {lp/(n*n)}\nRs b s2 1m\nKps Lp Ls 1\n.ends PSICE_TRANSFORMER\n.model D_RECT D(Is=10n N=1.9 Rs=0.04 Cjo=15p M=0.33 Vj=0.5 TT=3u BV=1000 IBV=5u)\n.tran 100u 60m 0 100u\n.end\n",
+  "nets": {
+    "in": [
+      "w1",
+      "w2"
+    ],
+    "0": [
+      "w3",
+      "w4",
+      "w5",
+      "w12",
+      "w13"
+    ],
+    "sec": [
+      "w6",
+      "w7"
+    ],
+    "out": [
+      "w8",
+      "w9",
+      "w10",
+      "w11"
+    ]
+  },
+  "components": {
+    "V1": "c1",
+    "XT1": "c2",
+    "D1": "c3",
+    "C1": "c4",
+    "R1": "c5"
+  },
+  "errors": [],
+  "warnings": []
+}

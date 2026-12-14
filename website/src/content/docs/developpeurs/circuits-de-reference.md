@@ -1,6 +1,6 @@
 ---
 title: Circuits de référence
-description: Les fixtures partagées de Psice — six circuits qui figent le contrat d'API entre les modules.
+description: Les fixtures partagées de Psice — sept circuits qui figent le contrat d'API entre les modules.
 ---
 
 Le dossier
@@ -8,16 +8,17 @@ Le dossier
 contient des circuits d'exemple qui **figent le contrat d'API**. Chaque module développe et teste
 sa partie contre ces fichiers, sans attendre les autres.
 
-## Les six circuits
+## Les sept circuits
 
-| Dossier               | Circuit                                                          | Analyse | Ce qu'il montre                                                   |
-| --------------------- | ---------------------------------------------------------------- | ------- | ----------------------------------------------------------------- |
-| `divider_op`          | Diviseur 10 V, R1 = R2 = 1 kΩ                                    | `.op`   | Étiquettes `in` / `out`, deux masses                              |
-| `rc_tran`             | Échelon 0 → 5 V sur un RC (1 kΩ, 1 µF, τ = 1 ms), sur 5 ms       | `.tran` | Source `pulse`, `max_step`                                        |
-| `lowpass_ac`          | Passe-bas RC (1 kΩ, 159,15 nF, f<sub>c</sub> = 1 kHz)            | `.ac`   | Source d'entrée désignée par l'analyse (`AC 1` ajouté)            |
-| `loaded_divider_dc`   | R1 = R2 = R3 = 1 kΩ, V1 balayée de 0 à 10 V                      | `.dc`   | Jonction en « T », noms automatiques `n1`, `n2`                   |
-| `half_wave_rectifier` | Sinus 5 V / 50 Hz, diode de redressement, charge 1 kΩ, sur 40 ms | `.tran` | Diode et son `.model` écrit dans la netlist                       |
-| `shorted_resistor_op` | Diviseur 10 V et R3 dont un fil relie les deux pattes            | `.op`   | Avertissement `SHORTED_COMPONENT`, fil avec des points de passage |
+| Dossier               | Circuit                                                                          | Analyse | Ce qu'il montre                                                                |
+| --------------------- | -------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `divider_op`          | Diviseur 10 V, R1 = R2 = 1 kΩ                                                    | `.op`   | Étiquettes `in` / `out`, deux masses                                           |
+| `rc_tran`             | Échelon 0 → 5 V sur un RC (1 kΩ, 1 µF, τ = 1 ms), sur 5 ms                       | `.tran` | Source `pulse`, `max_step`                                                     |
+| `lowpass_ac`          | Passe-bas RC (1 kΩ, 159,15 nF, f<sub>c</sub> = 1 kHz)                            | `.ac`   | Source d'entrée désignée par l'analyse (`AC 1` ajouté)                         |
+| `loaded_divider_dc`   | R1 = R2 = R3 = 1 kΩ, V1 balayée de 0 à 10 V                                      | `.dc`   | Jonction en « T », noms automatiques `n1`, `n2`                                |
+| `half_wave_rectifier` | Sinus 5 V / 50 Hz, diode de redressement, charge 1 kΩ, sur 40 ms                 | `.tran` | Diode et son `.model` écrit dans la netlist                                    |
+| `shorted_resistor_op` | Diviseur 10 V et R3 dont un fil relie les deux pattes                            | `.op`   | Avertissement `SHORTED_COMPONENT`, fil avec des points de passage              |
+| `transformer_supply`  | Sinus 230 V crête / 50 Hz, transformateur 10:1, diode, 100 µF et 1 kΩ, sur 60 ms | `.tran` | Transformateur (sous-circuit `XT1`) : 23 V crête au secondaire, sortie filtrée |
 
 Les fichiers `result.json` sont les **vraies sorties** de ngspice-47.
 
@@ -34,7 +35,7 @@ Les fichiers `result.json` sont les **vraies sorties** de ngspice-47.
 
 Seuls les quatre premiers circuits ont un `circuit.asc` ; ce sont aussi ceux du bouton
 **Exemples** de l'éditeur. La [démo en ligne](/projet-gazouza/demarrer/essayer/) sait simuler les
-six, puisqu'elle répond avec leurs fichiers `result.json`.
+sept, puisqu'elle répond avec leurs fichiers `result.json`.
 
 À la racine, `library.json` est la réponse exacte de `GET /api/library`, utilisée par les tests
 de l'éditeur à la place du backend.
