@@ -120,7 +120,7 @@ describe("API client in the online demo (mode demo)", () => {
     vi.stubEnv("MODE", "demo");
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
-    await expect(getHealth()).resolves.toEqual({ status: "démo" });
+    await expect(getHealth()).resolves.toEqual({ status: "demo" });
     await expect(getLibrary()).resolves.toEqual(fixtureLibrary());
     expect(fetchSpy).not.toHaveBeenCalled();
   });
