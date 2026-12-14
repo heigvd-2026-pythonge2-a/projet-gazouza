@@ -213,7 +213,11 @@ def _non_vl_current_save_tokens(comp_lower: str) -> tuple[str, ...]:
 
 def _estimate_saved_vector_count(netlist_result: NetlistResult) -> int:
     """Estimate the number of vectors saved in the ngspice rawfile."""
-    netlist_lower = netlist_result.netlist.lower()
+    first_tokens_lower = {
+        parts[0].lower().split(";", 1)[0]
+        for line in netlist_result.netlist.splitlines()
+        if (parts := line.split())
+    }
     count = 1 + sum(1 for n in netlist_result.nets if n != "0")
     for spice_name in netlist_result.components:
         comp_lower = spice_name.strip().lower()
@@ -221,7 +225,7 @@ def _estimate_saved_vector_count(netlist_result: NetlistResult) -> int:
             count += 1
         else:
             count += len(_non_vl_current_save_tokens(comp_lower))
-        if comp_lower.startswith(("f", "h")) and f"v__psice_{comp_lower}" in netlist_lower:
+        if comp_lower.startswith(("f", "h")) and f"v__psice_{comp_lower}" in first_tokens_lower:
             count += 1
     return max(2, count)
 

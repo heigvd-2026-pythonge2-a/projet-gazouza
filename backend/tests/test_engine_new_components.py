@@ -212,6 +212,22 @@ def test_prepare_netlist_saves_controlled_sense_sources_when_present() -> None:
     # 1 (axis) + 4 non-0 nets + 4 main currents + 2 V__psice_* sense sources = 11
     assert runner_module._estimate_saved_vector_count(netlist_result) == 11
 
+    f10_only_result = NetlistResult(
+        netlist="\n".join(
+            [
+                "* F10 sense source must not match F1",
+                "V1 in 0 DC 1",
+                "F1 fout 0 V__psice_F10 10",
+                "V__psice_F10 in 0 0",
+                ".end",
+            ]
+        ),
+        nets={"in": ["c1:1"], "fout": ["c2:1"], "0": ["c1:2"]},
+        components={"V1": "c1", "F1": "c2"},
+    )
+    # 1 (axis) + 2 non-0 nets + 2 main currents (no V__psice_F1) = 5
+    assert runner_module._estimate_saved_vector_count(f10_only_result) == 5
+
     op_prepared = prepare_netlist(netlist_result, OpAnalysis())
     assert "i(v__psice_f1)" in op_prepared
     assert "i(v__psice_h1)" in op_prepared
@@ -295,7 +311,7 @@ def test_parse_ngspice_output_maps_controlled_source_pin_currents_op_and_ac() ->
             "Date: Fri Dec 11 10:00:00  2026",
             "Plotname: AC Analysis",
             "Flags: complex",
-            "No. Variables: 7",
+            "No. Variables: 8",
             "No. Points: 1",
             "Variables:",
             "\t0\tfrequency\tfrequency",
@@ -316,7 +332,7 @@ def test_parse_ngspice_output_maps_controlled_source_pin_currents_op_and_ac() ->
             "\t-0.001,0.0",
             "\t0.002,-0.0004",
         ]
-    ).replace("No. Variables: 7", "No. Variables: 8")
+    )
     ac_res = parse_ngspice_output(
         ac_raw,
         netlist_result,
