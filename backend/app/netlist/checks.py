@@ -37,6 +37,13 @@ from app.netlist.values import InvalidValueError, as_mega, is_milli, parse_value
 from app.netlist.writer import tran_max_step
 
 AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
+# Node names ngspice gives a meaning of its own: 'gnd' is the ground (a label 'gnd' would
+# short its node to it), 'time' and 'frequency' are the x axis of a .tran and a .ac
+# (v(time) would be lost, and an .op or .dc read as another analysis).
+RESERVED_NODE_NAMES = frozenset({"gnd", "time", "frequency"})
+# The netlist adds sources named V__psice_<name> to read some currents (app/engines): a
+# component may not take such a name.
+SYNTHETIC_NAME_PART = "__psice_"
 SOURCE_TYPES = ("voltage_source", "current_source")
 MAX_SHOWN = 30  # characters of a typed value quoted in a message
 # Parameters that must be above zero, or ngspice stops with an unclear message: a breakdown
@@ -214,6 +221,19 @@ def _check_name(report: Report, comp: Component, ctype: ComponentType) -> None:
             target,
             params={"type": comp.type, "label": ctype.label},
         )
+    elif SYNTHETIC_NAME_PART in comp.name.lower():
+        report.error(
+            "BAD_PREFIX",
+            f"{comp.name} n'est pas un nom valide pour « {ctype.label} » : "
+            f"« {SYNTHETIC_NAME_PART} » est réservé aux noms ajoutés par Psice.",
+            target,
+            params={
+                "name": comp.name,
+                "type": comp.type,
+                "label": ctype.label,
+                "variant": "reserved",
+            },
+        )
     elif ctype.prefix == SUBCIRCUIT_PREFIX:
         # An op-amp can be called U1, as in LTspice: the netlist writes XU1 (#417).
         if not LABEL_NAME.fullmatch(comp.name):
@@ -279,7 +299,16 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     params={**subject, "variant": "choice", "value": shown(value)},
                 )
         elif param.kind == "text":
-            if not LABEL_NAME.fullmatch(value) or AUTOMATIC_NAME.fullmatch(value):
+            if value.lower() in RESERVED_NODE_NAMES:
+                report.error(
+                    "BAD_LABEL_NAME",
+                    f"« {shown(value)} » n'est pas un nom de nœud valide : gnd, time et "
+                    "frequency sont réservés par le simulateur (pour la masse, utilise le "
+                    "symbole de masse).",
+                    target,
+                    params={"value": shown(value), "variant": "reserved"},
+                )
+            elif not LABEL_NAME.fullmatch(value) or AUTOMATIC_NAME.fullmatch(value):
                 report.error(
                     "BAD_LABEL_NAME",
                     f"« {shown(value)} » n'est pas un nom de nœud valide : lettres, chiffres et "
@@ -487,6 +516,29 @@ def _check_analysis(report: Report, analysis: Analysis, components: dict[str, Co
                 "start": analysis.start_time,
                 "stop": analysis.stop_time,
             },
+        )
+        return
+    if isinstance(analysis, AcAnalysis) and analysis.start_frequency > analysis.stop_frequency:
+        report.error(
+            "BAD_VALUE",
+            f"La fréquence de début ({french_si(analysis.start_frequency, 'Hz')}) doit être "
+            "inférieure ou égale à la fréquence de fin "
+            f"({french_si(analysis.stop_frequency, 'Hz')}).",
+            params={
+                "variant": "ac_range",
+                "start": analysis.start_frequency,
+                "stop": analysis.stop_frequency,
+            },
+        )
+        return
+    if isinstance(analysis, TranAnalysis) and (
+        analysis.recorded_time() / 1000 == 0 or tran_max_step(analysis) == 0
+    ):
+        # A duration so short (1e-320 s) that its step rounds to 0: ngspice refuses a zero step.
+        report.error(
+            "BAD_VALUE",
+            "L'analyse contient une valeur infinie ou invalide.",
+            params={"variant": "analysis"},
         )
         return
     _check_points(report, analysis)

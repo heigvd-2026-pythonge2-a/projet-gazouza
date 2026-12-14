@@ -47,6 +47,7 @@ from app.models import (
     Wire,
 )
 from app.models.schematic import TextAlign, TextSize
+from app.netlist.checks import RESERVED_NODE_NAMES
 from app.netlist.connectivity import UnionFind
 from app.netlist.expression import ExpressionError, check_expression
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, get_library, spice_name
@@ -624,7 +625,11 @@ def _label_name(name: str, taken: set[str]) -> str:
     'V out' -> 'V_out', '2x' -> 'N_2x'. Two different LTspice names never give the same one
     (that would join two nodes, e.g. short +15 V and -15 V). `taken` is in lower case."""
     cleaned = re.sub(r"[^A-Za-z0-9_]", "_", name.replace("+", "P").replace("-", "M"))
-    if not LABEL_NAME.fullmatch(cleaned) or re.fullmatch(r"n\d+", cleaned, re.IGNORECASE):
+    if (
+        not LABEL_NAME.fullmatch(cleaned)
+        or re.fullmatch(r"n\d+", cleaned, re.IGNORECASE)
+        or cleaned.lower() in RESERVED_NODE_NAMES  # 'time' -> 'N_time' (review of #705)
+    ):
         cleaned = f"N_{cleaned}"
     candidate, number = cleaned, 2
     while candidate.lower() in taken:

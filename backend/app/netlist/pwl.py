@@ -25,6 +25,11 @@ class PointsError(ValueError):
 def parse_points(text: str) -> list[tuple[float, float]]:
     """'0 0 1m 5' -> [(0.0, 0.0), (0.001, 5.0)]. Raises PointsError."""
     tokens = [token for token in SEPARATORS.split(text.strip()) if token]
+    if len(tokens) > 2 * MAX_POINTS:  # said before reading thousands of numbers
+        count = (len(tokens) + 1) // 2
+        raise PointsError(
+            "points_too_many", f"{count} points, {MAX_POINTS} au plus.", count=count, max=MAX_POINTS
+        )
     numbers = []
     for token in tokens:
         try:
@@ -40,13 +45,6 @@ def parse_points(text: str) -> list[tuple[float, float]]:
             count=len(numbers),
         )
     pairs = list(zip(numbers[::2], numbers[1::2], strict=True))
-    if len(pairs) > MAX_POINTS:
-        raise PointsError(
-            "points_too_many",
-            f"{len(pairs)} points, {MAX_POINTS} au plus.",
-            count=len(pairs),
-            max=MAX_POINTS,
-        )
     times = tokens[::2]
     if pairs and pairs[0][0] < 0:
         raise PointsError(
@@ -54,8 +52,11 @@ def parse_points(text: str) -> list[tuple[float, float]]:
             f"le premier temps (« {times[0]} ») est négatif : la simulation commence à 0.",
             value=times[0],
         )
+    # Compared as written in the netlist (12 digits): 1.0000000000001 and 1.0000000000002 differ
+    # here but would be the same time for ngspice.
+    written = [_as_written(time) for time, _ in pairs]
     for i in range(1, len(pairs)):
-        if pairs[i][0] <= pairs[i - 1][0]:
+        if written[i] <= written[i - 1]:
             raise PointsError(
                 "points_order",
                 f"les temps doivent croître : « {times[i]} » vient après « {times[i - 1]} ».",
@@ -63,6 +64,12 @@ def parse_points(text: str) -> list[tuple[float, float]]:
                 after=times[i],
             )
     return pairs
+
+
+def _as_written(time: float) -> float:
+    """The time as ngspice reads it from the netlist (format_points). `time` is finite:
+    parse_value refuses the others."""
+    return parse_value(format_value(time))
 
 
 def format_points(pairs: list[tuple[float, float]]) -> str:
