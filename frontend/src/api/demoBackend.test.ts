@@ -5,7 +5,7 @@ import type { SimulationRequest } from "./client";
 import { demoAnswer } from "./demoBackend";
 
 const files = import.meta.glob<unknown>(
-  "../../../shared/fixtures/*/{schematic,analysis,result,netlist}.json",
+  "../../../shared/fixtures/*/{schematic,analysis,result,netlist,step,result_step}.json",
   { eager: true, import: "default" },
 );
 const file = (name: string, kind: string) =>
@@ -24,7 +24,7 @@ const simulate = (body: unknown) => demoAnswer("POST", "/api/simulate", body);
 
 describe("demo backend", () => {
   it("answers health and the library", () => {
-    expect(demoAnswer("GET", "/api/health")).toEqual({ status: "démo" });
+    expect(demoAnswer("GET", "/api/health")).toEqual({ status: "demo" });
     expect(demoAnswer("GET", "/api/library")).toEqual(fixtureLibrary());
   });
 
@@ -61,6 +61,23 @@ describe("demo backend", () => {
     const wiring = requestOf("divider_op");
     wiring.schematic.wires.pop();
     expect(simulate(wiring)).toBeUndefined();
+  });
+
+  it("gives back the sweep of lowpass_ac, and nothing for another sweep (#701)", () => {
+    const step = file("lowpass_ac", "step") as NonNullable<SimulationRequest["step"]>;
+    const sweep = { ...requestOf("lowpass_ac"), step };
+    expect(simulate(sweep)).toEqual(file("lowpass_ac", "result_step"));
+    expect(demoAnswer("POST", "/api/simulate/stream", sweep)).toEqual(
+      file("lowpass_ac", "result_step"),
+    );
+
+    const other = structuredClone(sweep);
+    if (other.step.target === "component" && other.step.values.kind === "list") {
+      other.step.values.values = [1e-7, 2e-7];
+    }
+    expect(simulate(other)).toBeUndefined();
+    // A circuit without a sweep in its fixture: no result that would ignore the sweep.
+    expect(simulate({ ...requestOf("rc_tran"), step })).toBeUndefined();
   });
 
   it("does not answer other requests", () => {
