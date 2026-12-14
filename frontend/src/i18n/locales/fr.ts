@@ -1374,6 +1374,8 @@ export const fr = {
   "api.unreachable": "Le serveur de simulation est injoignable.",
   "api.httpError": "Le serveur de simulation a renvoyé une erreur (HTTP {status}).",
   "api.invalid": "Réponse illisible du serveur de simulation ({request}).",
+  "api.tooLarge":
+    "Le résultat de la simulation est trop gros pour être affiché : réduis le nombre de points de l'analyse.",
   "api.demoUnavailable":
     "La démo en ligne ne simule que les circuits d'exemple, tels quels : installez Psice pour simuler les vôtres.",
 } as const;
