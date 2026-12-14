@@ -14,12 +14,15 @@ color="$4"
 
 if [[ "$color" == pct:* ]]; then
   pct="${color#pct:}"
-  if ((pct >= 100)); then color="#2e7d32"   # green, 5.1:1
-  elif ((pct >= 75)); then color="#4d7300"  # olive, 5.4:1
-  elif ((pct >= 50)); then color="#806000"  # amber, 5.9:1
-  elif ((pct >= 25)); then color="#a64b00"  # orange, 5.8:1
-  else color="#b3261e"                      # red, 6.5:1
-  fi
+  pct="${pct/,/.}"
+  color="$(awk -v p="$pct" 'BEGIN {
+    v = p + 0
+    if (v >= 100) print "#2e7d32"      # green, 5.1:1
+    else if (v >= 75) print "#4d7300"  # olive, 5.4:1
+    else if (v >= 50) print "#806000"  # amber, 5.9:1
+    else if (v >= 25) print "#a64b00"  # orange, 5.8:1
+    else print "#b3261e"               # red, 6.5:1
+  }')"
 fi
 
 # Approximate Verdana 11px width: 7 px per character plus 10 px padding.

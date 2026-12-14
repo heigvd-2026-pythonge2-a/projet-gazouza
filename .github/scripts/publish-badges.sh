@@ -7,8 +7,15 @@
 set -euo pipefail
 
 src="$(cd "${1:?usage: publish-badges.sh <dir-with-svgs>}" && pwd)"
-url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+: "${GH_TOKEN:?GH_TOKEN is required}"
+: "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
+url="https://github.com/${GITHUB_REPOSITORY}.git"
+auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}"
 work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 cd "$work"
 
 git init -q -b badges
