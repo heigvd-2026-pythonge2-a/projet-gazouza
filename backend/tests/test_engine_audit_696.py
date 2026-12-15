@@ -190,7 +190,12 @@ def test_windows_job_object_helper_lifecycle_and_fail_open(
         CloseHandle=_close_handle,
     )
     monkeypatch.setattr(runner_module.sys, "platform", "win32")
-    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=fake_kernel32), raising=False)
+    monkeypatch.setattr(
+        ctypes,
+        "WinDLL",
+        lambda name, use_last_error=False: fake_kernel32,
+        raising=False,
+    )
 
     fake_proc = SimpleNamespace(_handle=0xBEEF, pid=4321)
     with runner_module._windows_job_object(fake_proc):

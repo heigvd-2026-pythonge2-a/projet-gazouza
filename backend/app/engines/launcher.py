@@ -65,7 +65,7 @@ _INSTANCE_TOKEN_HEADER = "X-Psice-Instance-Token"
 _INSTANCE_FORWARD_TIMEOUT_S = 1.5
 _SINGLE_INSTANCE_MUTEX_NAME = r"Local\PsiceSingleInstanceMutex"
 _ERROR_ALREADY_EXISTS = 183
-_SINGLE_INSTANCE_WAIT_TIMEOUT_S = 1.5
+_SINGLE_INSTANCE_WAIT_TIMEOUT_S = 5.0
 _SINGLE_INSTANCE_POLL_INTERVAL_S = 0.05
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 _STILL_ACTIVE = 259
@@ -1914,13 +1914,14 @@ def _acquire_single_instance_mutex() -> tuple[Any | None, bool]:
     try:
         import ctypes
 
-        windll = getattr(ctypes, "windll", None)
-        if windll is None:
+        win_dll = getattr(ctypes, "WinDLL", None)
+        if win_dll is None:
             return None, False
-        kernel32 = windll.kernel32
+        kernel32 = win_dll("kernel32", use_last_error=True)
         _configure_win32_kernel32(kernel32)
+        ctypes.set_last_error(0)
         handle = kernel32.CreateMutexW(None, True, _SINGLE_INSTANCE_MUTEX_NAME)
-        last_error = kernel32.GetLastError()
+        last_error = ctypes.get_last_error()
         if not handle:
             return None, last_error == _ERROR_ALREADY_EXISTS
         if last_error == _ERROR_ALREADY_EXISTS:
@@ -2414,14 +2415,17 @@ def _ensure_webview2_runtime() -> None:
     """Abort with a clear French error when WebView2 Runtime is missing on Windows."""
     if sys.platform != "win32" or _is_webview2_runtime_available():
         return
-    try:
-        import ctypes
+    if sys.stderr is None or getattr(sys, "frozen", False):
+        try:
+            import ctypes
 
-        windll = getattr(ctypes, "windll", None)
-        if windll is not None:
-            windll.user32.MessageBoxW(0, _WEBVIEW2_MISSING_MESSAGE, _WEBVIEW2_MISSING_TITLE, 0x10)
-    except Exception:
-        logger.debug("Failed to display missing WebView2 error dialog.", exc_info=True)
+            windll = getattr(ctypes, "windll", None)
+            if windll is not None:
+                windll.user32.MessageBoxW(
+                    0, _WEBVIEW2_MISSING_MESSAGE, _WEBVIEW2_MISSING_TITLE, 0x10
+                )
+        except Exception:
+            logger.debug("Failed to display missing WebView2 error dialog.", exc_info=True)
     exc = RuntimeError(_WEBVIEW2_MISSING_MESSAGE)
     exc._notified = True  # type: ignore[attr-defined]
     raise exc
@@ -2560,13 +2564,14 @@ def launch(
             on_external_open=window_manager.handle_external_open,
             instance_token=instance_token,
         )
-        server_port = resolve_default_port() if port is None else port
+        server_port: int | None = resolve_default_port() if port is None else port
         fallback_notice: str | None = None
         if port is None and server_port != DEFAULT_SERVER_PORT:
             fallback_notice = _build_port_fallback_notice(
                 DEFAULT_SERVER_PORT,
                 is_psice_running=_is_psice_health_ok(LOCALHOST_HOST, DEFAULT_SERVER_PORT),
             )
+            server_port = None
         server = RunningServer(app, host=LOCALHOST_HOST, port=server_port)
         window_manager.set_server(server)
         try:
@@ -2649,6 +2654,8 @@ def launch(
                         return
                     server.start()
                 _wait_for_health_endpoint(server.url, stop_event=closed_event)
+                if not closed_event.is_set():
+                    _write_instance_file(server.port, instance_token)
                 if not splash_ready_or_closed.wait(SPLASH_READY_TIMEOUT_S):
                     logger.warning(
                         "Splash screen did not emit 'loaded' within %.1fs; proceeding anyway.",
@@ -2661,7 +2668,6 @@ def launch(
                 if not closed_event.is_set():
                     app_url_requested = True
                     window.load_url(server.url)
-                    _write_instance_file(server.port, instance_token)
             except Exception as exc:
                 if closed_event.is_set():
                     return

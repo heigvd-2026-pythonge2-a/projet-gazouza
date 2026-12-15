@@ -3166,6 +3166,7 @@ def test_launch_aborts_with_message_box_when_webview2_missing_on_windows(
     )
     monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
     monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "stderr", None)
     monkeypatch.setattr(launcher, "_is_webview2_runtime_available", lambda: False)
     monkeypatch.setattr(launcher, "_acquire_single_instance_mutex", lambda: (None, False))
     monkeypatch.setattr(
@@ -3320,17 +3321,18 @@ def test_windows_single_instance_mutex_helpers_and_launch_integration(
     events: list[tuple[object, ...]] = []
     state = {"handle": 777, "last_error": 0}
 
-    fake_ctypes = ModuleType("ctypes")
-    fake_ctypes.windll = SimpleNamespace(  # type: ignore[attr-defined]
-        kernel32=SimpleNamespace(
-            CreateMutexW=lambda sec, owner, name: (
-                events.append(("create", sec, owner, name)) or state["handle"]
-            ),
-            GetLastError=lambda: state["last_error"],
-            ReleaseMutex=lambda handle: events.append(("release", handle)) or 1,
-            CloseHandle=lambda handle: events.append(("close", handle)) or 1,
-        )
+    fake_kernel32 = SimpleNamespace(
+        CreateMutexW=lambda sec, owner, name: (
+            events.append(("create", sec, owner, name)) or state["handle"]
+        ),
+        ReleaseMutex=lambda handle: events.append(("release", handle)) or 1,
+        CloseHandle=lambda handle: events.append(("close", handle)) or 1,
     )
+    fake_ctypes = ModuleType("ctypes")
+    fake_ctypes.WinDLL = lambda name, use_last_error=False: fake_kernel32  # type: ignore[attr-defined]
+    fake_ctypes.set_last_error = lambda err: None  # type: ignore[attr-defined]
+    fake_ctypes.get_last_error = lambda: state["last_error"]  # type: ignore[attr-defined]
+    fake_ctypes.windll = SimpleNamespace(kernel32=fake_kernel32)  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
 
     handle, already_exists = launcher._acquire_single_instance_mutex()

@@ -325,7 +325,6 @@ VSVersionInfo(
         "websockets",
         "setuptools",
         "pkg_resources",
-        "bottle",
         "pytest",
         "tkinter"
     )) {

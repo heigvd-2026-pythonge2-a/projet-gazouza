@@ -1944,11 +1944,11 @@ def _windows_job_object(proc: object) -> Iterator[None]:
         yield
         return
 
-    windll = getattr(ctypes, "windll", None)
-    kernel32 = getattr(windll, "kernel32", None)
-    if kernel32 is None:
+    win_dll = getattr(ctypes, "WinDLL", None)
+    if win_dll is None:
         yield
         return
+    kernel32 = win_dll("kernel32", use_last_error=True)
 
     raw_handle = getattr(proc, "_handle", None)
     pid = getattr(proc, "pid", None)
@@ -2026,8 +2026,6 @@ def _build_ngspice_env(executable: Path) -> dict[str, str]:
     scripts_dir = _find_spice_scripts_dir(executable)
     if scripts_dir is not None:
         env["SPICE_SCRIPTS"] = str(scripts_dir)
-    else:
-        env.pop("SPICE_SCRIPTS", None)
     return env
 
 
