@@ -1,0 +1,202 @@
+{
+  "version": 2,
+  "title": "Source à formule : le double de l'entrée",
+  "components": [
+    {
+      "id": "c1",
+      "type": "voltage_source",
+      "position": {
+        "x": 0,
+        "y": 4
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {
+        "waveform": "sin",
+        "dc": "5",
+        "v1": "0",
+        "v2": "5",
+        "delay": "0",
+        "rise": "1n",
+        "fall": "1n",
+        "width": "1m",
+        "period": "2m",
+        "offset": "0",
+        "amplitude": "1",
+        "frequency": "1k",
+        "sin_delay": "0",
+        "damping": "0",
+        "phase": "0",
+        "points": "0 0 1m 5"
+      },
+      "name": "V1"
+    },
+    {
+      "id": "c2",
+      "type": "behavioral_voltage",
+      "position": {
+        "x": 6,
+        "y": 4
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {
+        "expression": "2*v(in)"
+      },
+      "name": "B1"
+    },
+    {
+      "id": "c3",
+      "type": "resistor",
+      "position": {
+        "x": 10,
+        "y": 4
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {
+        "resistance": "1k"
+      },
+      "name": "R1"
+    },
+    {
+      "id": "c4",
+      "type": "label",
+      "position": {
+        "x": -1,
+        "y": 2
+      },
+      "rotation": 180,
+      "mirror": false,
+      "params": {
+        "net": "in",
+        "direction": "input",
+        "ic": ""
+      }
+    },
+    {
+      "id": "c5",
+      "type": "label",
+      "position": {
+        "x": 6,
+        "y": 0
+      },
+      "rotation": 270,
+      "mirror": false,
+      "params": {
+        "net": "out",
+        "direction": "output",
+        "ic": ""
+      }
+    },
+    {
+      "id": "c6",
+      "type": "ground",
+      "position": {
+        "x": 0,
+        "y": 8
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c7",
+      "type": "ground",
+      "position": {
+        "x": 6,
+        "y": 8
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    },
+    {
+      "id": "c8",
+      "type": "ground",
+      "position": {
+        "x": 10,
+        "y": 8
+      },
+      "rotation": 0,
+      "mirror": false,
+      "params": {}
+    }
+  ],
+  "junctions": [],
+  "wires": [
+    {
+      "id": "w1",
+      "from": {
+        "comp": "c4",
+        "pin": "1"
+      },
+      "to": {
+        "comp": "c1",
+        "pin": "+"
+      },
+      "points": []
+    },
+    {
+      "id": "w2",
+      "from": {
+        "comp": "c1",
+        "pin": "-"
+      },
+      "to": {
+        "comp": "c6",
+        "pin": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w3",
+      "from": {
+        "comp": "c5",
+        "pin": "1"
+      },
+      "to": {
+        "comp": "c2",
+        "pin": "+"
+      },
+      "points": []
+    },
+    {
+      "id": "w4",
+      "from": {
+        "comp": "c2",
+        "pin": "+"
+      },
+      "to": {
+        "comp": "c3",
+        "pin": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w5",
+      "from": {
+        "comp": "c2",
+        "pin": "-"
+      },
+      "to": {
+        "comp": "c7",
+        "pin": "1"
+      },
+      "points": []
+    },
+    {
+      "id": "w6",
+      "from": {
+        "comp": "c3",
+        "pin": "2"
+      },
+      "to": {
+        "comp": "c8",
+        "pin": "1"
+      },
+      "points": []
+    }
+  ],
+  "texts": []
+}

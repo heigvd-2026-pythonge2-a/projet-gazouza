@@ -306,6 +306,7 @@ export interface components {
         | "TF_INVALID"
         | "NOISE_INVALID"
         | "INITIAL_VOLTAGE"
+        | "BAD_PARAMETER"
         | "LED_OVERCURRENT"
         | "LED_REVERSE_VOLTAGE"
         | "SINGULAR_MATRIX"
@@ -526,16 +527,10 @@ export interface components {
        * @description Component id of the input source (V or I).
        */
       input_source_id: string;
-      /**
-       * Output Net
-       * @description SPICE node name of the output, as in `Trace.net`.
-       */
-      output_net: string;
-      /**
-       * Output Ref Net
-       * @description Optional reference node: noise of v(output_net, output_ref_net). None: against the ground.
-       */
-      output_ref_net?: string | null;
+      /** @description A pin on the output node ({comp, pin}), as for `TfAnalysis` (#729). */
+      output_pin: components["schemas"]["PinTarget"];
+      /** @description Optional pin on the reference node. None: against the ground. */
+      output_ref_pin?: components["schemas"]["PinTarget"] | null;
       /** Start Frequency */
       start_frequency: number;
       /**
@@ -763,6 +758,29 @@ export interface components {
        * @description Ignored by the netlist.
        */
       texts?: components["schemas"]["Text"][];
+      /**
+       * Parameters
+       * @description Named values for the formulas `{...}` of the component values (#612). Empty in a file written before them.
+       */
+      parameters?: components["schemas"]["SchematicParameter"][];
+    };
+    /**
+     * SchematicParameter
+     * @description A named value of the schematic (#612), used in the values of the components written
+     *     as a formula between braces: `Rbase` = `1k`, then `R1` = `{2*Rbase}`. Written in the
+     *     netlist as `.param Rbase=1k`.
+     */
+    SchematicParameter: {
+      /**
+       * Name
+       * @description Letters, digits and _, starting with a letter or _. Case is ignored.
+       */
+      name: string;
+      /**
+       * Value
+       * @description A value as the user types it ('1k'), or a formula of the other parameters ('2*Rbase', braces optional).
+       */
+      value: string;
     };
     /**
      * SimulationProgress
@@ -1067,8 +1085,10 @@ export interface components {
      * TfAnalysis
      * @description DC small-signal transfer function (`.tf`, #609): gain, input and output resistances.
      *
-     *     The output is either a node voltage (`output_net`, optionally against `output_ref_net`) or
-     *     the current through a voltage source (`output_source_id`): exactly one of the two.
+     *     The output is either a voltage (`output_pin`, optionally against `output_ref_pin`) or the
+     *     current through a voltage source (`output_source_id`): exactly one of the two. A voltage is
+     *     given by a pin, not a node name: the editor knows the pins, while the automatic node names
+     *     (n1, n2...) are only made by the backend and change when the schematic changes.
      */
     TfAnalysis: {
       /**
@@ -1081,16 +1101,10 @@ export interface components {
        * @description Component id of the input source (V or I).
        */
       input_source_id: string;
-      /**
-       * Output Net
-       * @description SPICE node name of the output voltage, as in `Trace.net` ('out', 'n1').
-       */
-      output_net?: string | null;
-      /**
-       * Output Ref Net
-       * @description Optional reference node for a differential output: v(output_net, output_ref_net). None: against the ground. Only with `output_net`.
-       */
-      output_ref_net?: string | null;
+      /** @description A pin on the output node ({comp, pin}): its voltage is the output. */
+      output_pin?: components["schemas"]["PinTarget"] | null;
+      /** @description Optional pin on the reference node, for a differential output. None: against the ground. Only with `output_pin`. */
+      output_ref_pin?: components["schemas"]["PinTarget"] | null;
       /**
        * Output Source Id
        * @description Component id of a voltage source whose current is the output.

@@ -1,0 +1,24 @@
+{
+  "netlist": "* Source à formule : le double de l'entrée\nV1 in 0 SIN(0 1 1k 0 0 0)\nB1 out 0 V=2*v(in)\nR1 out 0 1k\n.tran 10u 3m 0 10u\n.end\n",
+  "nets": {
+    "in": [
+      "w1"
+    ],
+    "0": [
+      "w2",
+      "w5",
+      "w6"
+    ],
+    "out": [
+      "w3",
+      "w4"
+    ]
+  },
+  "components": {
+    "V1": "c1",
+    "B1": "c2",
+    "R1": "c3"
+  },
+  "errors": [],
+  "warnings": []
+}

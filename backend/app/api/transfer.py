@@ -4,14 +4,18 @@ import threading
 
 from app.engines.transfer import TransferFunctionConfig, run_transfer_function
 from app.models import Diagnostic, NetlistResult, SimulationResult, TfAnalysis, TransferFunction
+from app.netlist.connectivity import Nodes
+from app.netlist.writer import output_nodes
 
 GAIN_UNITS = ("V/V", "A/A", "Ω", "S")
 
 
-def step_refused() -> SimulationResult:
-    """A `.tf` with a `.step`: not supported yet (the sweep engine runs .op/.tran/.ac/.dc)."""
+def step_refused(warnings: list[Diagnostic]) -> SimulationResult:
+    """A `.tf` with a `.step`: not supported yet (the sweep engine runs .op/.tran/.ac/.dc). The
+    circuit's warnings are kept, as `run_step` does."""
     return SimulationResult(
         analysis="tf",
+        warnings=warnings,
         errors=[
             Diagnostic(
                 code="TF_INVALID",
@@ -24,16 +28,28 @@ def step_refused() -> SimulationResult:
 
 
 def run_tf(
-    netlist: NetlistResult, analysis: TfAnalysis, cancel: threading.Event
+    netlist: NetlistResult,
+    nodes: Nodes | None,
+    analysis: TfAnalysis,
+    cancel: threading.Event,
+    *,
+    stepped: bool = False,
 ) -> SimulationResult:
-    """Run the `.tf` of a checked netlist. Netlist errors come back without starting ngspice."""
+    """Run the `.tf` of a checked netlist. The circuit's errors come first (as `run_step`),
+    then a `.step` is refused, and only then ngspice starts."""
     if netlist.errors:
         return SimulationResult(analysis="tf", errors=netlist.errors, warnings=netlist.warnings)
+    if stepped:
+        return step_refused(netlist.warnings)
+    assert nodes is not None  # a netlist without errors has its nodes
+    output, ref = (
+        output_nodes(analysis, nodes.pin_node) if analysis.output_pin is not None else (None, None)
+    )
     config = TransferFunctionConfig(
         input_source_id=analysis.input_source_id,
-        output_node=analysis.output_net,
-        # A reference on the ground is no reference: '0' is not one of the netlist's nets.
-        output_ref_node=None if analysis.output_ref_net == "0" else analysis.output_ref_net,
+        output_node=output,
+        # None for the ground too: the engine then writes v(out), not v(out,0).
+        output_ref_node=ref,
         output_source_id=analysis.output_source_id,
     )
     tf = run_transfer_function(netlist, config, cancel_event=cancel)

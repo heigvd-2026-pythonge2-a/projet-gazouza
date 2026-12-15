@@ -24,7 +24,8 @@ relient deux extrémités. **Chaque fil dit explicitement à quoi il est accroch
   "components": [ ... ],
   "junctions": [ ... ],
   "wires": [ ... ],
-  "texts": [ ... ]
+  "texts": [ ... ],
+  "parameters": [ ... ]
 }
 ```
 
@@ -36,6 +37,7 @@ relient deux extrémités. **Chaque fil dit explicitement à quoi il est accroch
 | `junctions` | Les points où des fils se rejoignent hors d'une broche (un « T »). |
 | `wires` | Les fils. |
 | `texts` | Facultatif. Le texte libre, décoratif (section 4). |
+| `parameters` | Facultatif. Les paramètres du schéma, utilisés par les valeurs écrites comme formule (section 4, #612). |
 
 L'**analyse** n'est pas dans le schéma : elle est envoyée à côté (section 6).
 
@@ -198,6 +200,39 @@ cet endroit. Trois fils arrivent alors sur la jonction. Le backend ne voit donc 
 « fil sur fil » : tout reste explicite.
 
 Une jonction reliée à moins de 2 fils ne sert à rien : avertissement `JUNCTION_DANGLING`.
+
+### Les paramètres et les valeurs écrites comme formule (#612)
+
+```json
+"parameters": [
+  { "name": "Rbase", "value": "1k" },
+  { "name": "Rhaut", "value": "2*Rbase" }
+]
+```
+
+Un paramètre est une valeur nommée du schéma. Une valeur de composant écrite **entre accolades**
+est une formule de ces paramètres : `"resistance": "{2*Rbase}"`. Changer `Rbase` change alors
+tous les composants qui l'utilisent, et un balayage `.step` sur un seul composant reste possible.
+
+- `name` : lettres, chiffres et `_`, en commençant par une lettre ou `_`. La casse ne compte pas
+  (`Rbase` et `RBASE` sont le même paramètre, comme dans ngspice), un nom n'est donné qu'une
+  fois, et il ne peut pas être celui d'une fonction ou d'une constante des formules (`sin`, `pi`,
+  `time`…).
+- `value` : une valeur comme dans un champ (`1k`, `4.7u`), ou une formule des autres paramètres,
+  avec ou sans accolades (`2*Rbase`, `{2*Rbase}`). L'ordre de la liste ne compte pas, mais deux
+  paramètres ne peuvent pas dépendre l'un de l'autre (une boucle).
+- Une formule (dans un paramètre ou entre les accolades d'une valeur) est vérifiée comme celle
+  d'une source à formule, sauf qu'elle se calcule **avant** la simulation : ni `v()`, ni `i()`,
+  ni `time`, et pas `u()`, `u2()`, `uramp()`, `pi` ni `temper`, que ngspice refuse dans un
+  `.param` (vérifié avec ngspice 47). La formule d'une source à formule peut lire les paramètres
+  (`Gain*v(in)`).
+- Les accolades ne servent qu'aux composants écrits dans la netlist : pas à la tension initiale
+  d'une étiquette. Une valeur entre accolades n'est pas vérifiée comme un nombre (son signe,
+  `MILLI_SUFFIX`) : c'est ngspice qui la calcule.
+
+Netlist : une ligne `.param` par paramètre, juste après l'en-tête (`.param Rbase=1k`,
+`.param Rhaut={2*Rbase}`), et la valeur telle quelle sur la ligne du composant, espaces retirés
+(`R1 in out {2*Rbase}`).
 
 ### Le texte libre
 
@@ -424,8 +459,8 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 | `tran` | `stop_time`, `start_time` (facultatif, #654), `points` (facultatif, entier), `max_step` (facultatif) | `{"kind": "tran", "stop_time": 0.01, "points": 500}` | `.tran 20u 10m 0 20u` |
 | `ac` | `input_source_id`, `start_frequency`, `stop_frequency`, `points_per_decade` (**20 par défaut**) | `{"kind": "ac", "input_source_id": "c1", "start_frequency": 10, "stop_frequency": 1e5, "points_per_decade": 100}` | `.ac dec 100 10 100k` |
 | `dc` | `source_id`, `start`, `stop`, `step` | `{"kind": "dc", "source_id": "c1", "start": 0, "stop": 10, "step": 1}` | `.dc V1 0 10 1` |
-| `tf` | `input_source_id`, puis **soit** `output_net` (et `output_ref_net` facultatif), **soit** `output_source_id` (#609) | `{"kind": "tf", "input_source_id": "c1", "output_net": "out"}` | `.tf v(out) V1` |
-| `noise` | `input_source_id`, `output_net`, `output_ref_net` (facultatif), `start_frequency`, `stop_frequency`, `points_per_decade` (**20 par défaut**) (#610) | `{"kind": "noise", "input_source_id": "c1", "output_net": "out", "start_frequency": 10, "stop_frequency": 1e5}` | `.noise v(out) V1 dec 20 10 100k` |
+| `tf` | `input_source_id`, puis **soit** `output_pin` (et `output_ref_pin` facultatif), **soit** `output_source_id` (#609) | `{"kind": "tf", "input_source_id": "c1", "output_pin": {"comp": "c3", "pin": "1"}}` | `.tf v(out) V1` |
+| `noise` | `input_source_id`, `output_pin`, `output_ref_pin` (facultatif), `start_frequency`, `stop_frequency`, `points_per_decade` (**20 par défaut**) (#610) | `{"kind": "noise", "input_source_id": "c1", "output_pin": {"comp": "c3", "pin": "1"}, "start_frequency": 10, "stop_frequency": 1e5}` | `.noise v(out) V1 dec 20 10 100k` |
 
 - Les sources sont désignées par leur **id** : le nom SPICE est retrouvé à la traduction, donc
   renommer la source ne casse rien.
@@ -452,10 +487,13 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 ### Fonction de transfert (`.tf`, #609)
 
 Gain petits signaux autour du point de fonctionnement, résistance vue par la source d'entrée et
-résistance de sortie. La sortie est **soit** la tension d'un nœud (`output_net`, nom SPICE
-comme `Trace.net` ; avec `output_ref_net`, la tension entre les deux nœuds :
-`.tf v(out,ref) V1`), **soit** le courant d'une source de tension (`output_source_id` :
-`.tf i(V2) V1`). Donner les deux, ou aucun, est refusé à la validation (422).
+résistance de sortie. La sortie est **soit** la tension du nœud d'une broche (`output_pin`, une cible
+`{comp, pin}` comme celles des erreurs ; avec `output_ref_pin`, la tension entre les deux
+nœuds : `.tf v(out,ref) V1`), **soit** le courant d'une source de tension
+(`output_source_id` : `.tf i(V2) V1`). Donner les deux, ou aucun, est refusé à la validation
+(422). Une broche plutôt qu'un nom de nœud : l'éditeur connaît les broches, alors que les noms
+automatiques (`n1`, `n2`…) ne sont faits que par le backend et changent avec le schéma
+(relecture de #729). Une broche sur la masse en référence revient à ne pas en donner.
 
 Le résultat (`SimulationResult.analysis = "tf"`) n'a ni `axis` ni `traces`, mais un objet
 `transfer` :
@@ -474,7 +512,8 @@ Le résultat (`SimulationResult.analysis = "tf"`) n'a ni `axis` ni `traces`, mai
 
 ### Analyse de bruit (`.noise`, #610)
 
-Densité de bruit à la sortie (`output_net`, ou entre `output_net` et `output_ref_net`) et
+Densité de bruit à la sortie (le nœud de la broche `output_pin`, ou entre les nœuds de
+`output_pin` et `output_ref_pin`, désignés par une broche comme pour la `.tf`) et
 ramenée à l'entrée, sur un balayage en fréquence par décade comme le `.ac`. Le résultat
 (`SimulationResult.analysis = "noise"`) a un `axis` en fréquence, pas de `traces`, et un objet
 `noise` :
@@ -542,7 +581,8 @@ et `step_count`. **Pas encore envoyés** : `run_parameter_sweep` (moteur) n'a pa
    2. un nœud qui touche une étiquette prend son nom ;
    3. les autres s'appellent `n1`, `n2`… dans l'ordre où on les rencontre en parcourant les
       composants (ordre de la liste), puis leurs broches (ordre de la bibliothèque).
-4. **Écrire l'en-tête** : `* ` suivi du `title` du schéma (ou `* Psice` s'il n'y en a pas).
+4. **Écrire l'en-tête** : `* ` suivi du `title` du schéma (ou `* Psice` s'il n'y en a pas),
+   puis une ligne `.param` par paramètre du schéma (section 4, #612).
 5. **Écrire une ligne par composant** (sauf masses et étiquettes), en remplissant le modèle `spice`.
    `{name}` est le **nom SPICE** : le `name` du composant, précédé de `X` pour un sous-circuit
    (préfixe `X`) dont le nom ne commence pas déjà par `X`, **sans tenir compte de la casse**
@@ -600,7 +640,8 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `DUPLICATE_ID` | erreur | « Deux éléments ont le même identifiant c2. » (composants, jonctions et fils partagent les mêmes ids) | les éléments |
 | `DUPLICATE_NAME` | erreur | « Plusieurs composants s'appellent R1. » (masses et étiquettes non concernées). Deux noms différents qui donnent le même nom SPICE (`U1` et `XU1`) : « U1 et XU1 donnent le même nom XU1 dans la netlist : renomme l'un des deux. » | les composants |
 | `BAD_PREFIX` | erreur | « C1 n'est pas un nom valide pour « Résistance » : il doit commencer par R et ne contenir que des lettres, des chiffres et _. » Pour un ampli-op (nom libre) : « 1U n'est pas un nom valide pour « Ampli-op idéal » : il doit commencer par une lettre et ne contenir que des lettres, des chiffres et _ (par ex. U1). » | le composant |
-| `BAD_VALUE` | erreur | « R1 : « 1kk » n'est pas une valeur valide pour « Résistance ». » (pour un choix : « … n'est pas un choix possible. ») | le composant |
+| `BAD_VALUE` | erreur | « R1 : « 1kk » n'est pas une valeur valide pour « Résistance ». » (pour un choix : « … n'est pas un choix possible. »). Une valeur entre accolades (#612) : les `variant` `expression_*` de la formule d'une source B, par ex. « R1 : « Rbase » n'est pas connu dans une formule. » (paramètre inconnu), et `expression_probe_value` pour un `v()` ou `i()` | le composant |
+| `BAD_PARAMETER` | erreur | Un paramètre du schéma (#612), `params.parameter` le nomme : nom invalide (`variant: "name"`), nom d'une fonction ou d'une constante (`reserved`), nom déjà pris (`duplicate`), valeur qui n'est pas une formule possible (`expression_*`, comme `BAD_VALUE`), ou paramètres qui dépendent les uns des autres (`cycle`, `params.cycle` : « A → B → A »). Ex. : « Paramètre « 2x » : un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre ou _. » | aucune |
 | `MISSING_PARAM` | erreur | « R1 : « Résistance » n'est pas renseigné. » | le composant |
 | `UNKNOWN_TYPE` | erreur | « Le type « triode » n'existe pas dans la bibliothèque. » | le composant |
 | `UNKNOWN_ENDPOINT` | erreur | « Le fil w3 est accroché à un composant ou une broche qui n'existe pas. » (ou « … à une jonction qui n'existe pas. ») | le fil |
@@ -609,8 +650,8 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `BAD_LABEL_NAME` | erreur | « « 2out » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques). » | l'étiquette |
 | `AC_SOURCE_NOT_FOUND` | erreur | « La source d'entrée de l'analyse AC n'existe pas ou n'est pas une source. » | aucune |
 | `DC_SOURCE_NOT_FOUND` | erreur | « La source balayée n'existe pas ou n'est pas une source. » | aucune |
-| `NOISE_INVALID` | erreur | Réglage impossible d'une analyse de bruit `.noise` (#610), `params.variant` dit lequel : source d'entrée absente ou qui n'est pas une source (`input_source`), nœud de sortie ou de référence inconnu (`output_net`, `params.net`), sortie sur la masse (`ground`), référence égale à la sortie (`same_net`), fréquence de début pas plus basse que celle de fin (`range`, `params.start` / `stop` en Hz), `.noise` avec un `.step` (`step`). | la source, si elle existe |
-| `TF_INVALID` | erreur | Réglage impossible d'une fonction de transfert `.tf` (#609), `params.variant` dit lequel : source d'entrée absente ou qui n'est pas une source (`input_source`), sortie en courant qui n'est pas une source de tension (`output_source`), nœud de sortie ou de référence inconnu (`output_net`, `params.net`), sortie sur la masse (`ground`), référence égale à la sortie (`same_net`), `.tf` avec un `.step` (`step`). Ex. : « Le nœud de sortie « out » n'existe pas dans le circuit. » | la source, si elle existe |
+| `NOISE_INVALID` | erreur | Réglage impossible d'une analyse de bruit `.noise` (#610), `params.variant` dit lequel : source d'entrée absente ou qui n'est pas une source (`input_source`), broche de sortie ou de référence qui n'existe pas (`output_pin`), sortie sur la masse (`ground`), référence sur le même nœud que la sortie (`same_net`), fréquence de début pas plus basse que celle de fin (`range`, `params.start` / `stop` en Hz), `.noise` avec un `.step` (`step`). | la source, si elle existe |
+| `TF_INVALID` | erreur | Réglage impossible d'une fonction de transfert `.tf` (#609), `params.variant` dit lequel : source d'entrée absente ou qui n'est pas une source (`input_source`), sortie en courant qui n'est pas une source de tension (`output_source`), broche de sortie ou de référence qui n'existe pas (`output_pin`), sortie sur la masse (`ground`), référence sur le même nœud que la sortie (`same_net`), `.tf` avec un `.step` (`step`). Ex. : « La broche de sortie ou de référence n'existe plus : choisis-la à nouveau dans la fenêtre d'analyse. » | la source, si elle existe |
 | `STEP_INVALID` | erreur | Balayage `.step` impossible (#608) : composant balayé introuvable (`component_not_found`), composant sans valeur à balayer comme une diode (`not_steppable` : « D1 n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue. »), composant qui est déjà la source d'une analyse `.dc` (`dc_source` : toutes les courbes seraient identiques), plus de 100 valeurs (`too_many_values`), bornes impossibles (`bad_values`). `params.variant` dit lequel | le composant, s'il existe |
 | `WIRE_DANGLING` | avertissement | « Le fil w4 a un bout qui n'est relié à rien. » | le fil |
 | `JUNCTION_DANGLING` | avertissement | « La jonction j1 est reliée à moins de 2 fils. » | la jonction |
