@@ -9,6 +9,7 @@ import {
   stepValueCount,
   steppableComponents,
   suggestedValues,
+  supportsParameterStep,
   toParameterStep,
   type ParameterStep,
   type StepSettings,
@@ -153,6 +154,19 @@ describe("toParameterStep (#608)", () => {
     expect(toParameterStep(on({}), empty)).toEqual({
       error: expect.stringContaining("Aucun composant"),
     });
+  });
+
+  it("omits the step for .tf and .noise analyses", () => {
+    expect(supportsParameterStep("op")).toBe(true);
+    expect(supportsParameterStep("tran")).toBe(true);
+    expect(supportsParameterStep("ac")).toBe(true);
+    expect(supportsParameterStep("dc")).toBe(true);
+    expect(supportsParameterStep("tf")).toBe(false);
+    expect(supportsParameterStep("noise")).toBe(false);
+
+    const s = on({ componentId: "c3", list: "1k 2k" });
+    expect(toParameterStep(s, doc, { ...DEFAULT_ANALYSIS, kind: "tf" })).toEqual({ step: null });
+    expect(toParameterStep(s, doc, { ...DEFAULT_ANALYSIS, kind: "noise" })).toEqual({ step: null });
   });
 
   it(`stops at ${MAX_STEP_VALUES} values, as the engine`, () => {

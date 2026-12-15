@@ -8,6 +8,7 @@ import {
   analysisSources,
   chosenSource,
   parseSpiceNumber,
+  type AnalysisKind,
   type AnalysisSettings,
 } from "./simulation";
 
@@ -198,6 +199,11 @@ export function stepValueCount(values: ParameterStep["values"]): number {
 
 type StepOrError = { step: ParameterStep | null } | { error: string };
 
+/** Whether `.step` parameter sweeps are supported for `kind` (`.tf` and `.noise` do not support them yet). */
+export function supportsParameterStep(kind: AnalysisKind): boolean {
+  return kind !== "tf" && kind !== "noise";
+}
+
 /**
  * The `step` of the request (null when the sweep is off), or why it cannot be simulated.
  * Everything the backend would refuse (`STEP_INVALID`) is caught here first, with a message that
@@ -208,7 +214,7 @@ export function toParameterStep(
   doc: EditorDoc,
   analysis?: AnalysisSettings,
 ): StepOrError {
-  if (!s.enabled) return { step: null };
+  if (!s.enabled || (analysis && !supportsParameterStep(analysis.kind))) return { step: null };
   if (s.target === "temperature") {
     if (!TEMPERATURE_MODES.includes(s.mode)) return { error: t("store.step.temperatureMode") };
     const values = stepValues(s, false);

@@ -61,10 +61,34 @@ export function analysisSettings(analysis: Analysis): Partial<AnalysisSettings> 
         dcStop: spiceNumber(analysis.stop),
         dcStep: spiceNumber(analysis.step),
       };
-    case "tf": // provisional (review of #729): the editor part of #609 fills it
-      return {};
-    case "noise": // provisional (review of #732): the editor part of #610 fills it
-      return {};
+    case "tf":
+      return analysis.output_source_id
+        ? {
+            kind: "tf",
+            tfSource: analysis.input_source_id,
+            tfOutputKind: "current",
+            tfOutputPin: null,
+            tfRefPin: null,
+            tfOutputSource: analysis.output_source_id,
+          }
+        : {
+            kind: "tf",
+            tfSource: analysis.input_source_id,
+            tfOutputKind: "voltage",
+            tfOutputPin: analysis.output_pin ?? null,
+            tfRefPin: analysis.output_ref_pin ?? null,
+            tfOutputSource: "",
+          };
+    case "noise":
+      return {
+        kind: "noise",
+        noiseSource: analysis.input_source_id,
+        noiseOutputPin: analysis.output_pin,
+        noiseRefPin: analysis.output_ref_pin ?? null,
+        noiseStart: spiceNumber(analysis.start_frequency),
+        noiseStop: spiceNumber(analysis.stop_frequency),
+        noisePoints: String(analysis.points_per_decade ?? 20),
+      };
   }
 }
 

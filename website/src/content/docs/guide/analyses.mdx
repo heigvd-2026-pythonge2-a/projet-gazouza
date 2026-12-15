@@ -1,6 +1,6 @@
 ---
 title: Analyses
-description: Les quatre analyses de Psice — point de fonctionnement, temporelle, fréquentielle (Bode) et balayage DC —, comment les régler et comment balayer un paramètre.
+description: Les six analyses de Psice — point de fonctionnement, temporelle, fréquentielle (Bode), balayage DC, fonction de transfert et bruit —, comment les régler et comment balayer un paramètre.
 ---
 
 import { Tabs, TabItem, Aside } from '@astrojs/starlight/components';
@@ -15,8 +15,10 @@ pas dedans : le même circuit peut être simulé de plusieurs façons.
 | Temporelle | `.tran` | L'évolution **dans le temps** | Des courbes en fonction de *t* |
 | Fréquentielle | `.ac` | La réponse **en fréquence** (Bode) | Gain et phase en fonction de *f* |
 | Balayage DC | `.dc` | Le point de fonctionnement pour **une source qui varie** | Des courbes en fonction de la source |
+| Fonction de transfert | `.tf` | Le **gain** continu, la résistance d'entrée et la résistance de sortie | Trois valeurs pour le couple entrée/sortie |
+| Bruit | `.noise` | Le bruit en **sortie** et ramené à l'**entrée** en fonction de *f* | Densités spectrales et bruit total intégré |
 
-Les quatre analyses se choisissent dans le menu **Analyse** de la barre d'outils. Le panneau
+Les six analyses se choisissent dans le menu **Analyse** de la barre d'outils. Le panneau
 **Résultats** affiche le tableau des valeurs du `.op`, les courbes du `.tran` et du `.dc` et le
 diagramme de Bode du `.ac` : voir [Courbes et sondes](/projet-gazouza/guide/courbes-et-sondes/).
 
@@ -29,11 +31,15 @@ diagramme de Bode du `.ac` : voir [Courbes et sondes](/projet-gazouza/guide/cour
      avancés, le **Début** de l'enregistrement (vide : 0) et le **Pas max** (vide : automatique) ;
    - `.ac` : la source d'**Entrée**, les fréquences de début et de fin, et les **Points** par
      décade ;
-   - `.dc` : la **Source** balayée, ses valeurs de début et de fin, et le **Pas**.
+   - `.dc` : la **Source** balayée, ses valeurs de début et de fin, et le **Pas** ;
+   - `.tf` : la source d'**Entrée**, la grandeur de **Sortie** (tension d'un nœud ou courant dans
+     une source de tension) et, pour une tension, le nœud de **Référence** facultatif ;
+   - `.noise` : la source d'**Entrée**, le nœud de **Sortie**, le nœud de **Référence**
+     facultatif, les fréquences de début et de fin, et les **Points** par décade.
 
    Un réglage invalide (fin plus petite que le début, pas nul…) est signalé avant le calcul.
 2. Clique sur **▶ Simuler**. Pendant le calcul, le bouton devient **■ Arrêter** ; pour une analyse
-   longue (`.tran`, `.ac`, `.dc`), une barre de progression s'affiche juste à côté. Si le calcul se
+   longue (`.tran`, `.ac`, `.dc`, `.noise`), une barre de progression s'affiche juste à côté. Si le calcul se
    termine au moment où tu cliques sur **■ Arrêter**, le clic ne relance pas de simulation : le
    résultat, déjà calculé, s'affiche.
 3. Le panneau **Résultats** affiche le résultat, ou les erreurs en français. Après un `.op`, les
@@ -165,14 +171,55 @@ la fin doit être plus grande que le début.
 ```
 
 </TabItem>
+<TabItem label=".tf">
+
+**Fonction de transfert continue.** Calcule autour du point de fonctionnement le **gain** petits
+signaux entre une source d'entrée et une grandeur de sortie, ainsi que la **résistance d'entrée**
+vue par la source et la **résistance de sortie** vue depuis la sortie.
+
+| Réglage | Rôle |
+|---|---|
+| Source d'entrée | La source (de tension ou de courant) qui sert d'entrée |
+| Grandeur de sortie | La **tension d'un nœud** (hors masse) ou le **courant** traversant une source de tension |
+| Nœud de référence | Facultatif (pour une sortie en tension) : mesure une tension différentielle `v(sortie, réf.)` au lieu de la tension par rapport à la masse |
+
+Selon la source d'entrée et la sortie choisies, le gain est en **V/V** (tension → tension),
+**A/A** (courant → courant), **Ω** (courant → tension) ou **S** (tension → courant).
+
+```
+.tf v(out) V1
+```
+
+</TabItem>
+<TabItem label=".noise">
+
+**Analyse de bruit.** Calcule la **densité spectrale de bruit** en sortie (en V/√Hz) et ramenée à
+l'entrée (en V/√Hz pour une source de tension, ou A/√Hz pour une source de courant), ainsi que le
+**bruit total intégré** sur le balayage en fréquence.
+
+| Réglage | Unité | Rôle |
+|---|---|---|
+| Source d'entrée | — | La source à laquelle le bruit est ramené en entrée |
+| Nœud de sortie | — | Le nœud (hors masse) où le bruit de sortie est mesuré |
+| Nœud de référence | — | Facultatif : mesure le bruit entre deux nœuds (`v(sortie, réf.)`) au lieu de par rapport à la masse |
+| Fréquence de début | Hz | Début du balayage par décade (10 Hz par défaut) |
+| Fréquence de fin | Hz | Fin du balayage, plus grande que le début (100 kHz par défaut) |
+| Points par décade | — | Nombre entier, 20 par défaut |
+
+```
+.noise v(out) V1 dec 20 10 100k
+```
+
+</TabItem>
 </Tabs>
 
 ## Balayer un paramètre
 
 Le bouton **Balayage…**, au bout de la ligne des réglages, relance l'analyse choisie pour
 **plusieurs valeurs** d'un composant ou de la température (la directive `.step` de LTspice). Il
-marche avec les quatre analyses : par exemple un `.tran` pour R1 = 1k, 2,2k et 4,7k superpose les
-trois courbes de charge d'un condensateur avec un filtre par valeur au-dessus de la légende.
+marche avec `.op`, `.tran`, `.ac` et `.dc` (pas encore avec `.tf` ni `.noise`) : par exemple un
+`.tran` pour R1 = 1k, 2,2k et 4,7k superpose les trois courbes de charge d'un condensateur avec un
+filtre par valeur au-dessus de la légende.
 
 1. Clique sur **Balayage…** et choisis dans **Balayer** ce qui varie : une résistance, un
    condensateur, une bobine, une source **continue** (sa valeur DC), ou la température (en °C).
@@ -206,12 +253,16 @@ pour un composant de l'ancien. Si tu supprimes le composant balayé, le bouton a
 .step param R2 list 1k 2.2k 4.7k
 ```
 
-## Désigner une source
+## Désigner une source ou un nœud
 
-Les analyses `.ac` et `.dc` désignent leur source par son **identifiant interne**, pas par son
-nom. Tu peux donc renommer `V1` en `Vin` sans casser l'analyse. Le menu de la source propose les
-sources de tension et de courant du schéma ; si tu supprimes la source choisie, Psice prend la
-première qui reste.
+Les analyses `.ac`, `.dc`, `.tf` et `.noise` désignent leur source par son **identifiant interne**,
+pas par son nom. Tu peux donc renommer `V1` en `Vin` sans casser l'analyse. Le menu de la source
+propose les sources de tension et de courant du schéma ; si tu supprimes la source choisie, Psice
+prend la première qui reste.
+
+En `.tf` et `.noise`, le nœud de sortie et le nœud de référence sont repérés par une **broche**
+reliée à ce nœud : renommer une étiquette ou déplacer un fil ne perd pas le nœud tant que cette
+broche reste présente.
 
 ## Pendant la simulation
 
@@ -219,7 +270,7 @@ première qui reste.
    première).
 2. S'il n'y en a pas, il **génère la netlist** SPICE.
 3. Il lance **ngspice** en local. Une simulation peut durer aussi longtemps que tu veux : pour
-   les analyses `.tran`, `.ac` et `.dc`, l'avancement réel (pourcentage et valeur en cours)
+   les analyses `.tran`, `.ac`, `.dc` et `.noise`, l'avancement réel (pourcentage et valeur en cours)
    s'affiche à côté du bouton **■ Arrêter**, qui l'interrompt aussitôt. Par sécurité, une
    simulation encore en cours après 1 heure est arrêtée (`SIMULATION_TIMEOUT`).
 4. Les résultats reviennent sous forme de **traces** (tensions de nœuds, courants de

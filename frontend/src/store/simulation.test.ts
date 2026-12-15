@@ -4,7 +4,9 @@ import schematic from "../../../shared/fixtures/divider_op/schematic.json";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
 import { useLocaleStore } from "../i18n";
 import {
+  analysisNodes,
   analysisSources,
+  chosenOutputNode,
   DC_DEFAULTS,
   dcRangeFor,
   formatSI,
@@ -197,6 +199,192 @@ describe("AC and DC analyses (#222)", () => {
     // A very fine sweep is not refused: the backend warns, and Stop ends it (#409).
     expect(error({ dcStep: "1u" })).toHaveProperty("analysis");
   });
+
+  it("lists non-ground nodes for .tf and .noise, labelled first and disambiguated", () => {
+    const nodes = analysisNodes(fixtureDoc("divider_op"));
+    expect(nodes.map((n) => [n.name, n.labelled, n.outputHint])).toEqual([
+      ["in", true, false],
+      ["out", true, true],
+    ]);
+
+    const doc = fixtureDoc("divider_op");
+    const noLabels = {
+      ...doc,
+      components: doc.components.filter((c) => c.type !== "label"),
+      wires: doc.wires.filter((w) => w.id !== "w5" && w.id !== "w6"),
+    };
+    const unnamed = analysisNodes(noLabels);
+    expect(unnamed.every((n) => !n.labelled)).toBe(true);
+    expect(unnamed.length).toBe(2);
+
+    // Two unlabelled nodes between R1 and R2 both get "Entre R1 et R2" and are disambiguated.
+    const dupDoc = {
+      components: [
+        {
+          id: "r1",
+          type: "resistor",
+          name: "R1",
+          position: { x: 0, y: 0 },
+          rotation: 0 as const,
+          mirror: false,
+          params: { resistance: "1k" },
+        },
+        {
+          id: "r2",
+          type: "resistor",
+          name: "R2",
+          position: { x: 4, y: 0 },
+          rotation: 0 as const,
+          mirror: false,
+          params: { resistance: "1k" },
+        },
+      ],
+      junctions: [],
+      wires: [
+        { id: "w1", from: { comp: "r1", pin: "1" }, to: { comp: "r2", pin: "1" }, points: [] },
+        { id: "w2", from: { comp: "r1", pin: "2" }, to: { comp: "r2", pin: "2" }, points: [] },
+      ],
+      texts: [],
+    };
+    const dupNodes = analysisNodes(dupDoc);
+    expect(dupNodes.map((n) => n.name)).toEqual(["Entre R1 et R2 (R1.1)", "Entre R1 et R2 (R1.2)"]);
+  });
+
+  it("picks the output node by pin, output hint, non-source node, or first node", () => {
+    const doc = fixtureDoc("divider_op");
+    const nodes = analysisNodes(doc);
+    expect(chosenOutputNode(nodes, null, "c1")?.name).toBe("out");
+    expect(chosenOutputNode(nodes, { comp: "c6", pin: "1" }, "c1")?.name).toBe("in");
+    expect(chosenOutputNode(nodes, { comp: "gone", pin: "1" }, "c1")?.name).toBe("out");
+    const noHint = nodes.map((n) => ({ ...n, outputHint: false }));
+    expect(chosenOutputNode(noHint, null, "c1")?.name).toBe("out");
+    expect(chosenOutputNode([], null, "c1")).toBeUndefined();
+  });
+
+  it("builds a .tf analysis (voltage, differential, current) or says what is wrong", () => {
+    const doc = fixtureDoc("divider_op");
+    const divSources = analysisSources(doc);
+    const divNodes = analysisNodes(doc);
+    const tf = { ...DEFAULT_ANALYSIS, kind: "tf" } as const;
+
+    expect(toAnalysis(tf, divSources, divNodes)).toEqual({
+      analysis: {
+        kind: "tf",
+        input_source_id: "c1",
+        output_pin: { comp: "c2", pin: "2" },
+      },
+    });
+    expect(
+      toAnalysis({ ...tf, tfOutputPin: { comp: "c3", pin: "1" } }, divSources, divNodes),
+    ).toEqual({
+      analysis: {
+        kind: "tf",
+        input_source_id: "c1",
+        output_pin: { comp: "c3", pin: "1" },
+      },
+    });
+    expect(
+      toAnalysis(
+        { ...tf, tfOutputPin: { comp: "c3", pin: "1" }, tfRefPin: { comp: "c2", pin: "1" } },
+        divSources,
+        divNodes,
+      ),
+    ).toEqual({
+      analysis: {
+        kind: "tf",
+        input_source_id: "c1",
+        output_pin: { comp: "c3", pin: "1" },
+        output_ref_pin: { comp: "c2", pin: "1" },
+      },
+    });
+    expect(
+      toAnalysis({ ...tf, tfOutputKind: "current", tfOutputSource: "c1" }, divSources, divNodes),
+    ).toEqual({
+      analysis: {
+        kind: "tf",
+        input_source_id: "c1",
+        output_source_id: "c1",
+      },
+    });
+    const iSources = [{ id: "i1", name: "I1", unit: "A" as const }];
+    expect(
+      toAnalysis({ ...tf, tfOutputKind: "current", tfOutputSource: "c1" }, iSources, divNodes),
+    ).toEqual({
+      analysis: {
+        kind: "tf",
+        input_source_id: "i1",
+        output_pin: { comp: "c2", pin: "2" },
+      },
+    });
+    expect(toAnalysis(tf, [], divNodes)).toEqual({ error: expect.stringMatching(/source/) });
+    expect(toAnalysis(tf, divSources, [])).toEqual({
+      error: expect.stringMatching(/nœud de sortie/),
+    });
+    expect(
+      toAnalysis(
+        { ...tf, tfOutputPin: { comp: "c3", pin: "1" }, tfRefPin: { comp: "c7", pin: "1" } },
+        divSources,
+        divNodes,
+      ),
+    ).toEqual({ error: expect.stringMatching(/référence/) });
+  });
+
+  it("builds a .noise analysis or says what is wrong", () => {
+    const doc = fixtureDoc("divider_op");
+    const divSources = analysisSources(doc);
+    const divNodes = analysisNodes(doc);
+    const noise = { ...DEFAULT_ANALYSIS, kind: "noise" } as const;
+
+    expect(toAnalysis(noise, divSources, divNodes)).toEqual({
+      analysis: {
+        kind: "noise",
+        input_source_id: "c1",
+        output_pin: { comp: "c2", pin: "2" },
+        start_frequency: 10,
+        stop_frequency: 1e5,
+        points_per_decade: 20,
+      },
+    });
+    expect(
+      toAnalysis(
+        {
+          ...noise,
+          noiseOutputPin: { comp: "c3", pin: "1" },
+          noiseRefPin: { comp: "c2", pin: "1" },
+          noiseStart: "100",
+          noiseStop: "1Meg",
+          noisePoints: "50",
+        },
+        divSources,
+        divNodes,
+      ),
+    ).toEqual({
+      analysis: {
+        kind: "noise",
+        input_source_id: "c1",
+        output_pin: { comp: "c3", pin: "1" },
+        output_ref_pin: { comp: "c2", pin: "1" },
+        start_frequency: 100,
+        stop_frequency: 1e6,
+        points_per_decade: 50,
+      },
+    });
+
+    const error = (patch: object) => toAnalysis({ ...noise, ...patch }, divSources, divNodes);
+    expect(toAnalysis(noise, [], divNodes)).toEqual({ error: expect.stringMatching(/source/) });
+    expect(toAnalysis(noise, divSources, [])).toEqual({
+      error: expect.stringMatching(/nœud de sortie/),
+    });
+    expect(
+      error({ noiseOutputPin: { comp: "c3", pin: "1" }, noiseRefPin: { comp: "c7", pin: "1" } }),
+    ).toEqual({ error: expect.stringMatching(/référence/) });
+    expect(error({ noiseStart: "0" })).toEqual({ error: expect.stringMatching(/début/) });
+    expect(error({ noiseStop: "x" })).toEqual({ error: expect.stringMatching(/fin/) });
+    expect(error({ noiseStart: "1k", noiseStop: "100" })).toEqual({
+      error: expect.stringMatching(/plus grande/),
+    });
+    expect(error({ noisePoints: "0" })).toEqual({ error: expect.stringMatching(/Points/) });
+  });
 });
 
 describe("operating point on the schematic (#102)", () => {
@@ -250,15 +438,20 @@ describe("operating point table (#292)", () => {
 
 describe("warning about many points while typing (#409)", () => {
   const sources = analysisSources(fixtureDoc("lowpass_ac"));
+  const nodes = analysisNodes(fixtureDoc("lowpass_ac"));
   const tran = { ...DEFAULT_ANALYSIS, kind: "tran", stopTime: "10m" } as const;
   const ac = { ...DEFAULT_ANALYSIS, kind: "ac" } as const;
   const dc = { ...DEFAULT_ANALYSIS, kind: "dc" } as const;
+  const tf = { ...DEFAULT_ANALYSIS, kind: "tf" } as const;
+  const noise = { ...DEFAULT_ANALYSIS, kind: "noise" } as const;
 
   it("counts the fewest points, as the backend does", () => {
     expect(estimatedPoints(tran)).toBeCloseTo(1000);
     expect(estimatedPoints({ ...tran, tranPoints: "300000" })).toBeCloseTo(300_000);
     expect(estimatedPoints({ ...tran, tranPoints: "10", maxStep: "1u" })).toBeCloseTo(10_000);
     expect(estimatedPoints(ac, sources)).toBeCloseTo(81); // 4 decades x 20 + 1
+    expect(estimatedPoints(noise, sources, nodes)).toBeCloseTo(81);
+    expect(estimatedPoints(tf, sources, nodes)).toBe(1);
     expect(estimatedPoints({ ...dc, dcStop: "5", dcStep: "1" }, sources)).toBe(6);
     expect(estimatedPoints({ ...DEFAULT_ANALYSIS, kind: "op" })).toBe(1);
     expect(estimatedPoints({ ...tran, stopTime: "x" })).toBeNull();
@@ -272,6 +465,10 @@ describe("warning about many points while typing (#409)", () => {
     expect(slowSimulationWarning({ ...ac, acPoints: "100000" }, sources)).toMatch(
       /réduis les points par décade/,
     );
+    expect(slowSimulationWarning({ ...noise, noisePoints: "100000" }, sources, nodes)).toMatch(
+      /réduis les points par décade/,
+    );
+    expect(slowSimulationWarning(tf, sources, nodes)).toBeNull();
     expect(slowSimulationWarning({ ...dc, dcStep: "1u" }, sources)).toMatch(/augmente le pas/);
     expect(slowSimulationWarning({ ...tran, tranPoints: "x" })).toBeNull(); // invalid: no warning
   });
@@ -285,6 +482,8 @@ describe("warning about many points while typing (#409)", () => {
     const result = { ...fixtureResult("rc_tran"), warnings: [many, led] };
     const slow = { ...tran, tranPoints: "1000000" };
     expect(withoutShownPointsWarning(result, slow).warnings).toEqual([led]);
+    const slowNoise = { ...noise, noisePoints: "100000" };
+    expect(withoutShownPointsWarning(result, slowNoise, sources, nodes).warnings).toEqual([led]);
     // The editor shows nothing: the backend's warning is the only one, it stays.
     expect(withoutShownPointsWarning(result, tran)).toBe(result);
     const noPoints = { ...result, warnings: [led] };

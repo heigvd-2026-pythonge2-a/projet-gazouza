@@ -15,8 +15,8 @@ import {
   type EditorDoc,
   type GridPoint,
 } from "./document";
-import { describeNet, netItem } from "./netNames";
-import type { NodeItem } from "./nodes";
+import { describeNet, describeNode, netItem } from "./netNames";
+import { circuitNodes, type NodeItem } from "./nodes";
 
 /**
  * The editor document in the contract format (`Schematic`, docs/format-schema.md), with what
@@ -34,8 +34,14 @@ export function toSchematic(doc: EditorDoc): Schematic {
 
 // --- Analysis chosen by the user ----------------------------------------------------------------
 
-/** Analyses offered by the Simulate button (#100, #222). */
-export type AnalysisKind = "op" | "tran" | "ac" | "dc";
+/** Analyses offered by the Simulate button (#100, #222, #609, #610). */
+export type AnalysisKind = "op" | "tran" | "ac" | "dc" | "tf" | "noise";
+
+/** A component pin identifying a node for `.tf` / `.noise` (`PinTarget` in the contract). */
+export interface PinRef {
+  comp: string;
+  pin: string;
+}
 
 /** The analysis as set in the toolbar: values as typed, with SPICE suffixes. */
 export interface AnalysisSettings {
@@ -67,6 +73,27 @@ export interface AnalysisSettings {
   dcStart: string;
   dcStop: string;
   dcStep: string;
+  /** Transfer function (.tf): id of the input source; empty or gone: the first source. */
+  tfSource: string;
+  /** Transfer function (.tf): whether the output is a node voltage or a voltage source current. */
+  tfOutputKind: "voltage" | "current";
+  /** Transfer function (.tf): pin on the output node when `tfOutputKind === "voltage"`. */
+  tfOutputPin: PinRef | null;
+  /** Transfer function (.tf): optional pin on the reference node (null: ground). */
+  tfRefPin: PinRef | null;
+  /** Transfer function (.tf): voltage source id when `tfOutputKind === "current"`. */
+  tfOutputSource: string;
+  /** Noise (.noise): id of the input source; empty or gone: the first source. */
+  noiseSource: string;
+  /** Noise (.noise): pin on the output node. */
+  noiseOutputPin: PinRef | null;
+  /** Noise (.noise): optional pin on the reference node (null: ground). */
+  noiseRefPin: PinRef | null;
+  /** Noise (.noise): first and last frequency, in hertz ("10", "100k"). */
+  noiseStart: string;
+  noiseStop: string;
+  /** Noise (.noise): number of points per decade. */
+  noisePoints: string;
 }
 
 type DcRange = Pick<AnalysisSettings, "dcStart" | "dcStop" | "dcStep">;
@@ -104,6 +131,17 @@ export const DEFAULT_ANALYSIS: AnalysisSettings = {
   acPoints: "20",
   dcSource: "",
   ...DC_DEFAULTS.V,
+  tfSource: "",
+  tfOutputKind: "voltage",
+  tfOutputPin: null,
+  tfRefPin: null,
+  tfOutputSource: "",
+  noiseSource: "",
+  noiseOutputPin: null,
+  noiseRefPin: null,
+  noiseStart: "10",
+  noiseStop: "100k",
+  noisePoints: "20",
 };
 
 /** Component types that `.ac` can excite and `.dc` can sweep. */
@@ -125,9 +163,144 @@ export function analysisSources(doc: EditorDoc): AnalysisSource[] {
   });
 }
 
-/** The source chosen for `.ac` or `.dc`: the one set if it still exists, else the first one. */
+/** The source chosen for `.ac`, `.dc`, `.tf`, or `.noise`: the one set if it still exists, else the first one. */
 export function chosenSource(sources: AnalysisSource[], id: string): AnalysisSource | undefined {
   return sources.find((s) => s.id === id) ?? sources[0];
+}
+
+/** A non-ground electrical node of the schematic, selectable as output or reference. */
+export interface AnalysisNode {
+  /** Representative pin of this node, preferring a non-label component. */
+  pin: PinRef;
+  /** Stable `<select>` option value (`"${pin.comp}:${pin.pin}"`). */
+  key: string;
+  /** Readable name (`describeNode`), disambiguated if two nodes share the same name. */
+  name: string;
+  /** All pins on this node (used to match any pin on the same node, e.g. from fixtures). */
+  pins: readonly PinRef[];
+  /** True if this node has a named `label` component. */
+  labelled: boolean;
+  /** True if a label on this node has `direction === "output"` or an output-like name (`out`, `vout`, `sortie`). */
+  outputHint: boolean;
+}
+
+const OUTPUT_LABEL_NAME = /^(v?_?out|sortie)/i;
+
+/**
+ * Non-ground electrical nodes of `doc` with readable names, labelled nodes first and sorted
+ * naturally. Duplicate node names are disambiguated by their representative pin.
+ */
+export function analysisNodes(doc: EditorDoc): AnalysisNode[] {
+  const compById = new Map(doc.components.map((c) => [c.id, c]));
+  const rawEntries: {
+    pin: PinRef;
+    rawName: string;
+    pins: readonly PinRef[];
+    labelled: boolean;
+    outputHint: boolean;
+  }[] = [];
+
+  for (const node of circuitNodes(doc)) {
+    if (node.pins.length === 0) continue;
+    if (node.pins.some((p) => compById.get(p.comp)?.type === "ground")) continue;
+    const rawName = describeNode(doc, node);
+    if (rawName === null) continue;
+    const pin = node.pins.find((p) => compById.get(p.comp)?.type !== "label") ?? node.pins[0];
+    if (!pin) continue;
+    const labels = node.pins.flatMap((p) => {
+      const c = compById.get(p.comp);
+      return c && c.type === "label" && (c.params.net ?? "").trim() !== "" ? [c] : [];
+    });
+    const labelled = labels.length > 0;
+    const outputHint = labels.some(
+      (c) => c.params.direction === "output" || OUTPUT_LABEL_NAME.test((c.params.net ?? "").trim()),
+    );
+    rawEntries.push({ pin, rawName, pins: node.pins, labelled, outputHint });
+  }
+
+  const nameCounts = new Map<string, number>();
+  for (const entry of rawEntries) {
+    nameCounts.set(entry.rawName, (nameCounts.get(entry.rawName) ?? 0) + 1);
+  }
+
+  const result: AnalysisNode[] = rawEntries.map((entry) => {
+    const duplicate = (nameCounts.get(entry.rawName) ?? 0) > 1;
+    const compName = compById.get(entry.pin.comp)?.name ?? entry.pin.comp;
+    const name = duplicate ? `${entry.rawName} (${compName}.${entry.pin.pin})` : entry.rawName;
+    return {
+      pin: entry.pin,
+      key: `${entry.pin.comp}:${entry.pin.pin}`,
+      name,
+      pins: entry.pins,
+      labelled: entry.labelled,
+      outputHint: entry.outputHint,
+    };
+  });
+
+  const locale = useLocaleStore.getState().locale;
+  result.sort((a, b) => {
+    if (a.labelled !== b.labelled) return a.labelled ? -1 : 1;
+    return a.name.localeCompare(b.name, locale, { numeric: true });
+  });
+  return result;
+}
+
+/** Finds the `AnalysisNode` that contains `pin`, or undefined if none matches. */
+export function findNodeForPin(
+  nodes: readonly AnalysisNode[],
+  pin: PinRef | null,
+): AnalysisNode | undefined {
+  if (!pin) return undefined;
+  return nodes.find((n) => n.pins.some((p) => p.comp === pin.comp && p.pin === pin.pin));
+}
+
+/**
+ * Picks the output node: the node containing `pin` if still present, else a node hinted as an
+ * output (`direction === "output"` or output-like name), else a node not touching `inputSourceId`,
+ * else the first node.
+ */
+export function chosenOutputNode(
+  nodes: readonly AnalysisNode[],
+  pin: PinRef | null,
+  inputSourceId?: string,
+): AnalysisNode | undefined {
+  const existing = findNodeForPin(nodes, pin);
+  if (existing) return existing;
+  const hinted = nodes.find((n) => n.outputHint);
+  if (hinted) return hinted;
+  if (inputSourceId) {
+    const away = nodes.find((n) => !n.pins.some((p) => p.comp === inputSourceId));
+    if (away) return away;
+  }
+  return nodes[0];
+}
+
+function resolvedPin(node: AnalysisNode, preferred: PinRef | null): PinRef {
+  if (preferred && node.pins.some((p) => p.comp === preferred.comp && p.pin === preferred.pin)) {
+    return preferred;
+  }
+  return node.pin;
+}
+
+/** Resolved output target of a `.tf` analysis, shared by the UI and `toAnalysis`. */
+export type ChosenTfOutput =
+  | { kind: "voltage"; node: AnalysisNode; pin: PinRef }
+  | { kind: "current"; source: AnalysisSource };
+
+/** Picks the active `.tf` output (voltage node or voltage source current), or null if none exists. */
+export function chosenTfOutput(
+  s: Pick<AnalysisSettings, "tfOutputKind" | "tfOutputPin" | "tfOutputSource">,
+  sources: AnalysisSource[],
+  nodes: readonly AnalysisNode[],
+  inputSourceId?: string,
+): ChosenTfOutput | null {
+  if (s.tfOutputKind === "current") {
+    const voltageSources = sources.filter((src) => src.unit === "V");
+    const source = chosenSource(voltageSources, s.tfOutputSource);
+    if (source) return { kind: "current", source };
+  }
+  const node = chosenOutputNode(nodes, s.tfOutputPin, inputSourceId);
+  return node ? { kind: "voltage", node, pin: resolvedPin(node, s.tfOutputPin) } : null;
 }
 
 /** Power of ten of each SPICE suffix. */
@@ -158,13 +331,19 @@ export function parseSpiceNumber(text: string): number | null {
 type AnalysisOrError = { analysis: SimulationRequest["analysis"] } | { error: string };
 
 /**
- * The analysis of the request, or the reason why the settings cannot be simulated. `sources` are
- * the sources of the schematic (`analysisSources`), needed by `.ac` and `.dc` only.
+ * The analysis of the request, or the reason why the settings cannot be simulated. `sources` and
+ * `nodes` are the schematic's sources (`analysisSources`) and non-ground nodes (`analysisNodes`).
  */
-export function toAnalysis(s: AnalysisSettings, sources: AnalysisSource[] = []): AnalysisOrError {
+export function toAnalysis(
+  s: AnalysisSettings,
+  sources: AnalysisSource[] = [],
+  nodes: AnalysisNode[] = [],
+): AnalysisOrError {
   if (s.kind === "op") return { analysis: { kind: "op" } };
   if (s.kind === "ac") return toAc(s, sources);
   if (s.kind === "dc") return toDc(s, sources);
+  if (s.kind === "tf") return toTf(s, sources, nodes);
+  if (s.kind === "noise") return toNoise(s, sources, nodes);
   const stop = parseSpiceNumber(s.stopTime);
   if (stop === null || stop <= 0) {
     return { error: t("store.sim.tranStopInvalid") };
@@ -237,8 +416,9 @@ export const SLOW_POINTS = 200_000;
 export function estimatedPoints(
   s: AnalysisSettings,
   sources: AnalysisSource[] = [],
+  nodes: AnalysisNode[] = [],
 ): number | null {
-  const result = toAnalysis(s, sources);
+  const result = toAnalysis(s, sources, nodes);
   if (!("analysis" in result)) return null;
   const a = result.analysis;
   if (a.kind === "tran") {
@@ -246,7 +426,7 @@ export function estimatedPoints(
     return step === null ? null : recordedTime(a) / step;
   }
   if (a.kind === "dc") return Math.abs(a.stop - a.start) / a.step + 1;
-  if (a.kind === "ac") {
+  if (a.kind === "ac" || a.kind === "noise") {
     const low = Math.min(a.start_frequency, a.stop_frequency);
     const high = Math.max(a.start_frequency, a.stop_frequency);
     return Math.log10(high / low) * (a.points_per_decade ?? 20) + 1;
@@ -255,10 +435,11 @@ export function estimatedPoints(
 }
 
 /** What to do to get fewer points, by analysis. */
-const FEWER_POINTS: Record<"tran" | "ac" | "dc", MessageKey> = {
+const FEWER_POINTS: Record<"tran" | "ac" | "dc" | "noise", MessageKey> = {
   tran: "store.sim.fewerPoints.tran",
   ac: "store.sim.fewerPoints.ac",
   dc: "store.sim.fewerPoints.dc",
+  noise: "store.sim.fewerPoints.ac",
 };
 
 /**
@@ -268,9 +449,11 @@ const FEWER_POINTS: Record<"tran" | "ac" | "dc", MessageKey> = {
 export function slowSimulationWarning(
   s: AnalysisSettings,
   sources: AnalysisSource[] = [],
+  nodes: AnalysisNode[] = [],
 ): string | null {
-  const points = estimatedPoints(s, sources);
-  if (points === null || points <= SLOW_POINTS || s.kind === "op") return null;
+  if (s.kind === "op" || s.kind === "tf") return null;
+  const points = estimatedPoints(s, sources, nodes);
+  if (points === null || points <= SLOW_POINTS) return null;
   const shown = Math.round(points).toLocaleString(numberLocale());
   return t("store.sim.slowWarning", { points: shown, advice: t(FEWER_POINTS[s.kind]) });
 }
@@ -285,11 +468,35 @@ export function withoutShownPointsWarning(
   result: SimulationResult,
   s: AnalysisSettings,
   sources: AnalysisSource[] = [],
+  nodes: AnalysisNode[] = [],
 ): SimulationResult {
   const warnings = result.warnings ?? [];
-  if (warnings.length === 0 || slowSimulationWarning(s, sources) === null) return result;
+  if (warnings.length === 0 || slowSimulationWarning(s, sources, nodes) === null) return result;
   const kept = warnings.filter((w) => w.code !== "SIMULATION_FAILED");
   return kept.length === warnings.length ? result : { ...result, warnings: kept };
+}
+
+function parseFrequencySweep(
+  startText: string,
+  stopText: string,
+  pointsText: string,
+): { start: number; stop: number; points: number } | { error: string } {
+  const start = parseSpiceNumber(startText);
+  if (start === null || start <= 0) {
+    return { error: t("store.sim.acStartInvalid") };
+  }
+  const stop = parseSpiceNumber(stopText);
+  if (stop === null || stop <= 0) {
+    return { error: t("store.sim.acStopInvalid") };
+  }
+  if (stop <= start) {
+    return { error: t("store.sim.acStopTooLow") };
+  }
+  const points = Number(pointsText.trim());
+  if (!Number.isInteger(points) || points <= 0) {
+    return { error: t("store.sim.acPointsInvalid") };
+  }
+  return { start, stop, points };
 }
 
 function toAc(s: AnalysisSettings, sources: AnalysisSource[]): AnalysisOrError {
@@ -297,28 +504,75 @@ function toAc(s: AnalysisSettings, sources: AnalysisSource[]): AnalysisOrError {
   if (!source) {
     return { error: t("store.sim.acNeedSource") };
   }
-  const start = parseSpiceNumber(s.acStart);
-  if (start === null || start <= 0) {
-    return { error: t("store.sim.acStartInvalid") };
-  }
-  const stop = parseSpiceNumber(s.acStop);
-  if (stop === null || stop <= 0) {
-    return { error: t("store.sim.acStopInvalid") };
-  }
-  if (stop <= start) {
-    return { error: t("store.sim.acStopTooLow") };
-  }
-  const points = Number(s.acPoints.trim());
-  if (!Number.isInteger(points) || points <= 0) {
-    return { error: t("store.sim.acPointsInvalid") };
-  }
+  const sweep = parseFrequencySweep(s.acStart, s.acStop, s.acPoints);
+  if ("error" in sweep) return sweep;
   return {
     analysis: {
       kind: "ac",
       input_source_id: source.id,
-      start_frequency: start,
-      stop_frequency: stop,
-      points_per_decade: points,
+      start_frequency: sweep.start,
+      stop_frequency: sweep.stop,
+      points_per_decade: sweep.points,
+    },
+  };
+}
+
+function toTf(
+  s: AnalysisSettings,
+  sources: AnalysisSource[],
+  nodes: AnalysisNode[],
+): AnalysisOrError {
+  const source = chosenSource(sources, s.tfSource);
+  if (!source) return { error: t("store.sim.tfNeedSource") };
+  const output = chosenTfOutput(s, sources, nodes, source.id);
+  if (!output) return { error: t("store.sim.tfNeedOutputNode") };
+  if (output.kind === "current") {
+    return {
+      analysis: {
+        kind: "tf",
+        input_source_id: source.id,
+        output_source_id: output.source.id,
+      },
+    };
+  }
+  const refNode = findNodeForPin(nodes, s.tfRefPin);
+  if (refNode && refNode === output.node) {
+    return { error: t("store.sim.outputRefSame") };
+  }
+  return {
+    analysis: {
+      kind: "tf",
+      input_source_id: source.id,
+      output_pin: output.pin,
+      ...(refNode ? { output_ref_pin: resolvedPin(refNode, s.tfRefPin) } : {}),
+    },
+  };
+}
+
+function toNoise(
+  s: AnalysisSettings,
+  sources: AnalysisSource[],
+  nodes: AnalysisNode[],
+): AnalysisOrError {
+  const source = chosenSource(sources, s.noiseSource);
+  if (!source) return { error: t("store.sim.noiseNeedSource") };
+  const outNode = chosenOutputNode(nodes, s.noiseOutputPin, source.id);
+  if (!outNode) return { error: t("store.sim.noiseNeedOutputNode") };
+  const refNode = findNodeForPin(nodes, s.noiseRefPin);
+  if (refNode && refNode === outNode) {
+    return { error: t("store.sim.outputRefSame") };
+  }
+  const sweep = parseFrequencySweep(s.noiseStart, s.noiseStop, s.noisePoints);
+  if ("error" in sweep) return sweep;
+  return {
+    analysis: {
+      kind: "noise",
+      input_source_id: source.id,
+      output_pin: resolvedPin(outNode, s.noiseOutputPin),
+      ...(refNode ? { output_ref_pin: resolvedPin(refNode, s.noiseRefPin) } : {}),
+      start_frequency: sweep.start,
+      stop_frequency: sweep.stop,
+      points_per_decade: sweep.points,
     },
   };
 }

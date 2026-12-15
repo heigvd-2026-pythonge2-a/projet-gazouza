@@ -66,6 +66,7 @@ import { emptyHistory, record, redo, seal, undo, type History } from "./history"
 import { DEFAULT_STEP, type StepSettings } from "./parameterStep";
 import { routeAround } from "./routing";
 import {
+  analysisNodes,
   analysisSources,
   DEFAULT_ANALYSIS,
   withoutShownPointsWarning,
@@ -439,13 +440,21 @@ function freshDocument(doc: EditorDoc) {
 }
 
 /**
- * The analysis kept for another document: its settings, but not the sources chosen for `.ac` and
- * `.dc`, whose ids may name another source there (the first one is taken instead).
+ * The analysis kept for another document: its settings, but not the sources or pins chosen for
+ * `.ac`, `.dc`, `.tf`, or `.noise`, whose ids may refer to other components there.
  */
 const forgetSources = (s: Pick<EditorState, "analysis">): AnalysisSettings => ({
   ...s.analysis,
   acSource: "",
   dcSource: "",
+  tfSource: "",
+  tfOutputKind: "voltage",
+  tfOutputPin: null,
+  tfRefPin: null,
+  tfOutputSource: "",
+  noiseSource: "",
+  noiseOutputPin: null,
+  noiseRefPin: null,
 });
 
 /**
@@ -796,7 +805,12 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       // The warning on the number of points is already next to the settings (#461).
       simulation: result
         ? {
-            result: withoutShownPointsWarning(result, s.analysis, analysisSources(s.doc)),
+            result: withoutShownPointsWarning(
+              result,
+              s.analysis,
+              analysisSources(s.doc),
+              analysisNodes(s.doc),
+            ),
             doc: s.doc,
             nets,
           }
