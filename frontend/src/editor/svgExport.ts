@@ -184,19 +184,24 @@ export function nodeToSvg(node: SvgSourceNode): string {
 }
 
 /**
- * A standalone SVG document of `root` (the layer of the schematic), cropped to `frame`, on a
- * white background unless `transparent`. Sizes are in pixels, one per canvas unit.
+ * A standalone SVG document of `root` (the layers of the schematic, drawn in order), cropped to
+ * `frame`, on a white background unless `transparent`. Sizes are in pixels, one per canvas unit.
  */
-export function layerToSvg(root: SvgSourceNode, frame: SvgFrame, transparent: boolean): string {
+export function layerToSvg(
+  root: SvgSourceNode | SvgSourceNode[],
+  frame: SvgFrame,
+  transparent: boolean,
+): string {
   const { x, y, width, height } = frame;
   const background = transparent
     ? ""
     : `<rect x="${num(x)}" y="${num(y)}" width="${num(width)}" height="${num(height)}" fill="#ffffff"/>`;
+  const nodes = Array.isArray(root) ? root : [root];
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
     `<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="${num(width)}" ` +
     `height="${num(height)}" viewBox="${num(x)} ${num(y)} ${num(width)} ${num(height)}">\n` +
     background +
-    `<g font-family="${SVG_FONT}">${nodeToSvg(root)}</g>\n</svg>\n`
+    `<g font-family="${SVG_FONT}">${nodes.map(nodeToSvg).join("")}</g>\n</svg>\n`
   );
 }

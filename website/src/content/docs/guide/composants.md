@@ -20,6 +20,8 @@ de code. Les symboles suivent la norme **CEI 60617**.
 | Source de courant commandée en tension (G) | `G`     | `+`, `-`, `c+`, `c-`                           | Transconductance (`1m` S)                                         |
 | Source de courant commandée en courant (F) | `F`     | `+`, `-`, `c+`, `c-`                           | Gain (`10`)                                                       |
 | Source de tension commandée en courant (H) | `H`     | `+`, `-`, `c+`, `c-`                           | Transrésistance (`1k` Ω)                                          |
+| Source de tension à formule (B)            | `B`     | `+`, `-`                                       | Formule de la tension (`5*sin(2*pi*50*time)`)                     |
+| Source de courant à formule (B)            | `B`     | `+`, `-`                                       | Formule du courant (`1m*sin(2*pi*50*time)`)                       |
 | Transformateur                             | `X`     | `P1`, `P2` (primaire), `S1`, `S2` (secondaire) | Rapport de transformation (`10`), inductance du primaire (`10` H) |
 | Masse                                      | —       | `1`                                            | —                                                                 |
 | Étiquette de nœud                          | —       | `1`                                            | Nom du nœud (`out`), direction, tension initiale                  |
@@ -182,6 +184,39 @@ commande.
   de charge et `-` à la masse, la tension de charge est donc négative ; inverse `+` et `-` pour
   l'avoir positive.
 
+### Sources à formule
+
+Une source à formule (la source `B` de SPICE) donne une tension ou un courant calculé par une
+**formule**, recalculée à chaque instant : `2*v(in)` donne le double de la tension du nœud `in`,
+`v(in)^2` son carré, `1m*sin(2*pi*50*time)` un courant sinusoïdal de 1 mA à 50 Hz. Les broches et
+le sens sont ceux des sources indépendantes : la tension est celle de `+` par rapport à `-`, le
+courant circule dans la source de `+` vers `-`.
+
+Elles sont dans le groupe **Sources commandées** de la palette, sous les noms courts
+**Source B (V)** et **Source B (I)**. Elles ont le losange et la sortie des sources E et G (un
+trait dans le sens des broches pour la tension, un trait en travers et une flèche pour le
+courant), sans broches de commande : la formule lit le circuit par le nom des nœuds et des
+sources. Le schéma affiche la formule à côté de la source (`V=2*v(in)`) ; un double-clic sur la
+source permet de la modifier.
+
+Ce qu'une formule peut lire :
+
+| Écriture                                                                    | Sens                                                                                               |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `v(in)`                                                                     | la tension du nœud `in` par rapport à la masse : nomme-le avec une [étiquette](#étiquette-de-nœud) |
+| `v(in, out)`                                                                | la tension entre les nœuds `in` et `out`                                                           |
+| `i(V1)`                                                                     | le courant qui traverse la source de tension `V1`, de `+` vers `-` dans la source                  |
+| `time`, `pi`                                                                | le temps de la simulation (en s) et π                                                              |
+| `+ - * / ^`, `( )`                                                          | les opérations ; les nombres s'écrivent comme les valeurs (`1k`, `10u`)                            |
+| `sin`, `cos`, `exp`, `ln`, `log10`, `sqrt`, `abs`, `min`, `max`, `pow`, `u` | les fonctions (`u(x)` : 1 si x > 0, sinon 0)                                                       |
+| `a > b ? x : y`                                                             | une condition : `x` si `a > b`, sinon `y`                                                          |
+
+Psice vérifie la formule avant la simulation : une formule vide, un caractère interdit, des
+parenthèses qui ne vont pas par paires, un nom inconnu, un nœud sans étiquette, deux termes sans
+opérateur entre eux (`v(in) i(V1)`), un opérateur sans rien après (`2*v(in)+`) ou un nombre collé à
+des lettres qui ne sont pas un préfixe (`2pi` : écris `2*pi`) donnent une erreur `BAD_VALUE` sur la
+source, avec la cause.
+
 ## Formes d'onde des sources
 
 Une source de tension ou de courant a une **forme d'onde**. L'inspecteur n'affiche que les
@@ -198,6 +233,11 @@ Pour **Point par point**, écris les points comme dans LTspice : un temps (en se
 valeur (en volts ou en ampères), et ainsi de suite, séparés par des espaces, des virgules ou des
 retours à la ligne. Les suffixes marchent (`1m`, `10u`). Entre deux points, la valeur varie en
 ligne droite ; après le dernier, elle reste constante.
+
+Dans l'inspecteur, le champ des points prend toute la largeur et plusieurs lignes, comme le
+contenu d'un texte libre : <kbd>Entrée</kbd> passe à la ligne (on peut écrire un point par
+ligne), <kbd>Ctrl+Entrée</kbd> valide, <kbd>Échap</kbd> annule la saisie. Un champ vidé reprend
+ses anciens points quand on le quitte.
 
 - `0 0 1m 5` : rampe de 0 à 5 V en 1 ms, puis 5 V ;
 - `0 0 1m 0 1.001m 5` : 0 V jusqu'à 1 ms, puis un échelon de 5 V (montée en 1 µs) ;
@@ -391,7 +431,7 @@ recopier tel quel à Claude.
 
 :::caution[Ce qui est refusé]
 Pour ta sécurité, un modèle ne peut pas lire de fichier (`.include`, `.lib`) ni utiliser
-d'élément que le moteur refuse (sources `B`, modèles XSPICE `A`). Il doit aussi remplacer un
+d'élément que le moteur refuse (par exemple les modèles XSPICE `A`). Il doit aussi remplacer un
 modèle de la même forme : un ampli-op réel attend un `.subckt` à 5 broches dans l'ordre
 `+`, `-`, `out`, `V+`, `V-` ; un NPN attend un `.model … NPN`. Un fichier refusé n'est pas
 installé par le bouton ; copié à la main dans le dossier, il est ignoré au démarrage (le reste

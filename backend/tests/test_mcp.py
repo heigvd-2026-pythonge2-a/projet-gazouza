@@ -286,8 +286,8 @@ def test_build_netlist_reports_the_mistakes() -> None:
         ({"analysis": {"kind": "op"}}, "Give either `schematic`"),
         ({"schematic": {}, "path": "x.psice.json", "analysis": {"kind": "op"}}, "Give either"),
         ({"schematic": {"components": 3}, "analysis": {"kind": "op"}}, "components: "),
-        ({"schematic": {"format": "psice-schematic", "doc": None}, "analysis": {"kind": "op"}},
-         "does not follow the format"),
+        ({"schematic": {"format": "psice-schematic", "version": 1, "doc": None},
+          "analysis": {"kind": "op"}}, "does not follow the format"),
         ({"schematic": {}, "analysis": {"kind": "noise"}}, "The analysis is not valid"),
         ({"schematic": {}}, "The analysis is not valid"),
         ({"schematic": {}, "analysis": {"kind": "tran", "stop_time": -1}}, "stop_time"),
@@ -473,7 +473,7 @@ def test_simulate_returns_the_netlist_errors() -> None:
 
 def test_simulate_calls_the_engine_like_the_route(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = result_of("divider_op")
-    monkeypatch.setattr(tools, "run_simulation", lambda netlist, analysis: fake)
+    monkeypatch.setattr(tools, "run_simulation", lambda netlist, analysis, **_: fake)
     result = ok(
         "simulate", schematic=fixture("divider_op", "schematic.json"), analysis={"kind": "op"}
     )

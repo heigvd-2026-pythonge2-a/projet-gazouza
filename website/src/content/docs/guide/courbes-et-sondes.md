@@ -122,7 +122,8 @@ Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 
 ## Lire une courbe
 
-Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`.dc`** :
+Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`.dc`**, ainsi que
+ceux d'un **`.op` balayé** (paramètre ou température sur plusieurs valeurs) :
 
 - **Légende interactive** : pour rester lisible même sur un grand circuit, la barre de légende
   n'affiche au départ que les signaux par défaut (les nœuds nommés par une étiquette, comme
@@ -134,20 +135,38 @@ Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`
   légende pour l'**isoler** seule sur le graphique ; un second double-clic sur la même trace
   restaure la sélection précédente. En **`.tran`** et **`.dc`**, les tensions
   utilisent l'axe gauche et les courants l'axe droit ; en **`.ac`**, les courants cochés
-  partagent le même axe gauche que les tensions (en `dB` ou en `V/V`).
+  partagent l'axe gauche `dB` en mode décibels, ou utilisent l'axe droit en `A` lorsque le gain
+  est affiché en mode linéaire.
 - **Plusieurs graphiques (`.tran`, `.dc`)** : clique sur _Ajouter un graphique_ (ou _Séparer par
   grandeur_) pour répartir tensions et courants sur plusieurs graphiques empilés avec leur propre
   axe vertical. Chaque courbe peut être déplacée d'un graphique à l'autre depuis son en-tête, et
   tout graphique ajouté peut être fermé (ses courbes reviennent sur le premier). Le zoom horizontal
   et les curseurs restent synchronisés sur tous les graphiques.
-- **Diagramme de Bode (`.ac`)** : deux graphiques liés (**gain en dB ou linéaire en V/V** et
-  **phase en degrés**) sur une **échelle de fréquence logarithmique**. Les boutons `dB` /
-  `Linéaire (V/V)` basculent l'unité du gain et des curseurs pendant toute la session (en mode
-  `dB` comme en mode `V/V`, toutes les grandeurs cochées partagent l'axe gauche ; la lecture
-  directe en `V/V` suppose une source AC d'amplitude 1 V) ; le zoom et les curseurs restent
-  synchronisés entre les deux graphiques.
+- **Diagramme de Bode, retard de groupe et Nyquist (`.ac`)** : par défaut, deux graphiques liés
+  (**gain en dB ou linéaire** et **phase en degrés**) sur une **échelle de fréquence
+  logarithmique**. Les boutons `dB` / `Linéaire (V/V)` basculent l'unité du gain et des curseurs
+  pendant toute la session (en mode `dB`, toutes les grandeurs cochées partagent l'axe gauche ; en
+  mode linéaire, les tensions utilisent l'axe gauche en `V/V` et les courants l'axe droit en `A` —
+  la lecture directe en `V/V` suppose une source AC d'amplitude 1 V) ; le zoom et les curseurs
+  restent synchronisés entre les deux graphiques. Deux vues complémentaires sont accessibles à côté
+  de **Bode** :
+  - **Retard de groupe** : trace `−dφ/dω` (en secondes) à partir de la phase déroulée sur une
+    échelle de fréquence logarithmique (pour un passe-bas RC, le retard de groupe tend vers `R · C`
+    en basse fréquence).
+  - **Nyquist** : trace la partie imaginaire en fonction de la partie réelle dans le plan complexe,
+    indique le point critique `(−1, 0)` lorsqu'il est dans la fenêtre, et affiche au survol la
+    fréquence, `Re`, `Im`, le module et la phase.
 - **Balayage DC (`.dc`)** : trace les tensions et courants en fonction de la valeur de la source
   balayée (`V` ou `A`) en abscisse.
+- **Balayage de paramètre ou de température (`.step`)** :
+  - En `.tran`, `.ac` et `.dc`, toutes les étapes du balayage sont superposées en couleurs
+    distinctes (nommées par exemple `v(out) (R1 = 1 kΩ)` ou `v(out) (T = 25 °C)`). Une barre de
+    pastilles au-dessus de la légende permet d'afficher ou masquer chaque valeur individuellement
+    (et le bouton **Toutes** réaffiche tout le balayage).
+  - En `.op` balayé sur plusieurs valeurs, le panneau trace directement chaque grandeur en fonction
+    du paramètre balayé (`Ω`, `F`, `H`, `V`, `A`) ou de la température (`°C`, avec calcul de pente
+    `ΔY/ΔX` entre curseurs, par ex. en `mV/°C`), au-dessus d'un tableau comparatif de toutes les
+    étapes.
 - **Zoom** : glisse horizontalement sur le graphe ou utilise la molette de la souris ;
   double-clique (ou clique sur _Réinitialiser le zoom_) pour revenir à la vue complète.
 - **Hauteur du graphique** : glisse la poignée sous un graphique (ou sous chaque volet d'un
@@ -255,12 +274,13 @@ grandeurs pour chaque trace affichée (en interpolant sur l'échelle logarithmiq
     l'autre, avec leurs axes X alignés.
 - Les **courbes** en CSV (bouton **Exporter CSV** et son menu **▾** dans le panneau Résultats) :
   - **Courbes affichées** (clic direct sur **Exporter CSV**) : exporte l'axe des abscisses et les
-    traces cochées dans la légende (avec leurs unités ; Gain et Phase en `.ac`, ou le tableau
-    complet du `.op`).
+    traces cochées dans la légende (avec leurs unités ; Gain et Phase en `.ac`, ou chaque courbe
+    active dans un `.step`). En `.op`, le bouton **Exporter CSV** du tableau exporte une colonne par
+    valeur balayée.
   - **Toutes les valeurs brutes** (via le menu **▾** à droite de **Exporter CSV**) : exporte
-    **toutes** les traces calculées par la simulation, même celles masquées dans la légende (sans
-    inclure les sondes différentielles, les sondes de puissance ni d'éventuelles formules
-    personnalisées). En `.dc`
+    **toutes** les traces calculées par la simulation et toutes les étapes d'un balayage `.step`,
+    même celles masquées dans la légende ou dans la barre d'étapes (sans inclure les sondes
+    différentielles, les sondes de puissance ni d'éventuelles formules personnalisées). En `.dc`
     décroissant, les lignes sont triées par abscisse croissante comme sur les courbes ; en `.ac`,
     chaque trace est exportée avec ses parties réelle et imaginaire (`Re` et `Im`) afin de pouvoir
     refaire n'importe quel calcul complexe dans Excel, LibreOffice Calc ou Python
@@ -274,11 +294,30 @@ En analyse transitoire (**`.tran`**), le bouton **FFT** affiche le spectre fréq
 temporelle sous le graphique principal :
 
 - **Rééchantillonnage automatique** : les pas de temps variables de ngspice sont rééchantillonnés
-  linéairement sur une grille uniforme avant le calcul de la transformée de Fourier rapide.
-- **Choix de la trace** : le menu **Trace** permet de passer d'un signal temporel à un autre.
+  linéairement sur une grille uniforme avant le calcul de la transformée de Fourier rapide. Comme ce
+  rééchantillonnage n'applique pas de filtre anti-repliement, un pas de temps adaptatif ou
+  sous-échantillonné peut provoquer du repliement spectral (**aliasing**) si le circuit contient des
+  composantes rapides au-dessus de `fs / 2` ; une note discrète le signale alors au-dessus du
+  spectre.
+- **Choix de la trace** : le menu **Trace** permet de passer d'un signal temporel à un autre (y
+  compris d'une étape à l'autre lors d'un balayage `.step`, calculée sur le pas de temps exact de
+  l'étape).
 - **Échelle et fenêtrage** : bascule entre l'amplitude **Linéaire** et **dB**, ainsi qu'entre la
   fenêtre de **Hann** (par défaut, qui limite les fuites spectrales) et la fenêtre
   **Rectangulaire**.
 - **Pic principal et zoom** : la fréquence dominante (hors composante continue) et son amplitude
   sont indiquées au-dessus du spectre ; le zoom à la souris, à la molette et le double-clic
   fonctionnent comme sur les autres courbes.
+
+## Écouter une courbe (`.tran`)
+
+En analyse transitoire (**`.tran`**), le bouton **Écouter** (à côté de **FFT**) convertit la trace
+sélectionnée en signal audio via l'API Web Audio du navigateur, afin d'entendre directement l'effet
+d'un filtre ou d'un écrêtage :
+
+- **Rééchantillonnage et boucle** : les pas de temps adaptatifs sont rééchantillonnés à `44,1 kHz` ;
+  si la simulation est courte (par ex. quelques millisecondes), le signal est répété jusqu'à
+  `1,5 s` pour que la hauteur soit bien audible (une sinusoïde à `440 Hz` s'entend comme un _la_).
+- **Volume protégé** : la composante continue est retirée, l'amplitude maximale est normalisée et
+  plafonnée pour éviter toute saturation brutale, et un court fondu en entrée/sortie évite les
+  clics. Clique sur **Arrêter** pour interrompre la lecture à tout moment.

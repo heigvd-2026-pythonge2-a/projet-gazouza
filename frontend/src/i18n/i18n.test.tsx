@@ -520,6 +520,13 @@ describe("i18n library, diagnostics and store messages (#521)", () => {
 
     expect(
       translateDiagnostic(
+        { code: "SIMULATION_FAILED", message: "fr", params: { variant: "unexpected" } },
+        "en",
+      ),
+    ).toBe("The simulation stopped on an unexpected error of Psice.");
+
+    expect(
+      translateDiagnostic(
         {
           code: "SIMULATION_FAILED",
           message: "fr",

@@ -72,12 +72,6 @@ def parse_value_and_suffix(text: str) -> tuple[float, str | None]:
     return value, match["suffix"]
 
 
-def has_milli_suffix(text: str) -> bool:
-    """True for '1M' or '2.2M': an uppercase M is milli in SPICE, but often meant as mega."""
-    match = VALUE.fullmatch(text.strip())
-    return match is not None and is_milli(match["suffix"])
-
-
 def is_milli(suffix: str | None) -> bool:
     """True for the suffix 'M' (and not 'Meg', 'm' or 'mil')."""
     return suffix == "M"

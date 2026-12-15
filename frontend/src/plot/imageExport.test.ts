@@ -4,6 +4,7 @@ import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
+import { useLocaleStore } from "../i18n";
 import {
   PALETTES,
   PLOT_EXPORT_BACKGROUND_KEY,
@@ -32,6 +33,7 @@ const parseSvg = (svg: string) => new DOMParser().parseFromString(svg, "image/sv
 
 beforeEach(() => {
   window.localStorage.clear();
+  useLocaleStore.getState().setLocale("fr");
   useThemeStore.setState({ theme: "light", chosen: false });
 });
 
@@ -461,5 +463,57 @@ describe("renderPlotPng & exportPlotImage", () => {
     const blob = await exportPlotImage([{ id: "tran", plotData }], { format: "png" });
     expect(blob).toBeNull();
     expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it("streams min/max decimation for dense exports and localizes cursor readouts/filename in English (#699)", async () => {
+    const n = 6000;
+    const xValues = Array.from({ length: n }, (_, i) => i * 1e-4);
+    const yValues = Array.from({ length: n }, (_, i) => Math.sin(i * 0.05) * 2);
+    yValues[2500] = 9.5;
+    yValues[2501] = -8.25;
+
+    const denseSim: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: xValues },
+      traces: [
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: yValues, imag: null },
+      ],
+    };
+    const densePlot = buildPlotData(denseSim)!;
+    const layout = buildPlotExportLayout([
+      { id: "dense", plotData: densePlot, visibleNames: new Set(["v(out)"]) },
+    ]);
+    const pts = layout.charts[0]!.traces[0]!.segments[0]!;
+    expect(pts.length).toBeLessThan(3500);
+
+    // Switch locale to English: cursor readout drops French spaces before colons and uses "curves.png".
+    useLocaleStore.getState().setLocale("en");
+    const enSvg = buildPlotSvg([
+      {
+        id: "dense",
+        plotData: densePlot,
+        visibleNames: new Set(["v(out)"]),
+        showCursors: true,
+        c1X: 0.1,
+        c2X: 0.4,
+      },
+    ]);
+    expect(enSvg).toContain("Δ:");
+    expect(enSvg).not.toContain("Δ :");
+    expect(enSvg).not.toContain(") :");
+
+    const write = vi.fn(async () => {});
+    const close = vi.fn(async () => {});
+    const showSaveFilePicker = vi.fn(async () => ({
+      createWritable: async () => ({ write, close }),
+    }));
+    vi.stubGlobal("showSaveFilePicker", showSaveFilePicker);
+    installFakeCanvas();
+
+    await exportPlotImage([{ id: "dense", plotData: densePlot }], { format: "png" });
+    expect(showSaveFilePicker).toHaveBeenCalledWith(
+      expect.objectContaining({ suggestedName: "curves.png" }),
+    );
+    useLocaleStore.getState().setLocale("fr");
   });
 });

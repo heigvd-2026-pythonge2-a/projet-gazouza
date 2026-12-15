@@ -206,6 +206,9 @@ describe("operating point on the schematic (#102)", () => {
     expect(formatSI(-1.23456e-6, "A")).toBe("-1,23 µA");
     expect(formatSI(4700, "V")).toBe("4,7 kV");
     expect(formatSI(0, "V")).toBe("0 V");
+    expect(formatSI(Number.NaN, "V")).toBe("—");
+    expect(formatSI(Number.POSITIVE_INFINITY, "A")).toBe("—");
+    expect(formatSI(Number.NEGATIVE_INFINITY, "V")).toBe("—");
   });
 
   it("labels the voltage divider of the fixtures with the right values", () => {

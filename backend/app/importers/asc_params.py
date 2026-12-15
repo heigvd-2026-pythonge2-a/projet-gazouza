@@ -16,7 +16,7 @@ from app.netlist.values import InvalidValueError, parse_value
 
 MAX_EXPRESSION = 200  # characters: a value of a student schematic is short
 TOKEN = re.compile(
-    r"\s*(?:(?P<number>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[A-Za-zµ]*)"
+    r"\s*(?:(?P<number>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[A-Za-zµμ]*)"
     r"|(?P<name>[A-Za-z_]\w*)|(?P<op>[-+*/()]))"
 )
 BRACES = re.compile(r"\{([^{}]*)\}")
@@ -86,8 +86,8 @@ def evaluate(text: str, params: dict[str, float]) -> float:
                 raise UnresolvedError(text)
             return value
         if kind == "number":
-            try:
-                return parse_value(token)
+            try:  # LTspice accepts 'µ' (micro sign) and 'μ' (Greek mu) for micro
+                return parse_value(token.replace("µ", "u").replace("μ", "u"))
             except InvalidValueError:
                 raise UnresolvedError(text) from None
         if kind == "name" and token.lower() in by_name:

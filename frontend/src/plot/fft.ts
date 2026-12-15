@@ -28,6 +28,8 @@ export interface FftResult {
   sampleCount: number;
   /** Uniform resampling rate in Hz (`0` on error). */
   sampleRateHz: number;
+  /** True when adaptive or downsampled time steps exceed Nyquist guarantees without anti-aliasing. */
+  aliasingRisk: boolean;
   /** Message key of the reason the spectrum cannot be computed, otherwise `null`. */
   error: MessageKey | null;
 }
@@ -36,7 +38,8 @@ const MIN_FFT_SIZE = 64;
 const DEFAULT_MAX_POINTS = 16384;
 const MAX_ALLOWED_POINTS = 2 ** 20;
 export const DEFAULT_FFT_DB_FLOOR = 1e-12;
-const PEAK_REL_EPSILON = 1e-9;
+const PEAK_ABS_EPSILON = 1e-15;
+const PEAK_REL_EPSILON = 1e-12;
 
 function emptyResult(error: MessageKey): FftResult {
   return {
@@ -47,6 +50,7 @@ function emptyResult(error: MessageKey): FftResult {
     peakMagnitude: null,
     sampleCount: 0,
     sampleRateHz: 0,
+    aliasingRisk: false,
     error,
   };
 }
@@ -214,10 +218,29 @@ export function computeFft(
 
   const resampled = resampleUniform(xs, ys, n, tStart, duration);
 
+  const dtUniform = duration / n;
+  let totalDt = 0;
+  let fineDtCount = 0;
+  for (let i = 1; i < xs.length; i++) {
+    const dt = xs[i]! - xs[i - 1]!;
+    if (dt > 0) {
+      totalDt++;
+      if (dtUniform > dt * 2) {
+        fineDtCount++;
+      }
+    }
+  }
+  // Ignore isolated ngspice startup ramp steps (< 5% of intervals); flag genuine fine-step bursts or downsampling.
+  const aliasingRisk = xs.length - 1 > n || (totalDt > 0 && fineDtCount / totalDt >= 0.05);
+
   // Separate DC mean before windowing to prevent Hann sidelobe leakage into bin 1.
   let sum = 0;
+  let maxAbs = 0;
   for (let i = 0; i < n; i++) {
-    sum += resampled[i]!;
+    const v = resampled[i]!;
+    sum += v;
+    const absV = Math.abs(v);
+    if (absV > maxAbs) maxAbs = absV;
   }
   const mean = sum / n;
 
@@ -261,7 +284,7 @@ export function computeFft(
 
   let peakFreqHz: number | null = null;
   let peakMagnitude: number | null = null;
-  const peakNoiseFloor = PEAK_REL_EPSILON * dcMag;
+  const peakNoiseFloor = Math.max(PEAK_ABS_EPSILON, PEAK_REL_EPSILON * maxAbs);
 
   for (let k = 1; k < halfBins; k++) {
     const rawMag = Math.hypot(re[k]!, im[k]!);
@@ -287,6 +310,7 @@ export function computeFft(
     peakMagnitude,
     sampleCount: n,
     sampleRateHz,
+    aliasingRisk,
     error: null,
   };
 }

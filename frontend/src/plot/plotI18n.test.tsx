@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
+import acStepResultJson from "../../../shared/fixtures/lowpass_ac/result_step.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import { useLocaleStore } from "../i18n";
@@ -22,6 +23,11 @@ vi.mock("uplot", () => {
     bbox = { left: 0, top: 0, width: 400, height: 240 };
     axes = [{ show: true }, { show: true }, { show: true }];
     scales: Record<string, { min: number; max: number }> = { x: { min: 0, max: 1 } };
+    series: Array<{ label?: string; scale?: string; show?: boolean }> = [];
+    setData = vi.fn();
+    addSeries = vi.fn();
+    delSeries = vi.fn();
+    batch = vi.fn((fn: (u: MockUPlot) => void) => fn(this));
     setScale = vi.fn();
     setSeries = vi.fn();
     setSize = vi.fn();
@@ -29,11 +35,16 @@ vi.mock("uplot", () => {
     destroy = vi.fn();
 
     constructor(
-      opts: { axes?: unknown[]; hooks?: { setScale?: Array<(u: unknown, key: string) => void> } },
+      opts: {
+        axes?: unknown[];
+        series?: Array<{ label?: string; scale?: string; show?: boolean }>;
+        hooks?: { setScale?: Array<(u: unknown, key: string) => void> };
+      },
       _data: unknown,
       host: HTMLElement,
     ) {
       this.opts = opts;
+      this.series = opts.series ?? [];
       host.appendChild(this.over);
     }
 
@@ -170,6 +181,14 @@ describe("Plot module in English (#521)", () => {
 
     await user.click(screen.getByRole("button", { name: "Linear (V/V)" }));
     expect(screen.getAllByPlaceholderText("1kHz or 0.7V/V")).toHaveLength(2);
+
+    // Group delay & Nyquist views are localized in English (#617).
+    const viewGroup = screen.getByRole("group", { name: "Frequency response view" });
+    await user.click(within(viewGroup).getByRole("button", { name: "Group delay" }));
+    expect(screen.getAllByPlaceholderText("1kHz or 100µs")).toHaveLength(2);
+    await user.click(within(viewGroup).getByRole("button", { name: "Nyquist" }));
+    expect(screen.getByRole("img", { name: "Nyquist plot" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset view" })).toBeInTheDocument();
   });
 
   it("translates the FFT view and the equation label", async () => {
@@ -182,6 +201,8 @@ describe("Plot module in English (#521)", () => {
     });
 
     expect(await screen.findByText("Equation:")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Listen" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Trace to listen to")).toBeInTheDocument();
     const toggle = screen.getByRole("button", { name: "FFT" });
     expect(toggle).toHaveAttribute("title", "Show or hide the FFT spectrum of a time-domain trace");
     await user.click(toggle);
@@ -240,5 +261,210 @@ describe("Plot module in English (#521)", () => {
     expect(axisLabelForUnit("V·s")).toBe("Flux (V·s)");
     expect(axisLabelForUnit("A·s")).toBe("Charge (A·s)");
     expect(axisLabelForUnit("J")).toBe("Energy (J)");
+  });
+
+  it("leaks no hardcoded French UI strings or filenames across .tran/.ac/.dc/.op in English (#699)", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:en-csv");
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    const { unmount } = render(<PlotPanel />);
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(rcResult);
+    });
+
+    const addBtn = await screen.findByRole("button", { name: "Add" });
+    expect(addBtn).toBeInTheDocument();
+    const eqInput = screen.getByRole("combobox", { name: "Add a trace equation" });
+    expect(eqInput).toHaveAttribute("placeholder", "e.g. v(in) - v(out), v(out) * i(R1)");
+    expect(screen.getByText("on:")).toBeInTheDocument();
+    expect(screen.queryByText(/sur\s*:/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ajouter" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "FFT" }));
+
+    // Open image export dialog too so all visible UI copy is mounted.
+    await user.click(screen.getByRole("button", { name: "Export image" }));
+    const frenchLeakPatterns = [
+      /\bsur\s*:/i,
+      /\bAjouter\b/,
+      /\bCourbes\b/,
+      /\bFréquence\b/,
+      /\bTension\b/,
+      /\bCourant\b/,
+      /\bPic principal\b/,
+      /\bMesures\b/,
+      /\bFermer\b/,
+    ];
+    const bodyText = document.body.textContent ?? "";
+    for (const pat of frenchLeakPatterns) {
+      expect(bodyText, `Unexpected French leak matching ${pat}`).not.toMatch(pat);
+    }
+
+    // Export CSV filenames are localized to English.
+    await user.click(screen.getByRole("button", { name: "Export CSV" }));
+    await user.click(screen.getByRole("button", { name: "CSV export options" }));
+    await user.click(screen.getByRole("menuitem", { name: /All raw values/ }));
+    const downloads = clickSpy.mock.contexts.map((el) => (el as HTMLAnchorElement).download);
+    expect(downloads).toContain("psice-curves.csv");
+    expect(downloads).toContain("psice-tran-raw.csv");
+
+    // Check .ac Bode and .op in English contain no French strings either.
+    unmount();
+    render(<PlotPanel />);
+    act(() => {
+      editorState().setSimulation(acResult);
+    });
+    expect(await screen.findByRole("table", { name: "Bode measurements" })).toBeInTheDocument();
+    for (const pat of frenchLeakPatterns) {
+      expect(document.body.textContent ?? "").not.toMatch(pat);
+    }
+
+    act(() => {
+      editorState().setSimulation(opResult);
+    });
+    expect(await screen.findByRole("table", { name: "Operating point" })).toBeInTheDocument();
+    for (const pat of frenchLeakPatterns) {
+      expect(document.body.textContent ?? "").not.toMatch(pat);
+    }
+
+    // Stepped .ac sweep renders English step filter controls without French leaks.
+    act(() => {
+      editorState().setSimulation(acStepResultJson as SimulationResult);
+    });
+    const stepBar = await screen.findByRole("group", { name: "Sweep steps" });
+    expect(within(stepBar).getByText("C1:")).toBeInTheDocument();
+    await user.click(within(stepBar).getByRole("button", { name: "100 nF" }));
+    expect(within(stepBar).getByRole("button", { name: "All" })).toBeInTheDocument();
+
+    // Stepped .op temperature sweep translates table columns, cursor placeholders, and CSV headers cleanly.
+    const steppedTempOp: SimulationResult = {
+      analysis: "op",
+      sweep: { target: "temperature", component_id: null, name: "temp", unit: "°C" },
+      axis: null,
+      traces: [{ name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.68], imag: null }],
+      steps: [
+        {
+          value: -40,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.81], imag: null },
+          ],
+        },
+        {
+          value: 25,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.68], imag: null },
+          ],
+        },
+      ],
+    };
+    act(() => {
+      editorState().setSimulation(steppedTempOp);
+    });
+    expect(await screen.findAllByPlaceholderText("25°C or 5V")).toHaveLength(2);
+    const steppedTable = screen.getByRole("table", { name: "Operating point" });
+    expect(
+      within(steppedTable).getByRole("columnheader", { name: "Quantity" }),
+    ).toBeInTheDocument();
+    expect(within(steppedTable).getByRole("columnheader", { name: "Unit" })).toBeInTheDocument();
+    expect(
+      within(steppedTable).getByRole("columnheader", { name: "T = -40 °C" }),
+    ).toBeInTheDocument();
+    expect(buildOpCsv(steppedTempOp)?.split("\n")[0]).toBe("Quantity,Unit,T = -40 °C,T = 25 °C");
+
+    const extraFrenchPatterns = [
+      ...frenchLeakPatterns,
+      /\bToutes\b/,
+      /\bUnité\b/,
+      /\bGrandeur\b/,
+      /\bTempérature\b/,
+      /\bÉtapes\b/,
+    ];
+    for (const pat of extraFrenchPatterns) {
+      expect(document.body.textContent ?? "", `Unexpected French leak matching ${pat}`).not.toMatch(
+        pat,
+      );
+    }
+    clickSpy.mockRestore();
+  });
+
+  it("updates stepped FFT trace options and selection when switching locale FR -> EN", async () => {
+    const user = userEvent.setup();
+    useLocaleStore.getState().setLocale("fr");
+    render(<PlotPanel />);
+
+    const stepTran: SimulationResult = {
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [0, 1, 3, 4],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+          traces: [
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 1, 3, 4],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2200,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+          traces: [
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5, 1.5, 2.5],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(stepTran);
+    });
+
+    await user.click(await screen.findByRole("button", { name: "FFT" }));
+    const fftRegionFr = screen.getByRole("region", { name: "Spectre FFT" });
+    const traceSelectFr = within(fftRegionFr).getByLabelText("Trace FFT") as HTMLSelectElement;
+    expect([...traceSelectFr.options].map((o) => o.value)).toEqual([
+      "v(out) (R1 = 1 kΩ)",
+      "v(out) (R1 = 2,2 kΩ)",
+    ]);
+
+    act(() => {
+      useLocaleStore.getState().setLocale("en");
+    });
+
+    const fftRegionEn = await screen.findByRole("region", { name: "FFT spectrum" });
+    const traceSelectEn = within(fftRegionEn).getByLabelText("FFT trace") as HTMLSelectElement;
+    expect([...traceSelectEn.options].map((o) => o.value)).toEqual([
+      "v(out) (R1 = 1 kΩ)",
+      "v(out) (R1 = 2.2 kΩ)",
+    ]);
+    expect(traceSelectEn.value).toBe("v(out) (R1 = 1 kΩ)");
   });
 });

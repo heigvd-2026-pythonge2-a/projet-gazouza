@@ -29,6 +29,7 @@ from app.models import (
     WireTarget,
 )
 from app.netlist.connectivity import Nodes, touches
+from app.netlist.expression import ExpressionError, check_expression
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, ComponentType, spice_name
 from app.netlist.pwl import SEPARATORS, PointsError, parse_points
 from app.netlist.timestep import french_si, tran_step_warnings
@@ -36,6 +37,13 @@ from app.netlist.values import InvalidValueError, as_mega, is_milli, parse_value
 from app.netlist.writer import tran_max_step
 
 AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
+# Node names ngspice gives a meaning of its own: 'gnd' is the ground (a label 'gnd' would
+# short its node to it), 'time' and 'frequency' are the x axis of a .tran and a .ac
+# (v(time) would be lost, and an .op or .dc read as another analysis).
+RESERVED_NODE_NAMES = frozenset({"gnd", "time", "frequency"})
+# The netlist adds sources named V__psice_<name> to read some currents (app/engines): a
+# component may not take such a name.
+SYNTHETIC_NAME_PART = "__psice_"
 SOURCE_TYPES = ("voltage_source", "current_source")
 MAX_SHOWN = 30  # characters of a typed value quoted in a message
 # Parameters that must be above zero, or ngspice stops with an unclear message: a breakdown
@@ -168,6 +176,7 @@ def check_structure(
         _check_params(report, comp, ctype)
 
     _check_duplicate_names(report, schematic, library)
+    _check_expressions(report, schematic, library)
     _check_wires(report, schematic, components, junctions, library)
     _check_analysis(report, analysis, components)
     if not isinstance(analysis, TranAnalysis):
@@ -211,6 +220,19 @@ def _check_name(report: Report, comp: Component, ctype: ComponentType) -> None:
             f"Un composant « {ctype.label} » n'a pas de nom.",
             target,
             params={"type": comp.type, "label": ctype.label},
+        )
+    elif SYNTHETIC_NAME_PART in comp.name.lower():
+        report.error(
+            "BAD_PREFIX",
+            f"{comp.name} n'est pas un nom valide pour « {ctype.label} » : "
+            f"« {SYNTHETIC_NAME_PART} » est réservé aux noms ajoutés par Psice.",
+            target,
+            params={
+                "name": comp.name,
+                "type": comp.type,
+                "label": ctype.label,
+                "variant": "reserved",
+            },
         )
     elif ctype.prefix == SUBCIRCUIT_PREFIX:
         # An op-amp can be called U1, as in LTspice: the netlist writes XU1 (#417).
@@ -277,7 +299,16 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     params={**subject, "variant": "choice", "value": shown(value)},
                 )
         elif param.kind == "text":
-            if not LABEL_NAME.fullmatch(value) or AUTOMATIC_NAME.fullmatch(value):
+            if value.lower() in RESERVED_NODE_NAMES:
+                report.error(
+                    "BAD_LABEL_NAME",
+                    f"« {shown(value)} » n'est pas un nom de nœud valide : gnd, time et "
+                    "frequency sont réservés par le simulateur (pour la masse, utilise le "
+                    "symbole de masse).",
+                    target,
+                    params={"value": shown(value), "variant": "reserved"},
+                )
+            elif not LABEL_NAME.fullmatch(value) or AUTOMATIC_NAME.fullmatch(value):
                 report.error(
                     "BAD_LABEL_NAME",
                     f"« {shown(value)} » n'est pas un nom de nœud valide : lettres, chiffres et "
@@ -286,6 +317,8 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     target,
                     params={"value": shown(value)},
                 )
+        elif param.kind == "expression":
+            continue  # needs the whole schematic: _check_expressions
         elif param.kind == "points":
             try:
                 parse_points(value)
@@ -324,6 +357,37 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     f"« {as_mega(value)} ».",
                     target,
                     params={**subject, "value": value, "mega": as_mega(value)},
+                )
+
+
+def _check_expressions(
+    report: Report, schematic: Schematic, library: dict[str, ComponentType]
+) -> None:
+    """The formulas of the B sources (#614): v() names a labelled node, i() a voltage source."""
+    nodes = {"0"} | {
+        c.params.get("net", "").strip().lower() for c in schematic.components if c.type == "label"
+    }
+    sources = {
+        spice_name(c.name, library[c.type].prefix).lower()
+        for c in schematic.components
+        if c.type == "voltage_source" and c.name and c.type in library
+    }
+    for comp in schematic.components:
+        ctype = library.get(comp.type)
+        if ctype is None:
+            continue
+        for param in ctype.used_params(comp.params):
+            value = comp.params.get(param.name, "").strip()
+            if param.kind != "expression" or not value:
+                continue  # empty: MISSING_PARAM already
+            try:
+                check_expression(value, nodes, sources)
+            except ExpressionError as error:
+                report.error(
+                    "BAD_VALUE",
+                    f"{capitalize(describe(comp))} : {error}",
+                    ComponentTarget(comp=comp.id),
+                    params={**_subject_params(comp), "variant": error.variant, **error.params},
                 )
 
 
@@ -452,6 +516,29 @@ def _check_analysis(report: Report, analysis: Analysis, components: dict[str, Co
                 "start": analysis.start_time,
                 "stop": analysis.stop_time,
             },
+        )
+        return
+    if isinstance(analysis, AcAnalysis) and analysis.start_frequency > analysis.stop_frequency:
+        report.error(
+            "BAD_VALUE",
+            f"La fréquence de début ({french_si(analysis.start_frequency, 'Hz')}) doit être "
+            "inférieure ou égale à la fréquence de fin "
+            f"({french_si(analysis.stop_frequency, 'Hz')}).",
+            params={
+                "variant": "ac_range",
+                "start": analysis.start_frequency,
+                "stop": analysis.stop_frequency,
+            },
+        )
+        return
+    if isinstance(analysis, TranAnalysis) and (
+        analysis.recorded_time() / 1000 == 0 or tran_max_step(analysis) == 0
+    ):
+        # A duration so short (1e-320 s) that its step rounds to 0: ngspice refuses a zero step.
+        report.error(
+            "BAD_VALUE",
+            "L'analyse contient une valeur infinie ou invalide.",
+            params={"variant": "analysis"},
         )
         return
     _check_points(report, analysis)

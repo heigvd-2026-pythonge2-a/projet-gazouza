@@ -11,12 +11,13 @@ from app.engines.locator import NgspiceNotFoundError, locate_ngspice
 from app.engines.noise import (
     NoiseAnalysisConfig,
     NoiseResult,
+    _build_noise_progress,
     parse_noise_output,
     prepare_noise_netlist,
     run_noise_analysis,
 )
 from app.engines.runner import MAX_NETLIST_BYTES, UnsafeNetlistError
-from app.models import Diagnostic, NetlistResult
+from app.models import Diagnostic, NetlistResult, SimulationProgress
 
 
 def _ngspice_available() -> bool:
@@ -387,8 +388,10 @@ def test_run_noise_analysis_mocked_job_success_and_failure(
         ngspice_path: Path | None,
         max_raw_bytes: int,
         cancel_event: threading.Event | None,
+        on_stdout_progress: object = None,
         available_ram_bytes: int | None = None,
     ) -> tuple[bytes | None, list[Diagnostic], str, str]:
+        del on_stdout_progress
         captured["prepared"] = prepared_netlist
         return raw_bytes, [], "", ""
 
@@ -497,3 +500,50 @@ def test_ngspice_e2e_temperature_scaling() -> None:
     assert res_hot.errors == []
     ratio = res_hot.onoise_spectrum[0] / res_cold.onoise_spectrum[0]
     assert ratio == pytest.approx(math.sqrt(373.15 / 273.15), rel=1e-3)
+
+
+def test_build_noise_progress_variations_and_invalid() -> None:
+    dec_cfg = _make_config(start_frequency=10.0, stop_frequency=1000.0, variation="dec")
+    p_dec = _build_noise_progress(dec_cfg, 100.0)
+    assert p_dec is not None
+    assert p_dec.fraction == pytest.approx(0.5)
+    assert p_dec.value == 100.0
+    assert p_dec.target == 1000.0
+    assert p_dec.unit == "Hz"
+
+    oct_cfg = _make_config(start_frequency=100.0, stop_frequency=400.0, variation="oct")
+    p_oct = _build_noise_progress(oct_cfg, 200.0)
+    assert p_oct is not None
+    assert p_oct.fraction == pytest.approx(0.5)
+
+    lin_cfg = _make_config(start_frequency=100.0, stop_frequency=500.0, variation="lin")
+    p_lin = _build_noise_progress(lin_cfg, 300.0)
+    assert p_lin is not None
+    assert p_lin.fraction == pytest.approx(0.5)
+
+    assert _build_noise_progress(dec_cfg, 0.0) is None
+    assert _build_noise_progress(dec_cfg, -10.0) is None
+    assert _build_noise_progress(dec_cfg, float("nan")) is None
+
+
+def test_run_noise_analysis_forwards_progress(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = _build_binary_noise_raw(current_input=False)
+
+    def _fake_job(*_args: object, **kwargs: object) -> tuple[bytes, list[Diagnostic], str, str]:
+        cb = kwargs.get("on_stdout_progress")
+        assert callable(cb)
+        cb(100.0)
+        cb(0.0)
+        cb(1000.0)
+        return raw, [], "", ""
+
+    monkeypatch.setattr("app.engines.noise._run_raw_ngspice_job", _fake_job)
+    reported: list[SimulationProgress] = []
+    res = run_noise_analysis(
+        _make_netlist_result(),
+        _make_config(start_frequency=100.0, stop_frequency=1000.0, variation="dec"),
+        on_progress=reported.append,
+    )
+    assert res.errors == []
+    assert [p.fraction for p in reported] == [pytest.approx(0.0), pytest.approx(1.0)]
+    assert all(p.unit == "Hz" for p in reported)

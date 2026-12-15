@@ -174,10 +174,25 @@ export function MultiTranChart({
     [plotData, allSeriesNames, cursorAxesKey],
   );
   const cursors = usePlotCursors({ plotData: cursorPlotData, visibleNames });
-  const [xRange, setXRange] = useState<XRange>({
+  const boundsKey = `${plotData.xUnit}:${plotData.xMin}:${plotData.xMax}`;
+  const [rawXRange, setRawXRange] = useState<XRange & { boundsKey: string }>(() => ({
     min: plotData.xMin,
     max: plotData.xMax,
-  });
+    boundsKey,
+  }));
+  const xRange = useMemo<XRange>(
+    () =>
+      rawXRange.boundsKey === boundsKey
+        ? { min: rawXRange.min, max: rawXRange.max }
+        : { min: plotData.xMin, max: plotData.xMax },
+    [rawXRange, boundsKey, plotData.xMin, plotData.xMax],
+  );
+  const handleXRangeChange = useCallback(
+    (next: XRange) => {
+      setRawXRange({ ...next, boundsKey });
+    },
+    [boundsKey],
+  );
 
   // One image panel per non-empty chart, with the shared X range and cursors.
   const getExportCharts = useCallback((): readonly ExportChartSpec[] => {
@@ -225,7 +240,7 @@ export function MultiTranChart({
   );
 
   const resetZoom = () => {
-    setXRange({ min: plotData.xMin, max: plotData.xMax });
+    handleXRangeChange({ min: plotData.xMin, max: plotData.xMax });
   };
 
   const distinctUnitCount = useMemo(
@@ -251,7 +266,7 @@ export function MultiTranChart({
         onResetZoom={resetZoom}
         exportCsvDisabled={!plotData.series.some((s) => visibleNames.has(s.name))}
         onExportCsv={() =>
-          void saveCsvFile(buildPlotCsv(plotData, visibleNames), "psice-courbes.csv")
+          void saveCsvFile(buildPlotCsv(plotData, visibleNames), t("plot.csv.filenameCurves"))
         }
         onExportRawCsv={onExportRawCsv}
         exportRawCsvDisabled={plotData.series.length === 0 || plotData.xValues.length === 0}
@@ -259,7 +274,7 @@ export function MultiTranChart({
         onToggleCursors={cursors.onToggleCursors}
         cursorJump={cursors.cursorJump}
         yAxisControls={cursors.yAxisControls}
-        exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="courbes" />}
+        exportControls={<PlotExportButton getCharts={getExportCharts} />}
         extraControls={
           <div style={{ display: "inline-flex", flexWrap: "wrap", gap: 6 }}>
             <button
@@ -288,7 +303,7 @@ export function MultiTranChart({
             showControls={false}
             showReadout={false}
             xRange={xRange}
-            onXRangeChange={setXRange}
+            onXRangeChange={handleXRangeChange}
             controlledCursors={cursors.controlledCursors}
           />
         ) : (

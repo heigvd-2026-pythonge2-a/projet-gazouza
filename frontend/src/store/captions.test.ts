@@ -113,6 +113,34 @@ describe("captionTexts", () => {
       { kind: "name", text: "R1" },
     ]);
   });
+
+  it("gives the formula of a B source as SPICE writes it (#614)", () => {
+    const doc = addComponent(emptyDoc(), {
+      type: "behavioral_current",
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      mirror: false,
+    }).doc;
+    const c = r1(doc);
+    expect(captionTexts({ ...c, params: { expression: " 2m*v(in) " } })).toEqual([
+      { kind: "name", text: c.name },
+      { kind: "value", text: "I=2m*v(in)" },
+    ]);
+    expect(captionTexts({ ...c, params: { expression: "" } })).toEqual([
+      { kind: "name", text: c.name },
+    ]);
+    const voltage = r1(
+      addComponent(emptyDoc(), {
+        type: "behavioral_voltage",
+        position: { x: 0, y: 0 },
+        rotation: 0,
+        mirror: false,
+      }).doc,
+    );
+    expect(captionTexts({ ...voltage, params: { expression: "2*v(in)" } })[1]?.text).toBe(
+      "V=2*v(in)",
+    );
+  });
 });
 
 describe("toLocal", () => {

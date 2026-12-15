@@ -6,7 +6,6 @@ from app.netlist.values import (
     InvalidValueError,
     as_mega,
     format_value,
-    has_milli_suffix,
     parse_value,
     parse_value_and_suffix,
 )
@@ -61,14 +60,6 @@ def test_too_long_exponent_is_an_invalid_value(exponent: str) -> None:
 def test_leading_zeros_of_an_exponent_do_not_count() -> None:
     assert parse_value("1e" + "0" * 5000 + "3") == 1e3
     assert parse_value("2.5e-0003") == pytest.approx(2.5e-3)
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [("1M", True), ("2.2M", True), ("1Mohm", True), ("1m", False), ("1Meg", False), ("1k", False)],
-)
-def test_has_milli_suffix(text: str, expected: bool) -> None:
-    assert has_milli_suffix(text) is expected
 
 
 @pytest.mark.parametrize(

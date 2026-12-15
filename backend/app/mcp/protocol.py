@@ -132,7 +132,10 @@ class Server:
         }
 
     def _call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
-        tool = self.tools.get(params.get("name", ""))
+        name = params.get("name")
+        if not isinstance(name, str):  # a list is not even a key of the dict (TypeError)
+            raise _ProtocolError(INVALID_PARAMS, "name must be a string")
+        tool = self.tools.get(name)
         if tool is None:
             raise _ProtocolError(INVALID_PARAMS, f"Unknown tool: {params.get('name')!r}")
         arguments = params.get("arguments") or {}
@@ -174,7 +177,10 @@ class Server:
         }
 
     def _read_resource(self, params: dict[str, Any]) -> dict[str, Any]:
-        resource = self.resources.get(params.get("uri", ""))
+        uri = params.get("uri")
+        if not isinstance(uri, str):
+            raise _ProtocolError(INVALID_PARAMS, "uri must be a string")
+        resource = self.resources.get(uri)
         if resource is None:
             raise _ProtocolError(RESOURCE_NOT_FOUND, f"Resource not found: {params.get('uri')!r}")
         return {
@@ -191,12 +197,23 @@ class Server:
         Only protocol messages may go to stdout: anything a library prints while a tool runs
         is sent to stderr instead.
         """
-        for line in stdin:
-            with contextlib.redirect_stdout(sys.stderr):
-                answer = self.handle_line(line)
+        while line := stdin.readline(MAX_MESSAGE_BYTES + 1):  # never more in memory
+            if len(line) > MAX_MESSAGE_BYTES and not line.endswith(b"\n"):
+                _skip_rest_of_line(stdin)
+                answer: dict[str, Any] | None = error(None, INVALID_REQUEST, "Message too large")
+            else:
+                with contextlib.redirect_stdout(sys.stderr):
+                    answer = self.handle_line(line)
             if answer is not None:
                 stdout.write(encode(answer) + b"\n")
                 stdout.flush()
+
+
+def _skip_rest_of_line(stdin: IO[bytes]) -> None:
+    """Read and drop what is left of a line too long to keep, up to its line break."""
+    while chunk := stdin.readline(MAX_MESSAGE_BYTES):
+        if chunk.endswith(b"\n"):
+            return
 
 
 class _ToolResult(dict[str, Any]):

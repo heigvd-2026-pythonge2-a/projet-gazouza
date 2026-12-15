@@ -104,13 +104,13 @@ projet-gazouza/
 Chaque module a un propriétaire. Une modification hors de son module se coordonne avec son
 propriétaire.
 
-| Chemin                                                                                   | Propriétaire                                                  |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `frontend/src/editor/`, `frontend/src/store/`                                            | Noé Guenin                                                    |
-| `frontend/src/plot/`                                                                     | Noémi Voélin                                                  |
-| `backend/app/models/`, `netlist/`, `importers/`, `api/`, `mcp/`                          | Damien Bignens                                                |
-| `backend/app/engines/`, `backend/vendor/ngspice/`, `launcher.py`, `build.ps1`            | Antoine Bezençon                                              |
-| `shared/fixtures/`                                                                       | Tous (chaque fichier a un producteur)                         |
-| `website/`                                                                               | Noé Guenin                                                    |
-| `.github/` (CI, modèles), configs racine, réglages du dépôt (labels, milestones, règles) | Noé Guenin (gère le dépôt ; changement à annoncer à l'équipe) |
-| `frontend/src/api/client.ts`, `App.tsx`, `layout/`, `i18n/`                              | À coordonner en équipe                                        |
+| Chemin                                                                                                                                                 | Propriétaire                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `frontend/src/editor/`, `frontend/src/store/`                                                                                                          | Noé Guenin                                                    |
+| `frontend/src/plot/`, `frontend/package.json`, `pnpm-lock.yaml`                                                                                        | Noémi Voélin                                                  |
+| `backend/app/main.py`, `models/`, `netlist/`, `importers/`, `api/`, `mcp/`, `backend/pyproject.toml`, `uv.lock`, `docs/`                               | Damien Bignens                                                |
+| `backend/app/engines/`, `backend/vendor/ngspice/`, `backend/app/engines/launcher.py`, `build.ps1`, `backend/pyproject.toml`, `uv.lock`                 | Antoine Bezençon                                              |
+| `shared/fixtures/`                                                                                                                                     | Tous (chaque fichier a un producteur)                         |
+| `website/`, `docs/`                                                                                                                                    | Noé Guenin                                                    |
+| `.github/` (CI, modèles), configs et docs racine (`README.md`, `AGENTS.md`, `CLAUDE.md`), `frontend/package.json`, `pnpm-lock.yaml`, réglages du dépôt | Noé Guenin (gère le dépôt ; changement à annoncer à l'équipe) |
+| `frontend/src/api/client.ts`, `App.tsx`, `layout/`, `i18n/`                                                                                            | À coordonner en équipe                                        |

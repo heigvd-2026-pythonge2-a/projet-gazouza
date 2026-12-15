@@ -11,12 +11,13 @@ from app.engines import NgspiceNotFoundError, locate_ngspice
 from app.engines.runner import UnsafeNetlistError, apply_temperature_to_netlist
 from app.engines.temperature import (
     TempSweepConfig,
+    _build_temp_sweep_progress,
     _prepare_temp_sweep_netlist_for_execution,
     parse_temp_sweep_output,
     prepare_temp_sweep_netlist,
     run_temperature_sweep,
 )
-from app.models import Diagnostic, NetlistResult
+from app.models import Diagnostic, NetlistResult, SimulationProgress
 
 
 def _has_ngspice() -> bool:
@@ -495,3 +496,49 @@ def test_e2e_diode_temperature_sweep_monotonic_forward_voltage() -> None:
         expected_i = (5.0 - v_val) / 1000.0
         assert ir_val == pytest.approx(expected_i, rel=1e-5, abs=1e-8)
         assert id_val == pytest.approx(expected_i, rel=2e-3, abs=1e-6)
+
+
+def test_build_temp_sweep_progress_ascending_descending_and_invalid() -> None:
+    asc = TempSweepConfig(start_temp=-20.0, stop_temp=80.0, step_temp=10.0)
+    p_asc = _build_temp_sweep_progress(asc, 30.0)
+    assert p_asc is not None
+    assert p_asc.fraction == pytest.approx(0.5)
+    assert p_asc.value == 30.0
+    assert p_asc.target == 80.0
+    assert p_asc.unit == "°C"
+
+    desc = TempSweepConfig(start_temp=100.0, stop_temp=0.0, step_temp=10.0)
+    p_desc = _build_temp_sweep_progress(desc, 25.0)
+    assert p_desc is not None
+    assert p_desc.fraction == pytest.approx(0.75)
+
+    assert _build_temp_sweep_progress(asc, float("nan")) is None
+    assert _build_temp_sweep_progress(asc, float("inf")) is None
+
+
+def test_run_temperature_sweep_forwards_progress(monkeypatch: pytest.MonkeyPatch) -> None:
+    raw = _build_ascii_temp_raw().encode("utf-8")
+
+    def _fake_job(*_args: object, **kwargs: object) -> tuple[bytes, list[Diagnostic], str, str]:
+        cb = kwargs.get("on_stdout_progress")
+        assert callable(cb)
+        cb(-20.0)
+        cb(float("nan"))
+        cb(0.0)
+        cb(20.0)
+        return raw, [], "", ""
+
+    monkeypatch.setattr("app.engines.temperature._run_raw_ngspice_job", _fake_job)
+    reported: list[SimulationProgress] = []
+    res = run_temperature_sweep(
+        _diode_netlist_result(),
+        TempSweepConfig(start_temp=-20.0, stop_temp=20.0, step_temp=20.0),
+        on_progress=reported.append,
+    )
+    assert res.errors == []
+    assert [p.fraction for p in reported] == [
+        pytest.approx(0.0),
+        pytest.approx(0.5),
+        pytest.approx(1.0),
+    ]
+    assert all(p.unit == "°C" for p in reported)

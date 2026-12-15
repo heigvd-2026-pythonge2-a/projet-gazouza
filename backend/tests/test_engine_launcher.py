@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 import httpx
@@ -1163,16 +1164,17 @@ def test_launch_starts_server_creates_window_and_shuts_down(
         icon: str | None = None,
         private_mode: bool = True,
         storage_path: str | None = None,
+        **extra: object,
     ) -> None:
-        start_calls.append(
-            {
-                "debug": debug,
-                "icon": icon,
-                "has_func": func is not None,
-                "private_mode": private_mode,
-                "storage_path": storage_path,
-            }
-        )
+        call_entry: dict[str, object] = {
+            "debug": debug,
+            "icon": icon,
+            "has_func": func is not None,
+            "private_mode": private_mode,
+            "storage_path": storage_path,
+        }
+        call_entry.update(extra)
+        start_calls.append(call_entry)
         fake_window.events.loaded.fire()
         assert func is not None
         func()
@@ -1207,15 +1209,16 @@ def test_launch_starts_server_creates_window_and_shuts_down(
     assert health_calls[0][0] == "http://127.0.0.1:49152/"
     fake_window.load_url.assert_called_once_with("http://127.0.0.1:49152/")
     fake_window.load_html.assert_not_called()
-    assert start_calls == [
-        {
-            "debug": True,
-            "icon": r"C:\brand\psice.ico",
-            "has_func": True,
-            "private_mode": False,
-            "storage_path": r"C:\Users\test\Psice\webview",
-        }
-    ]
+    expected_start_call: dict[str, object] = {
+        "debug": True,
+        "icon": r"C:\brand\psice.ico",
+        "has_func": True,
+        "private_mode": False,
+        "storage_path": r"C:\Users\test\Psice\webview",
+    }
+    if sys.platform == "win32":
+        expected_start_call["gui"] = "edgechromium"
+    assert start_calls == [expected_start_call]
 
 
 def test_launch_uses_default_port_when_port_is_none(
@@ -1400,13 +1403,16 @@ def test_launch_dev_url_opens_directly_without_starting_backend(
     monkeypatch.setattr(
         launcher.webview,
         "start",
-        lambda *, debug=False, icon=None, private_mode=True, storage_path=None: start_calls.append(
-            {
-                "debug": debug,
-                "icon": icon,
-                "private_mode": private_mode,
-                "storage_path": storage_path,
-            }
+        lambda *, debug=False, icon=None, private_mode=True, storage_path=None, **extra: (
+            start_calls.append(
+                {
+                    "debug": debug,
+                    "icon": icon,
+                    "private_mode": private_mode,
+                    "storage_path": storage_path,
+                    **extra,
+                }
+            )
         ),
     )
 
@@ -1416,14 +1422,15 @@ def test_launch_dev_url_opens_directly_without_starting_backend(
     assert created_windows[0]["title"] == "Psice"
     assert created_windows[0]["url"] == expected_url
     assert launcher.on_window_closing in fake_window.events.closing.handlers
-    assert start_calls == [
-        {
-            "debug": True,
-            "icon": r"C:\brand\psice.ico",
-            "private_mode": False,
-            "storage_path": r"C:\Users\test\Psice\webview",
-        }
-    ]
+    expected_start_call: dict[str, object] = {
+        "debug": True,
+        "icon": r"C:\brand\psice.ico",
+        "private_mode": False,
+        "storage_path": r"C:\Users\test\Psice\webview",
+    }
+    if sys.platform == "win32":
+        expected_start_call["gui"] = "edgechromium"
+    assert start_calls == [expected_start_call]
 
 
 @pytest.mark.parametrize(
@@ -3058,3 +3065,421 @@ def test_launch_respects_auto_associate_and_single_instance_forward(
     sample = _touch(tmp_path / "already_open.psice", "{}")
     launcher.launch(open_file=sample)
     assert reg_calls == []
+
+
+def test_is_webview2_runtime_available_platforms_env_and_registry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", raising=False)
+
+    # Non-Windows always returns True without probing winreg.
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert launcher._is_webview2_runtime_available() is True
+
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    # Existing WEBVIEW2_BROWSER_EXECUTABLE_FOLDER satisfies the check.
+    webview2_dir = tmp_path / "WebView2Fixed"
+    webview2_dir.mkdir()
+    monkeypatch.setenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", str(webview2_dir))
+    assert launcher._is_webview2_runtime_available() is True
+
+    # Non-existent folder falls through to registry lookup.
+    monkeypatch.setenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", str(tmp_path / "missing"))
+
+    hklm = object()
+    hkcu = object()
+    registry_values: dict[tuple[object, str], str] = {}
+
+    class _FakeKey:
+        def __init__(self, root: object, subkey: str) -> None:
+            self.root = root
+            self.subkey = subkey
+
+        def __enter__(self) -> "_FakeKey":
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            return None
+
+    def _open_key(root: object, subkey: str, _res: int, _sam: int) -> _FakeKey:
+        if (root, subkey) not in registry_values:
+            raise FileNotFoundError(subkey)
+        return _FakeKey(root, subkey)
+
+    def _query_value(key: _FakeKey, value_name: str) -> tuple[str, int]:
+        if value_name != "pv":
+            raise FileNotFoundError(value_name)
+        return registry_values[(key.root, key.subkey)], 1
+
+    fake_winreg = ModuleType("winreg")
+    fake_winreg.HKEY_LOCAL_MACHINE = hklm  # type: ignore[attr-defined]
+    fake_winreg.HKEY_CURRENT_USER = hkcu  # type: ignore[attr-defined]
+    fake_winreg.KEY_READ = 0x20019  # type: ignore[attr-defined]
+    fake_winreg.OpenKey = _open_key  # type: ignore[attr-defined]
+    fake_winreg.QueryValueEx = _query_value  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "winreg", fake_winreg)
+
+    # Empty registry -> False.
+    assert launcher._is_webview2_runtime_available() is False
+
+    # Placeholder "0.0.0.0" or blank pv -> False.
+    guid = launcher._WEBVIEW2_CLIENT_GUID
+    wow64_key = rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{guid}"
+    native_key = rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{guid}"
+    hkcu_key = rf"Software\Microsoft\EdgeUpdate\Clients\{guid}"
+    registry_values[(hklm, wow64_key)] = "0.0.0.0"
+    registry_values[(hklm, native_key)] = "   "
+    assert launcher._is_webview2_runtime_available() is False
+
+    # Valid version in HKCU -> True.
+    registry_values[(hkcu, hkcu_key)] = "125.0.2535.67"
+    assert launcher._is_webview2_runtime_available() is True
+
+    # Valid version in HKLM WOW6432Node -> True.
+    registry_values.clear()
+    registry_values[(hklm, wow64_key)] = "125.0.2535.67"
+    assert launcher._is_webview2_runtime_available() is True
+
+    # Valid version in HKLM native -> True.
+    registry_values.clear()
+    registry_values[(hklm, native_key)] = "125.0.2535.67"
+    assert launcher._is_webview2_runtime_available() is True
+
+    # Missing winreg module -> False cleanly.
+    monkeypatch.setitem(sys.modules, "winreg", None)  # type: ignore[arg-type]
+    assert launcher._is_webview2_runtime_available() is False
+
+
+def test_launch_aborts_with_message_box_when_webview2_missing_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[object, str, str, int]] = []
+    fake_ctypes = ModuleType("ctypes")
+    fake_ctypes.windll = SimpleNamespace(  # type: ignore[attr-defined]
+        user32=SimpleNamespace(
+            MessageBoxW=lambda hwnd, text, title, flags: (
+                calls.append((hwnd, text, title, flags)) or 1
+            )
+        )
+    )
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "stderr", None)
+    monkeypatch.setattr(launcher, "_is_webview2_runtime_available", lambda: False)
+    monkeypatch.setattr(launcher, "_acquire_single_instance_mutex", lambda: (None, False))
+    monkeypatch.setattr(
+        launcher.webview,
+        "create_window",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("must not create window")),
+    )
+    monkeypatch.setattr(
+        launcher.webview,
+        "start",
+        lambda **_kw: (_ for _ in ()).throw(AssertionError("must not start webview")),
+    )
+
+    with pytest.raises(RuntimeError, match="WebView2 Runtime"):
+        launcher.launch(dev_url="http://127.0.0.1:5173")
+
+    assert len(calls) == 1
+    assert calls[0][0] == 0
+    assert "WebView2 Runtime" in calls[0][1]
+    assert calls[0][2] == "Psice — Erreur"
+    assert calls[0][3] == 0x10
+
+    # Via main() in frozen windowed mode (stderr=None), does not show a duplicate dialog.
+    calls.clear()
+    notify_calls: list[str] = []
+    monkeypatch.setattr(sys, "stderr", None)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(launcher, "_notify_error", notify_calls.append)
+    assert launcher.main([]) == 1
+    assert len(calls) == 1
+    assert notify_calls == []
+
+
+def test_launch_passes_gui_edgechromium_only_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_window = _make_fake_window()
+    captured_kwargs: list[dict[str, object]] = []
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: fake_window)
+    monkeypatch.setattr(launcher.webview, "start", lambda **kw: captured_kwargs.append(kw))
+    monkeypatch.setattr(launcher, "_is_webview2_runtime_available", lambda: True)
+    monkeypatch.setattr(launcher, "register_file_association", lambda: False)
+    monkeypatch.setattr(launcher, "_acquire_single_instance_mutex", lambda: (None, False))
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    launcher.launch(dev_url="http://127.0.0.1:5173")
+    assert captured_kwargs[-1]["gui"] == "edgechromium"
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    launcher.launch(dev_url="http://127.0.0.1:5173")
+    assert "gui" not in captured_kwargs[-1]
+
+
+def test_running_server_retries_ephemeral_port_bind_on_os_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = launcher.create_launcher_app()
+    ports_iter = iter(range(51001, 51020))
+    monkeypatch.setattr(
+        launcher, "find_free_port", lambda _host=launcher.LOCALHOST_HOST: next(ports_iter)
+    )
+
+    # 1. Succeeds on the 3rd attempt after two OSError bind failures.
+    attempted_ports: list[int] = []
+
+    class _FlakyBindServer:
+        def __init__(self, config: uvicorn.Config) -> None:
+            self.config = config
+            self.started = False
+            self.should_exit = False
+
+        def run(self) -> None:
+            attempted_ports.append(self.config.port)
+            if len(attempted_ports) < 3:
+                raise OSError("address already in use")
+            self.started = True
+            while not self.should_exit:
+                time.sleep(0.01)
+
+    monkeypatch.setattr(launcher.uvicorn, "Server", _FlakyBindServer)
+    with launcher.RunningServer(app, port=None, startup_timeout=1.0) as srv:
+        assert attempted_ports == [51001, 51002, 51003]
+        assert srv.port == 51003
+        assert srv.url == "http://127.0.0.1:51003/"
+
+    # 2. Also retries when uvicorn wraps OSError in SystemExit (real uvicorn behavior).
+    sys_exit_ports: list[int] = []
+
+    class _SystemExitBindServer:
+        def __init__(self, config: uvicorn.Config) -> None:
+            self.config = config
+            self.started = False
+            self.should_exit = False
+
+        def run(self) -> None:
+            sys_exit_ports.append(self.config.port)
+            if len(sys_exit_ports) == 1:
+                try:
+                    raise OSError("winerror 10048")
+                except OSError:
+                    raise SystemExit(3)  # noqa: B904 - mimics uvicorn sys.exit(3) inside except
+            self.started = True
+            while not self.should_exit:
+                time.sleep(0.01)
+
+    monkeypatch.setattr(launcher.uvicorn, "Server", _SystemExitBindServer)
+    with launcher.RunningServer(app, port=None, startup_timeout=1.0) as srv:
+        assert sys_exit_ports == [51004, 51005]
+        assert srv.port == 51005
+
+    # 3. Exhausting all 3 attempts raises RuntimeError.
+    class _AlwaysFailServer:
+        def __init__(self, config: uvicorn.Config) -> None:
+            self.config = config
+            self.started = False
+            self.should_exit = False
+
+        def run(self) -> None:
+            raise OSError("bind failed")
+
+    monkeypatch.setattr(launcher.uvicorn, "Server", _AlwaysFailServer)
+    failing_srv = launcher.RunningServer(app, port=None, startup_timeout=1.0)
+    with pytest.raises(RuntimeError, match="failed to start"):
+        failing_srv.start()
+
+    # 4. Fixed port does NOT retry on OSError.
+    fixed_attempts = 0
+
+    class _CountingFailServer(_AlwaysFailServer):
+        def run(self) -> None:
+            nonlocal fixed_attempts
+            fixed_attempts += 1
+            super().run()
+
+    monkeypatch.setattr(launcher.uvicorn, "Server", _CountingFailServer)
+    fixed_srv = launcher.RunningServer(app, port=45699, startup_timeout=1.0)
+    with pytest.raises(RuntimeError, match="45699"):
+        fixed_srv.start()
+    assert fixed_attempts == 1
+
+
+def test_windows_single_instance_mutex_helpers_and_launch_integration(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Non-Windows returns (None, False) and release is a no-op.
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert launcher._acquire_single_instance_mutex() == (None, False)
+    launcher._release_single_instance_mutex(123)
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    events: list[tuple[object, ...]] = []
+    state = {"handle": 777, "last_error": 0}
+
+    fake_kernel32 = SimpleNamespace(
+        CreateMutexW=lambda sec, owner, name: (
+            events.append(("create", sec, owner, name)) or state["handle"]
+        ),
+        ReleaseMutex=lambda handle: events.append(("release", handle)) or 1,
+        CloseHandle=lambda handle: events.append(("close", handle)) or 1,
+    )
+    fake_ctypes = ModuleType("ctypes")
+    fake_ctypes.WinDLL = lambda name, use_last_error=False: fake_kernel32  # type: ignore[attr-defined]
+    fake_ctypes.set_last_error = lambda err: None  # type: ignore[attr-defined]
+    fake_ctypes.get_last_error = lambda: state["last_error"]  # type: ignore[attr-defined]
+    fake_ctypes.windll = SimpleNamespace(kernel32=fake_kernel32)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+
+    handle, already_exists = launcher._acquire_single_instance_mutex()
+    assert (handle, already_exists) == (777, False)
+    launcher._release_single_instance_mutex(handle)
+    assert events == [
+        ("create", None, True, r"Local\PsiceSingleInstanceMutex"),
+        ("release", 777),
+        ("close", 777),
+    ]
+
+    # When ERROR_ALREADY_EXISTS (183) is returned, duplicate handle is closed immediately.
+    events.clear()
+    state["handle"] = 888
+    state["last_error"] = 183
+    handle2, already_exists2 = launcher._acquire_single_instance_mutex()
+    assert (handle2, already_exists2) == (None, True)
+    assert events == [
+        ("create", None, True, r"Local\PsiceSingleInstanceMutex"),
+        ("close", 888),
+    ]
+
+    # When CreateMutexW fails (0), fail open with (None, False).
+    events.clear()
+    state["handle"] = 0
+    state["last_error"] = 5
+    assert launcher._acquire_single_instance_mutex() == (None, False)
+
+    # launch() releases the acquired mutex in finally even if webview.start raises,
+    # and forwards when mutex reports already_exists.
+    released: list[object] = []
+    monkeypatch.setattr(launcher, "_acquire_single_instance_mutex", lambda: (555, False))
+    monkeypatch.setattr(launcher, "_release_single_instance_mutex", released.append)
+    monkeypatch.setattr(launcher, "_is_webview2_runtime_available", lambda: True)
+    monkeypatch.setattr(launcher, "register_file_association", lambda: False)
+    monkeypatch.setattr(launcher.webview, "create_window", lambda *_a, **_kw: _make_fake_window())
+    monkeypatch.setattr(
+        launcher.webview,
+        "start",
+        lambda **_kw: (_ for _ in ()).throw(RuntimeError("boom")),
+    )
+    with pytest.raises(RuntimeError, match="boom"):
+        launcher.launch(frontend_dist=tmp_path / "missing")
+    assert released == [555]
+
+    monkeypatch.setattr(launcher, "_acquire_single_instance_mutex", lambda: (None, True))
+    monkeypatch.setattr(launcher, "_wait_and_forward_to_running_instance", lambda _p: True)
+    monkeypatch.setattr(
+        launcher.webview,
+        "create_window",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("should not open window")),
+    )
+    launcher.launch(frontend_dist=tmp_path / "missing")
+
+
+def test_try_forward_to_running_instance_checks_pid_liveness(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+
+    http_calls: list[tuple[str, int]] = []
+
+    class _FakeConn:
+        def __init__(self, host: str, port: int, timeout: float = 1.0) -> None:
+            del timeout
+            http_calls.append((host, port))
+
+        def request(self, _method: str, _path: str, **_kwargs: object) -> None:
+            return None
+
+        def getresponse(self) -> SimpleNamespace:
+            return SimpleNamespace(status=200, read=lambda: b'{"accepted": true}')
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(launcher.http.client, "HTTPConnection", _FakeConn)
+
+    def _write_instance(payload: dict[str, object]) -> None:
+        path = launcher.resolve_instance_file_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    # Missing or invalid PID never opens HTTPConnection or sends X-Psice-Instance-Token.
+    for bad_payload in (
+        {"port": 47521, "token": "secret"},
+        {"pid": None, "port": 47521, "token": "secret"},
+        {"pid": "1234", "port": 47521, "token": "secret"},
+        {"pid": True, "port": 47521, "token": "secret"},
+        {"pid": 0, "port": 47521, "token": "secret"},
+        {"pid": -42, "port": 47521, "token": "secret"},
+    ):
+        _write_instance(bad_payload)
+        assert launcher._try_forward_to_running_instance(None) is False
+        assert http_calls == []
+
+    # POSIX: dead PID (ProcessLookupError) skips HTTPConnection; alive PID proceeds.
+    monkeypatch.setattr(sys, "platform", "linux")
+    _write_instance({"pid": 43210, "port": 47521, "token": "secret"})
+    monkeypatch.setattr(
+        launcher.os,
+        "kill",
+        lambda _pid, _sig: (_ for _ in ()).throw(ProcessLookupError()),
+    )
+    assert launcher._try_forward_to_running_instance(None) is False
+    assert http_calls == []
+
+    monkeypatch.setattr(launcher.os, "kill", lambda _pid, _sig: None)
+    assert launcher._try_forward_to_running_instance(None) is True
+    assert http_calls == [("127.0.0.1", 47521)]
+
+    # Windows: OpenProcess failure or non-STILL_ACTIVE exit code skips HTTPConnection.
+    http_calls.clear()
+    monkeypatch.setattr(sys, "platform", "win32")
+    _write_instance({"pid": 43210, "port": 47521, "token": "secret"})
+    closed_handles: list[int] = []
+    win_state = {"handle": 0, "exit_code": 0, "get_ok": 1}
+
+    def _fake_get_exit_code(_handle: int, exit_code_ptr: Any) -> int:
+        exit_code_ptr._obj.value = win_state["exit_code"]
+        return win_state["get_ok"]
+
+    fake_ctypes = ModuleType("ctypes")
+    fake_ctypes.windll = SimpleNamespace(  # type: ignore[attr-defined]
+        kernel32=SimpleNamespace(
+            OpenProcess=lambda access, inherit, pid: (
+                win_state["handle"] if access == 0x1000 and inherit is False and pid == 43210 else 0
+            ),
+            GetExitCodeProcess=_fake_get_exit_code,
+            CloseHandle=lambda handle: closed_handles.append(handle) or 1,
+        )
+    )
+    monkeypatch.setitem(sys.modules, "ctypes", fake_ctypes)
+
+    assert launcher._try_forward_to_running_instance(None) is False
+    assert http_calls == []
+
+    win_state["handle"] = 101
+    win_state["exit_code"] = 0
+    assert launcher._try_forward_to_running_instance(None) is False
+    assert closed_handles == [101]
+    assert http_calls == []
+
+    win_state["handle"] = 102
+    win_state["exit_code"] = 259
+    assert launcher._try_forward_to_running_instance(None) is True
+    assert closed_handles == [101, 102]
+    assert http_calls == [("127.0.0.1", 47521)]

@@ -1,5 +1,5 @@
 import type { KonvaEventObject } from "konva/lib/Node";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Circle, Group, Line, Rect, Text } from "react-konva";
 
 import {
@@ -28,11 +28,6 @@ const TEXT_PAD = 8;
 const PIN_SIZE = 0.3;
 /** Clickable area around a pin, larger than its drawn square. */
 const PIN_HIT = 0.8;
-
-function setCursor(e: KonvaEventObject<MouseEvent>, cursor: string) {
-  const container = e.target.getStage()?.container();
-  if (container) container.style.cursor = cursor;
-}
 
 function SymbolShapeNode({
   shape,
@@ -112,8 +107,19 @@ function CaptionText({ caption, origin, color, draggable, onDrag, onMove }: Capt
     y: origin.y + (y + height / 2) / GRID,
   });
   const at = corner(caption.centre);
-  // Last place the text could land during the drag (where it was, at first).
+  /** Last place the text could land during the drag (where it was, at first). */
   const landing = useRef(caption.centre);
+  const cursorContainer = useRef<HTMLElement | null>(null);
+  const clearCursor = () => {
+    if (cursorContainer.current) {
+      cursorContainer.current.style.cursor = "";
+      cursorContainer.current = null;
+    }
+  };
+  useEffect(() => {
+    if (!draggable) clearCursor();
+    return clearCursor;
+  }, [draggable]);
 
   return (
     <Text
@@ -129,8 +135,14 @@ function CaptionText({ caption, origin, color, draggable, onDrag, onMove }: Capt
       fill={color}
       listening={draggable}
       draggable={draggable}
-      onMouseEnter={(e) => setCursor(e, "move")}
-      onMouseLeave={(e) => setCursor(e, "")}
+      onMouseEnter={(e) => {
+        const container = e.target.getStage()?.container();
+        if (container) {
+          cursorContainer.current = container;
+          container.style.cursor = "move";
+        }
+      }}
+      onMouseLeave={clearCursor}
       onDragStart={(e) => {
         e.cancelBubble = true;
         landing.current = caption.centre;
@@ -232,6 +244,18 @@ export function ComponentSymbol({
   const pins = def.pins.map((pin) => ({ ...pin, at: toLocal(toWorld(pin, c), c) }));
 
   const snap = (v: number) => Math.round(v / GRID) * GRID;
+  const pinCursorContainer = useRef<HTMLElement | null>(null);
+  const clearPinCursor = () => {
+    if (pinCursorContainer.current) {
+      pinCursorContainer.current.style.cursor = "";
+      pinCursorContainer.current = null;
+    }
+  };
+  const hasPins = Boolean(onPinMouseDown);
+  useEffect(() => {
+    if (!hasPins) clearPinCursor();
+    return clearPinCursor;
+  }, [hasPins]);
 
   return (
     <Group
@@ -322,18 +346,22 @@ export function ComponentSymbol({
               height={PIN_HIT * GRID}
               fill="rgba(0,0,0,0)"
               onMouseEnter={(e) => {
-                setCursor(e, "crosshair");
+                const container = e.target.getStage()?.container();
+                if (container) {
+                  pinCursorContainer.current = container;
+                  container.style.cursor = "crosshair";
+                }
                 onPinHover?.(pin.name);
               }}
-              onMouseLeave={(e) => {
-                setCursor(e, "");
+              onMouseLeave={() => {
+                clearPinCursor();
                 onPinHover?.(null);
               }}
               onMouseDown={(e) => {
                 if (e.evt.button !== 0) return;
                 // Keep the press from reaching the group, which would select and drag it.
                 e.cancelBubble = true;
-                setCursor(e, "");
+                clearPinCursor();
                 onPinMouseDown(pin.name);
               }}
             />

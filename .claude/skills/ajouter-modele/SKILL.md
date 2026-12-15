@@ -48,11 +48,14 @@ ne crée ni nouveau composant ni nouveau symbole. Format complet : section 5 de
      `.model` à l'intérieur du `.subckt` sont permis ; un deuxième `.subckt` (sous-circuit
      imbriqué ou à côté) ne l'est pas : remplacer l'instance `X…` par son contenu.
    - **Interdits** : `.include`, `.lib`, `.func`, `.control`, et toute directive autre que
-     `.model`, `.subckt`, `.ends`, `.param` ; les éléments `B` (sources comportementales) et
-     `A` (XSPICE) ; les types de `.model` autres que `D NPN PNP NMOS PMOS NJF PJF R C L SW
-     CSW` (pas de `VDMOS`). Beaucoup de macro-modèles récents (TI, ADI) utilisent des `B` :
-     chercher un autre modèle publié (souvent un modèle plus ancien du même circuit, ou celui
-     d'un autre fabricant du même composant) ou, à défaut, l'approcher comme à l'étape 2.
+     `.model`, `.subckt`, `.ends`, `.param` ; les éléments hors liste blanche du moteur (les
+     sources comportementales `B` **sont autorisées**, mais pas les modèles XSPICE `A` ni `shell`) ;
+     les types de `.model` autres que `D NPN PNP NMOS PMOS NJF PJF R C L SW CSW` (pas de `VDMOS`).
+     Beaucoup de macro-modèles récents (TI, ADI) utilisent des directives ou fonctions propres à
+     PSpice/LTspice (`.func`, `TABLE`, syntaxe non reconnue par ngspice) : toujours tester avec
+     `check_models.py` et une simulation ngspice ; sinon, chercher un autre modèle publié (souvent
+     un modèle plus ancien du même circuit, ou celui d'un autre fabricant) ou l'approcher comme à
+     l'étape 2.
    - **Ordre des broches d'un `.subckt`** : Psice branche dans l'ordre
      `+ - out` (`opamp`) ou `+ - out V+ V-` (`opamp_real`). Lire dans les commentaires du
      fabricant l'ordre de ses broches et **réordonner les noms sur la ligne `.subckt`**

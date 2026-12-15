@@ -26,14 +26,16 @@ function numParam(params: DiagnosticParams | undefined, key: string): number | u
   return typeof val === "number" && Number.isFinite(val) ? val : undefined;
 }
 
-function formatByteSize(numBytes: number): string {
+export function formatByteSize(numBytes: number, locale: Locale): string {
+  const fr = locale === "fr";
+  const byteUnit = fr ? "o" : "B";
   if (numBytes < 1024) {
-    return `${Math.round(numBytes)} B`;
+    return `${Math.round(numBytes)} ${byteUnit}`;
   }
   if (numBytes >= 1024 ** 5) {
-    return "> 1,024 TiB";
+    return fr ? "> 1 024 Tio" : "> 1,024 TiB";
   }
-  const units = ["KiB", "MiB", "GiB", "TiB"];
+  const units = fr ? ["Kio", "Mio", "Gio", "Tio"] : ["KiB", "MiB", "GiB", "TiB"];
   let value = numBytes;
   for (let i = 0; i < units.length; i++) {
     value /= 1024;
@@ -41,11 +43,13 @@ function formatByteSize(numBytes: number): string {
       let formatted = value.toFixed(1);
       if (formatted.endsWith(".0")) {
         formatted = formatted.slice(0, -2);
+      } else if (fr) {
+        formatted = formatted.replace(".", ",");
       }
       return `${formatted} ${units[i]}`;
     }
   }
-  return `${Math.round(numBytes)} B`;
+  return `${Math.round(numBytes)} ${byteUnit}`;
 }
 
 function formatDiagSi(value: number, unit: string, locale: Locale): string {
@@ -141,6 +145,8 @@ function translateSimulationFailed(
       return translate(locale, "diag.SIMULATION_FAILED.badMaxRawBytes");
     case "cancelled":
       return translate(locale, "diag.SIMULATION_FAILED.cancelled");
+    case "unexpected":
+      return translate(locale, "diag.SIMULATION_FAILED.unexpected");
     case "netlist_too_large": {
       const bytes = numParam(params, "bytes");
       const maxBytes = numParam(params, "max_bytes");
@@ -185,8 +191,8 @@ function translateSimulationFailed(
         stepCount !== undefined && stepCount > 1
           ? translate(locale, "diag.SIMULATION_FAILED.sweepSuffix", { stepCount })
           : "";
-      const estimatedSize = formatByteSize(estimatedBytes);
-      const maxSize = formatByteSize(maxBytes);
+      const estimatedSize = formatByteSize(estimatedBytes, locale);
+      const maxSize = formatByteSize(maxBytes, locale);
       const availableRamBytes = numParam(params, "available_ram_bytes");
       const neededRamBytes = numParam(params, "needed_ram_bytes");
       const reason = strParam(params, "reason");
@@ -201,8 +207,8 @@ function translateSimulationFailed(
         return translate(locale, "diag.SIMULATION_FAILED.insufficientMemoryRam", {
           sweepSuffix,
           estimatedSize,
-          neededRam: formatByteSize(neededRamBytes),
-          availableRam: formatByteSize(availableRamBytes),
+          neededRam: formatByteSize(neededRamBytes, locale),
+          availableRam: formatByteSize(availableRamBytes, locale),
         });
       }
       return translate(locale, "diag.SIMULATION_FAILED.insufficientMemoryLimit", {
@@ -226,17 +232,17 @@ function translateSimulationFailed(
       if (reason === "ceiling") {
         return translate(locale, "diag.SIMULATION_FAILED.rawTooLargeCeiling", {
           sweepSuffix,
-          size: formatByteSize(bytes),
-          maxSize: formatByteSize(maxBytes),
+          size: formatByteSize(bytes, locale),
+          maxSize: formatByteSize(maxBytes, locale),
         });
       }
       if (availableRamBytes !== undefined && neededRamBytes !== undefined) {
         return translate(locale, "diag.SIMULATION_FAILED.rawTooLargeRam", {
           sweepSuffix,
-          size: formatByteSize(bytes),
-          neededRam: formatByteSize(neededRamBytes),
-          availableRam: formatByteSize(availableRamBytes),
-          maxSize: formatByteSize(maxBytes),
+          size: formatByteSize(bytes, locale),
+          neededRam: formatByteSize(neededRamBytes, locale),
+          availableRam: formatByteSize(availableRamBytes, locale),
+          maxSize: formatByteSize(maxBytes, locale),
         });
       }
       return translate(locale, "diag.SIMULATION_FAILED.rawTooLarge", {
@@ -351,6 +357,28 @@ export function translateImportDiagnostic(
     if (!Object.hasOwn(values, name)) return message;
   }
   return translate(locale, key as MessageKey, values);
+}
+
+/** The formula of a B source that ngspice would refuse (#614); undefined: keep the French. */
+function translateExpression(
+  variant: string,
+  p: DiagnosticParams | undefined,
+  subject: string | undefined,
+  locale: Locale,
+): string | undefined {
+  const names = ["char", "probe", "node", "name", "near", "number"] as const;
+  const values: Record<string, string> = {};
+  for (const name of names) {
+    const value = strParam(p, name);
+    if (value !== undefined) values[name] = value;
+  }
+  const key = `diag.BAD_VALUE.${camelCase(variant)}`;
+  if (!subject || !Object.hasOwn(DICTIONARIES.fr, key)) return undefined;
+  const template = DICTIONARIES.fr[key as MessageKey];
+  for (const [, name = ""] of template.matchAll(/\{(\w+)\}/g)) {
+    if (name !== "subject" && !Object.hasOwn(values, name)) return undefined;
+  }
+  return translate(locale, key as MessageKey, { subject, ...values });
 }
 
 /** The points of a PWL source that ngspice would refuse (#616); undefined: keep the French. */
@@ -470,6 +498,9 @@ export function translateDiagnostic(
           : diagnostic.message;
       }
       const subject = formatSubject(p, locale, true);
+      if (variant?.startsWith("expression_")) {
+        return translateExpression(variant, p, subject, locale) ?? diagnostic.message;
+      }
       if (variant?.startsWith("points_")) {
         return translatePoints(variant, p, subject, locale) ?? diagnostic.message;
       }

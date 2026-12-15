@@ -47,7 +47,9 @@ from app.models import (
     Wire,
 )
 from app.models.schematic import TextAlign, TextSize
+from app.netlist.checks import RESERVED_NODE_NAMES
 from app.netlist.connectivity import UnionFind
+from app.netlist.expression import ExpressionError, check_expression
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, get_library, spice_name
 from app.netlist.pwl import PointsError, format_points, parse_points
 from app.netlist.values import InvalidValueError, format_value, parse_value
@@ -114,6 +116,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     placed += _flags(asc, len(placed), result)
     placed = _controlled_sources(asc, placed, result)
     placed = _couplings(asc, placed, result)
+    placed = _behavioral_sources(placed, result)
     components = [p.component for p in placed]
     junctions, wires = _connect(asc, placed)
     _check_opamp_pinout(placed, wires, result)
@@ -229,7 +232,18 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
                 )
         else:
             new_name = _spice_name(name, prefix, taken_by_file)
-            if new_name != name:
+            if new_name.upper() in taken_in_netlist:  # the same InstName twice in the file
+                base, number = new_name, 2
+                while new_name.upper() in taken_by_file | taken_in_netlist:
+                    new_name, number = f"{base}_{number}", number + 1
+                result.warn(
+                    f"{name} est renommé {new_name} : un autre composant porte déjà ce nom "
+                    "dans la netlist.",
+                    "renamed_taken",
+                    name=name,
+                    new_name=new_name,
+                )
+            elif new_name != name:
                 result.warn(
                     f"{name} est renommé {new_name} : en SPICE, le nom de ce composant doit "
                     f"commencer par {prefix}.",
@@ -364,6 +378,8 @@ def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_
             )
             continue
         primary, secondary, transformer = made
+        replaced = used | {primary.component.id, secondary.component.id}
+        _unique_transformer_name(transformer, placed, replaced, transformers, result)
         used |= {primary.component.id, secondary.component.id}
         transformers[primary.component.id] = transformer
     return [
@@ -371,6 +387,41 @@ def _couplings(asc: AscFile, placed: list[_Placed], result: AscImport) -> list[_
         for p in placed
         if p.component.id not in used or p.component.id in transformers
     ]
+
+
+def _unique_transformer_name(
+    transformer: _Placed,
+    placed: list[_Placed],
+    replaced: set[str],
+    transformers: dict[str, _Placed],
+    result: AscImport,
+) -> None:
+    """Rename `transformer` ('K1' -> 'K1_2') if its name or its netlist name ('XK1') is the
+    name or the netlist name of a part kept in the schematic. `replaced`: ids of the coupled
+    inductors, which leave the schematic."""
+    component = transformer.component
+    library = get_library()
+    others = [p.component for p in placed if p.component.id not in replaced]
+    others += [t.component for t in transformers.values()]
+    taken = {
+        n.upper()
+        for c in others
+        if c.name
+        for n in (c.name, spice_name(c.name, library[c.type].prefix))
+    }
+    name = base = component.name or "K"
+    number = 2
+    while name.upper() in taken or spice_name(name, "X").upper() in taken:
+        name, number = f"{base}_{number}", number + 1
+    if name != component.name:
+        result.warn(
+            f"{component.name} est renommé {name} : un autre composant porte déjà ce nom "
+            "dans la netlist.",
+            "renamed_taken",
+            name=component.name or "?",
+            new_name=name,
+        )
+        component.name = name
 
 
 def _transformer(
@@ -622,7 +673,11 @@ def _label_name(name: str, taken: set[str]) -> str:
     'V out' -> 'V_out', '2x' -> 'N_2x'. Two different LTspice names never give the same one
     (that would join two nodes, e.g. short +15 V and -15 V). `taken` is in lower case."""
     cleaned = re.sub(r"[^A-Za-z0-9_]", "_", name.replace("+", "P").replace("-", "M"))
-    if not LABEL_NAME.fullmatch(cleaned) or re.fullmatch(r"n\d+", cleaned, re.IGNORECASE):
+    if (
+        not LABEL_NAME.fullmatch(cleaned)
+        or re.fullmatch(r"n\d+", cleaned, re.IGNORECASE)
+        or cleaned.lower() in RESERVED_NODE_NAMES  # 'time' -> 'N_time' (review of #705)
+    ):
         cleaned = f"N_{cleaned}"
     candidate, number = cleaned, 2
     while candidate.lower() in taken:
@@ -751,11 +806,18 @@ def _values(
             params[definition.value_param] = value
         elif definition.psice_type in ("cccs", "ccvs"):
             params[definition.value_param] = ""  # no controlling source: _controlled_sources
+        elif definition.psice_type in BEHAVIORAL:
+            params[definition.value_param] = ""  # no formula: _behavioral_sources says so
         else:
             result.warn(
                 f"{name} n'a pas de valeur : valeur par défaut utilisée.", "no_value", name=name
             )
     return params
+
+
+# A source whose waveform Psice cannot take (EXP, PWL REPEAT...): set to 0 rather than left at
+# the library's default (5 V), which would be a value nobody wrote. The message says it.
+SKIPPED_WAVEFORM = {"waveform": "dc", "dc": "0"}
 
 
 def _source(text: str, definition: SymbolDef, name: str, result: AscImport) -> dict[str, str]:
@@ -782,7 +844,7 @@ def _source(text: str, definition: SymbolDef, name: str, result: AscImport) -> d
             name=name,
             waveform=function["kind"].upper(),
         )
-        return params
+        return dict(SKIPPED_WAVEFORM)
     params["waveform"] = kind
     args = function["args"].replace(",", " ").split()
     for slot, arg in zip(WAVEFORM_ARGS[kind], args, strict=False):
@@ -823,7 +885,7 @@ def _pwl(text: str, name: str, result: AscImport) -> dict[str, str]:
             name=name,
             waveform=variant,
         )
-        return {}
+        return dict(SKIPPED_WAVEFORM)
     # '+ 10m' (seen in LTspice's own examples) is the relative time '+10m'.
     tokens = re.sub(r"\+\s+", "+", plain["args"].replace(",", " ")).split()
     try:
@@ -1129,6 +1191,18 @@ def _on_segment(point: tuple[int, int], wire: AscWire) -> bool:
     return collinear and inside
 
 
+def _diagonal_points(points: set[tuple[int, int]], wire: AscWire) -> list[tuple[int, int]]:
+    """The points of `points` strictly inside a diagonal wire. A point on it has whole
+    coordinates: there are gcd(dx, dy) - 1 such places. Whichever is fewer, those places or
+    the points, is checked, so thousands of diagonal wires do not take minutes."""
+    dx, dy = wire.x2 - wire.x1, wire.y2 - wire.y1
+    steps = math.gcd(dx, dy)
+    if steps - 1 <= len(points):
+        places = ((wire.x1 + dx // steps * i, wire.y1 + dy // steps * i) for i in range(1, steps))
+        return [place for place in places if place in points]
+    return [point for point in points if _on_segment(point, wire)]
+
+
 def _touching(
     points: set[tuple[int, int]], wires: list[AscWire]
 ) -> Iterator[tuple[tuple[int, int], AscWire]]:
@@ -1154,10 +1228,8 @@ def _touching(
             ys, (low, high) = columns.get(wire.x1, []), sorted((wire.y1, wire.y2))
             for y in ys[bisect_right(ys, low) : bisect_left(ys, high)]:
                 yield (wire.x1, y), wire
-        else:  # a diagonal wire: rare, checked against every point
-            for point in points:
-                if _on_segment(point, wire):
-                    yield point, wire
+        else:  # a diagonal wire: rare, but a file may hold thousands of them
+            yield from ((point, wire) for point in _diagonal_points(points, wire))
 
 
 def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[Wire]]:
@@ -1204,6 +1276,71 @@ def _connect(asc: AscFile, placed: list[_Placed]) -> tuple[list[Junction], list[
                     Wire(id=f"w{len(wires) + 1}", from_=end, to=JunctionEnd(junction=junction.id))
                 )
     return junctions, wires
+
+
+BEHAVIORAL = {"behavioral_voltage": "V", "behavioral_current": "I"}
+B_VALUE = re.compile(r"([VI])\s*=(.*)", re.IGNORECASE | re.DOTALL)
+
+
+def _behavioral_sources(placed: list[_Placed], result: AscImport) -> list[_Placed]:
+    """B sources (#614): 'V=2*V(in)' -> the formula '2*V(in)', kept if Psice can check it
+    (its nodes are labels, its functions known to ngspice). LTspice writes a power '**':
+    it becomes '^'. A formula with an LTspice function (if, Random, absdelay...), a parameter
+    {X} or a current I(R1) is left out, with a message.
+    """
+    nodes = {"0"} | {
+        p.component.params.get("net", "").lower() for p in placed if p.component.type == "label"
+    }
+    sources = {
+        (p.component.name or "").lower() for p in placed if p.component.type == "voltage_source"
+    }
+    kept: list[_Placed] = []
+    for item in placed:
+        comp = item.component
+        letter = BEHAVIORAL.get(comp.type)
+        if letter is None:
+            kept.append(item)
+            continue
+        value = comp.params.get("expression", "").strip()
+        if not value:
+            name = comp.name or "?"
+            result.skip(
+                f"{name} n'a pas de formule. Place une source à formule de Psice à la main.",
+                "behavioral_missing",
+                name=name,
+            )
+            continue
+        match = B_VALUE.fullmatch(value)
+        formula = match[2].strip().replace("**", "^") if match else ""
+        name = comp.name or "?"
+        if match is None or match[1].upper() != letter:  # 'I=' on a voltage source...
+            result.skip(
+                f"{name} : la valeur « {value} » n'est pas une formule "
+                f"« {letter}=… » que Psice sait reprendre. Place une source à formule de "
+                "Psice à la main.",
+                "behavioral_value",
+                name=name,
+                value=value,
+            )
+            continue
+        try:
+            check_expression(formula, nodes, sources)
+        except ExpressionError as error:
+            # Say what is wrong (review of #681): most often a node without a label, V(N001).
+            result.skip(
+                f"{name} : la formule « {value} » n'est pas reprise : {error}. Place une source "
+                "à formule de Psice à la main.",
+                "behavioral_value",
+                name=name,
+                value=value,
+                reason=error.variant,
+                # The one value the cause names (the node, the name, the character...), if any.
+                **({"detail": next(iter(error.params.values()))} if error.params else {}),
+            )
+            continue
+        comp.params["expression"] = formula
+        kept.append(item)
+    return kept
 
 
 def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImport) -> None:
@@ -1336,6 +1473,14 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
             args = _dc_args(args, result)
             source = by_name.get(args[0].lower()) if args else None
             values = _numbers(args[1:4])
+            if source is not None and source.type not in ("voltage_source", "current_source"):
+                result.warn(
+                    f"Analyse .dc : {source.name} n'est pas une source, elle ne peut pas être "
+                    "balayée.",
+                    "directive_unreadable",
+                    directive=directive,
+                )
+                source = None
             if source is not None and len(values) == 3 and values[2] > 0:
                 analysis = DcAnalysis(
                     source_id=source.id, start=values[0], stop=values[1], step=values[2]
@@ -1372,7 +1517,7 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
 def _per_decade(sweep: str, points: float, start: float, stop: float) -> int:
     """LTspice sweep -> points per decade. `oct`: N per octave is N x log2(10) per decade.
     `lin`: N points in all, spread on a log scale: the same number of points in all."""
-    decades = math.log10(stop / start)
+    decades = math.log10(stop) - math.log10(start)  # not stop / start: it can overflow
     if sweep == "oct":
         return max(1, round(points * math.log2(10)))
     if sweep == "lin":

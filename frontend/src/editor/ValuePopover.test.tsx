@@ -71,4 +71,26 @@ describe("ValuePopover", () => {
     act(() => editorState().deleteSelection());
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("does not re-measure layout on valid keystrokes, but re-positions on viewport changes", async () => {
+    const c = dropComponent("resistor", { x: 10, y: 10 });
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <ValuePopover componentId={c.id} viewport={viewport} canvasWidth={800} onClose={onClose} />,
+    );
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+
+    await userEvent.keyboard("4.7k");
+    expect(spy).not.toHaveBeenCalled();
+
+    rerender(
+      <ValuePopover
+        componentId={c.id}
+        viewport={{ x: 20, y: 10, scale: 1 }}
+        canvasWidth={800}
+        onClose={onClose}
+      />,
+    );
+    expect(spy).toHaveBeenCalled();
+  });
 });

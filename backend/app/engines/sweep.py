@@ -1,10 +1,11 @@
 """Parametric sweep (`.step`) value generators, netlist rewriter, and runner."""
 
+import contextlib
 import math
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -17,6 +18,7 @@ from app.engines.memory import (
 )
 from app.engines.runner import (
     DEFAULT_TIMEOUT_SECONDS,
+    ProgressCallback,
     UnsafeNetlistError,
     _estimate_saved_vector_count,
     _format_spice_number,
@@ -29,7 +31,13 @@ from app.engines.runner import (
     run_simulation,
     validate_netlist_safety,
 )
-from app.models import Analysis, Diagnostic, NetlistResult, SimulationResult
+from app.models import (
+    Analysis,
+    Diagnostic,
+    NetlistResult,
+    SimulationProgress,
+    SimulationResult,
+)
 
 MAX_SWEEP_STEPS: int = 100
 
@@ -490,6 +498,7 @@ def run_parameter_sweep(
     max_raw_bytes: int | None = None,
     cancel_event: threading.Event | None = None,
     max_workers: int | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> StepSweepResult:
     """Execute a parametric sweep across `config.values`, returning ordered `StepRunResult`s."""
     warnings = list(netlist_result.warnings)
@@ -664,16 +673,81 @@ def run_parameter_sweep(
     deadline = time.monotonic() + float(timeout)
     cancelled = False
     timed_out = False
+    stop_on_error = threading.Event()
+    total_steps = len(step_netlists)
+    is_parallel = max_workers is not None and max_workers > 1 and total_steps > 1
+    progress_lock = threading.Lock()
+    step_fractions = [0.0] * total_steps
+    completed_steps = 0
+
+    def _emit_progress(progress: SimulationProgress) -> None:
+        if (
+            on_progress is None
+            or stop_on_error.is_set()
+            or (cancel_event is not None and cancel_event.is_set())
+        ):
+            return
+        with contextlib.suppress(Exception):
+            on_progress(progress)
 
     def _run_one(step_index: int, val: float, step_netlist: NetlistResult) -> StepRunResult | None:
-        nonlocal cancelled, timed_out
+        nonlocal cancelled, timed_out, completed_steps
         if cancel_event is not None and cancel_event.is_set():
             cancelled = True
+            return None
+        if stop_on_error.is_set():
             return None
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             timed_out = True
             return None
+
+        if on_progress is not None and not is_parallel:
+            _emit_progress(
+                SimulationProgress(
+                    fraction=step_index / total_steps,
+                    step=step_index + 1,
+                    step_count=total_steps,
+                )
+            )
+
+        step_on_progress: ProgressCallback | None = None
+        if on_progress is not None:
+            if not is_parallel:
+
+                def _on_seq_progress(p: SimulationProgress) -> None:
+                    inner_frac = p.fraction if p.fraction is not None else 0.0
+                    overall = max(0.0, min(1.0, (step_index + inner_frac) / total_steps))
+                    _emit_progress(
+                        SimulationProgress(
+                            fraction=overall,
+                            value=p.value,
+                            target=p.target,
+                            unit=p.unit,
+                            step=step_index + 1,
+                            step_count=total_steps,
+                        )
+                    )
+
+                step_on_progress = _on_seq_progress
+            else:
+
+                def _on_par_progress(p: SimulationProgress) -> None:
+                    with progress_lock:
+                        if p.fraction is not None:
+                            step_fractions[step_index] = max(0.0, min(1.0, p.fraction))
+                        overall = max(0.0, min(1.0, sum(step_fractions) / total_steps))
+                        current_step = min(total_steps, completed_steps + 1)
+                        _emit_progress(
+                            SimulationProgress(
+                                fraction=overall,
+                                step=current_step,
+                                step_count=total_steps,
+                            )
+                        )
+
+                step_on_progress = _on_par_progress
+
         sim_result = run_simulation(
             step_netlist,
             analysis,
@@ -682,6 +756,7 @@ def run_parameter_sweep(
             max_points=max_points,
             max_raw_bytes=per_step_max_raw_bytes,
             cancel_event=cancel_event,
+            on_progress=step_on_progress,
         )
         if max_raw_bytes is None and effective_total_raw_bytes is not None and sim_result.errors:
             updated_errors: list[Diagnostic] = []
@@ -707,20 +782,44 @@ def run_parameter_sweep(
                     updated_errors.append(err)
             if replaced:
                 sim_result = sim_result.model_copy(update={"errors": updated_errors})
+        if sim_result.errors:
+            if any(err.code == "SIMULATION_TIMEOUT" for err in sim_result.errors):
+                timed_out = True
+            stop_on_error.set()
+        elif on_progress is not None:
+            with progress_lock:
+                step_fractions[step_index] = 1.0
+                completed_steps += 1
+                overall = max(0.0, min(1.0, sum(step_fractions) / total_steps))
+                _emit_progress(
+                    SimulationProgress(
+                        fraction=overall,
+                        step=min(total_steps, completed_steps),
+                        step_count=total_steps,
+                    )
+                )
         return StepRunResult(step_index=step_index, value=val, result=sim_result)
 
     steps: list[StepRunResult] = []
-    if max_workers is not None and max_workers > 1 and len(step_netlists) > 1:
+    if is_parallel:
+        assert max_workers is not None
         worker_count = min(max_workers, len(step_netlists))
         with ThreadPoolExecutor(max_workers=worker_count) as executor:
             futures = [
                 executor.submit(_run_one, idx, val, step_nl)
                 for idx, (val, step_nl) in enumerate(zip(values_list, step_netlists, strict=True))
             ]
-            for future in futures:
-                item = future.result()
+            for future in as_completed(futures):
+                try:
+                    item = future.result()
+                except CancelledError:
+                    continue
                 if item is not None:
                     steps.append(item)
+                    if item.result.errors:
+                        stop_on_error.set()
+                        for pending in futures:
+                            pending.cancel()
         steps.sort(key=lambda s: s.step_index)
     else:
         for idx, (val, step_nl) in enumerate(zip(values_list, step_netlists, strict=True)):
@@ -728,6 +827,8 @@ def run_parameter_sweep(
             if item is None:
                 break
             steps.append(item)
+            if item.result.errors:
+                break
 
     if cancel_event is not None and cancel_event.is_set():
         cancelled = True

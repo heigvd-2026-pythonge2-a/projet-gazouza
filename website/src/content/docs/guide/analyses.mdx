@@ -33,7 +33,9 @@ diagramme de Bode du `.ac` : voir [Courbes et sondes](/projet-gazouza/guide/cour
 
    Un réglage invalide (fin plus petite que le début, pas nul…) est signalé avant le calcul.
 2. Clique sur **▶ Simuler**. Pendant le calcul, le bouton devient **■ Arrêter** ; pour une analyse
-   longue (`.tran`, `.ac`, `.dc`), une barre de progression s'affiche juste à côté.
+   longue (`.tran`, `.ac`, `.dc`), une barre de progression s'affiche juste à côté. Si le calcul se
+   termine au moment où tu cliques sur **■ Arrêter**, le clic ne relance pas de simulation : le
+   résultat, déjà calculé, s'affiche.
 3. Le panneau **Résultats** affiche le résultat, ou les erreurs en français. Après un `.op`, les
    **tensions des nœuds** (en violet) et les **courants** des composants (en orange) s'affichent
    aussi sur le schéma ; une case du panneau les masque.
@@ -169,13 +171,8 @@ la fin doit être plus grande que le début.
 
 Le bouton **Balayage…**, au bout de la ligne des réglages, relance l'analyse choisie pour
 **plusieurs valeurs** d'un composant ou de la température (la directive `.step` de LTspice). Il
-marche avec les quatre analyses : par exemple un `.tran` pour R1 = 1k, 2,2k et 4,7k simule la
-charge d'un condensateur pour chacune des trois résistances.
-
-<Aside type="caution">
-Pour l'instant, le visualiseur n'affiche que les courbes de la **première** valeur du balayage :
-les autres sont calculées, mais pas encore dessinées.
-</Aside>
+marche avec les quatre analyses : par exemple un `.tran` pour R1 = 1k, 2,2k et 4,7k superpose les
+trois courbes de charge d'un condensateur avec un filtre par valeur au-dessus de la légende.
 
 1. Clique sur **Balayage…** et choisis dans **Balayer** ce qui varie : une résistance, un
    condensateur, une bobine, une source **continue** (sa valeur DC), ou la température (en °C).
@@ -197,8 +194,10 @@ les autres sont calculées, mais pas encore dessinées.
    simulation.
 
 Les décimales s'écrivent avec un **point** (`2.2k`) : une virgule est refusée, car `2,2k` se
-lirait comme deux valeurs. Après la simulation, le panneau **Résultats** rappelle les valeurs
-simulées ; pour un `.op`, le tableau montre celles de la première valeur. Le balayage est
+lirait comme deux valeurs. Après un `.op` balayé, le panneau **Résultats** trace chaque grandeur en
+fonction du paramètre ou de la température (par ex. en `°C` avec mesure de pente `ΔY/ΔX`) au-dessus
+d'un tableau comparatif multi-colonnes ; en `.tran`, `.ac` et `.dc`, toutes les étapes sont
+superposées et peuvent être affichées ou masquées une par une depuis les pastilles d'étapes. Le balayage est
 **désactivé** quand tu ouvres un autre schéma ou en crées un nouveau : ses valeurs étaient choisies
 pour un composant de l'ancien. Si tu supprimes le composant balayé, le bouton affiche
 « Balayage : à corriger » : choisis dans **Balayer** ce qui doit varier à sa place.

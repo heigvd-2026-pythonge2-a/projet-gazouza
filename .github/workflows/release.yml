@@ -18,8 +18,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    name: Validation du tag et de la CI
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+
+    steps:
+      - name: Checkout du dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Vérification SemVer, branche main et CI OK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # 1. Strict SemVer tag vX.Y.Z (optional -prerelease and +build)
+          semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?(\+([0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*))?$'
+          if ! [[ "$TAG" =~ $semver ]]; then
+            echo "::error::Le tag '$TAG' ne respecte pas SemVer (attendu : vX.Y.Z ou vX.Y.Z-rc.1)."
+            exit 1
+          fi
+
+          # 2. Commit must be reachable from origin/main
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::Le tag '$TAG' ($GITHUB_SHA) ne pointe pas sur un commit de main."
+            exit 1
+          fi
+
+          # 3. Required "CI OK" check run must have succeeded on this commit
+          ci_ok=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?check_name=CI%20OK&status=completed" \
+            --paginate \
+            --jq '.check_runs[] | select(.conclusion == "success") | "ok"' \
+            | wc -l | tr -d ' ')
+          if [ "${ci_ok:-0}" -lt 1 ]; then
+            echo "::error::La vérification 'CI OK' n'est pas verte sur le commit $GITHUB_SHA. Pose le tag sur un commit de main dont la CI est verte."
+            exit 1
+          fi
+
   build:
     name: Build de l'application (build.ps1)
+    needs: validate
+    if: ${{ !cancelled() && (needs.validate.result == 'success' || needs.validate.result == 'skipped') }}
     runs-on: windows-latest
 
     steps:
@@ -87,8 +133,8 @@ jobs:
 
   release:
     name: Publication de la release
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [validate, build]
+    if: startsWith(github.ref, 'refs/tags/v') && needs.validate.result == 'success' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -108,7 +154,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           prerelease=""
-          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          case "${TAG%%+*}" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$TAG" Psice.zip \
             --repo "${{ github.repository }}" \
             --title "Psice $TAG" \

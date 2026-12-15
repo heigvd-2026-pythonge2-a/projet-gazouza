@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { translateDiagnostic, translateImportDiagnostic } from "./diagnostics";
+import { formatByteSize, translateDiagnostic, translateImportDiagnostic } from "./diagnostics";
 import type { MessageKey } from "./locales/fr";
 import { DICTIONARIES, translate } from "./translate";
 
@@ -50,6 +50,8 @@ const IMPORT_VARIANTS = [
   "controlled_value",
   "controlling_missing",
   "controlling_source",
+  "behavioral_value",
+  "behavioral_missing",
   "too_large",
   "bad_coordinates",
   "not_asc",
@@ -228,6 +230,67 @@ describe("points of a PWL source (#616)", () => {
   });
 });
 
+describe("formula of a B source (#614)", () => {
+  const subject = { subject_kind: "named", subject_name: "B1" };
+  const cases: [Record<string, string>, string, string][] = [
+    [
+      { variant: "expression_char", char: "{" },
+      'B1: the character "{" has no place in a formula.',
+      "B1 : le caractère « { » n'a pas sa place dans une formule.",
+    ],
+    [
+      { variant: "expression_parens" },
+      "B1: the parentheses do not pair up.",
+      "B1 : les parenthèses ne vont pas par paires.",
+    ],
+    [
+      { variant: "expression_probe", probe: "v(a, b, c)" },
+      'B1: "v(a, b, c)": v() takes one or two nodes.',
+      "B1 : « v(a, b, c) » : v() prend un ou deux nœuds.",
+    ],
+    [
+      { variant: "expression_node", node: "sortie" },
+      'B1: the node "sortie" does not exist: name it with a label.',
+      "B1 : le nœud « sortie » n'existe pas : nomme-le avec une étiquette.",
+    ],
+    [
+      { variant: "expression_source", probe: "i(R1)" },
+      'B1: "i(R1)": i() takes the name of a voltage source of the schematic.',
+      "B1 : « i(R1) » : i() prend le nom d'une source de tension du schéma.",
+    ],
+    [
+      { variant: "expression_name", name: "x" },
+      'B1: "x" is not known in a formula.',
+      "B1 : « x » n'est pas connu dans une formule.",
+    ],
+    [{ variant: "expression_empty" }, "B1: the formula is empty.", "B1 : la formule est vide."],
+    [
+      { variant: "expression_syntax", near: "+" },
+      'B1: the formula is badly built near "+": put an operator (+, -, *, /…) between two terms, and a term after each operator.',
+      "B1 : la formule est mal construite près de « + » : il faut un opérateur (+, -, *, /…) entre deux termes, et un terme après chaque opérateur.",
+    ],
+    [
+      { variant: "expression_number", number: "2pi" },
+      'B1: "2pi": a number can only be followed by a prefix (k, m, u, meg…); to multiply, write * (2*pi).',
+      "B1 : « 2pi » : un nombre ne peut être suivi que d'un préfixe (k, m, u, meg…) ; pour multiplier, écris * (2*pi).",
+    ],
+  ];
+
+  it.each(cases)("translates %o", (params, english, french) => {
+    const diagnostic = { code: "BAD_VALUE", message: french, params: { ...subject, ...params } };
+    expect(translateDiagnostic(diagnostic, "en")).toBe(english);
+    expect(translateDiagnostic(diagnostic, "fr")).toBe(french);
+  });
+
+  it("keeps the French message when a value is missing or the variant is unknown", () => {
+    const message = "B1 : le nœud n'existe pas.";
+    for (const variant of ["expression_node", "expression_other"]) {
+      const params = { ...subject, variant };
+      expect(translateDiagnostic({ code: "BAD_VALUE", message, params }, "en")).toBe(message);
+    }
+  });
+});
+
 describe("parameter sweep diagnostics (#608)", () => {
   const message = "Message du backend.";
   const step = (params: Record<string, string | number>) =>
@@ -251,5 +314,57 @@ describe("parameter sweep diagnostics (#608)", () => {
   it("keeps the backend's message for the bounds and unknown cases", () => {
     expect(step({ variant: "bad_values", detail: "x" })).toBe(message);
     expect(step({ variant: "not_steppable" })).toBe(message);
+  });
+});
+
+describe("memory size formatting (#701)", () => {
+  it("formats byte sizes in French with o/Kio/Mio/Gio/Tio and comma decimals", () => {
+    expect(formatByteSize(512, "fr")).toBe("512 o");
+    expect(formatByteSize(2 * 1024 * 1024 * 1024, "fr")).toBe("2 Gio");
+    expect(formatByteSize(1.5 * 1024 * 1024, "fr")).toBe("1,5 Mio");
+    expect(formatByteSize(Math.round(2.9 * 1024 * 1024 * 1024), "fr")).toBe("2,9 Gio");
+    expect(formatByteSize(1024 ** 5, "fr")).toBe("> 1 024 Tio");
+  });
+
+  it("formats byte sizes in English with B/KiB/MiB/GiB/TiB and dot decimals", () => {
+    expect(formatByteSize(512, "en")).toBe("512 B");
+    expect(formatByteSize(2 * 1024 * 1024 * 1024, "en")).toBe("2 GiB");
+    expect(formatByteSize(1.5 * 1024 * 1024, "en")).toBe("1.5 MiB");
+    expect(formatByteSize(1024 ** 5, "en")).toBe("> 1,024 TiB");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fallback",
+          params: {
+            variant: "raw_too_large",
+            bytes: 512,
+            max_bytes: 256,
+            reason: "ceiling",
+          },
+        },
+        "en",
+      ),
+    ).toContain("(512 B > 256 B)");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fallback",
+          params: {
+            variant: "insufficient_memory",
+            estimated_bytes: 1.5 * 1024 * 1024,
+            max_bytes: 2 * 1024 * 1024 * 1024,
+            needed_ram_bytes: Math.round(2.9 * 1024 * 1024 * 1024),
+            available_ram_bytes: 1024 ** 5,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "Insufficient memory for this simulation: results estimated at 1.5 MiB (about 2.9 GiB RAM required, > 1,024 TiB available). Reduce the number of points or simulation duration.",
+    );
   });
 });

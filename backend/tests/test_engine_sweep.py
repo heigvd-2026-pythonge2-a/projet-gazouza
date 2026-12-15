@@ -21,11 +21,14 @@ from app.engines.sweep import (
 )
 from app.models import (
     AcAnalysis,
+    DcAnalysis,
     Diagnostic,
     NetlistResult,
     OpAnalysis,
+    SimulationProgress,
     SimulationResult,
     Trace,
+    TranAnalysis,
 )
 
 
@@ -490,3 +493,203 @@ def test_e2e_temp_sweep_op() -> None:
     vf = [next(t for t in s.result.traces if t.net == "out").values[0] for s in res.steps]
     # Diode forward voltage has a negative temperature coefficient (~ -2 mV/K).
     assert vf[0] > vf[1] > vf[2]
+
+
+def test_run_parameter_sweep_sequential_progress_tran_and_op() -> None:
+    nl = _make_divider_netlist()
+    cfg = StepSweepConfig(target_kind="component", target="R1", values=(1000.0, 2000.0), unit="Ω")
+
+    def _fake_tran(
+        _nl: NetlistResult,
+        _analysis: object,
+        **_kwargs: object,
+    ) -> SimulationResult:
+        cb = _kwargs.get("on_progress")
+        assert callable(cb)
+        cb(SimulationProgress(fraction=0.5, value=5e-4, target=1e-3, unit="s"))
+        return SimulationResult(analysis="tran", traces=[])
+
+    reported_tran: list[SimulationProgress] = []
+    with patch("app.engines.sweep.run_simulation", side_effect=_fake_tran):
+        res_tran = run_parameter_sweep(
+            nl, TranAnalysis(stop_time=1e-3), cfg, on_progress=reported_tran.append
+        )
+    assert not res_tran.errors
+    assert [(p.step, p.step_count, p.fraction) for p in reported_tran] == [
+        (1, 2, pytest.approx(0.0)),
+        (1, 2, pytest.approx(0.25)),
+        (1, 2, pytest.approx(0.5)),
+        (2, 2, pytest.approx(0.5)),
+        (2, 2, pytest.approx(0.75)),
+        (2, 2, pytest.approx(1.0)),
+    ]
+    assert reported_tran[1].value == pytest.approx(5e-4)
+    assert reported_tran[1].target == pytest.approx(1e-3)
+    assert reported_tran[1].unit == "s"
+
+    reported_op: list[SimulationProgress] = []
+    with patch(
+        "app.engines.sweep.run_simulation",
+        return_value=SimulationResult(analysis="op", traces=[]),
+    ):
+        res_op = run_parameter_sweep(nl, OpAnalysis(), cfg, on_progress=reported_op.append)
+    assert not res_op.errors
+    assert [(p.step, p.step_count, p.fraction) for p in reported_op] == [
+        (1, 2, pytest.approx(0.0)),
+        (1, 2, pytest.approx(0.5)),
+        (2, 2, pytest.approx(0.5)),
+        (2, 2, pytest.approx(1.0)),
+    ]
+
+
+def test_run_parameter_sweep_parallel_and_flaky_progress() -> None:
+    nl = _make_divider_netlist()
+    cfg = StepSweepConfig(
+        target_kind="component", target="R1", values=(1000.0, 2000.0, 3000.0), unit="Ω"
+    )
+
+    def _fake_sim(_nl: NetlistResult, _analysis: object, **kwargs: object) -> SimulationResult:
+        cb = kwargs.get("on_progress")
+        if callable(cb):
+            cb(SimulationProgress(fraction=0.5, value=5e-4, target=1e-3, unit="s"))
+        return SimulationResult(analysis="tran", traces=[])
+
+    reported: list[SimulationProgress] = []
+    with patch("app.engines.sweep.run_simulation", side_effect=_fake_sim):
+        res = run_parameter_sweep(
+            nl,
+            TranAnalysis(stop_time=1e-3),
+            cfg,
+            max_workers=2,
+            on_progress=reported.append,
+        )
+    assert not res.errors
+    assert len(reported) >= 3
+    assert all(p.step_count == 3 for p in reported)
+    assert reported[-1].fraction == pytest.approx(1.0)
+    assert reported[-1].step == 3
+
+    def _flaky_cb(_p: SimulationProgress) -> None:
+        raise RuntimeError("boom")
+
+    with patch("app.engines.sweep.run_simulation", side_effect=_fake_sim):
+        res_flaky = run_parameter_sweep(
+            nl,
+            TranAnalysis(stop_time=1e-3),
+            cfg,
+            on_progress=_flaky_cb,
+        )
+    assert not res_flaky.errors
+    assert len(res_flaky.steps) == 3
+
+
+def test_run_parameter_sweep_parallel_progress_monotonic_and_serialized() -> None:
+    nl = _make_divider_netlist()
+    cfg = StepSweepConfig(target_kind="component", target="R1", values=(1000.0, 2000.0), unit="Ω")
+
+    barrier = threading.Barrier(2, timeout=5.0)
+    first_completed = threading.Event()
+    worker_lock = threading.Lock()
+    next_worker_id = 0
+
+    active_callbacks = 0
+    concurrent_callback_seen = False
+    reported: list[SimulationProgress] = []
+
+    def _on_progress(p: SimulationProgress) -> None:
+        nonlocal active_callbacks, concurrent_callback_seen
+        if active_callbacks > 0:
+            concurrent_callback_seen = True
+        active_callbacks += 1
+        try:
+            time.sleep(0.01)
+            reported.append(p)
+            if p.fraction is not None and abs(p.fraction - 0.9) < 1e-9:
+                first_completed.set()
+        finally:
+            active_callbacks -= 1
+
+    def _fake_sim(_nl: NetlistResult, _analysis: object, **kwargs: object) -> SimulationResult:
+        nonlocal next_worker_id
+        with worker_lock:
+            worker_id = next_worker_id
+            next_worker_id += 1
+        cb = kwargs.get("on_progress")
+        assert callable(cb)
+        cb(SimulationProgress(fraction=0.8, value=8e-4, target=1e-3, unit="s"))
+        barrier.wait()
+        if worker_id == 1:
+            assert first_completed.wait(timeout=5.0)
+        return SimulationResult(analysis="tran", traces=[])
+
+    with patch("app.engines.sweep.run_simulation", side_effect=_fake_sim):
+        res = run_parameter_sweep(
+            nl,
+            TranAnalysis(stop_time=1e-3),
+            cfg,
+            max_workers=2,
+            on_progress=_on_progress,
+        )
+
+    assert not res.errors
+    assert len(res.steps) == 2
+    assert not concurrent_callback_seen
+    fractions = [p.fraction for p in reported if p.fraction is not None]
+    assert len(fractions) == 4
+    assert all(b >= a for a, b in zip(fractions, fractions[1:], strict=False))
+    assert any(abs(f - 0.9) < 1e-9 for f in fractions)
+    assert fractions[-1] == pytest.approx(1.0)
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
+def test_e2e_r_sweep_tran() -> None:
+    netlist = "\n".join(
+        [
+            "* RC step response sweep",
+            "V1 in 0 PULSE(0 5 0 1u 1u 10m 20m)",
+            "R1 in out 1k",
+            "C1 out 0 1u",
+            ".end",
+            "",
+        ]
+    )
+    nl = NetlistResult(
+        netlist=netlist,
+        nets={"0": ["w0"], "in": ["w1"], "out": ["w2"]},
+        components={"V1": "V1", "R1": "R1", "C1": "C1"},
+    )
+    cfg = StepSweepConfig(
+        target_kind="component", target="R1", values=(1000.0, 2200.0, 4700.0), unit="Ω"
+    )
+    res = run_parameter_sweep(nl, TranAnalysis(stop_time=5e-3), cfg)
+    assert not res.errors
+    assert [s.value for s in res.steps] == [1000.0, 2200.0, 4700.0]
+
+    # At t = 2 ms, larger R1 means larger RC time constant, so lower capacitor voltage.
+    def _v_at_2ms(step_res: StepRunResult) -> float:
+        assert step_res.result.axis is not None
+        times = step_res.result.axis.values
+        v_out = next(t for t in step_res.result.traces if t.net == "out").values
+        idx = min(range(len(times)), key=lambda i: abs(times[i] - 2e-3))
+        return v_out[idx]
+
+    v_steps = [_v_at_2ms(s) for s in res.steps]
+    assert v_steps[0] > v_steps[1] > v_steps[2]
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
+def test_e2e_r_sweep_dc() -> None:
+    nl = _make_divider_netlist()
+    cfg = StepSweepConfig(target_kind="component", target="R1", values=(1000.0, 3000.0), unit="Ω")
+    res = run_parameter_sweep(
+        nl, DcAnalysis(source_id="comp_v1", start=0.0, stop=10.0, step=5.0), cfg
+    )
+    assert not res.errors
+    assert len(res.steps) == 2
+
+    v_step0 = next(t for t in res.steps[0].result.traces if t.net == "out").values[-1]
+    v_step1 = next(t for t in res.steps[1].result.traces if t.net == "out").values[-1]
+    assert v_step0 == pytest.approx(5.0, rel=1e-3)
+    assert v_step1 == pytest.approx(2.5, rel=1e-3)

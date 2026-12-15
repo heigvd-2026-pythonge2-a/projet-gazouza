@@ -174,5 +174,5 @@ Chaque erreur est un `Diagnostic` :
 | `targets` | Les éléments à surligner : `comp`, `comp` + `pin`, `wire`, `junction` ou `net` |
 | `params`  | Paramètres structurés (chaînes ou nombres) pour traduire `code` côté frontend  |
 
-Un JSON mal formé donne **422** (validation Pydantic), un bug du serveur **500**. La liste des
+Un JSON mal formé donne **422** (validation Pydantic), un corps de plus de 8 Mio **413**, un bug du serveur **500**. Au plus 4 simulations tournent en même temps : les suivantes attendent qu'une se termine. La liste des
 codes est sur la page [Messages d'erreur](/projet-gazouza/guide/erreurs/).
