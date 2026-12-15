@@ -12,6 +12,7 @@ import {
   activeProbeNames,
   addChartGroup,
   buildBodePlotData,
+  buildFftTraceOptions,
   buildOpCsv,
   buildPlotData,
   buildRawCsv,
@@ -633,6 +634,7 @@ function CurveSection({
   onClearProbes: () => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const probedNames = useMemo(() => activeProbeNames(series, probedTraces), [series, probedTraces]);
   const probesKey = useMemo(() => [...probedNames].sort().join("\0"), [probedNames]);
 
@@ -783,12 +785,18 @@ function CurveSection({
     [chartLayout, layoutKey, series],
   );
 
+  const hiddenStepsKey = useMemo(
+    () => [...hiddenSteps].sort((a, b) => a - b).join(","),
+    [hiddenSteps],
+  );
+  const isolationKey = `${probesKey}\0${hiddenStepsKey}`;
+
   // Snapshot of visible traces saved before isolating a trace via legend double-click.
   const [isolation, setIsolation] = useState<{
     forKey: string;
     snapshot: ReadonlySet<string> | null;
-  }>({ forKey: probesKey, snapshot: null });
-  const isolationSnapshot = isolation.forKey === probesKey ? isolation.snapshot : null;
+  }>({ forKey: isolationKey, snapshot: null });
+  const isolationSnapshot = isolation.forKey === isolationKey ? isolation.snapshot : null;
 
   // Double-clicking a <label> fires two checkbox change events before dblclick; keep the
   // pre-toggle visibility and snapshot so dblclick operates on the state from before click 1.
@@ -810,18 +818,18 @@ function CurveSection({
         traceName: name,
         toggleCount: 1,
         timestamp: now,
-        visibleBefore: new Set(baseVisibleNames),
+        visibleBefore: new Set(visibleNames),
         snapshotBefore: isolationSnapshot,
       };
     }
-    setIsolation({ forKey: probesKey, snapshot: null });
+    setIsolation({ forKey: isolationKey, snapshot: null });
 
     const meta = seriesByName.get(name);
     if (meta?.isEquation) {
       if (meta.stepIndex === undefined) {
         onToggleEquation(name);
       } else {
-        onUserChoice(name, !baseVisibleNames.has(name));
+        onUserChoice(name, !visibleNames.has(name));
       }
       return;
     }
@@ -834,7 +842,7 @@ function CurveSection({
       });
       return;
     }
-    onUserChoice(name, !baseVisibleNames.has(name));
+    onUserChoice(name, !visibleNames.has(name));
   };
 
   const isolateTrace = (name: string) => {
@@ -844,45 +852,51 @@ function CurveSection({
       pending.traceName === name &&
       pending.toggleCount === 2 &&
       Date.now() - pending.timestamp < 600;
-    const baseVisible = usePreClick ? pending.visibleBefore : baseVisibleNames;
+    const baseVisible = usePreClick ? pending.visibleBefore : visibleNames;
     const baseSnapshot = usePreClick ? pending.snapshotBefore : isolationSnapshot;
     preDblClickRef.current = null;
 
-    const targetMeta = seriesByName.get(name);
-    if (targetMeta?.stepIndex !== undefined && hiddenSteps.has(targetMeta.stepIndex)) {
-      setStepFilter((prev) => {
-        const next = new Set(prev.forKey === stepsKey ? prev.hidden : []);
-        next.delete(targetMeta.stepIndex!);
-        return { forKey: stepsKey, hidden: next };
-      });
-    }
-
     const allNames = legendSeries.map((s) => s.name);
     const next = toggleIsolateTrace(baseVisible, name, allNames, baseSnapshot);
-    setIsolation({ forKey: probesKey, snapshot: next.previousSnapshot });
+    setIsolation({ forKey: isolationKey, snapshot: next.previousSnapshot });
 
     if (equations.length > 0) {
+      const hasSteppedEq = new Set<string>();
+      let hasUnsteppedEq = false;
+      for (const s of series) {
+        if (!s.isEquation) continue;
+        if (s.stepIndex === undefined) hasUnsteppedEq = true;
+        else hasSteppedEq.add(s.baseName ?? s.name);
+      }
       const visibleBaseEqs = new Set<string>();
+      for (const eq of equations) {
+        if (hasSteppedEq.has(eq.expression) && eq.visible) {
+          visibleBaseEqs.add(eq.expression);
+        }
+      }
       const steppedUpdates = new Map<string, boolean>();
       for (const s of series) {
         if (!s.isEquation) continue;
         const eqExpr = s.baseName ?? s.name;
         if (s.stepIndex === undefined) {
           if (next.visibleNames.has(s.name)) visibleBaseEqs.add(eqExpr);
-        } else {
+        } else if (!hiddenSteps.has(s.stepIndex)) {
           steppedUpdates.set(s.name, next.visibleNames.has(s.name));
-          if (next.visibleNames.has(s.name)) visibleBaseEqs.add(eqExpr);
         }
       }
-      onSetEquationsVisibility(visibleBaseEqs);
+      if (hasUnsteppedEq) {
+        onSetEquationsVisibility(visibleBaseEqs);
+      }
       if (steppedUpdates.size > 0) onSetUserChoices(steppedUpdates);
     }
     if (probedNames.size > 0) {
-      const nextToggles = new Set<string>();
+      const nextToggles = new Set<string>(probeToggles);
       for (const s of legendSeries) {
         if (s.isEquation) continue;
         if (probedNames.has(s.name) !== next.visibleNames.has(s.name)) {
           nextToggles.add(s.name);
+        } else {
+          nextToggles.delete(s.name);
         }
       }
       setToggled({ forKey: probesKey, names: nextToggles });
@@ -893,7 +907,7 @@ function CurveSection({
       if (s.isEquation) continue;
       updates.set(s.name, next.visibleNames.has(s.name));
     }
-    for (const vName of baseVisibleNames) {
+    for (const vName of visibleNames) {
       if (!seriesByName.get(vName)?.isEquation && !next.visibleNames.has(vName)) {
         updates.set(vName, false);
       }
@@ -939,35 +953,11 @@ function CurveSection({
 
   const [showFft, setShowFft] = useState(false);
   const [fftTraceName, setFftTraceName] = useState("");
-  const rawFftNames = useMemo(() => {
-    if (result.analysis !== "tran") return [] as string[];
-    if (isSteppedResult(result)) {
-      const validSteps = (result.steps ?? []).filter(
-        (s) => s.axis && s.axis.values.length > 0 && (s.traces?.length ?? 0) > 0,
-      );
-      if (validSteps.length > 0) {
-        const baseNames: string[] = [];
-        const seen = new Set<string>();
-        for (const s of validSteps) {
-          for (const tr of s.traces ?? []) {
-            if (!seen.has(tr.name)) {
-              seen.add(tr.name);
-              baseNames.push(tr.name);
-            }
-          }
-        }
-        const labels = buildStepLabels(validSteps, result.sweep);
-        const names: string[] = [];
-        for (const baseName of baseNames) {
-          for (let k = 0; k < validSteps.length; k++) {
-            names.push(formatStepSeriesName(baseName, labels[k]!));
-          }
-        }
-        return names;
-      }
-    }
-    return (result.traces ?? []).map((t) => t.name);
-  }, [result]);
+  const rawFftNames = useMemo(
+    () =>
+      locale && result.analysis === "tran" ? buildFftTraceOptions(result).map((o) => o.name) : [],
+    [result, locale],
+  );
   const canShowFft = result.analysis === "tran" && rawFftNames.length > 0;
   const defaultFftTraceName = useMemo(() => {
     if (!canShowFft) return "";
@@ -1080,6 +1070,10 @@ export function PlotPanel() {
     () => new Set(useEditorStore.getState().probes.map(probeName)),
   );
   const [equations, setEquations] = useState<TraceEquationEntry[]>([]);
+  const equationsRef = useRef(equations);
+  useEffect(() => {
+    equationsRef.current = equations;
+  }, [equations]);
   const nextEquationIdRef = useRef(1);
 
   // Preserve manual trace visibility choices and probed-signal legend history across re-simulations
@@ -1110,22 +1104,35 @@ export function PlotPanel() {
           return;
         }
         const nextResult = state.simulation.result;
-        const nextTraces = nextResult.traces ?? [];
-        const stepTraces = nextResult.steps?.flatMap((s) => s.traces ?? []) ?? [];
+        const nextAugmented = withDerivedProbes(nextResult, state.probes);
+        const nextTraces = nextAugmented.traces ?? [];
+        const stepTraces = nextAugmented.steps?.flatMap((s) => s.traces ?? []) ?? [];
         if (nextTraces.length === 0 && stepTraces.length === 0) return;
         const baseAvailable = new Set<string>([
           ...nextTraces.map((t) => t.name),
           ...stepTraces.map((t) => t.name),
         ]);
         const available = new Set<string>(baseAvailable);
-        if (isSteppedResult(nextResult) && nextResult.analysis !== "op") {
-          for (const stepLabel of buildStepLabels(nextResult.steps!, nextResult.sweep)) {
-            for (const baseName of baseAvailable) {
-              available.add(formatStepSeriesName(baseName, stepLabel));
-            }
+        const stepLabels =
+          isSteppedResult(nextResult) && nextResult.analysis !== "op"
+            ? buildStepLabels(
+                (nextResult.steps ?? []).filter((s) => s.axis && s.axis.values.length > 0),
+                nextResult.sweep,
+              )
+            : [];
+        for (const stepLabel of stepLabels) {
+          for (const baseName of baseAvailable) {
+            available.add(formatStepSeriesName(baseName, stepLabel));
           }
         }
-        setUserChoices((prev) => pruneTraceChoices(prev, available));
+        const choiceAvailable = new Set<string>(available);
+        for (const eq of equationsRef.current) {
+          choiceAvailable.add(eq.expression);
+          for (const stepLabel of stepLabels) {
+            choiceAvailable.add(formatStepSeriesName(eq.expression, stepLabel));
+          }
+        }
+        setUserChoices((prev) => pruneTraceChoices(prev, choiceAvailable));
         setProbedHistory((prev) => {
           const next = new Set<string>();
           for (const name of prev) {
