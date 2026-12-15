@@ -174,7 +174,7 @@ export function MultiTranChart({
     [plotData, allSeriesNames, cursorAxesKey],
   );
   const cursors = usePlotCursors({ plotData: cursorPlotData, visibleNames });
-  const boundsKey = `${plotData.xMin}:${plotData.xMax}`;
+  const boundsKey = `${plotData.xUnit}:${plotData.xMin}:${plotData.xMax}`;
   const [rawXRange, setRawXRange] = useState<XRange & { boundsKey: string }>(() => ({
     min: plotData.xMin,
     max: plotData.xMax,

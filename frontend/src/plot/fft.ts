@@ -218,17 +218,20 @@ export function computeFft(
 
   const resampled = resampleUniform(xs, ys, n, tStart, duration);
 
-  let minInputDt = Infinity;
+  const dtUniform = duration / n;
+  let totalDt = 0;
+  let fineDtCount = 0;
   for (let i = 1; i < xs.length; i++) {
     const dt = xs[i]! - xs[i - 1]!;
-    if (dt > 0 && dt < minInputDt) {
-      minInputDt = dt;
+    if (dt > 0) {
+      totalDt++;
+      if (dtUniform > dt * 2) {
+        fineDtCount++;
+      }
     }
   }
-  const dtUniform = duration / n;
-  const aliasingRisk =
-    xs.length - 1 > n ||
-    (Number.isFinite(minInputDt) && minInputDt > 0 && dtUniform > minInputDt * 2);
+  // Ignore isolated ngspice startup ramp steps (< 5% of intervals); flag genuine fine-step bursts or downsampling.
+  const aliasingRisk = xs.length - 1 > n || (totalDt > 0 && fineDtCount / totalDt >= 0.05);
 
   // Separate DC mean before windowing to prevent Hann sidelobe leakage into bin 1.
   let sum = 0;

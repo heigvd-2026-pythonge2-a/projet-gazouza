@@ -125,20 +125,27 @@ export function usePlotCursors(params: {
     () => (enabled ? computeDefaultVerticalPositions(plotData) : { x1: 0, x2: 0 }),
     [enabled, plotData],
   );
+  const boundsKey = `${plotData.xUnit}:${plotData.xMin}:${plotData.xMax}`;
   const [showCursors, setShowCursors] = useState(true);
   const [cursorMode, setCursorMode] = useState<CursorMode>("vertical");
   const [mode, setMode] = useState<InteractionMode>("zoom");
-  const [rawC1X, setRawC1X] = useState(defaultX.x1);
-  const [rawC2X, setRawC2X] = useState(defaultX.x2);
+  const [rawC1, setRawC1] = useState<{ x: number; boundsKey: string }>(() => ({
+    x: defaultX.x1,
+    boundsKey,
+  }));
+  const [rawC2, setRawC2] = useState<{ x: number; boundsKey: string }>(() => ({
+    x: defaultX.x2,
+    boundsKey,
+  }));
 
   const c1X = enabled
-    ? rawC1X >= plotData.xMin && rawC1X <= plotData.xMax
-      ? rawC1X
+    ? rawC1.boundsKey === boundsKey && rawC1.x >= plotData.xMin && rawC1.x <= plotData.xMax
+      ? rawC1.x
       : defaultX.x1
     : 0;
   const c2X = enabled
-    ? rawC2X >= plotData.xMin && rawC2X <= plotData.xMax
-      ? rawC2X
+    ? rawC2.boundsKey === boundsKey && rawC2.x >= plotData.xMin && rawC2.x <= plotData.xMax
+      ? rawC2.x
       : defaultX.x2
     : 0;
 
@@ -178,10 +185,13 @@ export function usePlotCursors(params: {
   const c1Y = enabled ? (isWithinAxisRange(storedC1Y, c1YBounds) ? storedC1Y : defaultC1Y) : 0;
   const c2Y = enabled ? (isWithinAxisRange(storedC2Y, c2YBounds) ? storedC2Y : defaultC2Y) : 0;
 
-  const handleMoveCursorX = useCallback((which: "c1" | "c2", x: number) => {
-    if (which === "c1") setRawC1X(x);
-    else setRawC2X(x);
-  }, []);
+  const handleMoveCursorX = useCallback(
+    (which: "c1" | "c2", x: number) => {
+      if (which === "c1") setRawC1({ x, boundsKey });
+      else setRawC2({ x, boundsKey });
+    },
+    [boundsKey],
+  );
 
   const targetSeries = useMemo<readonly CursorTargetSeries[]>(
     () =>
@@ -224,17 +234,19 @@ export function usePlotCursors(params: {
   const placeholder =
     plotData.xUnit === "s"
       ? t("plot.cursor.placeholder.time")
-      : plotData.xUnit === "A"
-        ? t("plot.cursor.placeholder.current")
-        : plotData.xUnit === "°C"
-          ? t("plot.cursor.placeholder.temperature")
-          : plotData.xUnit === "Ω"
-            ? t("plot.cursor.placeholder.resistance")
-            : plotData.xUnit === "F"
-              ? t("plot.cursor.placeholder.capacitance")
-              : plotData.xUnit === "H"
-                ? t("plot.cursor.placeholder.inductance")
-                : t("plot.cursor.placeholder.voltage");
+      : plotData.xUnit === "Hz"
+        ? t("plot.cursor.placeholder.groupDelay")
+        : plotData.xUnit === "A"
+          ? t("plot.cursor.placeholder.current")
+          : plotData.xUnit === "°C"
+            ? t("plot.cursor.placeholder.temperature")
+            : plotData.xUnit === "Ω"
+              ? t("plot.cursor.placeholder.resistance")
+              : plotData.xUnit === "F"
+                ? t("plot.cursor.placeholder.capacitance")
+                : plotData.xUnit === "H"
+                  ? t("plot.cursor.placeholder.inductance")
+                  : t("plot.cursor.placeholder.voltage");
 
   const cursorNav = useCursorNavigation({
     xUnit: plotData.xUnit,

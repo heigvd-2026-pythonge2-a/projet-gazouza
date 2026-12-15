@@ -3,6 +3,7 @@
 export { BodeChart } from "./BodeChart";
 export { FftChart, type FftChartProps, type FftScale } from "./FftChart";
 export { MultiTranChart } from "./MultiTranChart";
+export { NyquistChart, type NyquistChartProps } from "./NyquistChart";
 export { PlotPanel } from "./PlotPanel";
 export { computeFft, type FftOptions, type FftResult, type FftWindow } from "./fft";
 export {
@@ -39,6 +40,10 @@ export {
   alignStepAxes,
   buildBodeCsv,
   buildBodePlotData,
+  buildFftTraceOptions,
+  buildGroupDelayPlotData,
+  buildNyquistCsv,
+  buildNyquistData,
   buildOpCsv,
   buildPlotCsv,
   buildPlotData,
@@ -52,9 +57,11 @@ export {
   computeCursorReadout,
   computeDefaultHorizontalPositions,
   computeDefaultVerticalPositions,
+  computeGroupDelay,
   computeHorizontalCursorReadout,
   computeLogAxisSplits,
   computeLogXRange,
+  computeNyquistBounds,
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
@@ -112,8 +119,13 @@ export {
   type CursorTraceDelta,
   type DecimateViewOptions,
   type DecimatedPlotView,
+  type FftTraceOption,
   type HorizontalCursorReadout,
   type MeasurementRange,
+  type NyquistBounds,
+  type NyquistPlotData,
+  type NyquistPoint,
+  type NyquistSeriesData,
   type PlotAxisMeta,
   type PlotChartGroup,
   type PlotSeriesMeta,

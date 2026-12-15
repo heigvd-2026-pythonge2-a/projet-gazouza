@@ -220,7 +220,7 @@ function readNumberToken(
       i + 1 < source.length &&
       isDigit(source[i + 1]!)
     ) {
-      // Accept French decimal comma outside function calls so `min(0,5)` parses as two args.
+      // Accept French decimal comma outside multi-argument function calls (`min`, `max`, `idt`).
       numericText += ".";
       i++;
       while (i < source.length && isDigit(source[i]!)) {
@@ -280,9 +280,11 @@ function readNumberToken(
   };
 }
 
+const MULTI_ARG_FUNCTIONS = new Set(["min", "max", "idt"]);
+
 function tokenizeExpression(source: string): Token[] {
   const tokens: Token[] = [];
-  const parenStack: ("call" | "group")[] = [];
+  const parenStack: ("multi_call" | "group")[] = [];
   let i = 0;
 
   while (i < source.length) {
@@ -292,7 +294,7 @@ function tokenizeExpression(source: string): Token[] {
       continue;
     }
     if (isDigit(ch) || (ch === "." && i + 1 < source.length && isDigit(source[i + 1]!))) {
-      const allowDecimalComma = parenStack[parenStack.length - 1] !== "call";
+      const allowDecimalComma = parenStack[parenStack.length - 1] !== "multi_call";
       const { token, nextPos } = readNumberToken(source, i, allowDecimalComma);
       tokens.push(token);
       i = nextPos;
@@ -340,7 +342,11 @@ function tokenizeExpression(source: string): Token[] {
           i = j + 1;
           continue;
         }
-        parenStack.push(prevTok?.type === "ident" ? "call" : "group");
+        parenStack.push(
+          prevTok?.type === "ident" && MULTI_ARG_FUNCTIONS.has(prevTok.raw.toLowerCase())
+            ? "multi_call"
+            : "group",
+        );
       } else if (mapped === "rparen") {
         parenStack.pop();
       }

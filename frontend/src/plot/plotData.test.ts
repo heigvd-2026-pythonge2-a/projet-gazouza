@@ -15,6 +15,10 @@ import {
   axisLabelForUnit,
   buildBodeCsv,
   buildBodePlotData,
+  buildFftTraceOptions,
+  buildGroupDelayPlotData,
+  buildNyquistCsv,
+  buildNyquistData,
   buildOpCsv,
   buildPlotCsv,
   buildPlotData,
@@ -28,9 +32,11 @@ import {
   computeCursorReadout,
   computeDefaultHorizontalPositions,
   computeDefaultVerticalPositions,
+  computeGroupDelay,
   computeHorizontalCursorReadout,
   computeLogAxisSplits,
   computeLogXRange,
+  computeNyquistBounds,
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
@@ -1446,6 +1452,14 @@ describe("buildRawCsv (#487)", () => {
           values: [4],
           imag: null,
         },
+        {
+          name: "\n=1+1",
+          kind: "voltage",
+          unit: "V",
+          net: "f",
+          values: [2],
+          imag: null,
+        },
       ],
     };
     const opCsv = buildOpCsv(formulaOp)!;
@@ -1455,6 +1469,7 @@ describe("buildRawCsv (#487)", () => {
     expect(rows[3]).toBe("'-neg,-2,'-V");
     expect(rows[4]).toBe("'@at,0,'@V");
     expect(rows[5]).toBe("'\ttab,4,'  =1");
+    expect(rows.slice(6).join("\n")).toBe('"\'\n=1+1",2,V');
 
     const formulaTran: SimulationResult = {
       analysis: "tran",
@@ -2743,5 +2758,254 @@ describe("multi-step .step parameter & temperature sweeps (#608, #611)", () => {
       kind: "x",
       value: 1e-14,
     });
+  });
+
+  it("derives differential and power probes in stepped .op, aligns stepped colorForTrace, and builds FFT options", () => {
+    const probes: Probe[] = [
+      {
+        kind: "voltage",
+        trace: "v(in)",
+        minus: { trace: "v(out)", at: { wire: "w2" } },
+        at: { wire: "w1" },
+      },
+      {
+        kind: "power",
+        trace: "p(R1)",
+        at: { component: "r1" },
+        componentName: "R1",
+        terms: [
+          { voltage: "v(in)", current: "i(R1)", sign: 1 },
+          { voltage: "v(out)", current: "i(R1)", sign: -1 },
+        ],
+      },
+    ];
+
+    const unsteppedOp = dividerOpResult as SimulationResult;
+    expect(withDerivedProbes(unsteppedOp, probes)).toBe(unsteppedOp);
+
+    const steppedOp: SimulationResult = {
+      analysis: "op",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: null,
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5], imag: null },
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [2.5], imag: null },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          component_id: "r1",
+          values: [0.0025],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: null,
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5], imag: null },
+            { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [2.5], imag: null },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.0025],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2000,
+          axis: null,
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5], imag: null },
+            { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [3], imag: null },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.001],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    const augOp = withDerivedProbes(steppedOp, probes);
+    const opPlot = buildSteppedOpPlotData(augOp)!;
+    const diffSeries = opPlot.series.find((s) => s.name === "v(in) - v(out)")!;
+    const powerSeries = opPlot.series.find((s) => s.name === "p(R1)")!;
+    expect(opPlot.data[diffSeries.seriesIndex]).toEqual([2.5, 2]);
+    expect(opPlot.data[powerSeries.seriesIndex]![0]).toBeCloseTo(0.00625, 9);
+    expect(opPlot.data[powerSeries.seriesIndex]![1]).toBeCloseTo(0.002, 9);
+    expect(colorForTrace(steppedOp, probes, "v(out)")).toBe(
+      opPlot.series.find((s) => s.name === "v(out)")!.color,
+    );
+    expect(colorForTrace(steppedOp, probes, "p(R1)")).toBe(powerSeries.color);
+
+    const bode = buildBodePlotData(acStepResult, "db")!;
+    for (const base of ["v(in)", "v(out)", "i(R1)"]) {
+      const firstStepSeries = bode.gain.series.find(
+        (s) => s.baseName === base && s.stepIndex === 0,
+      )!;
+      expect(colorForTrace(acStepResult, [], base)).toBe(firstStepSeries.color);
+    }
+
+    const stepTran: SimulationResult = {
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [0, 2, 4], imag: null },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          component_id: "r1",
+          values: [0.005, 0.003, 0.001],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 2, 4],
+              imag: null,
+            },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.005, 0.003, 0.001],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2000,
+          axis: { name: "time", unit: "s", values: [0, 0.0005, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5, 2],
+              imag: null,
+            },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.0025, 0.00225, 0.0015],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+    const tranPlot = buildPlotData(withDerivedProbes(stepTran, probes))!;
+    expect(colorForTrace(stepTran, probes, "v(out)")).toBe(
+      tranPlot.series.find((s) => s.baseName === "v(out)" && s.stepIndex === 0)!.color,
+    );
+    expect(colorForTrace(stepTran, probes, "p(R1)")).toBe(
+      tranPlot.series.find((s) => s.baseName === "p(R1)" && s.stepIndex === 0)!.color,
+    );
+
+    const fftOpts = buildFftTraceOptions(stepTran);
+    expect(fftOpts.map((o) => o.name)).toEqual([
+      "v(in) (R1 = 1 kΩ)",
+      "v(in) (R1 = 2 kΩ)",
+      "v(out) (R1 = 1 kΩ)",
+      "v(out) (R1 = 2 kΩ)",
+      "i(R1) (R1 = 1 kΩ)",
+      "i(R1) (R1 = 2 kΩ)",
+    ]);
+    expect(fftOpts[3]?.axisValues).toEqual([0, 0.0005, 0.002]);
+    expect(buildFftTraceOptions(rcTranResult as SimulationResult).map((o) => o.name)).toEqual(
+      (rcTranResult as SimulationResult).traces!.map((t) => t.name),
+    );
+  });
+});
+
+describe("group delay and Nyquist for .ac (#617)", () => {
+  const acStepResult = acStepResultJson as SimulationResult;
+
+  it("computes low-frequency RC group delay ≈ R·C and RC/2 near cutoff on lowpass_ac", () => {
+    const rc = 1000 * 159.15494e-9; // ~159.15 us (fc = 1 kHz)
+    const gd = buildGroupDelayPlotData(acResult)!;
+    expect(gd).not.toBeNull();
+    expect(gd.xLog).toBe(true);
+    expect(gd.xUnit).toBe("Hz");
+    expect(gd.leftAxis?.scale).toBe("s");
+
+    const vOut = gd.series.find((s) => s.name === "v(out)")!;
+    expect(vOut.unit).toBe("s");
+    const delays = gd.data[vOut.seriesIndex]!;
+    // Low-frequency point (10 Hz) is well below fc = 1 kHz, so tau_g ≈ RC.
+    expect(delays[0]!).toBeGreaterThan(rc * 0.98);
+    expect(delays[0]!).toBeLessThan(rc * 1.02);
+
+    // At f = 1 kHz (fc), tau_g = RC / (1 + 1^2) = RC / 2.
+    const fcIdx = nearestIndex(gd.xValues, 1000, true);
+    expect(delays[fcIdx]!).toBeGreaterThan((rc / 2) * 0.95);
+    expect(delays[fcIdx]!).toBeLessThan((rc / 2) * 1.05);
+
+    // Works on stepped .ac: larger C1 gives proportionally larger low-frequency group delay.
+    const steppedGd = buildGroupDelayPlotData(acStepResult)!;
+    const out100 = steppedGd.series.find((s) => s.name === "v(out) (C1 = 100 nF)")!;
+    const out330 = steppedGd.series.find((s) => s.name === "v(out) (C1 = 330 nF)")!;
+    expect(steppedGd.data[out100.seriesIndex]![0]!).toBeCloseTo(100e-6, 5);
+    expect(steppedGd.data[out330.seriesIndex]![0]!).toBeCloseTo(330e-6, 5);
+
+    // Handles null phase gaps and short inputs cleanly.
+    expect(computeGroupDelay([10], [0])).toEqual([null]);
+    const gapped = computeGroupDelay([10, 20, 30, 40], [0, null, -90, -180]);
+    expect(gapped[0]).toBeNull();
+    expect(gapped[1]).toBeNull();
+    expect(gapped[2]).toBeCloseTo(0.025, 6);
+    expect(gapped[3]).toBeCloseTo(0.025, 6);
+  });
+
+  it("builds Nyquist complex trajectories, bounds, and CSV for single and stepped .ac", () => {
+    const nyq = buildNyquistData(acResult)!;
+    expect(nyq).not.toBeNull();
+    const vOut = nyq.series.find((s) => s.name === "v(out)")!;
+    expect(vOut.points.length).toBeGreaterThan(10);
+    // Low freq ≈ (1, 0), high freq ≈ (0, 0), cutoff ≈ (0.5, -0.5).
+    const first = vOut.points[0]!;
+    const last = vOut.points[vOut.points.length - 1]!;
+    expect(first.re).toBeGreaterThan(0.99);
+    expect(Math.abs(first.im)).toBeLessThan(0.02);
+    expect(last.re).toBeLessThan(0.01);
+    expect(Math.abs(last.im)).toBeLessThan(0.02);
+
+    const bounds = computeNyquistBounds(nyq, new Set(["v(out)"]))!;
+    expect(bounds.reMin).toBeLessThan(0);
+    expect(bounds.reMax).toBeGreaterThan(1);
+    expect(bounds.imMin).toBeLessThan(-0.5);
+    expect(bounds.imMax).toBeGreaterThan(0);
+
+    const csv = buildNyquistCsv(nyq, new Set(["v(out)"]))!;
+    expect(csv.split("\n")[0]).toBe("Fréquence (Hz),v(out) Re (V),v(out) Im (V)");
+
+    const steppedNyq = buildNyquistData(acStepResult)!;
+    expect(steppedNyq.series.filter((s) => s.baseName === "v(out)")).toHaveLength(3);
   });
 });

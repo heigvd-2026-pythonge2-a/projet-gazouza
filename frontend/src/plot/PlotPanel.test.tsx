@@ -20,6 +20,7 @@ import {
 import { fixtureDoc } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
+import { FftChart } from "./FftChart";
 import { PlotPanel } from "./PlotPanel";
 import { TranChart } from "./TranChart";
 import * as plotDataModule from "./plotData";
@@ -3133,6 +3134,52 @@ describe("PlotPanel", () => {
     expect(fftInstance.scales.x!.max).toBe(zoomedMax);
   });
 
+  it("clips numeric table cells, resets cursors across analysis domains, and redraws FFT on trace color change", async () => {
+    const user = userEvent.setup();
+
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+    const { unmount } = render(<PlotPanel />);
+    const cursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    const firstNumericCell = within(cursorTable).getAllByRole("cell")[1]!;
+    expect(firstNumericCell).toHaveStyle({ overflow: "hidden", textOverflow: "ellipsis" });
+
+    // Move C1 to 1 ms (0.001), which still lies inside dcResult's [0, 10] V range.
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    await user.clear(c1Input);
+    await user.type(c1Input, "1ms{enter}");
+    expect(within(cursorTable).getByText("1 ms")).toBeInTheDocument();
+
+    // Switching from .tran to .dc resets C1/C2 to the .dc default positions (2 V / 8 V).
+    act(() => {
+      editorState().setSimulation(dcResult);
+    });
+    const dcCursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    expect(within(dcCursorTable).getAllByText("2 V").length).toBeGreaterThan(0);
+    expect(within(dcCursorTable).queryByText("1 mV")).not.toBeInTheDocument();
+
+    unmount();
+    mockInstances.length = 0;
+
+    // Re-rendering FftChart when only traceColor changes (e.g. removing another trace) triggers redraw().
+    const vIn = rcResult.traces![0]!;
+    const vOut = rcResult.traces![1]!;
+    const twoTraces: SimulationResult = { ...rcResult, traces: [vIn, vOut] };
+    const oneTrace: SimulationResult = { ...rcResult, traces: [vOut] };
+    const { rerender } = render(
+      <FftChart result={twoTraces} selectedTraceName={vOut.name} onSelectTrace={() => {}} />,
+    );
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const fftInstance = mockInstances[0]!;
+    fftInstance.redraw.mockClear();
+
+    rerender(<FftChart result={oneTrace} selectedTraceName={vOut.name} onSelectTrace={() => {}} />);
+    expect(mockInstances).toHaveLength(1);
+    expect(fftInstance.destroy).not.toHaveBeenCalled();
+    expect(fftInstance.redraw).toHaveBeenCalled();
+  });
+
   it("renders multi-step .ac results with step filters, toggles, and probes (#608)", async () => {
     const user = userEvent.setup();
     render(<PlotPanel />);
@@ -3314,6 +3361,275 @@ describe("PlotPanel", () => {
     expect(within(opTable).getByRole("columnheader", { name: "T = -40 °C" })).toBeInTheDocument();
     expect(within(opTable).getByRole("columnheader", { name: "T = 25 °C" })).toBeInTheDocument();
     expect(within(opTable).getByRole("columnheader", { name: "T = 125 °C" })).toBeInTheDocument();
+  });
+
+  it("isolates and restores legend traces cleanly while a sweep step is hidden (#723)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().setSimulation(acStepResultJson as SimulationResult);
+    });
+
+    const stepBar = await screen.findByRole("group", { name: "Valeurs du balayage" });
+    const pill100 = within(stepBar).getByRole("button", { name: "100 nF" });
+    await user.click(pill100);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    const vOut330 = within(legend).getByLabelText("v(out) (C1 = 330 nF)");
+    const vIn330 = within(legend).getByLabelText("v(in) (C1 = 330 nF)");
+
+    // Without probes: isolate v(out) (330 nF), restore, then show all steps again.
+    await user.dblClick(vOut330);
+    expect(vOut330).toBeChecked();
+    expect(vIn330).not.toBeChecked();
+
+    await user.dblClick(vOut330);
+    expect(vOut330).toBeChecked();
+    expect(vIn330).toBeChecked();
+
+    await user.click(within(stepBar).getByRole("button", { name: "Toutes" }));
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in) (C1 = 100 nF)")).toBeChecked();
+
+    // With active probes: hide 100 nF again, isolate v(out) (330 nF), then restore & show all.
+    act(() => {
+      useEditorStore.setState({
+        probes: [
+          { trace: "v(in)", kind: "voltage", at: { wire: "w0" } },
+          { trace: "v(out)", kind: "voltage", at: { wire: "w1" } },
+        ],
+      });
+    });
+    await user.click(within(stepBar).getByRole("button", { name: "100 nF" }));
+    const vOut330Probed = within(legend).getByLabelText("v(out) (C1 = 330 nF)");
+    const vIn330Probed = within(legend).getByLabelText("v(in) (C1 = 330 nF)");
+    expect(vOut330Probed).toBeChecked();
+    expect(vIn330Probed).toBeChecked();
+
+    await user.dblClick(vOut330Probed);
+    expect(vOut330Probed).toBeChecked();
+    expect(vIn330Probed).not.toBeChecked();
+
+    await user.dblClick(vOut330Probed);
+    expect(vOut330Probed).toBeChecked();
+    expect(vIn330Probed).toBeChecked();
+
+    await user.click(within(stepBar).getByRole("button", { name: "Toutes" }));
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in) (C1 = 100 nF)")).toBeChecked();
+  });
+
+  it("preserves per-step equation visibility toggles across re-simulations (#723)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    const makeStepTran = (scale: number): SimulationResult => ({
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [0, 1 * scale, 2 * scale],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 1 * scale, 2 * scale],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5 * scale, 1 * scale],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    act(() => {
+      editorState().setSimulation(makeStepTran(1));
+    });
+
+    const eqInput = await screen.findByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(eqInput, "v(in) - v(out){enter}");
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    const eq1k = within(legend).getByLabelText("v(in) - v(out) (R1 = 1 kΩ)");
+    const eq2k = within(legend).getByLabelText("v(in) - v(out) (R1 = 2 kΩ)");
+    expect(eq1k).toBeChecked();
+    expect(eq2k).toBeChecked();
+
+    await user.click(eq1k);
+    expect(eq1k).not.toBeChecked();
+    expect(eq2k).toBeChecked();
+
+    act(() => {
+      editorState().setSimulation(makeStepTran(1.5));
+    });
+
+    expect(within(legend).getByLabelText("v(in) - v(out) (R1 = 1 kΩ)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(in) - v(out) (R1 = 2 kΩ)")).toBeChecked();
+  });
+
+  it("switches .ac view between Bode, Retard de groupe, and Nyquist (#617)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().setSimulation(acResult);
+    });
+
+    const viewGroup = await screen.findByRole("group", { name: "Vue d'analyse fréquentielle" });
+    const bodeBtn = within(viewGroup).getByRole("button", { name: "Bode" });
+    const gdBtn = within(viewGroup).getByRole("button", { name: "Retard de groupe" });
+    const nyqBtn = within(viewGroup).getByRole("button", { name: "Nyquist" });
+    expect(bodeBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Switch to Group Delay: shows log-frequency TranChart with group delay cursor placeholder.
+    await user.click(gdBtn);
+    expect(gdBtn).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findAllByPlaceholderText("1kHz ou 100µs")).toHaveLength(2);
+
+    // Switch to Nyquist: shows SVG complex-plane chart and zoom/reset controls.
+    await user.click(nyqBtn);
+    expect(nyqBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("img", { name: "Diagramme de Nyquist" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Réinitialiser la vue" })).toBeInTheDocument();
+
+    // Unchecking all visible traces shows the empty Nyquist prompt.
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    await user.click(within(legend).getByLabelText("v(in)"));
+    await user.click(within(legend).getByLabelText("v(out)"));
+    expect(
+      screen.getByText("Coche au moins une trace pour afficher le diagramme de Nyquist."),
+    ).toBeInTheDocument();
+  });
+
+  it("supports Nyquist zoom/reset, critical point (-1, 0), hover readout, CSV export, and 1-point .ac guard (#617)", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:nyquist-csv");
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    onTestFinished(() => clickSpy.mockRestore());
+
+    const loopAc: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [10, 100, 1000] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [-1.5, -0.8, 0.2],
+          imag: [-0.4, 0.3, 0.5],
+        },
+      ],
+    };
+
+    render(<PlotPanel />);
+    act(() => {
+      editorState().setSimulation(loopAc);
+    });
+
+    const viewGroup = await screen.findByRole("group", { name: "Vue d'analyse fréquentielle" });
+    await user.click(within(viewGroup).getByRole("button", { name: "Nyquist" }));
+
+    const svg = screen.getByRole("img", { name: "Diagramme de Nyquist" });
+    // Critical point (-1, 0) is inside [-1.5, 0.2] x [-0.4, 0.5].
+    expect(within(svg).getByLabelText("Point critique (−1, 0)")).toBeInTheDocument();
+
+    // Mock bounding rect for hover & wheel zoom inside the plot area.
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 520,
+      height: 300,
+      right: 520,
+      bottom: 300,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Hover in the left margin ignores out-of-plot coordinates.
+    fireEvent.mouseMove(svg, { clientX: 5, clientY: 100 });
+    expect(
+      screen.getByText("Survole une courbe pour lire la fréquence et la valeur complexe."),
+    ).toBeInTheDocument();
+
+    // Hover near the first point (-1.5, -0.4) updates the readout.
+    const poly = svg.querySelector("polyline")!;
+    const [firstX, firstY] = poly.getAttribute("points")!.split(" ")[0]!.split(",").map(Number);
+    fireEvent.mouseMove(svg, { clientX: firstX!, clientY: firstY! });
+    expect(screen.getByText(/10 Hz/)).toBeInTheDocument();
+    expect(screen.getByText(/Re =/)).toBeInTheDocument();
+
+    // Zoom in, wheel zoom (both horizontal no-op and vertical), repeated zoom out stay finite, then reset.
+    const polyBefore = poly.getAttribute("points");
+    await user.click(screen.getByRole("button", { name: "Zoom +" }));
+    expect(svg.querySelector("polyline")!.getAttribute("points")).not.toBe(polyBefore);
+
+    const pointsAfterZoomIn = svg.querySelector("polyline")!.getAttribute("points");
+    fireEvent.wheel(svg, { deltaY: 0, clientX: 250, clientY: 150 });
+    expect(svg.querySelector("polyline")!.getAttribute("points")).toBe(pointsAfterZoomIn);
+
+    fireEvent.wheel(svg, { deltaY: -120, clientX: 250, clientY: 150 });
+    expect(svg.querySelector("polyline")!.getAttribute("points")).not.toBe(pointsAfterZoomIn);
+
+    const zoomOutBtn = screen.getByRole("button", { name: "Zoom −" });
+    for (let i = 0; i < 6; i++) {
+      await user.click(zoomOutBtn);
+    }
+    expect(svg.querySelector("polyline")!.getAttribute("points")).not.toContain("NaN");
+
+    await user.click(screen.getByRole("button", { name: "Réinitialiser la vue" }));
+    expect(svg.querySelector("polyline")!.getAttribute("points")).toBe(polyBefore);
+
+    // Export CSV downloads psice-nyquist.csv.
+    await user.click(screen.getByRole("button", { name: "Exporter CSV" }));
+    const downloads = clickSpy.mock.contexts.map((el) => (el as HTMLAnchorElement).download);
+    expect(downloads).toContain("psice-nyquist.csv");
+
+    // Single-point .ac disables Group delay cleanly.
+    const singleAc: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [1000] },
+      traces: [
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [0.5], imag: [-0.5] },
+      ],
+    };
+    act(() => {
+      editorState().setSimulation(singleAc);
+    });
+    expect(within(viewGroup).getByRole("button", { name: "Retard de groupe" })).toBeDisabled();
   });
 
   it("shows a Listen button in .tran, plays and stops via Web Audio, and hides it in .ac (#618)", async () => {
