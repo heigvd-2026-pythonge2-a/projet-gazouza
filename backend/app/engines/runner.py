@@ -2,6 +2,7 @@
 
 import codecs
 import contextlib
+import ctypes
 import functools
 import math
 import os
@@ -49,9 +50,33 @@ ProgressCallback = Callable[[SimulationProgress], None]
 DEFAULT_TIMEOUT_SECONDS: float = 3600.0
 _CANCEL_POLL_INITIAL_SECONDS: float = 0.002
 _CANCEL_POLL_INTERVAL_SECONDS: float = 0.05
+_RAW_SIZE_POLL_INTERVAL_SECONDS: float = 0.2
 _STREAM_READ_CHUNK_BYTES: int = 4096
 MAX_NETLIST_BYTES: int = 1_048_576
 MAX_RAWFILE_BYTES: int = DEFAULT_MAX_RAWFILE_BYTES
+
+_NGSPICE_ENV_ALLOWLIST: tuple[str, ...] = (
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "PATH",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "PATHEXT",
+    "SYSTEMDRIVE",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "OMP_NUM_THREADS",
+    "LC_ALL",
+    "LANG",
+    "HOME",
+    "USERPROFILE",
+)
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+_PROCESS_SET_QUOTA = 0x0100
+_PROCESS_TERMINATE = 0x0001
 
 _CIRCUIT_FILENAME = "circuit.cir"
 _RAWFILE_FILENAME = "output.raw"
@@ -1862,14 +1887,164 @@ def _find_spice_scripts_dir(executable: Path) -> Path | None:
     return None
 
 
+class _JobObjectBasicLimitInformation(ctypes.Structure):
+    """Windows JOBOBJECT_BASIC_LIMIT_INFORMATION structure."""
+
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", ctypes.c_uint32),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", ctypes.c_uint32),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", ctypes.c_uint32),
+        ("SchedulingClass", ctypes.c_uint32),
+    ]
+
+
+class _IoCounters(ctypes.Structure):
+    """Windows IO_COUNTERS structure."""
+
+    _fields_ = [
+        ("ReadOperationCount", ctypes.c_uint64),
+        ("WriteOperationCount", ctypes.c_uint64),
+        ("OtherOperationCount", ctypes.c_uint64),
+        ("ReadTransferCount", ctypes.c_uint64),
+        ("WriteTransferCount", ctypes.c_uint64),
+        ("OtherTransferCount", ctypes.c_uint64),
+    ]
+
+
+class _JobObjectExtendedLimitInformation(ctypes.Structure):
+    """Windows JOBOBJECT_EXTENDED_LIMIT_INFORMATION structure."""
+
+    _fields_ = [
+        ("BasicLimitInformation", _JobObjectBasicLimitInformation),
+        ("IoInfo", _IoCounters),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+def _configure_job_kernel32(kernel32: object) -> None:
+    """Configure ctypes argtypes/restype on real Win32 functions to avoid HANDLE truncation."""
+    func_ptr_type = getattr(ctypes, "_FuncPtr", None)
+    if func_ptr_type is None:
+        return
+    create_fn = getattr(kernel32, "CreateJobObjectW", None)
+    if isinstance(create_fn, func_ptr_type):
+        create_fn.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+        create_fn.restype = ctypes.c_void_p
+    set_fn = getattr(kernel32, "SetInformationJobObject", None)
+    if isinstance(set_fn, func_ptr_type):
+        set_fn.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+        set_fn.restype = ctypes.c_int
+    assign_fn = getattr(kernel32, "AssignProcessToJobObject", None)
+    if isinstance(assign_fn, func_ptr_type):
+        assign_fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        assign_fn.restype = ctypes.c_int
+    open_fn = getattr(kernel32, "OpenProcess", None)
+    if isinstance(open_fn, func_ptr_type):
+        open_fn.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        open_fn.restype = ctypes.c_void_p
+    close_fn = getattr(kernel32, "CloseHandle", None)
+    if isinstance(close_fn, func_ptr_type):
+        close_fn.argtypes = [ctypes.c_void_p]
+        close_fn.restype = ctypes.c_int
+
+
+@contextlib.contextmanager
+def _windows_job_object(proc: object) -> Iterator[None]:
+    """Attach a Windows Job Object (KILL_ON_JOB_CLOSE) to ``proc`` on a best-effort basis."""
+    if sys.platform != "win32":
+        yield
+        return
+
+    win_dll = getattr(ctypes, "WinDLL", None)
+    if win_dll is None:
+        yield
+        return
+    kernel32 = win_dll("kernel32", use_last_error=True)
+
+    raw_handle = getattr(proc, "_handle", None)
+    pid = getattr(proc, "pid", None)
+    if raw_handle is None and not (isinstance(pid, int) and not isinstance(pid, bool)):
+        yield
+        return
+
+    job_handle: int | None = None
+    try:
+        _configure_job_kernel32(kernel32)
+        created = kernel32.CreateJobObjectW(None, None)
+        if not created:
+            yield
+            return
+        job_handle = int(created)
+
+        info = _JobObjectExtendedLimitInformation()
+        info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel32.SetInformationJobObject(
+            job_handle,
+            _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+            ctypes.byref(info),
+            ctypes.sizeof(info),
+        ):
+            kernel32.CloseHandle(job_handle)
+            job_handle = None
+        else:
+            opened_proc_handle: int | None = None
+            assigned = False
+            try:
+                if raw_handle is not None:
+                    proc_handle: int | None = int(raw_handle)
+                else:
+                    open_process = getattr(kernel32, "OpenProcess", None)
+                    opened = (
+                        open_process(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, pid)
+                        if open_process is not None
+                        else None
+                    )
+                    if opened:
+                        opened_proc_handle = int(opened)
+                        proc_handle = opened_proc_handle
+                    else:
+                        proc_handle = None
+                if proc_handle is not None:
+                    assigned = bool(kernel32.AssignProcessToJobObject(job_handle, proc_handle))
+            finally:
+                if opened_proc_handle is not None:
+                    with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
+                        kernel32.CloseHandle(opened_proc_handle)
+            if not assigned:
+                kernel32.CloseHandle(job_handle)
+                job_handle = None
+    except (OSError, AttributeError, TypeError, ValueError, ctypes.ArgumentError):
+        if job_handle is not None:
+            with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
+                kernel32.CloseHandle(job_handle)
+            job_handle = None
+
+    try:
+        yield
+    finally:
+        if job_handle is not None:
+            with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
+                kernel32.CloseHandle(job_handle)
+
+
 def _build_ngspice_env(executable: Path) -> dict[str, str]:
-    """Build subprocess environment variables for batch ngspice execution."""
-    env = dict(os.environ)
-    env.pop("SPICE_ASCIIRAWFILE", None)
-    if not env.get("SPICE_SCRIPTS"):
-        scripts_dir = _find_spice_scripts_dir(executable)
-        if scripts_dir is not None:
-            env["SPICE_SCRIPTS"] = str(scripts_dir)
+    """Build a minimal sanitized environment for batch ngspice execution."""
+    env: dict[str, str] = {}
+    for key in _NGSPICE_ENV_ALLOWLIST:
+        val = os.environ.get(key)
+        if val is not None:
+            env[key] = val
+    scripts_dir = _find_spice_scripts_dir(executable)
+    if scripts_dir is not None:
+        env["SPICE_SCRIPTS"] = str(scripts_dir)
     return env
 
 
@@ -1962,6 +2137,25 @@ def _terminate_streaming_process(
                 pipe.close()
 
 
+def _check_raw_size_exceeded(raw_path: Path | None, max_raw_bytes: int | None) -> int | None:
+    """Return observed rawfile size if it exceeds ``max_raw_bytes``, else ``None``."""
+    if raw_path is None or max_raw_bytes is None:
+        return None
+    try:
+        size = raw_path.stat().st_size
+    except OSError:
+        return None
+    return size if size > max_raw_bytes else None
+
+
+def _observed_raw_bytes_after_abort(raw_path: Path, max_raw_bytes: int) -> int:
+    """Return final on-disk size of ``raw_path`` after abort, or ``max_raw_bytes + 1``."""
+    try:
+        return raw_path.stat().st_size
+    except OSError:
+        return max_raw_bytes + 1
+
+
 def _run_ngspice_subprocess_streaming(
     cmd: list[str],
     *,
@@ -1970,9 +2164,11 @@ def _run_ngspice_subprocess_streaming(
     creationflags: int,
     timeout: float,
     cancel_event: threading.Event | None,
-    on_stdout_progress: Callable[[float], None],
+    on_stdout_progress: Callable[[float], None] | None = None,
+    raw_path: Path | None = None,
+    max_raw_bytes: int | None = None,
 ) -> tuple[int, str, str, str | None]:
-    """Execute ngspice unbuffered in binary mode so ``\\r`` progress lines stream live."""
+    """Execute ngspice unbuffered in binary mode for live progress and/or raw size monitoring."""
     proc = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -1989,7 +2185,11 @@ def _run_ngspice_subprocess_streaming(
     aborted = threading.Event()
 
     def _emit_progress(values: list[float]) -> None:
-        if aborted.is_set() or (cancel_event is not None and cancel_event.is_set()):
+        if (
+            on_stdout_progress is None
+            or aborted.is_set()
+            or (cancel_event is not None and cancel_event.is_set())
+        ):
             return
         for val in values:
             # Never let a failing callback stop stdout draining and deadlock ngspice.
@@ -1999,6 +2199,14 @@ def _run_ngspice_subprocess_streaming(
     def _read_stdout() -> None:
         pipe = proc.stdout
         if pipe is None:
+            return
+        if on_stdout_progress is None:
+            with contextlib.suppress(OSError):
+                while True:
+                    chunk = pipe.read(_STREAM_READ_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    stdout_chunks.append(chunk)
             return
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         carry = ""
@@ -2035,33 +2243,46 @@ def _run_ngspice_subprocess_streaming(
 
     deadline = time.monotonic() + timeout
     poll_interval = _CANCEL_POLL_INITIAL_SECONDS
-    while True:
-        if cancel_event is not None and cancel_event.is_set():
-            aborted.set()
-            _terminate_streaming_process(proc, stdout_thread, stderr_thread)
-            return -1, "", "", "cancelled"
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            aborted.set()
-            _terminate_streaming_process(proc, stdout_thread, stderr_thread)
-            return -1, "", "", "timeout"
-        step_timeout = min(poll_interval, remaining) if cancel_event is not None else remaining
-        try:
-            proc.wait(timeout=step_timeout)
-            break
-        except subprocess.TimeoutExpired:
-            if cancel_event is None:
+    monitor_raw = raw_path is not None and max_raw_bytes is not None
+    need_polling = cancel_event is not None or monitor_raw
+    max_poll = (
+        _CANCEL_POLL_INTERVAL_SECONDS
+        if cancel_event is not None
+        else _RAW_SIZE_POLL_INTERVAL_SECONDS
+    )
+
+    with _windows_job_object(proc):
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                aborted.set()
+                _terminate_streaming_process(proc, stdout_thread, stderr_thread)
+                return -1, "", "", "cancelled"
+            if _check_raw_size_exceeded(raw_path, max_raw_bytes) is not None:
+                aborted.set()
+                _terminate_streaming_process(proc, stdout_thread, stderr_thread)
+                return -1, "", "", "raw_too_large"
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 aborted.set()
                 _terminate_streaming_process(proc, stdout_thread, stderr_thread)
                 return -1, "", "", "timeout"
-            poll_interval = min(poll_interval * 2.0, _CANCEL_POLL_INTERVAL_SECONDS)
+            step_timeout = min(poll_interval, remaining) if need_polling else remaining
+            try:
+                proc.wait(timeout=step_timeout)
+                break
+            except subprocess.TimeoutExpired:
+                if not need_polling:
+                    aborted.set()
+                    _terminate_streaming_process(proc, stdout_thread, stderr_thread)
+                    return -1, "", "", "timeout"
+                poll_interval = min(poll_interval * 2.0, max_poll)
 
-    stdout_thread.join(timeout=5.0)
-    stderr_thread.join(timeout=5.0)
-    for pipe in (proc.stdout, proc.stderr):
-        if pipe is not None:
-            with contextlib.suppress(OSError):
-                pipe.close()
+        stdout_thread.join(timeout=5.0)
+        stderr_thread.join(timeout=5.0)
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe is not None:
+                with contextlib.suppress(OSError):
+                    pipe.close()
 
     stdout_text = (
         b"".join(stdout_chunks)
@@ -2088,13 +2309,15 @@ def _run_ngspice_subprocess(
     timeout: float,
     cancel_event: threading.Event | None,
     on_stdout_progress: Callable[[float], None] | None = None,
+    raw_path: Path | None = None,
+    max_raw_bytes: int | None = None,
 ) -> tuple[int, str, str, str | None]:
-    """Execute ngspice via Popen, supporting cancellation, timeout, and live progress.
+    """Execute ngspice via Popen, supporting cancellation, timeout, live progress, and raw size cap.
 
     Returns ``(returncode, stdout, stderr, failure_kind)`` where ``failure_kind`` is
-    ``None``, ``"cancelled"``, or ``"timeout"``.
+    ``None``, ``"cancelled"``, ``"timeout"``, or ``"raw_too_large"``.
     """
-    if on_stdout_progress is not None:
+    if on_stdout_progress is not None or (raw_path is not None and max_raw_bytes is not None):
         return _run_ngspice_subprocess_streaming(
             cmd,
             cwd=cwd,
@@ -2103,6 +2326,8 @@ def _run_ngspice_subprocess(
             timeout=timeout,
             cancel_event=cancel_event,
             on_stdout_progress=on_stdout_progress,
+            raw_path=raw_path,
+            max_raw_bytes=max_raw_bytes,
         )
     proc = subprocess.Popen(
         cmd,
@@ -2119,24 +2344,25 @@ def _run_ngspice_subprocess(
     )
     deadline = time.monotonic() + timeout
     poll_interval = _CANCEL_POLL_INITIAL_SECONDS
-    while True:
-        if cancel_event is not None and cancel_event.is_set():
-            _terminate_process(proc)
-            return -1, "", "", "cancelled"
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            _terminate_process(proc)
-            return -1, "", "", "timeout"
-        step_timeout = min(poll_interval, remaining) if cancel_event is not None else remaining
-        try:
-            stdout_text, stderr_text = proc.communicate(timeout=step_timeout)
-            returncode = 0 if proc.returncode is None else proc.returncode
-            return returncode, stdout_text or "", stderr_text or "", None
-        except subprocess.TimeoutExpired:
-            if cancel_event is None:
+    with _windows_job_object(proc):
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                _terminate_process(proc)
+                return -1, "", "", "cancelled"
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 _terminate_process(proc)
                 return -1, "", "", "timeout"
-            poll_interval = min(poll_interval * 2.0, _CANCEL_POLL_INTERVAL_SECONDS)
+            step_timeout = min(poll_interval, remaining) if cancel_event is not None else remaining
+            try:
+                stdout_text, stderr_text = proc.communicate(timeout=step_timeout)
+                returncode = 0 if proc.returncode is None else proc.returncode
+                return returncode, stdout_text or "", stderr_text or "", None
+            except subprocess.TimeoutExpired:
+                if cancel_event is None:
+                    _terminate_process(proc)
+                    return -1, "", "", "timeout"
+                poll_interval = min(poll_interval * 2.0, _CANCEL_POLL_INTERVAL_SECONDS)
 
 
 def _run_raw_ngspice_job(
@@ -2178,7 +2404,9 @@ def _run_raw_ngspice_job(
     creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     env = _build_ngspice_env(executable)
 
-    with tempfile.TemporaryDirectory(prefix="psice_ngspice_") as tmp_dir:
+    with tempfile.TemporaryDirectory(
+        prefix="psice_ngspice_", ignore_cleanup_errors=True
+    ) as tmp_dir:
         tmp_path = Path(tmp_dir)
         circuit_path = tmp_path / _CIRCUIT_FILENAME
         raw_path = tmp_path / _RAWFILE_FILENAME
@@ -2202,6 +2430,8 @@ def _run_raw_ngspice_job(
                 timeout=timeout,
                 cancel_event=cancel_event,
                 on_stdout_progress=on_stdout_progress,
+                raw_path=raw_path,
+                max_raw_bytes=max_raw_bytes,
             )
         except OSError as exc:
             return (
@@ -2242,6 +2472,22 @@ def _run_raw_ngspice_job(
                             "et a été interrompue."
                         ),
                         params={"timeout": timeout},
+                    )
+                ],
+                stdout_text,
+                stderr_text,
+            )
+
+        if failure_kind == "raw_too_large":
+            observed_bytes = _observed_raw_bytes_after_abort(raw_path, max_raw_bytes)
+            return (
+                None,
+                [
+                    build_raw_too_large_diagnostic(
+                        observed_bytes,
+                        max_raw_bytes,
+                        available_ram_bytes,
+                        estimated=False,
                     )
                 ],
                 stdout_text,
@@ -2566,7 +2812,9 @@ def run_simulation(
 
         on_stdout_progress = _on_reference_value
 
-    with tempfile.TemporaryDirectory(prefix="psice_ngspice_") as tmp_dir:
+    with tempfile.TemporaryDirectory(
+        prefix="psice_ngspice_", ignore_cleanup_errors=True
+    ) as tmp_dir:
         tmp_path = Path(tmp_dir)
         circuit_path = tmp_path / _CIRCUIT_FILENAME
         raw_path = tmp_path / _RAWFILE_FILENAME
@@ -2590,6 +2838,8 @@ def run_simulation(
                 timeout=timeout,
                 cancel_event=cancel_event,
                 on_stdout_progress=on_stdout_progress,
+                raw_path=raw_path,
+                max_raw_bytes=effective_max_raw_bytes,
             )
         except OSError as exc:
             return _error_result(
@@ -2617,6 +2867,21 @@ def run_simulation(
                 "et a été interrompue.",
                 warnings,
                 params={"timeout": timeout},
+            )
+
+        if failure_kind == "raw_too_large":
+            observed_bytes = _observed_raw_bytes_after_abort(raw_path, effective_max_raw_bytes)
+            return SimulationResult(
+                analysis=analysis.kind,
+                errors=[
+                    build_raw_too_large_diagnostic(
+                        observed_bytes,
+                        effective_max_raw_bytes,
+                        available_ram_bytes,
+                        estimated=False,
+                    )
+                ],
+                warnings=warnings,
             )
 
         if returncode != 0:

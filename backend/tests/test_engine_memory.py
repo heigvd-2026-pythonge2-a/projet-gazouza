@@ -378,9 +378,17 @@ def test_run_simulation_preflight_order_and_explicit_max_raw_bytes(
 
     class _FakeProc:
         returncode = 0
+        stdout = None
+        stderr = None
 
         def communicate(self, timeout: float | None = None) -> tuple[str, str]:
             return "", ""
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+        def kill(self) -> None:
+            pass
 
     monkeypatch.setattr(
         runner_module.subprocess,
@@ -412,9 +420,17 @@ def test_run_simulation_allows_over_default_with_enough_ram_and_falls_back_when_
 
     class _FakeProc:
         returncode = 0
+        stdout = None
+        stderr = None
 
         def communicate(self, timeout: float | None = None) -> tuple[str, str]:
             return "", ""
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+        def kill(self) -> None:
+            pass
 
     def _fake_popen(cmd: list[str], **kwargs: Any) -> _FakeProc:
         (Path(kwargs["cwd"]) / "output.raw").write_bytes(raw_bytes)
@@ -500,9 +516,17 @@ def test_noise_temperature_transfer_and_sweep_preserve_ram_context(
 
     class _FakeProc:
         returncode = 0
+        stdout = None
+        stderr = None
 
         def communicate(self, timeout: float | None = None) -> tuple[str, str]:
             return "", ""
+
+        def wait(self, timeout: float | None = None) -> int:
+            return 0
+
+        def kill(self) -> None:
+            pass
 
     monkeypatch.setattr(
         runner_module.subprocess,
@@ -531,7 +555,7 @@ def test_noise_temperature_transfer_and_sweep_preserve_ram_context(
     assert tf_res.errors[0].params["variant"] == "raw_too_large"
     assert tf_res.errors[0].params["available_ram_bytes"] == 100 * _MIB
 
-    # 5. Sweep post-run raw_too_large (with OpAnalysis -> no pre-flight) preserves step_count & RAM.
+    # 5. Sweep raw_too_large (with OpAnalysis -> no pre-flight) fails fast & preserves RAM.
     sweep_post = run_parameter_sweep(
         _divider_netlist_body(),
         OpAnalysis(),
@@ -542,7 +566,7 @@ def test_noise_temperature_transfer_and_sweep_preserve_ram_context(
         ),
         ngspice_path=fake_exe,
     )
-    assert len(sweep_post.steps) == 2
+    assert len(sweep_post.steps) == 1
     step_err = sweep_post.steps[0].result.errors[0]
     assert step_err.params["variant"] == "raw_too_large"
     assert step_err.params["step_count"] == 2
