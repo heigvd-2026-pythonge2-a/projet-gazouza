@@ -566,10 +566,9 @@ fois si elle revient pour plusieurs valeurs), `steps` est vide, `axis` vaut `nul
 est vide. Une réponse n'a donc jamais à la fois des `errors` et des courbes.
 
 Sans `step`, `sweep` est `null` et `steps` est vide : rien ne change pour les analyses simples.
-Pendant un balayage, `SimulationProgress` donnera aussi `step` (la valeur en cours, à partir de 1)
-et `step_count`. **Pas encore envoyés** : `run_parameter_sweep` (moteur) n'a pas encore de
-`on_progress` ; d'ici là, `POST /api/simulate/stream` n'envoie que la ligne `result` pour un
-`.step`.
+Pendant un balayage, `SimulationProgress` donne aussi `step` (la valeur en cours, à partir de 1)
+et `step_count` (le nombre de valeurs) : le moteur les remplit (#727) et
+`POST /api/simulate/stream` les transmet à l'éditeur (#608).
 
 ## 7. Traduction en netlist
 
