@@ -15,7 +15,11 @@ describe("Splitter", () => {
     HTMLElement.prototype.setPointerCapture = vi.fn();
   });
 
-  const setup = (direction: 1 | -1, orientation: "vertical" | "horizontal" = "vertical") => {
+  const setup = (
+    direction: 1 | -1,
+    orientation: "vertical" | "horizontal" = "vertical",
+    onDragChange = vi.fn(),
+  ) => {
     const onChange = vi.fn();
     const onReset = vi.fn();
     const onRelease = vi.fn();
@@ -28,12 +32,14 @@ describe("Splitter", () => {
         onChange={onChange}
         onReset={onReset}
         onRelease={onRelease}
+        onDragChange={onDragChange}
       />,
     );
     return {
       onChange,
       onReset,
       onRelease,
+      onDragChange,
       bar: screen.getByRole("separator", { name: "Redimensionner" }),
     };
   };
@@ -69,6 +75,23 @@ describe("Splitter", () => {
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.doubleClick(bar);
     expect(onReset).toHaveBeenCalledOnce();
+  });
+
+  it("reports drag start and end through onDragChange (#701)", () => {
+    const { onDragChange, bar } = setup(1);
+    fireEvent.pointerDown(bar, { button: 2, clientX: 0, pointerId: 1 });
+    expect(onDragChange).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(bar, { button: 0, clientX: 100, pointerId: 1 });
+    expect(onDragChange).toHaveBeenLastCalledWith(true);
+    fireEvent.pointerUp(bar, { pointerId: 1 });
+    expect(onDragChange).toHaveBeenLastCalledWith(false);
+
+    fireEvent.pointerDown(bar, { button: 0, clientX: 100, pointerId: 2 });
+    expect(onDragChange).toHaveBeenLastCalledWith(true);
+    fireEvent.pointerCancel(bar, { pointerId: 2 });
+    expect(onDragChange).toHaveBeenLastCalledWith(false);
+    expect(onDragChange).toHaveBeenCalledTimes(4);
   });
 });
 

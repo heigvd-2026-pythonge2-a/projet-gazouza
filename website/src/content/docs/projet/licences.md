@@ -16,22 +16,25 @@ Psice intègre ou utilise des composants externes, soumis à leurs propres licen
 des mentions de copyright est dans
 [`THIRD_PARTY_LICENSES.md`](https://github.com/heigvd-2026-pythonge2-a/projet-gazouza/blob/main/THIRD_PARTY_LICENSES.md).
 
-| Composant          | Rôle                                   | Licence                                                                             |
-| ------------------ | -------------------------------------- | ----------------------------------------------------------------------------------- |
-| ngspice            | Moteur de simulation (binaires inclus) | BSD 3-Clause                                                                        |
-| NumPy, SciPy       | Calcul numérique                       | BSD 3-Clause                                                                        |
-| FastAPI, Pydantic  | API du backend                         | MIT                                                                                 |
-| pywebview          | Fenêtre native                         | BSD 3-Clause                                                                        |
-| PyInstaller        | Packaging de l'application             | GPL v2 avec exception (l'exécutable produit peut être distribué sous toute licence) |
-| React, Vite        | Interface                              | MIT                                                                                 |
-| Konva, React-Konva | Dessin du schéma                       | MIT                                                                                 |
-| uPlot              | Courbes                                | MIT                                                                                 |
-| Zustand            | État de l'application                  | MIT                                                                                 |
-| Astro, Starlight   | Ce site                                | MIT                                                                                 |
+| Composant                 | Rôle                                    | Licence                                                                             |
+| ------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------- |
+| ngspice                   | Moteur de simulation (binaires inclus)  | BSD 3-Clause (+ LGPL v2/v2.1+ `KLU`/`numparam`/`sndfile.dll`, MPL-2.0 `osdi`)       |
+| FastAPI, Pydantic         | API du backend                          | MIT                                                                                 |
+| Uvicorn, Starlette, Click | Serveur ASGI et CLI                     | BSD 3-Clause                                                                        |
+| pywebview                 | Fenêtre native                          | BSD 3-Clause                                                                        |
+| pythonnet, clr-loader     | Pont Python / .NET sous Windows         | MIT                                                                                 |
+| Microsoft.Web.WebView2    | Moteur de rendu web natif Windows       | Licence SDK Microsoft WebView2                                                      |
+| OpenSSL                   | Chiffrement et TLS (inclus avec Python) | Apache-2.0                                                                          |
+| certifi                   | Certificats racine                      | MPL-2.0                                                                             |
+| PyInstaller               | Packaging de l'application              | GPL v2 avec exception (l'exécutable produit peut être distribué sous toute licence) |
+| React, Vite               | Interface                               | MIT                                                                                 |
+| Konva, React-Konva        | Dessin du schéma                        | MIT                                                                                 |
+| uPlot                     | Courbes                                 | MIT                                                                                 |
+| Zustand                   | État de l'application                   | MIT                                                                                 |
+| Astro, Starlight          | Ce site                                 | MIT                                                                                 |
 
 :::note[ngspice]
-Les mentions de copyright et les termes de la licence BSD de ngspice doivent être conservés à
-chaque redistribution de l'application.
+Les mentions de copyright et les termes des licences de ngspice (BSD 3-Clause, LGPL v2/v2.1+ pour `KLU`, `numparam` et `sndfile.dll`, MPL-2.0 pour `osdi`) doivent être conservés à chaque redistribution de l'application. Les code-models XSPICE inutilisés (dont `table.cm` sous GPL v2+) sont exclus de la distribution Windows par `build.ps1`.
 :::
 
 ## Logo
