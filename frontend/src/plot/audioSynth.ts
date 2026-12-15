@@ -108,13 +108,13 @@ export function buildTranAudioSamples(
 
   const baseDuration = Math.min(rawDuration, maxDurationSec);
   const baseCount = Math.max(2, Math.round(baseDuration * sampleRate));
-  const base = new Float32Array(baseCount);
+  const base = new Float64Array(baseCount);
 
   // Two-pointer linear resampling from adaptive SPICE timestamps onto uniform audio samples.
   let seg = 0;
   let sum = 0;
   for (let i = 0; i < baseCount; i++) {
-    const t = tStart + i / sampleRate;
+    const t = Math.min(tStart + i / sampleRate, tEnd);
     while (seg + 1 < xs.length - 1 && xs[seg + 1]! < t) {
       seg++;
     }
@@ -122,12 +122,13 @@ export function buildTranAudioSamples(
     const x1 = xs[seg + 1]!;
     const y0 = ys[seg]!;
     const y1 = ys[seg + 1]!;
-    const val = x1 > x0 ? y0 + ((t - x0) / (x1 - x0)) * (y1 - y0) : y0;
+    const ratio = x1 > x0 ? Math.max(0, Math.min(1, (t - x0) / (x1 - x0))) : 0;
+    const val = y0 + ratio * (y1 - y0);
     base[i] = val;
     sum += val;
   }
 
-  // Remove DC offset and find peak magnitude.
+  // Remove DC offset and find peak magnitude (float64 avoids float32 rounding false positives on DC rails).
   const mean = sum / baseCount;
   let peak = 0;
   for (let i = 0; i < baseCount; i++) {
@@ -144,7 +145,8 @@ export function buildTranAudioSamples(
   const durationSec = totalCount / sampleRate;
   const samples = new Float32Array(totalCount);
 
-  if (peak <= 1e-12 || maxGain === 0) {
+  const silenceThreshold = Math.max(1e-12, Math.abs(mean) * 1e-7);
+  if (peak <= silenceThreshold || maxGain === 0) {
     return {
       samples,
       sampleRate,
@@ -157,7 +159,7 @@ export function buildTranAudioSamples(
 
   let loopStart = 0;
   let loopLen = baseCount;
-  if (looped && peak > 1e-12) {
+  if (looped) {
     // Align looped periodic segments on rising zero-crossings so non-integer cycle simulations
     // (e.g. 10 ms of a 440 Hz sine = 4.4 cycles) repeat without pitch shift or boundary clicks.
     let firstCross = -1;
@@ -171,6 +173,22 @@ export function buildTranAudioSamples(
     if (firstCross !== -1 && lastCross > firstCross && lastCross - firstCross >= baseCount * 0.2) {
       loopStart = firstCross;
       loopLen = lastCross - firstCross;
+      // Re-center the cropped loop slice to eliminate any residual DC offset from partial cycles.
+      let loopSum = 0;
+      for (let i = 0; i < loopLen; i++) {
+        loopSum += base[loopStart + i]!;
+      }
+      const loopMean = loopSum / loopLen;
+      let loopPeak = 0;
+      for (let i = 0; i < loopLen; i++) {
+        const c = base[loopStart + i]! - loopMean;
+        base[loopStart + i] = c;
+        const abs = Math.abs(c);
+        if (abs > loopPeak) loopPeak = abs;
+      }
+      if (loopPeak > silenceThreshold) {
+        peak = loopPeak;
+      }
     }
   }
 
@@ -231,59 +249,76 @@ export function playTranAudio(
   if (built.error) {
     return { error: built.error };
   }
+  if (built.silent) {
+    return {
+      stop: () => {},
+      durationSec: 0,
+      looped: built.looped,
+      silent: true,
+    };
+  }
 
-  const ctx = new AudioCtx();
-  const buffer = ctx.createBuffer(1, built.samples.length, built.sampleRate);
-  buffer.getChannelData(0).set(built.samples);
+  let ctx: AudioContext | null = null;
+  try {
+    ctx = new AudioCtx();
+    const buffer = ctx.createBuffer(1, built.samples.length, built.sampleRate);
+    buffer.getChannelData(0).set(built.samples);
 
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
 
-  const gainNode = ctx.createGain();
-  gainNode.gain.value = 1;
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = 1;
 
-  source.connect(gainNode);
-  gainNode.connect(ctx.destination);
+    source.connect(gainNode);
+    gainNode.connect(ctx.destination);
 
-  let stopped = false;
-  const cleanup = () => {
-    if (stopped) return;
-    stopped = true;
-    try {
-      source.stop();
-    } catch {
-      // Ignore InvalidStateError if playback already ended.
+    const activeCtx = ctx;
+    let stopped = false;
+    const cleanup = () => {
+      if (stopped) return;
+      stopped = true;
+      try {
+        source.stop();
+      } catch {
+        // Ignore InvalidStateError if playback already ended.
+      }
+      try {
+        source.disconnect();
+        gainNode.disconnect();
+      } catch {
+        // Ignore disconnect errors during teardown.
+      }
+      if (typeof activeCtx.close === "function") {
+        void activeCtx.close().catch(() => {});
+      }
+    };
+
+    source.onended = () => {
+      if (!stopped) {
+        stopped = true;
+        if (typeof activeCtx.close === "function") {
+          void activeCtx.close().catch(() => {});
+        }
+        options.onEnded?.();
+      }
+    };
+
+    if (typeof activeCtx.resume === "function" && activeCtx.state === "suspended") {
+      void activeCtx.resume().catch(() => {});
     }
-    try {
-      source.disconnect();
-      gainNode.disconnect();
-    } catch {
-      // Ignore disconnect errors during teardown.
-    }
-    if (typeof ctx.close === "function") {
+    source.start(0);
+
+    return {
+      stop: cleanup,
+      durationSec: built.durationSec,
+      looped: built.looped,
+      silent: false,
+    };
+  } catch {
+    if (ctx && typeof ctx.close === "function") {
       void ctx.close().catch(() => {});
     }
-  };
-
-  source.onended = () => {
-    if (!stopped) {
-      stopped = true;
-      if (typeof ctx.close === "function") {
-        void ctx.close().catch(() => {});
-      }
-      options.onEnded?.();
-    }
-  };
-
-  if (typeof ctx.resume === "function" && ctx.state === "suspended") {
-    void ctx.resume().catch(() => {});
+    return { error: "plot.audio.errorUnsupported" };
   }
-  source.start(0);
-
-  return {
-    stop: cleanup,
-    durationSec: built.durationSec,
-    looped: built.looped,
-    silent: built.silent,
-  };
 }

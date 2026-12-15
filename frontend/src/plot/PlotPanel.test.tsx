@@ -3370,6 +3370,61 @@ describe("PlotPanel", () => {
       "false",
     );
 
+    // Changing simulation while playing stops audio AND resets button back to "Écouter".
+    await user.click(screen.getByRole("button", { name: "Écouter" }));
+    expect(screen.getByRole("button", { name: "Arrêter" })).toHaveAttribute("aria-pressed", "true");
+    const nextTranResult: SimulationResult = {
+      ...rcResult,
+      traces: (rcResult.traces ?? []).map((tr) => ({ ...tr, values: [...tr.values] })),
+    };
+    act(() => {
+      editorState().setSimulation(nextTranResult);
+    });
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Écouter" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    // Silent DC trace displays silentHint without starting Web Audio playback.
+    const startsBeforeDc = start.mock.calls.length;
+    const dcTranResult: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [3.3, 3.3, 3.3, 3.3],
+          imag: null,
+        },
+      ],
+    };
+    act(() => {
+      editorState().setSimulation(dcTranResult);
+    });
+    await user.click(screen.getByRole("button", { name: "Écouter" }));
+    expect(start).toHaveBeenCalledTimes(startsBeforeDc);
+    expect(screen.getByRole("button", { name: "Écouter" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Signal continu (aucune composante audible).",
+    );
+
+    // Unavailable Web Audio displays errorUnsupported notice.
+    (globalThis as unknown as { AudioContext?: unknown }).AudioContext = undefined;
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+    await user.click(screen.getByRole("button", { name: "Écouter" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "L'API Web Audio n'est pas disponible dans cet environnement.",
+    );
+
     // Hidden in .ac analysis.
     act(() => {
       editorState().setSimulation(acResult);

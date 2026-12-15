@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { SimulationResult } from "../api/client";
-import { translateDiagnostic, useLocale, useT } from "../i18n";
+import { translateDiagnostic, useLocale, useT, type MessageKey } from "../i18n";
 import { COLORS, UI, probeName, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
 import { FftChart } from "./FftChart";
@@ -941,8 +941,13 @@ function CurveSection({
   const [showFft, setShowFft] = useState(false);
   const [fftTraceName, setFftTraceName] = useState("");
   const [audioTraceName, setAudioTraceName] = useState("");
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const [audioState, setAudioState] = useState<{
+    forResult: SimulationResult;
+    playing: boolean;
+    noticeKey: MessageKey | null;
+  }>({ forResult: result, playing: false, noticeKey: null });
+  const isPlayingAudio = audioState.forResult === result && audioState.playing;
+  const audioNoticeKey = audioState.forResult === result ? audioState.noticeKey : null;
   const audioPlaybackRef = useRef<TranAudioPlayback | null>(null);
 
   const tranTraceEntries = useMemo(() => {
@@ -1020,7 +1025,11 @@ function CurveSection({
   const stopAudio = () => {
     audioPlaybackRef.current?.stop();
     audioPlaybackRef.current = null;
-    setIsPlayingAudio(false);
+    setAudioState((prev) => ({
+      forResult: result,
+      playing: false,
+      noticeKey: prev.forResult === result ? prev.noticeKey : null,
+    }));
   };
 
   useEffect(() => {
@@ -1037,23 +1046,25 @@ function CurveSection({
     }
     const entry = tranTraceEntries.find((e) => e.name === effectiveAudioTraceName);
     if (!entry) return;
-    setAudioNotice(null);
+    const activeResult = result;
     const playback = playTranAudio(entry.axisValues, entry.values, {
       onEnded: () => {
         audioPlaybackRef.current = null;
-        setIsPlayingAudio(false);
+        setAudioState((prev) =>
+          prev.forResult === activeResult ? { ...prev, playing: false } : prev,
+        );
       },
     });
     if ("error" in playback) {
-      setAudioNotice(t(playback.error));
-      setIsPlayingAudio(false);
+      setAudioState({ forResult: result, playing: false, noticeKey: playback.error });
+      return;
+    }
+    if (playback.silent) {
+      setAudioState({ forResult: result, playing: false, noticeKey: "plot.audio.silentHint" });
       return;
     }
     audioPlaybackRef.current = playback;
-    setIsPlayingAudio(true);
-    if (playback.silent) {
-      setAudioNotice(t("plot.audio.silentHint"));
-    }
+    setAudioState({ forResult: result, playing: true, noticeKey: null });
   };
 
   return (
@@ -1118,7 +1129,7 @@ function CurveSection({
               value={effectiveAudioTraceName}
               onChange={(e) => {
                 if (isPlayingAudio) stopAudio();
-                setAudioNotice(null);
+                setAudioState({ forResult: result, playing: false, noticeKey: null });
                 setAudioTraceName(e.target.value);
               }}
               style={PLOT_INPUT}
@@ -1130,9 +1141,9 @@ function CurveSection({
               ))}
             </select>
           )}
-          {audioNotice && (
+          {audioNoticeKey && (
             <span role="status" style={{ fontSize: 11, color: UI.muted }}>
-              {audioNotice}
+              {t(audioNoticeKey)}
             </span>
           )}
         </div>
