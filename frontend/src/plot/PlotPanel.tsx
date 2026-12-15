@@ -8,6 +8,7 @@ import { FftChart } from "./FftChart";
 import { MultiTranChart } from "./MultiTranChart";
 import { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
 import { saveCsvFile } from "./csvExport";
+import { playTranAudio, type TranAudioPlayback } from "./audioSynth";
 import {
   activeProbeNames,
   addChartGroup,
@@ -40,7 +41,7 @@ import {
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
-import { PLOT_ACTIVE_BTN, PLOT_BTN } from "./plotStyles";
+import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT } from "./plotStyles";
 import { formatSI } from "./siFormat";
 import {
   evaluateTraceExpression,
@@ -939,8 +940,19 @@ function CurveSection({
 
   const [showFft, setShowFft] = useState(false);
   const [fftTraceName, setFftTraceName] = useState("");
-  const rawFftNames = useMemo(() => {
-    if (result.analysis !== "tran") return [] as string[];
+  const [audioTraceName, setAudioTraceName] = useState("");
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const audioPlaybackRef = useRef<TranAudioPlayback | null>(null);
+
+  const tranTraceEntries = useMemo(() => {
+    if (result.analysis !== "tran") {
+      return [] as Array<{
+        name: string;
+        axisValues: readonly number[];
+        values: readonly number[];
+      }>;
+    }
     if (isSteppedResult(result)) {
       const validSteps = (result.steps ?? []).filter(
         (s) => s.axis && s.axis.values.length > 0 && (s.traces?.length ?? 0) > 0,
@@ -957,17 +969,34 @@ function CurveSection({
           }
         }
         const labels = buildStepLabels(validSteps, result.sweep);
-        const names: string[] = [];
+        const entries: Array<{
+          name: string;
+          axisValues: readonly number[];
+          values: readonly number[];
+        }> = [];
         for (const baseName of baseNames) {
           for (let k = 0; k < validSteps.length; k++) {
-            names.push(formatStepSeriesName(baseName, labels[k]!));
+            const step = validSteps[k]!;
+            const tr = step.traces?.find((item) => item.name === baseName);
+            entries.push({
+              name: formatStepSeriesName(baseName, labels[k]!),
+              axisValues: step.axis?.values ?? [],
+              values: tr?.values ?? [],
+            });
           }
         }
-        return names;
+        return entries;
       }
     }
-    return (result.traces ?? []).map((t) => t.name);
+    const axisValues = result.axis?.values ?? [];
+    return (result.traces ?? []).map((tr) => ({
+      name: tr.name,
+      axisValues,
+      values: tr.values,
+    }));
   }, [result]);
+
+  const rawFftNames = useMemo(() => tranTraceEntries.map((e) => e.name), [tranTraceEntries]);
   const canShowFft = result.analysis === "tran" && rawFftNames.length > 0;
   const defaultFftTraceName = useMemo(() => {
     if (!canShowFft) return "";
@@ -977,6 +1006,55 @@ function CurveSection({
   }, [canShowFft, rawFftNames, series, visibleNames]);
   const effectiveFftTraceName =
     fftTraceName && rawFftNames.includes(fftTraceName) ? fftTraceName : defaultFftTraceName;
+  const defaultAudioTraceName = useMemo(() => {
+    if (!canShowFft) return "";
+    const rawSet = new Set(rawFftNames);
+    const outVisible = series.find(
+      (s) => visibleNames.has(s.name) && rawSet.has(s.name) && (s.baseName ?? s.name) === "v(out)",
+    );
+    return outVisible?.name ?? defaultFftTraceName;
+  }, [canShowFft, rawFftNames, series, visibleNames, defaultFftTraceName]);
+  const effectiveAudioTraceName =
+    audioTraceName && rawFftNames.includes(audioTraceName) ? audioTraceName : defaultAudioTraceName;
+
+  const stopAudio = () => {
+    audioPlaybackRef.current?.stop();
+    audioPlaybackRef.current = null;
+    setIsPlayingAudio(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      audioPlaybackRef.current?.stop();
+      audioPlaybackRef.current = null;
+    };
+  }, [result]);
+
+  const handleToggleAudio = () => {
+    if (isPlayingAudio) {
+      stopAudio();
+      return;
+    }
+    const entry = tranTraceEntries.find((e) => e.name === effectiveAudioTraceName);
+    if (!entry) return;
+    setAudioNotice(null);
+    const playback = playTranAudio(entry.axisValues, entry.values, {
+      onEnded: () => {
+        audioPlaybackRef.current = null;
+        setIsPlayingAudio(false);
+      },
+    });
+    if ("error" in playback) {
+      setAudioNotice(t(playback.error));
+      setIsPlayingAudio(false);
+      return;
+    }
+    audioPlaybackRef.current = playback;
+    setIsPlayingAudio(true);
+    if (playback.silent) {
+      setAudioNotice(t("plot.audio.silentHint"));
+    }
+  };
 
   return (
     <>
@@ -1011,7 +1089,7 @@ function CurveSection({
         />
       )}
       {canShowFft && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
           <button
             type="button"
             style={showFft ? PLOT_ACTIVE_BTN : PLOT_BTN}
@@ -1021,6 +1099,42 @@ function CurveSection({
           >
             FFT
           </button>
+          <button
+            type="button"
+            style={isPlayingAudio ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={isPlayingAudio}
+            onClick={handleToggleAudio}
+            title={
+              isPlayingAudio
+                ? t("plot.audio.stopTitle")
+                : t("plot.audio.listenTitle", { name: effectiveAudioTraceName })
+            }
+          >
+            {isPlayingAudio ? t("plot.audio.stop") : t("plot.audio.listen")}
+          </button>
+          {rawFftNames.length > 1 && (
+            <select
+              aria-label={t("plot.audio.traceAria")}
+              value={effectiveAudioTraceName}
+              onChange={(e) => {
+                if (isPlayingAudio) stopAudio();
+                setAudioNotice(null);
+                setAudioTraceName(e.target.value);
+              }}
+              style={PLOT_INPUT}
+            >
+              {rawFftNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+          {audioNotice && (
+            <span role="status" style={{ fontSize: 11, color: UI.muted }}>
+              {audioNotice}
+            </span>
+          )}
         </div>
       )}
       {bodeData ? (

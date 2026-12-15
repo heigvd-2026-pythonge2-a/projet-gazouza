@@ -3315,4 +3315,65 @@ describe("PlotPanel", () => {
     expect(within(opTable).getByRole("columnheader", { name: "T = 25 °C" })).toBeInTheDocument();
     expect(within(opTable).getByRole("columnheader", { name: "T = 125 °C" })).toBeInTheDocument();
   });
+
+  it("shows a Listen button in .tran, plays and stops via Web Audio, and hides it in .ac (#618)", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    const stop = vi.fn();
+    const close = vi.fn().mockResolvedValue(undefined);
+    const originalAudioContext = globalThis.AudioContext;
+    onTestFinished(() => {
+      globalThis.AudioContext = originalAudioContext;
+    });
+
+    class MockAudioContext {
+      state = "running";
+      destination = {};
+      createBuffer(_ch: number, len: number) {
+        return { getChannelData: () => new Float32Array(len) };
+      }
+      createBufferSource() {
+        return {
+          buffer: null,
+          onended: null as (() => void) | null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start,
+          stop,
+        };
+      }
+      createGain() {
+        return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      close = close;
+    }
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = MockAudioContext;
+
+    render(<PlotPanel />);
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+
+    const listenBtn = await screen.findByRole("button", { name: "Écouter" });
+    expect(listenBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByLabelText("Trace à écouter")).toHaveValue("v(out)");
+
+    await user.click(listenBtn);
+    expect(start).toHaveBeenCalledTimes(1);
+    const stopBtn = screen.getByRole("button", { name: "Arrêter" });
+    expect(stopBtn).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(stopBtn);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Écouter" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    // Hidden in .ac analysis.
+    act(() => {
+      editorState().setSimulation(acResult);
+    });
+    expect(screen.queryByRole("button", { name: "Écouter" })).not.toBeInTheDocument();
+  });
 });

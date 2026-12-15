@@ -1335,6 +1335,16 @@ export const en: Record<MessageKey, string> = {
   "plot.fft.errorTooFewPoints": "At least 4 time points are needed to compute the FFT.",
   "plot.fft.errorZeroDuration":
     "The simulation duration must be strictly positive to compute the FFT.",
+  "plot.audio.listen": "Listen",
+  "plot.audio.stop": "Stop",
+  "plot.audio.listenTitle": "Listen to trace {name} (Web Audio, normalized volume)",
+  "plot.audio.stopTitle": "Stop audio playback",
+  "plot.audio.traceAria": "Trace to listen to",
+  "plot.audio.silentHint": "Constant DC signal (nothing audible).",
+  "plot.audio.errorTooFewPoints": "At least 2 time points are needed for audio playback.",
+  "plot.audio.errorZeroDuration":
+    "Simulation duration must be strictly positive for audio playback.",
+  "plot.audio.errorUnsupported": "Web Audio API is not available in this environment.",
   "plot.equation.title": "Trace computed from an equation",
   "plot.equation.titleUngraduated":
     "Trace computed from an equation (no graduated axis on this chart — move to another chart to show its axis)",

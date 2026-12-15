@@ -301,3 +301,16 @@ temporelle sous le graphique principal :
 - **Pic principal et zoom** : la fréquence dominante (hors composante continue) et son amplitude
   sont indiquées au-dessus du spectre ; le zoom à la souris, à la molette et le double-clic
   fonctionnent comme sur les autres courbes.
+
+## Écouter une courbe (`.tran`)
+
+En analyse transitoire (**`.tran`**), le bouton **Écouter** (à côté de **FFT**) convertit la trace
+sélectionnée en signal audio via l'API Web Audio du navigateur, afin d'entendre directement l'effet
+d'un filtre ou d'un écrêtage :
+
+- **Rééchantillonnage et boucle** : les pas de temps adaptatifs sont rééchantillonnés à `44,1 kHz` ;
+  si la simulation est courte (par ex. quelques millisecondes), le signal est répété jusqu'à
+  `1,5 s` pour que la hauteur soit bien audible (une sinusoïde à `440 Hz` s'entend comme un _la_).
+- **Volume protégé** : la composante continue est retirée, l'amplitude maximale est normalisée et
+  plafonnée pour éviter toute saturation brutale, et un court fondu en entrée/sortie évite les
+  clics. Clique sur **Arrêter** pour interrompre la lecture à tout moment.

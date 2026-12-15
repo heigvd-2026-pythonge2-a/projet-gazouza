@@ -5,6 +5,19 @@ export { FftChart, type FftChartProps, type FftScale } from "./FftChart";
 export { MultiTranChart } from "./MultiTranChart";
 export { PlotPanel } from "./PlotPanel";
 export { computeFft, type FftOptions, type FftResult, type FftWindow } from "./fft";
+export {
+  DEFAULT_AUDIO_FADE_S,
+  DEFAULT_AUDIO_MAX_GAIN,
+  DEFAULT_AUDIO_SAMPLE_RATE,
+  DEFAULT_AUDIO_TARGET_DURATION_S,
+  HARD_AUDIO_GAIN_CAP,
+  MAX_AUDIO_DURATION_S,
+  buildTranAudioSamples,
+  playTranAudio,
+  type TranAudioOptions,
+  type TranAudioPlayback,
+  type TranAudioResult,
+} from "./audioSynth";
 export { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
 export {
   CrossCursorReadoutTable,
