@@ -38,6 +38,7 @@ Si vous changez un modèle Pydantic, la CI vous forcera à mettre les fixtures �
 | `half_wave_rectifier` | Sinus 5 V / 50 Hz, diode de redressement `D_RECT`, charge 1 kΩ, sur 40 ms | `.tran` | Diode et son `.model` écrit dans la netlist ; sortie à 0 V sur les alternances négatives |
 | `shorted_resistor_op` | Diviseur 10 V (R1 = R2 = 1 kΩ) et R3 dont un fil relie les deux pattes | `.op` | Avertissement `SHORTED_COMPONENT` sur R3 (nœud `n2`), courant nul dans R3 ; fil avec des points de passage |
 | `transformer_supply` | Sinus 230 V crête / 50 Hz, transformateur T1 de rapport 10, diode `D_RECT`, filtrage 100 µF, charge 1 kΩ, sur 60 ms | `.tran` | Transformateur (#613) : sous-circuit `PSICE_TRANSFORMER` appelé par `XT1`, 23 V crête au secondaire (`sec`), sortie `out` filtrée (18,6 à 22,3 V en régime établi) ; jonction en « T » à la sortie de la diode |
+| `formula_source` | Sinus 1 V / 1 kHz sur `in`, source B1 `V = 2*v(in)` sur `out`, charge 1 kΩ, sur 3 ms | `.tran` | Source à formule (#614) : `B1 out 0 V=2*v(in)` dans la netlist, le nœud `in` lu par son étiquette (aucun fil ne relie V1 à B1) ; `out` vaut le double de `in` (2 V crête) |
 
 Balayage d'un paramètre (`.step`, #608) : `lowpass_ac/step.json` est le champ `step` d'une
 requête (C1 = 100 nF, 159,15 nF, 330 nF) et `lowpass_ac/result_step.json` la réponse de
@@ -60,8 +61,9 @@ Les mêmes circuits sont expliqués pas à pas dans
 
 ## À savoir
 
-- Les fichiers `result.json` des sept circuits (`divider_op`, `rc_tran`, `lowpass_ac`,
-  `loaded_divider_dc`, `half_wave_rectifier`, `shorted_resistor_op` et `transformer_supply`)
+- Les fichiers `result.json` des huit circuits (`divider_op`, `rc_tran`, `lowpass_ac`,
+  `loaded_divider_dc`, `half_wave_rectifier`, `shorted_resistor_op`, `transformer_supply` et
+  `formula_source`)
   contiennent les vraies sorties produites par
   `ngspice-47`.
 - Les schémas sont dessinés comme dans l'éditeur (ils s'ouvrent tels quels avec `?demo=<circuit>`,

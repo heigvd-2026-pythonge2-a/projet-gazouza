@@ -5,13 +5,16 @@ import threading
 from app.engines.noise import NoiseAnalysisConfig, run_noise_analysis
 from app.engines.runner import ProgressCallback
 from app.models import Diagnostic, NetlistResult, NoiseAnalysis, NoiseSpectrum, SimulationResult
-from app.netlist.writer import output_voltage
+from app.netlist.connectivity import Nodes
+from app.netlist.writer import output_nodes
 
 
-def step_refused() -> SimulationResult:
-    """A `.noise` with a `.step`: not supported yet (the sweep engine runs .op/.tran/.ac/.dc)."""
+def step_refused(warnings: list[Diagnostic]) -> SimulationResult:
+    """A `.noise` with a `.step`: not supported yet (the sweep engine runs .op/.tran/.ac/.dc).
+    The circuit's warnings are kept, as `run_step` does."""
     return SimulationResult(
         analysis="noise",
+        warnings=warnings,
         errors=[
             Diagnostic(
                 code="NOISE_INVALID",
@@ -25,17 +28,24 @@ def step_refused() -> SimulationResult:
 
 def run_noise(
     netlist: NetlistResult,
+    nodes: Nodes | None,
     analysis: NoiseAnalysis,
     cancel: threading.Event,
     on_progress: ProgressCallback | None = None,
+    *,
+    stepped: bool = False,
 ) -> SimulationResult:
-    """Run the `.noise` of a checked netlist. Netlist errors come back without ngspice."""
+    """Run the `.noise` of a checked netlist. The circuit's errors come first (as `run_step`),
+    then a `.step` is refused, and only then ngspice starts."""
     if netlist.errors:
         return SimulationResult(analysis="noise", errors=netlist.errors, warnings=netlist.warnings)
-    # A reference on the ground is no reference: '0' is not one of the netlist's nets.
-    reference = None if analysis.output_ref_net == "0" else analysis.output_ref_net
+    if stepped:
+        return step_refused(netlist.warnings)
+    assert nodes is not None  # a netlist without errors has its nodes
+    # None for a reference on the ground: the engine then writes v(out), not v(out,0).
+    output, reference = output_nodes(analysis, nodes.pin_node)
     config = NoiseAnalysisConfig(
-        output_node=analysis.output_net,
+        output_node=output,
         output_ref_node=reference,
         input_source_id=analysis.input_source_id,
         start_frequency=analysis.start_frequency,
@@ -63,7 +73,7 @@ def run_noise(
         output_total=noise.onoise_total,
         input_total=noise.inoise_total,
         input_total_unit="A" if noise.inoise_total_unit == "A" else "V",
-        output=output_voltage(analysis.output_net, reference),
+        output=f"v({output})" if reference is None else f"v({output},{reference})",
         input_source=names.get(analysis.input_source_id, ""),
     )
     return result

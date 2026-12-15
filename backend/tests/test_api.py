@@ -44,8 +44,8 @@ def test_health() -> None:
 CIRCUITS = sorted(p.name for p in FIXTURES_DIR.iterdir() if (p / "schematic.json").is_file())
 
 
-def test_the_seven_fixtures_are_tested() -> None:
-    assert len(CIRCUITS) == 7, CIRCUITS
+def test_the_eight_fixtures_are_tested() -> None:
+    assert len(CIRCUITS) == 8, CIRCUITS
 
 
 @pytest.mark.parametrize("circuit", CIRCUITS)

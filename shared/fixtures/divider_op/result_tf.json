@@ -12,7 +12,6 @@
     "output": "v(out)",
     "input_source": "V1"
   },
-  "noise": null,
   "errors": [],
   "warnings": []
 }

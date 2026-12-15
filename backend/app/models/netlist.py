@@ -36,6 +36,7 @@ DiagnosticCode = Literal[
     "TF_INVALID",  # settings of a .tf (#609): input, output source or node
     "NOISE_INVALID",  # settings of a .noise (#610): input, output node, frequencies
     "INITIAL_VOLTAGE",  # initial voltage of a label (#653): conflict, or not a .tran
+    "BAD_PARAMETER",  # a parameter of the schematic (#612): name, value or loop
     # After the simulation (Damien): a LED that would burn out
     "LED_OVERCURRENT",
     "LED_REVERSE_VOLTAGE",

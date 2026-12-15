@@ -31,7 +31,16 @@ from app.models import (
     WireTarget,
 )
 from app.netlist.connectivity import Nodes, touches
-from app.netlist.expression import ExpressionError, check_expression
+from app.netlist.expression import (
+    NAME,
+    RESERVED_NAMES,
+    ExpressionError,
+    braced,
+    check_expression,
+    check_value_formula,
+    formula_names,
+    parameter_formula,
+)
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, ComponentType, spice_name
 from app.netlist.pwl import SEPARATORS, PointsError, parse_points
 from app.netlist.timestep import french_si, tran_step_warnings
@@ -164,6 +173,7 @@ def check_structure(
     if not any(c.type == "ground" for c in schematic.components):
         report.error("NO_GROUND", "Le circuit n'a pas de masse.")
 
+    parameters = _check_parameters(report, schematic)
     for comp in schematic.components:
         ctype = library.get(comp.type)
         if ctype is None:
@@ -175,10 +185,10 @@ def check_structure(
             )
             continue
         _check_name(report, comp, ctype)
-        _check_params(report, comp, ctype)
+        _check_params(report, comp, ctype, parameters)
 
     _check_duplicate_names(report, schematic, library)
-    _check_expressions(report, schematic, library)
+    _check_expressions(report, schematic, library, parameters)
     _check_wires(report, schematic, components, junctions, library)
     _check_analysis(report, analysis, components)
     if not isinstance(analysis, TranAnalysis):
@@ -266,7 +276,83 @@ def _check_name(report: Report, comp: Component, ctype: ComponentType) -> None:
         )
 
 
-def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None:
+def _check_parameters(report: Report, schematic: Schematic) -> set[str]:
+    """The parameters of the schematic (#612): a valid name, given once, and a value that is a
+    number or a formula of the others, without a loop. Returns the names (lower case) the
+    component values may use."""
+    names = {p.name.strip().lower() for p in schematic.parameters}
+    seen: set[str] = set()
+    reads: dict[str, set[str]] = {}
+    shown_names: dict[str, str] = {}
+
+    def error(parameter: str, message: str, variant: str, /, **params: str) -> None:
+        report.error(
+            "BAD_PARAMETER",
+            f"Paramètre « {shown(parameter)} » : {message}",
+            params={"parameter": shown(parameter), "variant": variant, **params},
+        )
+
+    for param in schematic.parameters:
+        name = param.name.strip()
+        key = name.lower()
+        if not NAME.fullmatch(name):
+            error(name, "un nom s'écrit avec des lettres, des chiffres et _, en commençant "
+                  "par une lettre ou _.", "name")  # fmt: skip
+            continue
+        if key in RESERVED_NAMES:
+            error(name, "ce nom est déjà celui d'une fonction ou d'une constante des formules.",
+                  "reserved")  # fmt: skip
+            continue
+        if key in seen:
+            error(name, "un autre paramètre porte déjà ce nom (les majuscules ne comptent pas).",
+                  "duplicate")  # fmt: skip
+            continue
+        seen.add(key)
+        shown_names[key] = name
+        formula = parameter_formula(param.value)
+        if formula is None:
+            continue
+        try:
+            check_value_formula(formula, names)
+        except ExpressionError as problem:
+            error(name, str(problem), problem.variant, **problem.params)
+            continue
+        reads[key] = formula_names(formula) & names
+
+    for cycle in _cycles(reads):
+        loop = " → ".join(shown_names.get(n, n) for n in [*cycle, cycle[0]])
+        report.error(
+            "BAD_PARAMETER",
+            f"Les paramètres {loop} dépendent les uns des autres : aucun ne peut être calculé.",
+            params={"parameter": shown_names.get(cycle[0], cycle[0]), "variant": "cycle",
+                    "cycle": loop},
+        )  # fmt: skip
+    return seen
+
+
+def _cycles(reads: dict[str, set[str]]) -> list[list[str]]:
+    """The loops of the graph 'parameter -> the parameters its formula reads', each once."""
+    cycles: list[list[str]] = []
+    state: dict[str, str] = {}  # "open" while on the path, "done" after
+
+    def visit(name: str, path: list[str]) -> None:
+        state[name] = "open"
+        for other in sorted(reads.get(name, ())):
+            if state.get(other) == "open":
+                cycles.append(path[path.index(other) :])
+            elif other not in state:
+                visit(other, [*path, other])
+        state[name] = "done"
+
+    for name in sorted(reads):
+        if name not in state:
+            visit(name, [name])
+    return cycles
+
+
+def _check_params(
+    report: Report, comp: Component, ctype: ComponentType, parameters: set[str]
+) -> None:
     target = ComponentTarget(comp=comp.id)
     who = capitalize(describe(comp))
     subject = _subject_params(comp)
@@ -331,6 +417,17 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
                     target,
                     params={**subject, "variant": error.variant, **error.params},
                 )
+        elif ctype.spice is not None and (formula := braced(value)) is not None:
+            # A value computed by ngspice from the parameters (#612): '{2*Rbase}'.
+            try:
+                check_value_formula(formula, parameters)
+            except ExpressionError as error:
+                report.error(
+                    "BAD_VALUE",
+                    f"{who} : {error}",
+                    target,
+                    params={**subject, "variant": error.variant, **error.params},
+                )
         else:
             try:
                 number, suffix = parse_value_and_suffix(value)
@@ -363,7 +460,10 @@ def _check_params(report: Report, comp: Component, ctype: ComponentType) -> None
 
 
 def _check_expressions(
-    report: Report, schematic: Schematic, library: dict[str, ComponentType]
+    report: Report,
+    schematic: Schematic,
+    library: dict[str, ComponentType],
+    parameters: set[str],
 ) -> None:
     """The formulas of the B sources (#614): v() names a labelled node, i() a voltage source."""
     nodes = {"0"} | {
@@ -383,7 +483,7 @@ def _check_expressions(
             if param.kind != "expression" or not value:
                 continue  # empty: MISSING_PARAM already
             try:
-                check_expression(value, nodes, sources)
+                check_expression(value, nodes, sources, parameters)
             except ExpressionError as error:
                 report.error(
                     "BAD_VALUE",
@@ -535,6 +635,18 @@ def _check_analysis(report: Report, analysis: Analysis, components: dict[str, Co
             },
         )
         return
+    if isinstance(analysis, NoiseAnalysis) and analysis.start_frequency >= analysis.stop_frequency:
+        report.error(
+            "NOISE_INVALID",
+            f"La fréquence de début ({french_si(analysis.start_frequency, 'Hz')}) doit être "
+            f"plus basse que la fréquence de fin ({french_si(analysis.stop_frequency, 'Hz')}).",
+            params={
+                "variant": "range",
+                "start": analysis.start_frequency,
+                "stop": analysis.stop_frequency,
+            },
+        )
+        return  # no "many points" warning on top (review of #733), as for a .ac
     if isinstance(analysis, TranAnalysis) and (
         analysis.recorded_time() / 1000 == 0 or tran_max_step(analysis) == 0
     ):
@@ -620,9 +732,8 @@ _SMALL_SIGNAL: dict[str, tuple[DiagnosticCode, str]] = {
 def _check_small_signal(
     report: Report, analysis: TfAnalysis | NoiseAnalysis, components: dict[str, Component]
 ) -> None:
-    """The settings of a `.tf` or a `.noise` that need no node: an input source, a voltage
-    source for an output current (ngspice measures a current only through a voltage source),
-    and frequencies that go up."""
+    """The sources of a `.tf` or a `.noise`: an input source, and for a `.tf` a voltage source
+    for an output current (ngspice measures a current only through a voltage source)."""
     code, of = _SMALL_SIGNAL[analysis.kind]
     source = components.get(analysis.input_source_id)
     if source is None or source.type not in SOURCE_TYPES:
@@ -633,21 +744,7 @@ def _check_small_signal(
             *([ComponentTarget(comp=source.id)] if source else []),
             params={"variant": "input_source"},
         )
-    if isinstance(analysis, NoiseAnalysis):
-        if analysis.start_frequency >= analysis.stop_frequency:
-            report.error(
-                code,
-                f"La fréquence de début ({french_si(analysis.start_frequency, 'Hz')}) doit "
-                f"être plus basse que la fréquence de fin "
-                f"({french_si(analysis.stop_frequency, 'Hz')}).",
-                params={
-                    "variant": "range",
-                    "start": analysis.start_frequency,
-                    "stop": analysis.stop_frequency,
-                },
-            )
-        return
-    if analysis.output_source_id is None:
+    if not isinstance(analysis, TfAnalysis) or analysis.output_source_id is None:
         return
     output = components.get(analysis.output_source_id)
     if output is None or output.type != "voltage_source":
@@ -661,30 +758,33 @@ def _check_small_signal(
 
 
 def check_output_nodes(report: Report, analysis: Analysis, nodes: Nodes) -> None:
-    """The output nodes of a `.tf` (#609) or a `.noise` (#610) exist, the output is not the
-    ground, and the reference differs from the output. The ground is node '0'."""
-    if not isinstance(analysis, TfAnalysis | NoiseAnalysis) or analysis.output_net is None:
+    """The output pins of a `.tf` (#609) or a `.noise` (#610) exist, the output is not the
+    ground, and the reference is on another node. The ground is node '0'."""
+    if not isinstance(analysis, TfAnalysis | NoiseAnalysis) or analysis.output_pin is None:
         return
     code, of = _SMALL_SIGNAL[analysis.kind]
-    known = set(nodes.pin_node.values())
-    for net in (analysis.output_net, analysis.output_ref_net):
-        if net is not None and net != "0" and net not in known:
-            report.error(
-                code,
-                f"Le nœud de sortie « {shown(net)} » n'existe pas dans le circuit.",
-                params={"variant": "output_net", "net": shown(net)},
-            )
-            return
-    if analysis.output_net == "0":
+    pins = [p for p in (analysis.output_pin, analysis.output_ref_pin) if p is not None]
+    if any((p.comp, p.pin) not in nodes.pin_node for p in pins):
+        report.error(
+            code,
+            "La broche de sortie ou de référence n'existe plus : choisis-la à nouveau dans la "
+            "fenêtre d'analyse.",
+            params={"variant": "output_pin"},
+        )
+        return
+    output, *ref = (nodes.pin_node[(p.comp, p.pin)] for p in pins)
+    if output == "0":
         report.error(
             code,
             f"La sortie {of} ne peut pas être la masse.",
+            PinTarget(comp=analysis.output_pin.comp, pin=analysis.output_pin.pin),
             params={"variant": "ground"},
         )
-    elif analysis.output_ref_net == analysis.output_net:
+    elif ref and ref[0] == output:
         report.error(
             code,
-            "Le nœud de référence doit être différent du nœud de sortie.",
+            "La référence est reliée au même nœud que la sortie : choisis une broche d'un "
+            "autre nœud.",
             params={"variant": "same_net"},
         )
 
