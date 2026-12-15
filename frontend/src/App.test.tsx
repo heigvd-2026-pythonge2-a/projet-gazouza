@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { SimulationResult } from "./api/client";
 import App from "./App";
 import { SHOW_INSPECTOR_EVENT } from "./editor";
 import { DEFAULT_LAYOUT, MIN_RESULTS_HEIGHT, type Layout } from "./layout";
@@ -480,5 +481,49 @@ describe("App", () => {
     const savedCalls = setItemSpy.mock.calls.filter(([key]) => key === LAYOUT_STORAGE_KEY);
     expect(savedCalls).toHaveLength(1);
     expect(JSON.parse(savedCalls[0]![1]).sideWidth).toBe(510);
+  });
+
+  it("shows PlotPanel for stepped .op sweeps and SimulationReport for single .op (#608, #611)", () => {
+    render(<App />);
+
+    act(() => {
+      editorState().openDocument(fixtureDoc("divider_op"));
+      editorState().setSimulation(fixtureResult("divider_op"));
+    });
+    expect(screen.getByRole("checkbox", { name: "Afficher toutes les valeurs" })).toBeVisible();
+    expect(
+      screen.queryByRole("table", { name: "Point de fonctionnement" }),
+    ).not.toBeInTheDocument();
+
+    const baseOp = fixtureResult("divider_op");
+    const steppedOp: SimulationResult = {
+      ...baseOp,
+      sweep: { target: "temperature", name: "temp", unit: "°C" },
+      steps: [
+        {
+          value: 0,
+          traces: [
+            { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [5.02], imag: null },
+          ],
+        },
+        {
+          value: 25,
+          traces: [
+            { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [5.0], imag: null },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(steppedOp);
+    });
+    const opTable = screen.getByRole("table", { name: "Point de fonctionnement" });
+    expect(opTable).toBeVisible();
+    expect(within(opTable).getByRole("columnheader", { name: "T = 0 °C" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "T = 25 °C" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "Afficher toutes les valeurs" }),
+    ).not.toBeInTheDocument();
   });
 });

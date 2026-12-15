@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
-import { PlotPanel } from "./plot";
+import { PlotPanel, isSteppedResult } from "./plot";
 import {
   AnimateButton,
   EditorToolbar,
@@ -278,7 +278,7 @@ export default function App() {
     !simError &&
     simResult !== null &&
     (simResult.errors ?? []).length === 0 &&
-    simResult.analysis !== "op";
+    (simResult.analysis !== "op" || isSteppedResult(simResult));
 
   /** Results panel: a slot for the plot module (src/plot). */
   const resultsPanel = (style: CSSProperties) => (
