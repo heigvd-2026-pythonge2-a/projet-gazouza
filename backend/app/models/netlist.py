@@ -34,6 +34,7 @@ DiagnosticCode = Literal[
     "TRAN_STEP_TOO_LARGE",
     "STEP_INVALID",
     "INITIAL_VOLTAGE",  # initial voltage of a label (#653): conflict, or not a .tran
+    "BAD_PARAMETER",  # a parameter of the schematic (#612): name, value or loop
     # After the simulation (Damien): a LED that would burn out
     "LED_OVERCURRENT",
     "LED_REVERSE_VOLTAGE",

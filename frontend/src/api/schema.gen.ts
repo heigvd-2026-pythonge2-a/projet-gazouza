@@ -304,6 +304,7 @@ export interface components {
         | "TRAN_STEP_TOO_LARGE"
         | "STEP_INVALID"
         | "INITIAL_VOLTAGE"
+        | "BAD_PARAMETER"
         | "LED_OVERCURRENT"
         | "LED_REVERSE_VOLTAGE"
         | "SINGULAR_MATRIX"
@@ -673,6 +674,29 @@ export interface components {
        * @description Ignored by the netlist.
        */
       texts?: components["schemas"]["Text"][];
+      /**
+       * Parameters
+       * @description Named values for the formulas `{...}` of the component values (#612). Empty in a file written before them.
+       */
+      parameters?: components["schemas"]["SchematicParameter"][];
+    };
+    /**
+     * SchematicParameter
+     * @description A named value of the schematic (#612), used in the values of the components written
+     *     as a formula between braces: `Rbase` = `1k`, then `R1` = `{2*Rbase}`. Written in the
+     *     netlist as `.param Rbase=1k`.
+     */
+    SchematicParameter: {
+      /**
+       * Name
+       * @description Letters, digits and _, starting with a letter or _. Case is ignored.
+       */
+      name: string;
+      /**
+       * Value
+       * @description A value as the user types it ('1k'), or a formula of the other parameters ('2*Rbase', braces optional).
+       */
+      value: string;
     };
     /**
      * SimulationProgress
