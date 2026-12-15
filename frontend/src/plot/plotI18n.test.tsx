@@ -201,6 +201,8 @@ describe("Plot module in English (#521)", () => {
     });
 
     expect(await screen.findByText("Equation:")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Listen" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Trace to listen to")).toBeInTheDocument();
     const toggle = screen.getByRole("button", { name: "FFT" });
     expect(toggle).toHaveAttribute("title", "Show or hide the FFT spectrum of a time-domain trace");
     await user.click(toggle);

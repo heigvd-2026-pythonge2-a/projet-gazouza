@@ -1395,6 +1395,16 @@ export const fr = {
     "Au moins 4 points temporels sont nécessaires pour calculer la FFT.",
   "plot.fft.errorZeroDuration":
     "La durée de simulation doit être strictement positive pour calculer la FFT.",
+  "plot.audio.listen": "Écouter",
+  "plot.audio.stop": "Arrêter",
+  "plot.audio.listenTitle": "Écouter la trace {name} (Web Audio, volume normalisé)",
+  "plot.audio.stopTitle": "Arrêter la lecture audio",
+  "plot.audio.traceAria": "Trace à écouter",
+  "plot.audio.silentHint": "Signal continu (aucune composante audible).",
+  "plot.audio.errorTooFewPoints": "Au moins 2 points temporels sont nécessaires pour l'écoute.",
+  "plot.audio.errorZeroDuration":
+    "La durée de simulation doit être strictement positive pour l'écoute.",
+  "plot.audio.errorUnsupported": "L'API Web Audio n'est pas disponible dans cet environnement.",
   "plot.equation.title": "Trace calculée par équation",
   "plot.equation.titleUngraduated":
     "Trace calculée par équation (sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe)",

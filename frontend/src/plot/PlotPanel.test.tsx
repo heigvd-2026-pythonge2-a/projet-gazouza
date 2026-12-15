@@ -3631,4 +3631,120 @@ describe("PlotPanel", () => {
     });
     expect(within(viewGroup).getByRole("button", { name: "Retard de groupe" })).toBeDisabled();
   });
+
+  it("shows a Listen button in .tran, plays and stops via Web Audio, and hides it in .ac (#618)", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    const stop = vi.fn();
+    const close = vi.fn().mockResolvedValue(undefined);
+    const originalAudioContext = globalThis.AudioContext;
+    onTestFinished(() => {
+      globalThis.AudioContext = originalAudioContext;
+    });
+
+    class MockAudioContext {
+      state = "running";
+      destination = {};
+      createBuffer(_ch: number, len: number) {
+        return { getChannelData: () => new Float32Array(len) };
+      }
+      createBufferSource() {
+        return {
+          buffer: null,
+          onended: null as (() => void) | null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start,
+          stop,
+        };
+      }
+      createGain() {
+        return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      close = close;
+    }
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = MockAudioContext;
+
+    render(<PlotPanel />);
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+
+    const listenBtn = await screen.findByRole("button", { name: "Écouter" });
+    expect(listenBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByLabelText("Trace à écouter")).toHaveValue("v(out)");
+
+    await user.click(listenBtn);
+    expect(start).toHaveBeenCalledTimes(1);
+    const stopBtn = screen.getByRole("button", { name: "Arrêter" });
+    expect(stopBtn).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(stopBtn);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Écouter" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    // Changing simulation while playing stops audio AND resets button back to "Écouter".
+    await user.click(screen.getByRole("button", { name: "Écouter" }));
+    expect(screen.getByRole("button", { name: "Arrêter" })).toHaveAttribute("aria-pressed", "true");
+    const nextTranResult: SimulationResult = {
+      ...rcResult,
+      traces: (rcResult.traces ?? []).map((tr) => ({ ...tr, values: [...tr.values] })),
+    };
+    act(() => {
+      editorState().setSimulation(nextTranResult);
+    });
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Écouter" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    // Silent DC trace displays silentHint without starting Web Audio playback.
+    const startsBeforeDc = start.mock.calls.length;
+    const dcTranResult: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [3.3, 3.3, 3.3, 3.3],
+          imag: null,
+        },
+      ],
+    };
+    act(() => {
+      editorState().setSimulation(dcTranResult);
+    });
+    await user.click(screen.getByRole("button", { name: "Écouter" }));
+    expect(start).toHaveBeenCalledTimes(startsBeforeDc);
+    expect(screen.getByRole("button", { name: "Écouter" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Signal continu (aucune composante audible).",
+    );
+
+    // Unavailable Web Audio displays errorUnsupported notice.
+    (globalThis as unknown as { AudioContext?: unknown }).AudioContext = undefined;
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+    await user.click(screen.getByRole("button", { name: "Écouter" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "L'API Web Audio n'est pas disponible dans cet environnement.",
+    );
+
+    // Hidden in .ac analysis.
+    act(() => {
+      editorState().setSimulation(acResult);
+    });
+    expect(screen.queryByRole("button", { name: "Écouter" })).not.toBeInTheDocument();
+  });
 });
