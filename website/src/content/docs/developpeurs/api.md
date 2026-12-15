@@ -143,7 +143,7 @@ pendant la simulation, pour afficher sa progression (#242, #548). Le type est
 
 - 0 ou plusieurs lignes `progress` pendant que ngspice calcule, au plus une toutes les 0,2 s.
   `fraction` (0 à 1), `value` et `target` (dans l'unité `unit`) peuvent être `null` quand ils ne
-  sont pas connus. Pas de ligne `progress` pour une simulation rapide ni pour `.op`. Avec un
+  sont pas connus. Pas de ligne `progress` pour une simulation rapide ni pour `.op` seul. Avec un
   `.step`, les champs `step` (la valeur en cours, à partir de 1) et `step_count` (le nombre de
   valeurs) disent où en est le balayage, et `fraction` porte sur tout le balayage ; sans
   `.step`, ils valent `null`.
