@@ -11,7 +11,7 @@ from app.models import AcAnalysis, Analysis, Component, NetlistResult, Schematic
 from app.netlist.checks import check_nodes, check_structure, check_tf_nodes, initial_voltages
 from app.netlist.connectivity import Nodes, build_nodes
 from app.netlist.library import ComponentType, get_library, spice_name
-from app.netlist.writer import analysis_line, component_line
+from app.netlist.writer import analysis_line, component_line, parameter_line
 
 # Control characters, \r and \n included, plus the Unicode line breaks. A title containing one
 # would start a new SPICE line: anyone could hide directives in a schematic file.
@@ -114,7 +114,7 @@ def netlist_and_nodes(
     }
     ac_input = analysis.input_source_id if isinstance(analysis, AcAnalysis) else None
 
-    lines = [header(schematic.title)]
+    lines = [header(schematic.title), *map(parameter_line, schematic.parameters)]
     models: dict[str, str] = {}  # model name (lower case) -> text, each written once
     for comp in schematic.components:
         if comp.id not in names:
@@ -126,7 +126,7 @@ def netlist_and_nodes(
     lines += models.values()
     if isinstance(analysis, TranAnalysis) and (ic := initial_conditions_line(schematic, nodes)):
         lines.append(ic)
-    lines += [analysis_line(analysis, names), ".end"]
+    lines += [analysis_line(analysis, names, nodes.pin_node), ".end"]
 
     result = NetlistResult(
         netlist="\n".join(lines) + "\n",

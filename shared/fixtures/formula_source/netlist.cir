@@ -1,0 +1,6 @@
+* Source à formule : le double de l'entrée
+V1 in 0 SIN(0 1 1k 0 0 0)
+B1 out 0 V=2*v(in)
+R1 out 0 1k
+.tran 10u 3m 0 10u
+.end

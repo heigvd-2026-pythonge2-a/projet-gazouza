@@ -108,7 +108,8 @@ def check_model(component_type: str, name: str, text: str) -> None:
             raise ValueError(f"{where}: directive {token!r} is not allowed")
 
     if kind == ".model":
-        if not all(line.startswith("+") for line in lines[1:]):
+        # A '*' comment between the '+' lines is kept, as in check_engine_rules (#710).
+        if not all(line.startswith(("+", "*")) for line in lines[1:]):
             raise ValueError(f"{where}: a .model is one line (continuations start with '+')")
         return
     # Exactly one block: '.subckt' on the first line only and '.ends' on the last line only.
@@ -373,13 +374,8 @@ def model_shape(text: str) -> tuple[str, str | int]:
     is read with its '+' continuations: some manufacturers write the pins of a long `.subckt`
     on several lines.
     """
-    lines = [line.strip() for line in text.strip().split("\n")]
-    header = lines[0]
-    for line in lines[1:]:
-        if not line.startswith("+"):
-            break
-        header += " " + line[1:]
-    first = header.split()
+    # Read like check_engine_rules: a comment or blank line does not end the header.
+    first = _logical_lines(text)[0][0].split()
     if first[0].lower() == ".model":
         rest = " ".join(first[2:]).lower().lstrip("(")
         match = MODEL_TYPE.match(rest)
@@ -392,13 +388,42 @@ def model_shape(text: str) -> tuple[str, str | int]:
     return ("subckt", pins)
 
 
-def check_engine_rules(where: str, text: str) -> None:
-    """Refuse what the engine would refuse: other elements (A...), model types, directives
-    (.include, .control...) or the 'shell' command."""
+def _logical_lines(text: str) -> tuple[list[str], list[str]]:
+    """The lines of a SPICE text, each with its '+' continuations joined to it, without blank
+    lines. A comment line does not end a continued line (manufacturers put some inside).
+
+    Like `_unfold_spice_lines` in runner.py, two joins are returned: with a space, and
+    "compact" (no space when nothing follows the '+'), so that a word cut in two
+    ('sh' / '+ell') is seen whole. A '+' line with nothing before it starts a line.
+    """
+    spaced: list[str] = []
+    compact: list[str] = []
     for raw in text.splitlines():  # like runner.py: a lone CR ends a line too
         line = raw.strip()
-        if not line or line[0] in "*+":
+        if not line or line[0] == "*":
             continue
+        if line[0] != "+":
+            spaced.append(line)
+            compact.append(line)
+            continue
+        rest = line[1:].strip()
+        if not rest:
+            continue
+        if not spaced:
+            spaced.append(rest)
+            compact.append(rest)
+            continue
+        spaced[-1] += " " + rest
+        compact[-1] += (" " if line[1].isspace() else "") + rest
+    return spaced, compact
+
+
+def check_engine_rules(where: str, text: str) -> None:
+    """Refuse what the engine would refuse: other elements (A...), model types, directives
+    (.include, .control...) or the 'shell' command. A line continued on '+' lines is checked
+    whole: a '.model' may give its type on its second line ('.model QX' / '+ NPN(...)')."""
+    spaced, compact = _logical_lines(text)
+    for line in (*spaced, *compact):
         first = line.split()[0]
         word = first.lower().split(";", 1)[0]
         if word.startswith("."):

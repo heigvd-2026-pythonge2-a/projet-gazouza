@@ -273,6 +273,17 @@ export const fr = {
     "{subject} : « {probe} » : i() prend le nom d'une source de tension du schéma.",
   "diag.BAD_VALUE.expressionName": "{subject} : « {name} » n'est pas connu dans une formule.",
   "diag.BAD_VALUE.expressionEmpty": "{subject} : la formule est vide.",
+  "diag.BAD_VALUE.expressionProbeValue":
+    "{subject} : « {probe} » : une valeur se calcule avant la simulation et ne peut pas lire une tension ou un courant ; pour cela, utilise une source à formule (B).",
+  "diag.BAD_PARAMETER.subject": "Paramètre « {parameter} »",
+  "diag.BAD_PARAMETER.name":
+    "Paramètre « {parameter} » : un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre ou _.",
+  "diag.BAD_PARAMETER.reserved":
+    "Paramètre « {parameter} » : ce nom est déjà celui d'une fonction ou d'une constante des formules.",
+  "diag.BAD_PARAMETER.duplicate":
+    "Paramètre « {parameter} » : un autre paramètre porte déjà ce nom (les majuscules ne comptent pas).",
+  "diag.BAD_PARAMETER.cycle":
+    "Les paramètres {cycle} dépendent les uns des autres : aucun ne peut être calculé.",
   "diag.BAD_VALUE.expressionSyntax":
     "{subject} : la formule est mal construite près de « {near} » : il faut un opérateur (+, -, *, /…) entre deux termes, et un terme après chaque opérateur.",
   "diag.BAD_VALUE.expressionNumber":
@@ -340,9 +351,11 @@ export const fr = {
     "La source d'entrée de la fonction de transfert n'existe pas ou n'est pas une source : choisis-la à nouveau dans la fenêtre d'analyse.",
   "diag.TF_INVALID.outputSource":
     "Une sortie en courant se mesure dans une source de tension du schéma : choisis-la à nouveau dans la fenêtre d'analyse.",
-  "diag.TF_INVALID.outputNet": "Le nœud de sortie « {net} » n'existe pas dans le circuit.",
+  "diag.TF_INVALID.outputPin":
+    "La broche de sortie ou de référence n'existe plus : choisis-la à nouveau dans la fenêtre d'analyse.",
   "diag.TF_INVALID.ground": "La sortie de la fonction de transfert ne peut pas être la masse.",
-  "diag.TF_INVALID.sameNet": "Le nœud de référence doit être différent du nœud de sortie.",
+  "diag.TF_INVALID.sameNet":
+    "La référence est reliée au même nœud que la sortie : choisis une broche d'un autre nœud.",
   "diag.TF_INVALID.step":
     "La fonction de transfert ne se lance pas encore avec un balayage (.step) : lance-la sans balayage.",
   "diag.SIMULATION_TIMEOUT":
@@ -357,6 +370,7 @@ export const fr = {
   "diag.SIMULATION_FAILED.adviceAcPoints":
     "réduis le nombre de points par décade ou la plage de fréquences",
   "diag.SIMULATION_FAILED.emptyNetlist": "La netlist SPICE est vide.",
+  "diag.SIMULATION_FAILED.tfMissing": "ngspice n'a pas donné la fonction de transfert.",
   "diag.SIMULATION_FAILED.unsupportedAnalysis":
     "Le type d'analyse « {kind} » n'est pas encore pris en charge.",
   "diag.SIMULATION_FAILED.badTimeout":

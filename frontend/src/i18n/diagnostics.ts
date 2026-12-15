@@ -131,6 +131,8 @@ function translateSimulationFailed(
     }
     case "empty_netlist":
       return translate(locale, "diag.SIMULATION_FAILED.emptyNetlist");
+    case "tf_missing":
+      return translate(locale, "diag.SIMULATION_FAILED.tfMissing");
     case "unsupported_analysis": {
       const kind = strParam(params, "kind");
       return kind !== undefined
@@ -638,6 +640,26 @@ export function translateDiagnostic(
       }
       return diagnostic.message;
     }
+    case "BAD_PARAMETER": {
+      // A parameter of the schematic (#612): its name, or its value checked like a formula.
+      const variant = strParam(p, "variant");
+      const parameter = strParam(p, "parameter");
+      if (variant === "cycle") {
+        const cycle = strParam(p, "cycle");
+        return cycle !== undefined
+          ? translate(locale, "diag.BAD_PARAMETER.cycle", { cycle })
+          : diagnostic.message;
+      }
+      if (parameter === undefined) return diagnostic.message;
+      if (variant === "name" || variant === "reserved" || variant === "duplicate") {
+        return translate(locale, `diag.BAD_PARAMETER.${variant}`, { parameter });
+      }
+      if (variant?.startsWith("expression_")) {
+        const subject = translate(locale, "diag.BAD_PARAMETER.subject", { parameter });
+        return translateExpression(variant, p, subject, locale) ?? diagnostic.message;
+      }
+      return diagnostic.message;
+    }
     case "INITIAL_VOLTAGE": {
       const net = strParam(p, "net");
       const variant = strParam(p, "variant");
@@ -691,11 +713,9 @@ export function translateDiagnostic(
     }
     case "TF_INVALID": {
       const variant = strParam(p, "variant");
-      const net = strParam(p, "net");
-      if (variant === "output_net" && net)
-        return translate(locale, "diag.TF_INVALID.outputNet", { net });
       const keys = {
         input_source: "diag.TF_INVALID.inputSource",
+        output_pin: "diag.TF_INVALID.outputPin",
         output_source: "diag.TF_INVALID.outputSource",
         ground: "diag.TF_INVALID.ground",
         same_net: "diag.TF_INVALID.sameNet",

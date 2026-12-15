@@ -297,11 +297,11 @@ describe("transfer function diagnostics (#609)", () => {
     translateDiagnostic({ code: "TF_INVALID", message, params }, "en");
 
   it("translates each case of TF_INVALID in English", () => {
-    expect(tf({ variant: "output_net", net: "out" })).toBe(
-      'The output node "out" does not exist in the circuit.',
+    expect(tf({ variant: "output_pin" })).toBe(
+      "The output or reference pin no longer exists: choose it again in the analysis window.",
     );
     expect(tf({ variant: "same_net" })).toBe(
-      "The reference node must differ from the output node.",
+      "The reference is on the same node as the output: choose a pin of another node.",
     );
     for (const variant of ["input_source", "output_source", "ground", "step"]) {
       expect(tf({ variant })).not.toBe(message);
@@ -310,7 +310,60 @@ describe("transfer function diagnostics (#609)", () => {
 
   it("keeps the backend's message for an unknown case", () => {
     expect(tf({ variant: "new_case" })).toBe(message);
-    expect(tf({ variant: "output_net" })).toBe(message);
+  });
+
+  it("translates a transfer function that ngspice did not give", () => {
+    const params = { variant: "tf_missing" };
+    expect(translateDiagnostic({ code: "SIMULATION_FAILED", message, params }, "en")).toBe(
+      "ngspice did not give the transfer function.",
+    );
+  });
+});
+
+describe("values written as a formula and parameters (#612)", () => {
+  it("translates a value that reads a voltage", () => {
+    const params = {
+      subject_kind: "named",
+      subject_name: "R1",
+      variant: "expression_probe_value",
+      probe: "v(out)",
+    };
+    expect(translateDiagnostic({ code: "BAD_VALUE", message: "fr", params }, "en")).toBe(
+      'R1: "v(out)": a value is computed before the simulation and cannot read a voltage or a current; for that, use a formula source (B).',
+    );
+  });
+
+  const parameter = (params: Record<string, string>) =>
+    translateDiagnostic({ code: "BAD_PARAMETER", message: "Message du backend.", params }, "en");
+
+  it("translates each case of BAD_PARAMETER in English", () => {
+    expect(parameter({ parameter: "2x", variant: "name" })).toBe(
+      'Parameter "2x": a name is made of letters, digits and _, starting with a letter or _.',
+    );
+    expect(parameter({ parameter: "pi", variant: "reserved" })).toBe(
+      'Parameter "pi": this name is already that of a function or a constant of the formulas.',
+    );
+    expect(parameter({ parameter: "RBASE", variant: "duplicate" })).toBe(
+      'Parameter "RBASE": another parameter already has this name (case does not matter).',
+    );
+    expect(parameter({ parameter: "A", variant: "cycle", cycle: "A → B → A" })).toBe(
+      "The parameters A → B → A depend on each other: none of them can be computed.",
+    );
+    expect(parameter({ parameter: "A", variant: "expression_name", name: "zz" })).toBe(
+      'Parameter "A": "zz" is not known in a formula.',
+    );
+  });
+
+  it("keeps the backend's message when a value is missing or the case is unknown", () => {
+    expect(parameter({ variant: "cycle" })).toBe("Message du backend.");
+    expect(parameter({ variant: "name" })).toBe("Message du backend.");
+    expect(parameter({ parameter: "A", variant: "other" })).toBe("Message du backend.");
+  });
+
+  it("matches the backend's French messages", () => {
+    expect(translate("fr", "diag.BAD_PARAMETER.cycle", { cycle: "A → A" })).toBe(
+      "Les paramètres A → A dépendent les uns des autres : aucun ne peut être calculé.",
+    );
   });
 });
 

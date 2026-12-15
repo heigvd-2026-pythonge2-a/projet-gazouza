@@ -174,6 +174,24 @@ class Text(BaseModel):
     )
 
 
+class SchematicParameter(BaseModel):
+    """A named value of the schematic (#612), used in the values of the components written
+    as a formula between braces: `Rbase` = `1k`, then `R1` = `{2*Rbase}`. Written in the
+    netlist as `.param Rbase=1k`."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(
+        description="Letters, digits and _, starting with a letter or _. Case is ignored."
+    )
+    value: str = Field(
+        description=(
+            "A value as the user types it ('1k'), or a formula of the other parameters "
+            "('2*Rbase', braces optional)."
+        )
+    )
+
+
 class Wire(BaseModel):
     """A wire between two explicit ends."""
 
@@ -202,3 +220,10 @@ class Schematic(BaseModel):
     junctions: list[Junction] = Field(default_factory=list)
     wires: list[Wire] = Field(default_factory=list)
     texts: list[Text] = Field(default_factory=list, description="Ignored by the netlist.")
+    parameters: list[SchematicParameter] = Field(
+        default_factory=list,
+        description=(
+            "Named values for the formulas `{...}` of the component values (#612). Empty in "
+            "a file written before them."
+        ),
+    )
