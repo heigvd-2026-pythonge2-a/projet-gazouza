@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
+import acStepResultJson from "../../../shared/fixtures/lowpass_ac/result_step.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import { useLocaleStore } from "../i18n";
@@ -317,6 +318,66 @@ describe("Plot module in English (#521)", () => {
     expect(await screen.findByRole("table", { name: "Operating point" })).toBeInTheDocument();
     for (const pat of frenchLeakPatterns) {
       expect(document.body.textContent ?? "").not.toMatch(pat);
+    }
+
+    // Stepped .ac sweep renders English step filter controls without French leaks.
+    act(() => {
+      editorState().setSimulation(acStepResultJson as SimulationResult);
+    });
+    const stepBar = await screen.findByRole("group", { name: "Sweep steps" });
+    expect(within(stepBar).getByText("C1:")).toBeInTheDocument();
+    await user.click(within(stepBar).getByRole("button", { name: "100 nF" }));
+    expect(within(stepBar).getByRole("button", { name: "All" })).toBeInTheDocument();
+
+    // Stepped .op temperature sweep translates table columns, cursor placeholders, and CSV headers cleanly.
+    const steppedTempOp: SimulationResult = {
+      analysis: "op",
+      sweep: { target: "temperature", component_id: null, name: "temp", unit: "°C" },
+      axis: null,
+      traces: [{ name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.68], imag: null }],
+      steps: [
+        {
+          value: -40,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.81], imag: null },
+          ],
+        },
+        {
+          value: 25,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.68], imag: null },
+          ],
+        },
+      ],
+    };
+    act(() => {
+      editorState().setSimulation(steppedTempOp);
+    });
+    expect(await screen.findAllByPlaceholderText("25°C or 5V")).toHaveLength(2);
+    const steppedTable = screen.getByRole("table", { name: "Operating point" });
+    expect(
+      within(steppedTable).getByRole("columnheader", { name: "Quantity" }),
+    ).toBeInTheDocument();
+    expect(within(steppedTable).getByRole("columnheader", { name: "Unit" })).toBeInTheDocument();
+    expect(
+      within(steppedTable).getByRole("columnheader", { name: "T = -40 °C" }),
+    ).toBeInTheDocument();
+    expect(buildOpCsv(steppedTempOp)?.split("\n")[0]).toBe("Quantity,Unit,T = -40 °C,T = 25 °C");
+
+    const extraFrenchPatterns = [
+      ...frenchLeakPatterns,
+      /\bToutes\b/,
+      /\bUnité\b/,
+      /\bGrandeur\b/,
+      /\bTempérature\b/,
+      /\bÉtapes\b/,
+    ];
+    for (const pat of extraFrenchPatterns) {
+      expect(document.body.textContent ?? "", `Unexpected French leak matching ${pat}`).not.toMatch(
+        pat,
+      );
     }
     clickSpy.mockRestore();
   });

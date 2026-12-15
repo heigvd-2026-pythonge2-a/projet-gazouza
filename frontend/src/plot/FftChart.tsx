@@ -8,7 +8,14 @@ import { useT } from "../i18n";
 import { useElementSize } from "../layout";
 import { COLORS, PALETTES, UI, useThemeStore } from "../store";
 import { DEFAULT_FFT_DB_FLOOR, computeFft, type FftWindow } from "./fft";
-import { TRACE_COLORS, computeZoomBounds, wheelZoomFactor } from "./plotData";
+import {
+  TRACE_COLORS,
+  buildStepLabels,
+  computeZoomBounds,
+  formatStepSeriesName,
+  isSteppedResult,
+  wheelZoomFactor,
+} from "./plotData";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT } from "./plotStyles";
 import { formatAxisTick, formatSI } from "./siFormat";
 
@@ -49,25 +56,75 @@ export function FftChart({
   const lastSizeRef = useRef<{ width: number; height: number } | null>(null);
   const theme = useThemeStore((s) => s.theme);
 
-  const traces = useMemo(() => result.traces ?? [], [result.traces]);
+  const traceOptions = useMemo(() => {
+    if (isSteppedResult(result)) {
+      const steps = result.steps!;
+      const validSteps = steps.filter(
+        (s) => s.axis && s.axis.values.length > 0 && (s.traces?.length ?? 0) > 0,
+      );
+      if (validSteps.length > 0) {
+        const baseNames: string[] = [];
+        const seen = new Set<string>();
+        for (const s of validSteps) {
+          for (const tr of s.traces ?? []) {
+            if (!seen.has(tr.name)) {
+              seen.add(tr.name);
+              baseNames.push(tr.name);
+            }
+          }
+        }
+        const stepLabels = buildStepLabels(validSteps, result.sweep);
+        const opts: {
+          name: string;
+          unit: string;
+          axisValues: readonly number[];
+          values: readonly number[];
+          color: string;
+        }[] = [];
+        for (const baseName of baseNames) {
+          for (let k = 0; k < validSteps.length; k++) {
+            const step = validSteps[k]!;
+            const tr = step.traces?.find((t) => t.name === baseName);
+            const name = formatStepSeriesName(baseName, stepLabels[k]!);
+            const idx = opts.length;
+            opts.push({
+              name,
+              unit: tr?.unit ?? "",
+              axisValues: tr ? (step.axis?.values ?? []) : [],
+              values: tr?.values ?? [],
+              color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? TRACE_COLORS[0],
+            });
+          }
+        }
+        return opts;
+      }
+    }
+    const baseTraces = result.traces ?? [];
+    const baseAxis = result.axis?.values ?? [];
+    return baseTraces.map((tr, idx) => ({
+      name: tr.name,
+      unit: tr.unit,
+      axisValues: baseAxis,
+      values: tr.values,
+      color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? TRACE_COLORS[0],
+    }));
+  }, [result]);
+
   const selectedIndex = useMemo(() => {
-    const idx = traces.findIndex((t) => t.name === selectedTraceName);
-    return idx >= 0 ? idx : traces.length > 0 ? 0 : -1;
-  }, [traces, selectedTraceName]);
-  const selectedTrace = selectedIndex >= 0 ? traces[selectedIndex] : undefined;
+    const idx = traceOptions.findIndex((o) => o.name === selectedTraceName);
+    return idx >= 0 ? idx : traceOptions.length > 0 ? 0 : -1;
+  }, [traceOptions, selectedTraceName]);
+  const selectedTrace = selectedIndex >= 0 ? traceOptions[selectedIndex] : undefined;
   const activeTraceName = selectedTrace?.name ?? "";
   const traceUnit = selectedTrace?.unit ?? "";
-  const traceColor =
-    selectedIndex >= 0
-      ? (TRACE_COLORS[selectedIndex % TRACE_COLORS.length] ?? TRACE_COLORS[0])
-      : TRACE_COLORS[0];
+  const traceColor = selectedTrace?.color ?? TRACE_COLORS[0];
 
   const fft = useMemo(() => {
     if (!selectedTrace) return null;
-    return computeFft(result.axis?.values ?? [], selectedTrace.values, {
+    return computeFft(selectedTrace.axisValues, selectedTrace.values, {
       window: windowKind,
     });
-  }, [result.axis, selectedTrace, windowKind]);
+  }, [selectedTrace, windowKind]);
 
   const yValues = useMemo(
     () => (fft && !fft.error ? (scale === "db" ? fft.magnitudesDb : fft.magnitudes) : []),
@@ -355,7 +412,7 @@ export function FftChart({
       >
         <span style={{ fontWeight: 600, color: COLORS.text }}>FFT</span>
 
-        {traces.length > 0 && (
+        {traceOptions.length > 0 && (
           <label
             style={{
               display: "inline-flex",
@@ -371,9 +428,9 @@ export function FftChart({
               onChange={(e) => onSelectTrace(e.target.value)}
               style={PLOT_INPUT}
             >
-              {traces.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.name}
+              {traceOptions.map((o) => (
+                <option key={o.name} value={o.name}>
+                  {o.name}
                 </option>
               ))}
             </select>

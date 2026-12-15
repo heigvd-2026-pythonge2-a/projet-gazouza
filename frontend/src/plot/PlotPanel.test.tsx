@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
+import acStepResultJson from "../../../shared/fixtures/lowpass_ac/result_step.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import {
@@ -3130,5 +3131,188 @@ describe("PlotPanel", () => {
     expect(fftInstance.destroy).not.toHaveBeenCalled();
     expect(fftInstance.scales.x!.min).toBe(zoomedMin);
     expect(fftInstance.scales.x!.max).toBe(zoomedMax);
+  });
+
+  it("renders multi-step .ac results with step filters, toggles, and probes (#608)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().setSimulation(acStepResultJson as SimulationResult);
+    });
+
+    const stepBar = await screen.findByRole("group", { name: "Valeurs du balayage" });
+    expect(within(stepBar).getByText("C1 :")).toBeInTheDocument();
+    const pill100 = within(stepBar).getByRole("button", { name: "100 nF" });
+    const pill330 = within(stepBar).getByRole("button", { name: "330 nF" });
+    expect(pill100).toHaveAttribute("aria-pressed", "true");
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out) (C1 = 330 nF)")).toBeChecked();
+
+    // Hiding the 100 nF step collapses its legend chips and shows "Toutes".
+    await user.click(pill100);
+    expect(pill100).toHaveAttribute("aria-pressed", "false");
+    expect(within(legend).queryByLabelText("v(out) (C1 = 100 nF)")).not.toBeInTheDocument();
+    const showAll = within(stepBar).getByRole("button", { name: "Toutes" });
+
+    // Restoring all steps brings 100 nF back.
+    await user.click(showAll);
+    expect(pill100).toHaveAttribute("aria-pressed", "true");
+    expect(pill330).toHaveAttribute("aria-pressed", "true");
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeInTheDocument();
+
+    // Probing v(out) keeps only v(out) checked across every step and unchecks v(in).
+    act(() => {
+      useEditorStore.setState({
+        probes: [{ trace: "v(out)", kind: "voltage", at: { wire: "w1" } }],
+      });
+    });
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out) (C1 = 330 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in) (C1 = 100 nF)")).not.toBeChecked();
+    expect(within(legend).queryByLabelText("i(R1) (C1 = 100 nF)")).not.toBeInTheDocument();
+  });
+
+  it("evaluates trace equations across .tran steps and exposes per-step FFT options (#608)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    const stepTran: SimulationResult = {
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5, 5], imag: null },
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [0, 1, 3, 4],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+          traces: [
+            {
+              name: "v(in)",
+              kind: "voltage",
+              unit: "V",
+              net: "in",
+              values: [5, 5, 5, 5],
+              imag: null,
+            },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 1, 3, 4],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2200,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+          traces: [
+            {
+              name: "v(in)",
+              kind: "voltage",
+              unit: "V",
+              net: "in",
+              values: [5, 5, 5, 5],
+              imag: null,
+            },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5, 1.5, 2.5],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(stepTran);
+    });
+
+    const eqInput = await screen.findByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(eqInput, "v(in) - v(out){enter}");
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(in) - v(out) (R1 = 1 kΩ)")).toBeChecked();
+    expect(within(legend).getByLabelText(/^v\(in\) - v\(out\) \(R1 = 2[.,]2 kΩ\)$/)).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "FFT" }));
+    const fftRegion = screen.getByRole("region", { name: "Spectre FFT" });
+    const traceSelect = within(fftRegion).getByLabelText("Trace FFT") as HTMLSelectElement;
+    expect([...traceSelect.options].map((o) => o.value)).toEqual([
+      "v(in) (R1 = 1 kΩ)",
+      "v(in) (R1 = 2.2 kΩ)".replace(".", formatSIValueDot()),
+      "v(out) (R1 = 1 kΩ)",
+      "v(out) (R1 = 2.2 kΩ)".replace(".", formatSIValueDot()),
+    ]);
+
+    function formatSIValueDot() {
+      return screen.queryAllByText(/2,2 kΩ/).length > 0 ? "," : ".";
+    }
+  });
+
+  it("renders a temperature curve above a multi-column comparison table for stepped .op (#611)", async () => {
+    render(<PlotPanel />);
+
+    const tempOp: SimulationResult = {
+      analysis: "op",
+      sweep: { target: "temperature", component_id: null, name: "temp", unit: "°C" },
+      axis: null,
+      traces: [{ name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.68], imag: null }],
+      steps: [
+        {
+          value: 125,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.48], imag: null },
+          ],
+        },
+        {
+          value: -40,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.81], imag: null },
+          ],
+        },
+        {
+          value: 25,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.68], imag: null },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(tempOp);
+    });
+
+    // Cursor inputs display the °C placeholder above the comparison table.
+    expect(await screen.findAllByPlaceholderText("25°C ou 5V")).toHaveLength(2);
+    expect(screen.queryByRole("group", { name: "Valeurs du balayage" })).not.toBeInTheDocument();
+
+    const opTable = screen.getByRole("table", { name: "Point de fonctionnement" });
+    expect(within(opTable).getByRole("columnheader", { name: "Grandeur" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "Unité" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "T = -40 °C" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "T = 25 °C" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "T = 125 °C" })).toBeInTheDocument();
   });
 });

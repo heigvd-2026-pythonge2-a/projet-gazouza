@@ -36,6 +36,9 @@ export type PlotUnit =
   | "A"
   | "W"
   | "Ω"
+  | "F"
+  | "H"
+  | "°C"
   | "s"
   | "Hz"
   | "V/s"
@@ -70,6 +73,12 @@ export interface PlotSeriesMeta {
   /** Index in `uPlot.AlignedData` (1-based, since index 0 is the X axis). */
   seriesIndex: number;
   name: string;
+  /** Unstepped signal or equation name (equals `name` when not expanded by `.step`). */
+  baseName?: string;
+  /** Zero-based index in the simulation `steps` array when expanded by `.step`. */
+  stepIndex?: number;
+  /** Human-readable `.step` parameter value label (e.g. `R1 = 1 kΩ` or `T = 25 °C`). */
+  stepLabel?: string;
   kind: "voltage" | "current" | "computed";
   unit: PlotUnit;
   color: string;
@@ -83,15 +92,23 @@ export type PlotTrace = Omit<NonNullable<SimulationResult["traces"]>[number], "k
   unit: PlotUnit;
 };
 
-/** `SimulationResult` extended with plot-level synthetic traces (such as `p(R1)` in watts). */
-export type PlotSimulationResult = Omit<SimulationResult, "traces"> & {
+/** One `.step` point in a `PlotSimulationResult`. */
+export type PlotStepResult = Omit<NonNullable<SimulationResult["steps"]>[number], "traces"> & {
   traces?: PlotTrace[];
+};
+
+/** `SimulationResult` extended with plot-level synthetic traces (such as `p(R1)` in watts). */
+export type PlotSimulationResult = Omit<SimulationResult, "traces" | "steps"> & {
+  traces?: PlotTrace[];
+  steps?: PlotStepResult[];
 };
 
 export interface ComputedTraceInput {
   name: string;
   unit: PlotUnit;
   values: readonly (number | null)[];
+  /** Per-step computed arrays aligned with `result.steps` for stepped simulations. */
+  stepValues?: readonly (readonly (number | null)[])[];
 }
 
 export interface TranPlotData {
@@ -233,24 +250,11 @@ function buildPowerTrace(
   };
 }
 
-/**
- * Append synthetic traces for active differential probes (`values(plus) - values(minus)`) and
- * instantaneous power probes (`sum(sign * v * i)`, in watts) in `.tran` and `.dc` analyses.
- * Returns `result` untouched for other analyses (`.ac`, `.op`) or when no derived probe applies.
- */
-export function withDerivedProbes(
-  result: SimulationResult,
+function deriveExtraTraces(
+  baseTraces: readonly NonNullable<SimulationResult["traces"]>[number][],
   probes: readonly Probe[],
-): PlotSimulationResult {
-  const baseTraces = result.traces ?? [];
-  if (
-    (result.analysis !== "tran" && result.analysis !== "dc") ||
-    baseTraces.length === 0 ||
-    probes.length === 0
-  ) {
-    return result;
-  }
-
+): PlotTrace[] {
+  if (baseTraces.length === 0 || probes.length === 0) return [];
   const extra: PlotTrace[] = [];
   const seen = new Set(baseTraces.map((t) => t.name));
 
@@ -267,8 +271,40 @@ export function withDerivedProbes(
     seen.add(name);
     extra.push(trace);
   }
+  return extra;
+}
 
-  return extra.length > 0 ? { ...result, traces: [...baseTraces, ...extra] } : result;
+/**
+ * Append synthetic traces for active differential probes (`values(plus) - values(minus)`) and
+ * instantaneous power probes (`sum(sign * v * i)`, in watts) in `.tran` and `.dc` analyses,
+ * including on every `.step` entry when present.
+ * Returns `result` untouched for other analyses (`.ac`, `.op`) or when no derived probe applies.
+ */
+export function withDerivedProbes(
+  result: SimulationResult,
+  probes: readonly Probe[],
+): PlotSimulationResult {
+  if ((result.analysis !== "tran" && result.analysis !== "dc") || probes.length === 0) {
+    return result;
+  }
+
+  const baseTraces = result.traces ?? [];
+  const extra = deriveExtraTraces(baseTraces, probes);
+  let stepsChanged = false;
+  const nextSteps: PlotStepResult[] | undefined = result.steps?.map((step) => {
+    const stepBase = step.traces ?? [];
+    const stepExtra = deriveExtraTraces(stepBase, probes);
+    if (stepExtra.length === 0) return step;
+    stepsChanged = true;
+    return { ...step, traces: [...stepBase, ...stepExtra] };
+  });
+
+  if (extra.length === 0 && !stepsChanged) return result;
+  return {
+    ...result,
+    ...(extra.length > 0 ? { traces: [...baseTraces, ...extra] } : {}),
+    ...(stepsChanged ? { steps: nextSteps } : {}),
+  };
 }
 
 /**
@@ -319,7 +355,13 @@ export function colorForTrace(
 
 function axisLabelFor(name: string, unit: string): string {
   const label =
-    name === "time" ? t("plot.axis.time") : name === "frequency" ? t("plot.axis.frequency") : name;
+    name === "time"
+      ? t("plot.axis.time")
+      : name === "frequency"
+        ? t("plot.axis.frequency")
+        : name === "temp" && unit === "°C"
+          ? t("plot.axis.temperatureShort")
+          : name;
   return unit ? `${label} (${unit})` : label;
 }
 
@@ -333,6 +375,12 @@ export function axisLabelForUnit(unit: PlotUnit): string {
       return t("plot.axis.power");
     case "Ω":
       return t("plot.axis.resistance");
+    case "F":
+      return t("plot.axis.capacitance");
+    case "H":
+      return t("plot.axis.inductance");
+    case "°C":
+      return t("plot.axis.temperature");
     case "s":
       return t("plot.axis.timeSeconds");
     case "Hz":
@@ -417,6 +465,207 @@ export function ungraduatedSeries(
   );
 }
 
+/** Return true when `result` holds a multi-step parameter or temperature sweep (2+ steps). */
+export function isSteppedResult(
+  result: Pick<SimulationResult, "steps"> | Pick<PlotSimulationResult, "steps"> | null | undefined,
+): boolean {
+  return Boolean(result?.steps && result.steps.length >= 2);
+}
+
+/** Step entry paired with its original index in `result.steps`. */
+export interface SteppedEntry<T extends { value: number } = PlotStepResult> {
+  step: T;
+  stepIndex: number;
+}
+
+/** Return finite `.step` entries sorted by ascending swept value (preserving ties order). */
+export function sortSteppedEntries<T extends { value: number }>(
+  steps: readonly T[],
+): SteppedEntry<T>[] {
+  return steps
+    .map((step, stepIndex) => ({ step, stepIndex }))
+    .filter(({ step }) => Number.isFinite(step.value))
+    .sort((a, b) => a.step.value - b.step.value || a.stepIndex - b.stepIndex);
+}
+
+/** Format a numeric `.step` value with the sweep's unit (e.g. `1 kΩ`, `100 nF`, `25 °C`). */
+export function formatStepValue(
+  value: number,
+  sweep?: SimulationResult["sweep"] | null,
+  maxFractionDigits = 3,
+): string {
+  return formatSI(value, sweep?.unit ?? "", maxFractionDigits);
+}
+
+/** Format a `.step` legend label (e.g. `R1 = 1 kΩ` or `T = 25 °C`). */
+export function formatStepLabel(
+  value: number,
+  sweep?: SimulationResult["sweep"] | null,
+  maxFractionDigits = 3,
+): string {
+  const formatted = formatStepValue(value, sweep, maxFractionDigits);
+  if (!sweep) return formatted;
+  if (sweep.target === "temperature") {
+    return t("plot.step.temperatureLabel", { value: formatted });
+  }
+  return `${sweep.name} = ${formatted}`;
+}
+
+/**
+ * Build unique human-readable labels for `steps`, widening digit precision and indexing ties
+ * only when needed so every step label stays unambiguous across series keys and CSV columns.
+ */
+export function buildStepLabels(
+  steps: readonly { value: number }[],
+  sweep?: SimulationResult["sweep"] | null,
+): string[] {
+  const raw = steps.map((s) => formatStepLabel(s.value, sweep));
+  const counts = new Map<string, number>();
+  for (const label of raw) counts.set(label, (counts.get(label) ?? 0) + 1);
+  if ([...counts.values()].every((c) => c === 1)) return raw;
+
+  const precise = steps.map((s, idx) =>
+    (counts.get(raw[idx]!) ?? 0) <= 1 ? raw[idx]! : formatStepLabel(s.value, sweep, 6),
+  );
+  const finalCounts = new Map<string, number>();
+  for (const label of precise) finalCounts.set(label, (finalCounts.get(label) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return precise.map((label) => {
+    if ((finalCounts.get(label) ?? 0) <= 1) return label;
+    const n = (seen.get(label) ?? 0) + 1;
+    seen.set(label, n);
+    return `${label} #${n}`;
+  });
+}
+
+/** Format the legend/header name for one stepped series (`<signal> (<step>)`). */
+export function formatStepSeriesName(baseName: string, stepLabel: string): string {
+  return `${baseName} (${stepLabel})`;
+}
+
+function axesEqual(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Merge multiple sorted-ascending finite X axes into a single strictly-increasing grid.
+ * Reuses the first axis directly when all axes already match element-for-element.
+ */
+export function alignStepAxes(axes: readonly (readonly number[])[]): number[] {
+  if (axes.length === 0) return [];
+  const first = axes[0]!;
+  if (axes.length === 1) return first.slice();
+  if (axes.every((ax) => axesEqual(ax, first))) {
+    return first.slice();
+  }
+  const merged: number[] = [];
+  for (const ax of axes) {
+    for (let i = 0; i < ax.length; i++) {
+      const v = ax[i];
+      if (typeof v === "number" && Number.isFinite(v)) merged.push(v);
+    }
+  }
+  if (merged.length === 0) return [];
+  merged.sort((a, b) => a - b);
+  const out: number[] = [merged[0]!];
+  for (let i = 1; i < merged.length; i++) {
+    const v = merged[i]!;
+    const prev = out[out.length - 1]!;
+    const eps = Math.max(Math.abs(v), Math.abs(prev), 1e-30) * 1e-12;
+    if (v - prev > eps) {
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resample `srcY` (over sorted-ascending `srcX`) onto `targetX` in O(|srcX| + |targetX|) time.
+ * Samples outside `[srcX[0], srcX[last]]` or adjacent to missing/non-finite samples yield `null`.
+ */
+export function resampleSeriesToAxis(
+  srcX: readonly number[],
+  srcY: readonly (number | null)[],
+  targetX: readonly number[],
+  log = false,
+): (number | null)[] {
+  const srcLen = Math.min(srcX.length, srcY.length);
+  if (srcLen === 0) return new Array<number | null>(targetX.length).fill(null);
+
+  if (axesEqual(srcX, targetX) && srcY.length >= targetX.length) {
+    const exact = new Array<number | null>(targetX.length);
+    for (let i = 0; i < targetX.length; i++) exact[i] = finiteNumber(srcY[i]);
+    return exact;
+  }
+
+  const out = new Array<number | null>(targetX.length);
+  const srcMin = srcX[0]!;
+  const srcMax = srcX[srcLen - 1]!;
+  if (srcLen === 1) {
+    const y0 = finiteNumber(srcY[0]);
+    for (let i = 0; i < targetX.length; i++) {
+      const x = targetX[i]!;
+      const eps = Math.max(Math.abs(x), Math.abs(srcMin), 1e-30) * 1e-12;
+      out[i] = Math.abs(x - srcMin) <= eps ? y0 : null;
+    }
+    return out;
+  }
+
+  let j = 0;
+  for (let i = 0; i < targetX.length; i++) {
+    const x = targetX[i]!;
+    const epsMin = Math.max(Math.abs(x), Math.abs(srcMin), 1e-30) * 1e-12;
+    const epsMax = Math.max(Math.abs(x), Math.abs(srcMax), 1e-30) * 1e-12;
+    if (x < srcMin - epsMin || x > srcMax + epsMax) {
+      out[i] = null;
+      continue;
+    }
+    if (x <= srcMin + epsMin) {
+      out[i] = finiteNumber(srcY[0]);
+      continue;
+    }
+    if (x >= srcMax - epsMax) {
+      out[i] = finiteNumber(srcY[srcLen - 1]);
+      continue;
+    }
+    while (j + 1 < srcLen - 1 && srcX[j + 1]! <= x) {
+      j++;
+    }
+    const x0 = srcX[j]!;
+    const x1 = srcX[j + 1]!;
+    const eps0 = Math.max(Math.abs(x), Math.abs(x0), 1e-30) * 1e-12;
+    const eps1 = Math.max(Math.abs(x), Math.abs(x1), 1e-30) * 1e-12;
+    if (Math.abs(x - x0) <= eps0) {
+      out[i] = finiteNumber(srcY[j]);
+      continue;
+    }
+    if (Math.abs(x1 - x) <= eps1) {
+      out[i] = finiteNumber(srcY[j + 1]);
+      continue;
+    }
+    const y0 = finiteNumber(srcY[j]);
+    const y1 = finiteNumber(srcY[j + 1]);
+    if (y0 === null || y1 === null || x1 <= x0) {
+      out[i] = null;
+      continue;
+    }
+    let tFrac: number;
+    if (log && x > 0 && x0 > 0 && x1 > 0) {
+      const l0 = Math.log10(x0);
+      const l1 = Math.log10(x1);
+      tFrac = l1 > l0 ? (Math.log10(x) - l0) / (l1 - l0) : 0;
+    } else {
+      tFrac = (x - x0) / (x1 - x0);
+    }
+    out[i] = y0 + tFrac * (y1 - y0);
+  }
+  return out;
+}
+
 /**
  * Align `(x, yArrays)` to a common length and reverse all arrays if `x` is descending
  * (e.g. a decreasing `.dc` sweep), since uPlot and binary search require ascending X.
@@ -451,10 +700,183 @@ function normalizeOrderedArrays<T>(
  * Convert a `.tran` or `.dc` `SimulationResult` (and optional computed equation traces) into
  * aligned arrays and series metadata for uPlot. Returns `null` when there is no axis or no points.
  */
+interface NormalizedStepData {
+  step: PlotStepResult;
+  origIdx: number;
+  xValues: number[];
+  traces: PlotTrace[];
+  yArrays: (readonly (number | null)[])[];
+  computedYMap: Map<number, readonly (number | null)[]>;
+}
+
+function collectStepBaseTraces(
+  steps: readonly { traces?: readonly PlotTrace[] }[],
+): Pick<PlotTrace, "name" | "kind" | "unit">[] {
+  const byName = new Map<string, Pick<PlotTrace, "name" | "kind" | "unit">>();
+  for (const step of steps) {
+    for (const tr of step.traces ?? []) {
+      if (!byName.has(tr.name)) {
+        byName.set(tr.name, { name: tr.name, kind: tr.kind, unit: tr.unit });
+      }
+    }
+  }
+  return [...byName.values()];
+}
+
+function buildSteppedPlotData(
+  result: PlotSimulationResult,
+  computedTraces: readonly ComputedTraceInput[],
+): TranPlotData | null {
+  const steps = result.steps ?? [];
+  const validSteps: NormalizedStepData[] = [];
+  for (let origIdx = 0; origIdx < steps.length; origIdx++) {
+    const step = steps[origIdx]!;
+    if (!step.axis || step.axis.values.length === 0) continue;
+    const stepTraces = step.traces ?? [];
+    const presentComputed: Array<{ cIdx: number; values: readonly (number | null)[] }> = [];
+    computedTraces.forEach((c, cIdx) => {
+      const sv = c.stepValues?.[origIdx];
+      if (sv && sv.length > 0) {
+        presentComputed.push({ cIdx, values: sv });
+      }
+    });
+    const normalized = normalizeOrderedArrays(step.axis.values, [
+      ...stepTraces.map((t) => t.values),
+      ...presentComputed.map((c) => c.values),
+    ]);
+    if (!normalized) continue;
+    const computedYMap = new Map<number, readonly (number | null)[]>();
+    presentComputed.forEach((c, idx) => {
+      computedYMap.set(c.cIdx, normalized.yArrays[stepTraces.length + idx]!);
+    });
+    validSteps.push({
+      step,
+      origIdx,
+      xValues: normalized.xValues,
+      traces: stepTraces,
+      yArrays: normalized.yArrays,
+      computedYMap,
+    });
+  }
+  if (validSteps.length === 0) return null;
+
+  const baseTraces = collectStepBaseTraces(validSteps);
+  if (baseTraces.length === 0 && computedTraces.length === 0) return null;
+
+  const xValues = alignStepAxes(validSteps.map((s) => s.xValues));
+  if (xValues.length === 0) return null;
+
+  const stepLabels = buildStepLabels(
+    validSteps.map((s) => s.step),
+    result.sweep,
+  );
+  const series: PlotSeriesMeta[] = [];
+  const alignedYArrays: (readonly (number | null)[])[] = [];
+  const missingY = () => new Array<number | null>(xValues.length).fill(null);
+
+  for (const base of baseTraces) {
+    for (let k = 0; k < validSteps.length; k++) {
+      const sData = validSteps[k]!;
+      const trIdx = sData.traces.findIndex((t) => t.name === base.name);
+      const yArr =
+        trIdx >= 0
+          ? resampleSeriesToAxis(sData.xValues, sData.yArrays[trIdx]!, xValues, false)
+          : missingY();
+      const stepLabel = stepLabels[k]!;
+      const seriesIdx = series.length;
+      series.push({
+        seriesIndex: seriesIdx + 1,
+        name: formatStepSeriesName(base.name, stepLabel),
+        baseName: base.name,
+        stepIndex: k,
+        stepLabel,
+        kind: base.kind,
+        unit: base.unit,
+        color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
+      });
+      alignedYArrays.push(yArr);
+    }
+  }
+
+  computedTraces.forEach((computed, cIdx) => {
+    if (computed.stepValues) {
+      for (let k = 0; k < validSteps.length; k++) {
+        const sData = validSteps[k]!;
+        const rawY = sData.computedYMap.get(cIdx);
+        const yArr = rawY ? resampleSeriesToAxis(sData.xValues, rawY, xValues, false) : missingY();
+        const stepLabel = stepLabels[k]!;
+        const seriesIdx = series.length;
+        series.push({
+          seriesIndex: seriesIdx + 1,
+          name: formatStepSeriesName(computed.name, stepLabel),
+          baseName: computed.name,
+          stepIndex: k,
+          stepLabel,
+          kind: "computed",
+          unit: computed.unit,
+          color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
+          isEquation: true,
+        });
+        alignedYArrays.push(yArr);
+      }
+      return;
+    }
+
+    const baseAxis = result.axis?.values ?? validSteps[0]!.step.axis?.values ?? [];
+    const normSingle = normalizeOrderedArrays(baseAxis, [computed.values]);
+    const yArr = normSingle
+      ? resampleSeriesToAxis(normSingle.xValues, normSingle.yArrays[0]!, xValues, false)
+      : missingY();
+    const seriesIdx = series.length;
+    series.push({
+      seriesIndex: seriesIdx + 1,
+      name: computed.name,
+      baseName: computed.name,
+      kind: "computed",
+      unit: computed.unit,
+      color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
+      isEquation: true,
+    });
+    alignedYArrays.push(yArr);
+  });
+
+  if (series.length === 0) return null;
+
+  const axisMeta = validSteps[0]!.step.axis ?? result.axis!;
+  const xMin = xValues[0] ?? 0;
+  const xMax = xValues[xValues.length - 1] ?? xMin;
+  const { leftAxis, rightAxis, hasVoltage, hasCurrent } = buildAxesForSeries(series);
+
+  return {
+    xLabel: axisLabelFor(axisMeta.name, axisMeta.unit),
+    xUnit: axisMeta.unit,
+    xLog: false,
+    xValues,
+    leftAxis,
+    rightAxis,
+    series,
+    data: [xValues, ...alignedYArrays] as uPlot.AlignedData,
+    xMin,
+    xMax,
+    hasVoltage,
+    hasCurrent,
+  };
+}
+
+/**
+ * Convert a `.tran` or `.dc` `SimulationResult` (and optional computed equation traces) into
+ * aligned arrays and series metadata for uPlot. Expands multi-step `.step` sweeps into one series
+ * per `(signal, step)` aligned onto a common X grid. Returns `null` when no axis or points exist.
+ */
 export function buildPlotData(
   result: PlotSimulationResult,
   computedTraces: readonly ComputedTraceInput[] = [],
 ): TranPlotData | null {
+  if (isSteppedResult(result)) {
+    const stepped = buildSteppedPlotData(result, computedTraces);
+    if (stepped) return stepped;
+  }
+
   const traces = result.traces ?? [];
   if (
     !result.axis ||
@@ -518,26 +940,162 @@ export function buildPlotData(
 }
 
 /**
- * Convert an `.ac` `SimulationResult` into linked Gain (`dB` or linear `V/V`) and Phase (`°`)
- * datasets on a logarithmic frequency axis. Phase is unwrapped across adjacent frequencies.
+ * Convert a multi-step `.op` sweep into `TranPlotData` plotting every trace against the swept
+ * parameter or temperature sorted ascending along X. Returns `null` with fewer than 2 steps.
  */
-export function buildBodePlotData(
-  result: SimulationResult,
-  gainUnit: BodeGainUnit = "db",
-): BodePlotData | null {
-  const traces = result.traces ?? [];
-  if (!result.axis || result.axis.values.length === 0 || traces.length === 0) {
-    return null;
+export function buildSteppedOpPlotData(
+  result: PlotSimulationResult,
+  computedTraces: readonly ComputedTraceInput[] = [],
+): TranPlotData | null {
+  if (result.analysis !== "op" || !isSteppedResult(result)) return null;
+  const sorted = sortSteppedEntries(result.steps!);
+  if (sorted.length < 2) return null;
+
+  const baseTraces = collectStepBaseTraces(sorted.map(({ step }) => step));
+  if (baseTraces.length === 0 && computedTraces.length === 0) return null;
+
+  const xValues = sorted.map(({ step }) => step.value);
+  const xMin = xValues[0] ?? 0;
+  const xMax = xValues[xValues.length - 1] ?? xMin;
+  const sweep = result.sweep;
+  const xUnit = sweep?.unit ?? "";
+  const xLabel = sweep
+    ? axisLabelFor(sweep.target === "temperature" ? "temp" : sweep.name, sweep.unit)
+    : t("plot.axis.step");
+
+  const series: PlotSeriesMeta[] = [];
+  const yArrays: (readonly (number | null)[])[] = [];
+
+  baseTraces.forEach((base, idx) => {
+    const values = sorted.map(({ step }) => {
+      const tr = step.traces?.find((t) => t.name === base.name);
+      return tr ? finiteNumber(tr.values[0]) : null;
+    });
+    series.push({
+      seriesIndex: idx + 1,
+      name: base.name,
+      baseName: base.name,
+      kind: base.kind,
+      unit: base.unit,
+      color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? "#2563eb",
+    });
+    yArrays.push(values);
+  });
+
+  computedTraces.forEach((computed, idx) => {
+    const seriesIdx = baseTraces.length + idx;
+    const values = xValues.map((_, pointIdx) => finiteNumber(computed.values[pointIdx]));
+    series.push({
+      seriesIndex: seriesIdx + 1,
+      name: computed.name,
+      baseName: computed.name,
+      kind: "computed",
+      unit: computed.unit,
+      color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
+      isEquation: true,
+    });
+    yArrays.push(values);
+  });
+
+  const { leftAxis, rightAxis, hasVoltage, hasCurrent } = buildAxesForSeries(series);
+
+  return {
+    xLabel,
+    xUnit,
+    xLog: false,
+    xValues,
+    leftAxis,
+    rightAxis,
+    series,
+    data: [xValues, ...yArrays] as uPlot.AlignedData,
+    xMin,
+    xMax,
+    hasVoltage,
+    hasCurrent,
+  };
+}
+
+function computeAcTraceCurves(
+  trace: NonNullable<SimulationResult["traces"]>[number],
+  indices: readonly number[],
+  gainUnit: BodeGainUnit,
+): {
+  gains: (number | null)[];
+  phases: (number | null)[];
+  linearMags: (number | null)[];
+} {
+  const imag = trace.imag;
+  const gains: (number | null)[] = [];
+  const phases: (number | null)[] = [];
+  const linearMags: (number | null)[] = new Array(indices.length);
+  const reVals: (number | null)[] = new Array(indices.length);
+  const imVals: (number | null)[] = new Array(indices.length);
+  let maxMag = 0;
+
+  for (let k = 0; k < indices.length; k++) {
+    const i = indices[k]!;
+    const re = finiteNumber(trace.values[i]);
+    const im = imag ? finiteNumber(imag[i]) : null;
+    if (re === null || im === null) {
+      linearMags[k] = null;
+      reVals[k] = null;
+      imVals[k] = null;
+      continue;
+    }
+    const mag = Math.hypot(re, im);
+    if (!Number.isFinite(mag)) {
+      linearMags[k] = null;
+      reVals[k] = null;
+      imVals[k] = null;
+      continue;
+    }
+    linearMags[k] = mag;
+    reVals[k] = re;
+    imVals[k] = im;
+    if (mag > maxMag) maxMag = mag;
   }
 
-  let pointCount = result.axis.values.length;
+  // Suppress phase unwrapping across numerical zeros so rounding noise cannot offset subsequent phase by ±360°.
+  const phaseFloor = Math.max(maxMag * 1e-12, 1e-15);
+  let prevPhase: number | null = null;
+
+  for (let k = 0; k < indices.length; k++) {
+    const mag = linearMags[k]!;
+    if (mag === null) {
+      gains.push(null);
+      phases.push(null);
+      continue;
+    }
+    gains.push(gainUnit === "linear" ? mag : linearToDb(mag));
+    if (mag <= phaseFloor) {
+      phases.push(null);
+      continue;
+    }
+    let deg = (Math.atan2(imVals[k]!, reVals[k]!) * 180) / Math.PI;
+    if (prevPhase !== null) {
+      while (deg - prevPhase > 180) deg -= 360;
+      while (deg - prevPhase < -180) deg += 360;
+    }
+    prevPhase = deg;
+    phases.push(deg);
+  }
+
+  return { gains, phases, linearMags };
+}
+
+function positiveAcIndices(
+  axis: NonNullable<SimulationResult["axis"]>,
+  traces: readonly NonNullable<SimulationResult["traces"]>[number][],
+): { xValues: number[]; indices: number[] } | null {
+  if (axis.values.length === 0 || traces.length === 0) return null;
+  let pointCount = axis.values.length;
   for (const trace of traces) {
     pointCount = Math.min(pointCount, trace.values.length);
   }
   if (pointCount === 0) return null;
 
   // Keep only strictly positive frequencies because log10(f) requires f > 0.
-  const rawX = result.axis.values.slice(0, pointCount);
+  const rawX = axis.values.slice(0, pointCount);
   const indices: number[] = [];
   for (let i = 0; i < pointCount; i++) {
     const f = rawX[i];
@@ -548,8 +1106,181 @@ export function buildBodePlotData(
   if (indices.length >= 2 && (rawX[indices[indices.length - 1]!] ?? 0) < (rawX[indices[0]!] ?? 0)) {
     indices.reverse();
   }
+  return { xValues: indices.map((i) => rawX[i]!), indices };
+}
 
-  const xValues = indices.map((i) => rawX[i]!);
+function buildSteppedBodePlotData(
+  result: SimulationResult,
+  gainUnit: BodeGainUnit,
+): BodePlotData | null {
+  interface AcStepPrepared {
+    step: NonNullable<SimulationResult["steps"]>[number];
+    axis: NonNullable<SimulationResult["axis"]>;
+    xValues: number[];
+    curves: Map<string, ReturnType<typeof computeAcTraceCurves>>;
+    traces: NonNullable<SimulationResult["traces"]>;
+  }
+
+  const prepared: AcStepPrepared[] = [];
+  for (const step of result.steps ?? []) {
+    const stepTraces = step.traces ?? [];
+    if (!step.axis || stepTraces.length === 0) continue;
+    const pos = positiveAcIndices(step.axis, stepTraces);
+    if (!pos) continue;
+    const curves = new Map<string, ReturnType<typeof computeAcTraceCurves>>();
+    for (const tr of stepTraces) {
+      curves.set(tr.name, computeAcTraceCurves(tr, pos.indices, gainUnit));
+    }
+    prepared.push({ step, axis: step.axis, xValues: pos.xValues, curves, traces: stepTraces });
+  }
+  if (prepared.length === 0) return null;
+
+  const baseTraces = collectStepBaseTraces(prepared as readonly { traces?: PlotTrace[] }[]);
+  if (baseTraces.length === 0) return null;
+
+  const xValues = alignStepAxes(prepared.map((p) => p.xValues));
+  if (xValues.length === 0) return null;
+
+  const stepLabels = buildStepLabels(
+    prepared.map((p) => p.step),
+    result.sweep,
+  );
+  const xMin = xValues[0] ?? 1;
+  const xMax = xValues[xValues.length - 1] ?? xMin;
+  const firstAxis = prepared[0]!.axis;
+  const xLabel = axisLabelFor(firstAxis.name, firstAxis.unit);
+
+  const gainArrays: (number | null)[][] = [];
+  const phaseArrays: (number | null)[][] = [];
+  const linearMagnitudes: (number | null)[][] = [];
+  const gainSeries: PlotSeriesMeta[] = [];
+  const phaseSeries: PlotSeriesMeta[] = [];
+  const missingY = () => new Array<number | null>(xValues.length).fill(null);
+
+  for (const base of baseTraces) {
+    const isCurrent = base.kind === "current" || base.unit === "A";
+    const traceGainUnit: PlotUnit = gainUnit === "linear" ? (isCurrent ? "A" : "V/V") : "dB";
+
+    for (let k = 0; k < prepared.length; k++) {
+      const p = prepared[k]!;
+      const curve = p.curves.get(base.name);
+      const exactGrid = axesEqual(p.xValues, xValues);
+      let gains: (number | null)[];
+      let phases: (number | null)[];
+      let linearMags: (number | null)[];
+
+      if (!curve) {
+        gains = missingY();
+        phases = missingY();
+        linearMags = missingY();
+      } else if (exactGrid) {
+        gains = curve.gains;
+        phases = curve.phases;
+        linearMags = curve.linearMags;
+      } else {
+        linearMags = resampleSeriesToAxis(p.xValues, curve.linearMags, xValues, true);
+        gains =
+          gainUnit === "linear"
+            ? linearMags
+            : linearMags.map((m) => (m === null ? null : linearToDb(m)));
+        phases = resampleSeriesToAxis(p.xValues, curve.phases, xValues, true);
+      }
+
+      const stepLabel = stepLabels[k]!;
+      const seriesIdx = gainSeries.length;
+      const color = TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb";
+      const seriesName = formatStepSeriesName(base.name, stepLabel);
+
+      gainArrays.push(gains);
+      phaseArrays.push(phases);
+      linearMagnitudes.push(linearMags);
+      gainSeries.push({
+        seriesIndex: seriesIdx + 1,
+        name: seriesName,
+        baseName: base.name,
+        stepIndex: k,
+        stepLabel,
+        kind: base.kind,
+        unit: traceGainUnit,
+        color,
+      });
+      phaseSeries.push({
+        seriesIndex: seriesIdx + 1,
+        name: seriesName,
+        baseName: base.name,
+        stepIndex: k,
+        stepLabel,
+        kind: base.kind,
+        unit: "°",
+        color,
+      });
+    }
+  }
+
+  const gainAxes =
+    gainUnit === "linear"
+      ? buildAxesForSeries(gainSeries)
+      : {
+          leftAxis: { scale: "dB" as const, label: t("plot.axis.gainDb") },
+          rightAxis: null,
+          hasVoltage: false,
+          hasCurrent: false,
+        };
+  const hasVoltageTrace = baseTraces.some((tr) => tr.kind !== "current" && tr.unit !== "A");
+  const hasCurrentTrace = baseTraces.some((tr) => tr.kind === "current" || tr.unit === "A");
+
+  return {
+    linearMagnitudes,
+    gain: {
+      xLabel,
+      xUnit: firstAxis.unit,
+      xLog: true,
+      xValues,
+      leftAxis: gainAxes.leftAxis,
+      rightAxis: gainAxes.rightAxis,
+      series: gainSeries,
+      data: [xValues, ...gainArrays],
+      xMin,
+      xMax,
+      hasVoltage: gainUnit === "linear" ? hasVoltageTrace : true,
+      hasCurrent: gainUnit === "linear" ? hasCurrentTrace : false,
+    },
+    phase: {
+      xLabel,
+      xUnit: firstAxis.unit,
+      xLog: true,
+      xValues,
+      leftAxis: { scale: "°", label: t("plot.axis.phase") },
+      rightAxis: null,
+      series: phaseSeries,
+      data: [xValues, ...phaseArrays],
+      xMin,
+      xMax,
+      hasVoltage: true,
+      hasCurrent: false,
+    },
+  };
+}
+
+/**
+ * Convert an `.ac` `SimulationResult` into linked Gain (`dB` or linear `V/V`) and Phase (`°`)
+ * datasets on a logarithmic frequency axis. Phase is unwrapped across adjacent frequencies per step.
+ */
+export function buildBodePlotData(
+  result: SimulationResult,
+  gainUnit: BodeGainUnit = "db",
+): BodePlotData | null {
+  if (isSteppedResult(result)) {
+    const stepped = buildSteppedBodePlotData(result, gainUnit);
+    if (stepped) return stepped;
+  }
+
+  const traces = result.traces ?? [];
+  if (!result.axis) return null;
+  const pos = positiveAcIndices(result.axis, traces);
+  if (!pos) return null;
+
+  const { xValues, indices } = pos;
   const xMin = xValues[0] ?? 1;
   const xMax = xValues[xValues.length - 1] ?? xMin;
   const xLabel = axisLabelFor(result.axis.name, result.axis.unit);
@@ -562,67 +1293,9 @@ export function buildBodePlotData(
 
   traces.forEach((trace, idx) => {
     const color = TRACE_COLORS[idx % TRACE_COLORS.length] ?? "#2563eb";
-    const imag = trace.imag;
     const isCurrent = trace.kind === "current" || trace.unit === "A";
     const traceGainUnit: PlotUnit = gainUnit === "linear" ? (isCurrent ? "A" : "V/V") : "dB";
-    const gains: (number | null)[] = [];
-    const phases: (number | null)[] = [];
-    const linearMags: (number | null)[] = new Array(indices.length);
-    const reVals: (number | null)[] = new Array(indices.length);
-    const imVals: (number | null)[] = new Array(indices.length);
-    let maxMag = 0;
-
-    for (let k = 0; k < indices.length; k++) {
-      const i = indices[k]!;
-      const re = finiteNumber(trace.values[i]);
-      const im = imag ? finiteNumber(imag[i]) : null;
-      if (re === null || im === null) {
-        linearMags[k] = null;
-        reVals[k] = null;
-        imVals[k] = null;
-        continue;
-      }
-      const mag = Math.hypot(re, im);
-      if (!Number.isFinite(mag)) {
-        linearMags[k] = null;
-        reVals[k] = null;
-        imVals[k] = null;
-        continue;
-      }
-      linearMags[k] = mag;
-      reVals[k] = re;
-      imVals[k] = im;
-      if (mag > maxMag) maxMag = mag;
-    }
-
-    // Suppress phase unwrapping across numerical zeros so rounding noise cannot offset subsequent phase by ±360°.
-    const phaseFloor = Math.max(maxMag * 1e-12, 1e-15);
-    let prevPhase: number | null = null;
-
-    for (let k = 0; k < indices.length; k++) {
-      const mag = linearMags[k]!;
-      if (mag === null) {
-        gains.push(null);
-        phases.push(null);
-        continue;
-      }
-      if (gainUnit === "linear") {
-        gains.push(mag);
-      } else {
-        gains.push(linearToDb(mag));
-      }
-      if (mag <= phaseFloor) {
-        phases.push(null);
-        continue;
-      }
-      let deg = (Math.atan2(imVals[k]!, reVals[k]!) * 180) / Math.PI;
-      if (prevPhase !== null) {
-        while (deg - prevPhase > 180) deg -= 360;
-        while (deg - prevPhase < -180) deg += 360;
-      }
-      prevPhase = deg;
-      phases.push(deg);
-    }
+    const { gains, phases, linearMags } = computeAcTraceCurves(trace, indices, gainUnit);
 
     gainArrays.push(gains);
     phaseArrays.push(phases);
@@ -789,11 +1462,11 @@ export interface CursorInputContext {
   yUnits?: readonly PlotUnit[];
 }
 
-const NO_SI_PREFIX_UNITS = new Set(["dB", "°", "V/V"]);
+const NO_SI_PREFIX_UNITS = new Set(["dB", "°", "°C", "V/V"]);
 const UNIT_INPUT_RE =
-  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])(v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°|j|v|a|w|s)|\s*(v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°|j|v|a|w|s))$/i;
+  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])(v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h)|\s*(v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h))$/i;
 
-function canonicalUnit(rawUnit: string): PlotUnit | "s" | "Hz" | null {
+function canonicalUnit(rawUnit: string): PlotUnit | null {
   switch (rawUnit.toLowerCase()) {
     case "v/v":
       return "V/V";
@@ -818,6 +1491,12 @@ function canonicalUnit(rawUnit: string): PlotUnit | "s" | "Hz" | null {
     case "ohm":
     case "ω":
       return "Ω";
+    case "f":
+      return "F";
+    case "h":
+      return "H";
+    case "°c":
+      return "°C";
     case "°":
       return "°";
     case "j":
@@ -837,8 +1516,8 @@ function canonicalUnit(rawUnit: string): PlotUnit | "s" | "Hz" | null {
 
 /**
  * Parse a numeric cursor input with optional SI suffix and unit (e.g. `5ms`, `4,5ms`, `5V`,
- * `10mA`, `1kHz`, `-3dB`, `0,707 V/V`, `-45°`). Bare numbers or numbers matching `xUnit` target an
- * X position; values ending with a trace unit target a Y level crossing.
+ * `10mA`, `1kHz`, `-3dB`, `0,707 V/V`, `25°C`, `100nF`, `-45°`). Bare numbers or numbers matching
+ * `xUnit` target an X position; values ending with a trace unit target a Y level crossing.
  */
 export function parseCursorInput(
   raw: string,
@@ -856,8 +1535,16 @@ export function parseCursorInput(
 
   const normalized = trimmed.replace(/,/g, ".").replace(/[µμ]/g, "u");
   const match = UNIT_INPUT_RE.exec(normalized);
+  // Keep bare `f` as the femto SI suffix (1e-15) unless the chart axis itself uses Farads.
+  const isBareFemtoConflict = Boolean(
+    match &&
+    !match[2] &&
+    (match[3] ?? match[4])?.toLowerCase() === "f" &&
+    xUnit.toLowerCase() !== "f" &&
+    !yUnits.includes("F"),
+  );
 
-  if (match) {
+  if (match && !isBareFemtoConflict) {
     const num = match[1]!;
     const prefix = match[2] ?? "";
     const unitRaw = (match[3] ?? match[4])!;
@@ -1747,21 +2434,22 @@ export const MAX_DEFAULT_TRACES = 3;
 const AUTO_NODE_VOLTAGE_RE = /^v\(n\d+\)$/i;
 
 /**
- * Return the subset of `probedTraces` present in `series`.
+ * Return the series names in `series` corresponding to schematic `probedTraces`
+ * (matching across all steps of a `.step` sweep via `s.baseName ?? s.name`).
  */
 export function activeProbeNames(
   series: readonly PlotSeriesMeta[],
   probedTraces: readonly string[],
 ): Set<string> {
   if (probedTraces.length === 0) return new Set();
-  const available = new Set(series.map((s) => s.name));
-  return new Set(probedTraces.filter((name) => available.has(name)));
+  const probedSet = new Set(probedTraces);
+  return new Set(series.filter((s) => probedSet.has(s.baseName ?? s.name)).map((s) => s.name));
 }
 
 /**
  * Select a clean initial subset of traces when no probe is active:
  * hide currents by default across all analyses, and keep user-labeled voltage nodes
- * (or up to `MAX_DEFAULT_TRACES` voltages if no node has an explicit label).
+ * (or up to `MAX_DEFAULT_TRACES` distinct signal voltages if no node has an explicit label).
  */
 export function defaultVisibleTraceNames(
   series: readonly PlotSeriesMeta[],
@@ -1769,13 +2457,32 @@ export function defaultVisibleTraceNames(
 ): Set<string> {
   const voltages = series.filter((s) => s.kind === "voltage");
   if (voltages.length === 0) {
-    return new Set(series.slice(0, MAX_DEFAULT_TRACES).map((s) => s.name));
+    const pickedBases = new Set<string>();
+    for (const s of series) {
+      const base = s.baseName ?? s.name;
+      if (!pickedBases.has(base)) {
+        if (pickedBases.size >= MAX_DEFAULT_TRACES) continue;
+        pickedBases.add(base);
+      }
+    }
+    return new Set(series.filter((s) => pickedBases.has(s.baseName ?? s.name)).map((s) => s.name));
   }
-  const labeled = voltages.filter(
-    (s) => labeledTraces?.has(s.name) || !AUTO_NODE_VOLTAGE_RE.test(s.name),
-  );
-  const picked = labeled.length > 0 ? labeled : voltages.slice(0, MAX_DEFAULT_TRACES);
-  return new Set(picked.map((s) => s.name));
+  const labeled = voltages.filter((s) => {
+    const base = s.baseName ?? s.name;
+    return labeledTraces?.has(base) || !AUTO_NODE_VOLTAGE_RE.test(base);
+  });
+  if (labeled.length > 0) {
+    return new Set(labeled.map((s) => s.name));
+  }
+  const pickedBases = new Set<string>();
+  for (const s of voltages) {
+    const base = s.baseName ?? s.name;
+    if (!pickedBases.has(base)) {
+      if (pickedBases.size >= MAX_DEFAULT_TRACES) continue;
+      pickedBases.add(base);
+    }
+  }
+  return new Set(voltages.filter((s) => pickedBases.has(s.baseName ?? s.name)).map((s) => s.name));
 }
 
 /**
@@ -2692,9 +3399,36 @@ export function buildBodeCsv(bode: BodePlotData, visibleNames: ReadonlySet<strin
 }
 
 /**
- * Build RFC 4180 CSV content for an operating point (`.op`) result table.
+ * Build RFC 4180 CSV content for an operating point (`.op`) result table,
+ * including a comparison column per step for `.step` sweeps.
  */
 export function buildOpCsv(result: SimulationResult): string | null {
+  if (isSteppedResult(result)) {
+    const sorted = sortSteppedEntries(result.steps!);
+    if (sorted.length === 0) return null;
+    const baseMeta = collectStepBaseTraces(sorted.map(({ step }) => step as PlotStepResult));
+    if (baseMeta.length === 0) return null;
+    const stepLabels = buildStepLabels(
+      sorted.map(({ step }) => step),
+      result.sweep,
+    );
+    const header = [
+      csvCell(t("plot.csv.quantity")),
+      csvCell(t("plot.csv.unit")),
+      ...stepLabels.map(csvCell),
+    ].join(",");
+    const rows = baseMeta.map((meta) =>
+      [
+        csvCell(meta.name),
+        csvCell(meta.unit),
+        ...sorted.map(({ step }) =>
+          formatCsvNumber(step.traces?.find((tr) => tr.name === meta.name)?.values[0]),
+        ),
+      ].join(","),
+    );
+    return [header, ...rows].join("\n");
+  }
+
   const traces = result.traces ?? [];
   if (traces.length === 0) return null;
   const header = t("plot.csv.opHeader");
@@ -2704,17 +3438,122 @@ export function buildOpCsv(result: SimulationResult): string | null {
   return [header, ...rows].join("\n");
 }
 
+function buildSteppedRawCsv(result: SimulationResult): string | null {
+  interface RawAcNorm {
+    step: NonNullable<SimulationResult["steps"]>[number];
+    axis: NonNullable<SimulationResult["axis"]>;
+    xValues: number[];
+    traces: NonNullable<SimulationResult["traces"]>;
+    reMap: Map<string, (number | null)[]>;
+    imMap: Map<string, (number | null)[]>;
+  }
+
+  const prepared: RawAcNorm[] = [];
+  const isAc = result.analysis === "ac";
+
+  for (const step of result.steps ?? []) {
+    const stepTraces = step.traces ?? [];
+    if (!step.axis || step.axis.values.length === 0 || stepTraces.length === 0) continue;
+
+    let pointCount = step.axis.values.length;
+    for (const tr of stepTraces) {
+      pointCount = Math.min(pointCount, tr.values.length);
+    }
+    if (pointCount === 0) continue;
+
+    const indices = Array.from({ length: pointCount }, (_, i) => i);
+    if (pointCount >= 2 && (step.axis.values[pointCount - 1] ?? 0) < (step.axis.values[0] ?? 0)) {
+      indices.reverse();
+    }
+    const xValues = indices.map((i) => step.axis!.values[i]!);
+    const reMap = new Map<string, (number | null)[]>();
+    const imMap = new Map<string, (number | null)[]>();
+    for (const tr of stepTraces) {
+      reMap.set(
+        tr.name,
+        indices.map((i) => finiteNumber(tr.values[i])),
+      );
+      if (isAc) {
+        imMap.set(
+          tr.name,
+          indices.map((i) => finiteNumber(tr.imag?.[i])),
+        );
+      }
+    }
+    prepared.push({ step, axis: step.axis, xValues, traces: stepTraces, reMap, imMap });
+  }
+  if (prepared.length === 0) return null;
+
+  const baseTraces = collectStepBaseTraces(prepared as readonly { traces?: PlotTrace[] }[]);
+  if (baseTraces.length === 0) return null;
+
+  const xValues = alignStepAxes(prepared.map((p) => p.xValues));
+  if (xValues.length === 0) return null;
+
+  const stepLabels = buildStepLabels(
+    prepared.map((p) => p.step),
+    result.sweep,
+  );
+  const firstAxis = prepared[0]!.axis;
+  const xHeader = csvCell(axisLabelFor(firstAxis.name, firstAxis.unit));
+
+  const headerCells = [xHeader];
+  const columns: (number | null)[][] = [];
+  const missingY = () => new Array<number | null>(xValues.length).fill(null);
+
+  for (const base of baseTraces) {
+    for (let k = 0; k < prepared.length; k++) {
+      const p = prepared[k]!;
+      const colName = formatStepSeriesName(base.name, stepLabels[k]!);
+      const exactGrid = axesEqual(p.xValues, xValues);
+      const rawRe = p.reMap.get(base.name);
+      const resampledRe = rawRe
+        ? exactGrid
+          ? rawRe
+          : resampleSeriesToAxis(p.xValues, rawRe, xValues, isAc)
+        : missingY();
+
+      if (isAc) {
+        headerCells.push(
+          csvCell(`${colName} Re (${base.unit})`),
+          csvCell(`${colName} Im (${base.unit})`),
+        );
+        const rawIm = p.imMap.get(base.name);
+        const resampledIm = rawIm
+          ? exactGrid
+            ? rawIm
+            : resampleSeriesToAxis(p.xValues, rawIm, xValues, true)
+          : missingY();
+        columns.push(resampledRe, resampledIm);
+      } else {
+        headerCells.push(csvCell(base.unit ? `${colName} (${base.unit})` : colName));
+        columns.push(resampledRe);
+      }
+    }
+  }
+
+  const rows = xValues.map((x, rowIdx) =>
+    [formatCsvNumber(x), ...columns.map((col) => formatCsvNumber(col[rowIdx]))].join(","),
+  );
+  return [headerCells.join(","), ...rows].join("\n");
+}
+
 /**
  * Build RFC 4180 CSV content containing ALL raw simulation traces (regardless of legend selection).
- * - `.op`: exports all operating-point values (`Grandeur,Valeur,Unité`).
- * - `.tran` / `.dc`: X axis column followed by `<name> (<unit>)` for every trace.
- * - `.ac`: frequency column followed by `<name> Re (<unit>)` and `<name> Im (<unit>)` for every trace.
+ * - `.op`: exports all operating-point values (`Grandeur,Valeur,Unité` or per-step columns).
+ * - `.tran` / `.dc`: X axis column followed by `<name> (<unit>)` for every trace (and step).
+ * - `.ac`: frequency column followed by `<name> Re (<unit>)` and `<name> Im (<unit>)`.
  * Returns `null` when there are no traces or no samples.
  */
 export function buildRawCsv(result: SimulationResult): string | null {
   if (result.analysis === "op") {
     return buildOpCsv(result);
   }
+  if (isSteppedResult(result)) {
+    const stepped = buildSteppedRawCsv(result);
+    if (stepped) return stepped;
+  }
+
   const traces = result.traces ?? [];
   if (!result.axis || result.axis.values.length === 0 || traces.length === 0) {
     return null;
