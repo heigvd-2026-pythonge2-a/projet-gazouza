@@ -277,7 +277,7 @@ export const fr = {
     "{subject} : « {probe} » : une valeur se calcule avant la simulation et ne peut pas lire une tension ou un courant ; pour cela, utilise une source à formule (B).",
   "diag.BAD_PARAMETER.subject": "Paramètre « {parameter} »",
   "diag.BAD_PARAMETER.name":
-    "Paramètre « {parameter} » : un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre.",
+    "Paramètre « {parameter} » : un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre ou _.",
   "diag.BAD_PARAMETER.reserved":
     "Paramètre « {parameter} » : ce nom est déjà celui d'une fonction ou d'une constante des formules.",
   "diag.BAD_PARAMETER.duplicate":

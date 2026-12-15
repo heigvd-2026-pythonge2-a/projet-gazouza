@@ -295,7 +295,7 @@ def _check_parameters(report: Report, schematic: Schematic) -> set[str]:
         key = name.lower()
         if not NAME.fullmatch(name):
             error(name, "un nom s'écrit avec des lettres, des chiffres et _, en commençant "
-                  "par une lettre.", "name")  # fmt: skip
+                  "par une lettre ou _.", "name")  # fmt: skip
             continue
         if key in RESERVED_NAMES:
             error(name, "ce nom est déjà celui d'une fonction ou d'une constante des formules.",

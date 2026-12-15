@@ -309,7 +309,7 @@ describe("values written as a formula and parameters (#612)", () => {
 
   it("translates each case of BAD_PARAMETER in English", () => {
     expect(parameter({ parameter: "2x", variant: "name" })).toBe(
-      'Parameter "2x": a name is made of letters, digits and _, starting with a letter.',
+      'Parameter "2x": a name is made of letters, digits and _, starting with a letter or _.',
     );
     expect(parameter({ parameter: "pi", variant: "reserved" })).toBe(
       'Parameter "pi": this name is already that of a function or a constant of the formulas.',

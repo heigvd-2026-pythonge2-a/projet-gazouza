@@ -110,6 +110,10 @@ def test_an_unknown_parameter_is_a_french_error_on_the_component() -> None:
         ("2Rbase", "expression_number"),
         ("", "expression_empty"),
         ("Rbase;x", "expression_char"),
+        # Written without spaces, two signs in a row are refused by ngspice (review of #717).
+        ("1k - -500", "expression_syntax"),
+        ("Rbase + + 1", "expression_syntax"),
+        ("1k - + 500", "expression_syntax"),
     ],
 )
 def test_a_value_formula_that_ngspice_would_refuse(formula: str, variant: str) -> None:
@@ -119,8 +123,8 @@ def test_a_value_formula_that_ngspice_would_refuse(formula: str, variant: str) -
 
 @pytest.mark.parametrize(
     ("name", "variant"),
-    [("2x", "name"), ("R base", "name"), ("", "name"), ("pi", "reserved"), ("SIN", "reserved"),
-     ("time", "reserved")],
+    [("2x", "name"), ("R base", "name"), ("", "name"), ("R_é", "name"), ("R_µ", "name"),
+     ("pi", "reserved"), ("SIN", "reserved"), ("time", "reserved")],
 )  # fmt: skip
 def test_a_parameter_needs_a_free_valid_name(name: str, variant: str) -> None:
     schematic = divider("1k")
@@ -199,3 +203,8 @@ def test_ngspice_computes_the_values(r1: str, parameters: dict, out: float) -> N
     result = run_simulation(netlist, OpAnalysis())
     assert result.errors == []
     assert next(t for t in result.traces if t.net == "out").values == [pytest.approx(out)]
+
+
+@pytest.mark.parametrize("formula", ["1k - (-500)", "-Rbase + 1", "2 * -Rbase", "max(-1, -Rbase)"])
+def test_one_sign_after_an_operator_is_still_fine(formula: str) -> None:
+    assert errors(divider("{" + formula + "}", Rbase="1k")) == []

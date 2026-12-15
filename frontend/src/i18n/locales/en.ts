@@ -274,7 +274,7 @@ export const en: Record<MessageKey, string> = {
     '{subject}: "{probe}": a value is computed before the simulation and cannot read a voltage or a current; for that, use a formula source (B).',
   "diag.BAD_PARAMETER.subject": 'Parameter "{parameter}"',
   "diag.BAD_PARAMETER.name":
-    'Parameter "{parameter}": a name is made of letters, digits and _, starting with a letter.',
+    'Parameter "{parameter}": a name is made of letters, digits and _, starting with a letter or _.',
   "diag.BAD_PARAMETER.reserved":
     'Parameter "{parameter}": this name is already that of a function or a constant of the formulas.',
   "diag.BAD_PARAMETER.duplicate":

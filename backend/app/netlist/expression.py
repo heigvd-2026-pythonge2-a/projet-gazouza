@@ -26,7 +26,8 @@ ALLOWED = re.compile(r"[A-Za-z0-9_.+\-*/^(),<>=!&|?: \t]*")
 # before the names, then the letters are checked against the SPICE suffixes.
 NUMBER = re.compile(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?P<letters>[A-Za-z]*)")
 SUFFIXES = {"", "f", "p", "n", "u", "m", "k", "meg", "g", "t", "mil"}
-NAME = re.compile(r"[A-Za-z_]\w*")
+# ASCII only: `\w` would also match "é" or "µ" (review of #717).
+NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # v(...) or i(...), not the end of a longer name ('deriv(in)', 'div(in, 2)').
 PROBE = re.compile(r"(?<![A-Za-z0-9_])([vViI])\s*\(([^()]*)\)")
 # Operators between two terms. Two-character ones are read first ('<=' is not '<' then '=').
@@ -174,6 +175,9 @@ def _check_syntax(original: str, text: str, functions: set[str], constants: set[
     same length, so that a position is the same in both (for the message)."""
     position = 0
     want_term = True  # at the start, after '(', ',' or an operator
+    # '1k - -500' is fine for ngspice, but the netlist writes the formula without spaces
+    # ('{1k--500}'), which it refuses: two signs in a row are refused here (review of #717).
+    after_sign = False
     while position < len(text):
         char = text[position]
         if char in " \t":
@@ -213,17 +217,20 @@ def _check_syntax(original: str, text: str, functions: set[str], constants: set[
         if char == "(":
             if not want_term:
                 raise _syntax_error("(")
+            after_sign = False
             position += 1
             continue
         if char in "),":
             if want_term:
                 raise _syntax_error(char)
             want_term = char == ","
+            after_sign = False
             position += 1
             continue
         if want_term:
-            if char not in UNARY:
+            if char not in UNARY or (after_sign and char in "+-"):
                 raise _syntax_error(char)
+            after_sign = char in "+-"
             position += 1
             continue
         operator = next((op for op in BINARY if text.startswith(op, position)), None)
@@ -231,5 +238,6 @@ def _check_syntax(original: str, text: str, functions: set[str], constants: set[
             raise _syntax_error(char)
         position += len(operator)
         want_term = True
+        after_sign = operator in ("+", "-")
     if want_term:
         raise _syntax_error(original.strip()[-1])
