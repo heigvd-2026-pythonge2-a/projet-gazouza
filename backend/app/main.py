@@ -18,6 +18,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.api.imports import router as imports_router
 from app.api.library import router as library_router
 from app.api.models import router as models_router
+from app.api.noise import run_noise
+from app.api.noise import step_refused as noise_step_refused
 from app.api.step import run_step
 from app.api.transfer import run_tf, step_refused
 from app.engines import run_simulation
@@ -25,6 +27,7 @@ from app.models import (
     Analysis,
     Diagnostic,
     NetlistResult,
+    NoiseAnalysis,
     SimulationEvent,
     SimulationProgress,
     SimulationProgressEvent,
@@ -312,6 +315,10 @@ def _simulate_now(
         if request.step is not None:
             return step_refused()
         return run_tf(netlist, request.analysis, cancel)
+    if isinstance(request.analysis, NoiseAnalysis):  # spectra, not traces (#610)
+        if request.step is not None:
+            return noise_step_refused()
+        return run_noise(netlist, request.analysis, cancel, on_progress)
     if request.step is not None:  # one run per value (#608)
         result = run_step(request.schematic, request.analysis, request.step, netlist, cancel)
         for step in result.steps:  # a LED may only burn out for some of the values

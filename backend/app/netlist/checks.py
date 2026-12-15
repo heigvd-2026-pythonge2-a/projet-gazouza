@@ -21,6 +21,7 @@ from app.models import (
     JunctionEnd,
     JunctionTarget,
     NetTarget,
+    NoiseAnalysis,
     PinEnd,
     PinTarget,
     Schematic,
@@ -495,8 +496,8 @@ def _check_analysis(report: Report, analysis: Analysis, components: dict[str, Co
             "La source balayée n'existe pas ou n'est pas une source.",
             params={"variant": "missing"},
         )
-    if isinstance(analysis, TfAnalysis):
-        _check_tf_sources(report, analysis, components)
+    if isinstance(analysis, TfAnalysis | NoiseAnalysis):
+        _check_small_signal(report, analysis, components)
 
     if not _finite(analysis):
         report.error(
@@ -558,7 +559,7 @@ def minimum_points(analysis: Analysis) -> float:
         return analysis.recorded_time() / max_step if max_step else 1000
     if isinstance(analysis, DcAnalysis):
         return abs(analysis.stop - analysis.start) / analysis.step + 1
-    if isinstance(analysis, AcAnalysis):
+    if isinstance(analysis, AcAnalysis | NoiseAnalysis):  # same frequency sweep
         low, high = sorted((analysis.start_frequency, analysis.stop_frequency))
         # Not log10(high / low): 1e300 / 1e-300 overflows to inf.
         return (math.log10(high) - math.log10(low)) * analysis.points_per_decade + 1
@@ -609,26 +610,49 @@ def _check_points(report: Report, analysis: Analysis) -> None:
         )
 
 
-def _check_tf_sources(
-    report: Report, analysis: TfAnalysis, components: dict[str, Component]
+# What a `.tf` (#609) and a `.noise` (#610) are called in a message, and their error code.
+_SMALL_SIGNAL: dict[str, tuple[DiagnosticCode, str]] = {
+    "tf": ("TF_INVALID", "de la fonction de transfert"),
+    "noise": ("NOISE_INVALID", "de l'analyse de bruit"),
+}
+
+
+def _check_small_signal(
+    report: Report, analysis: TfAnalysis | NoiseAnalysis, components: dict[str, Component]
 ) -> None:
-    """The sources of a `.tf` (#609): an input source, and a voltage source for an output
-    current (ngspice measures a current only through a voltage source)."""
+    """The settings of a `.tf` or a `.noise` that need no node: an input source, a voltage
+    source for an output current (ngspice measures a current only through a voltage source),
+    and frequencies that go up."""
+    code, of = _SMALL_SIGNAL[analysis.kind]
     source = components.get(analysis.input_source_id)
     if source is None or source.type not in SOURCE_TYPES:
         report.error(
-            "TF_INVALID",
-            "La source d'entrée de la fonction de transfert n'existe pas ou n'est pas une "
-            "source : choisis-la à nouveau dans la fenêtre d'analyse.",
+            code,
+            f"La source d'entrée {of} n'existe pas ou n'est pas une source : choisis-la à "
+            "nouveau dans la fenêtre d'analyse.",
             *([ComponentTarget(comp=source.id)] if source else []),
             params={"variant": "input_source"},
         )
+    if isinstance(analysis, NoiseAnalysis):
+        if analysis.start_frequency >= analysis.stop_frequency:
+            report.error(
+                code,
+                f"La fréquence de début ({french_si(analysis.start_frequency, 'Hz')}) doit "
+                f"être plus basse que la fréquence de fin "
+                f"({french_si(analysis.stop_frequency, 'Hz')}).",
+                params={
+                    "variant": "range",
+                    "start": analysis.start_frequency,
+                    "stop": analysis.stop_frequency,
+                },
+            )
+        return
     if analysis.output_source_id is None:
         return
     output = components.get(analysis.output_source_id)
     if output is None or output.type != "voltage_source":
         report.error(
-            "TF_INVALID",
+            code,
             "Une sortie en courant se mesure dans une source de tension du schéma : "
             "choisis-la à nouveau dans la fenêtre d'analyse.",
             *([ComponentTarget(comp=output.id)] if output else []),
@@ -636,29 +660,30 @@ def _check_tf_sources(
         )
 
 
-def check_tf_nodes(report: Report, analysis: Analysis, nodes: Nodes) -> None:
-    """The output nodes of a `.tf` (#609) exist, the output is not the ground, and the
-    reference differs from the output. The ground is node '0'."""
-    if not isinstance(analysis, TfAnalysis) or analysis.output_net is None:
+def check_output_nodes(report: Report, analysis: Analysis, nodes: Nodes) -> None:
+    """The output nodes of a `.tf` (#609) or a `.noise` (#610) exist, the output is not the
+    ground, and the reference differs from the output. The ground is node '0'."""
+    if not isinstance(analysis, TfAnalysis | NoiseAnalysis) or analysis.output_net is None:
         return
+    code, of = _SMALL_SIGNAL[analysis.kind]
     known = set(nodes.pin_node.values())
     for net in (analysis.output_net, analysis.output_ref_net):
         if net is not None and net != "0" and net not in known:
             report.error(
-                "TF_INVALID",
+                code,
                 f"Le nœud de sortie « {shown(net)} » n'existe pas dans le circuit.",
                 params={"variant": "output_net", "net": shown(net)},
             )
             return
     if analysis.output_net == "0":
         report.error(
-            "TF_INVALID",
-            "La sortie de la fonction de transfert ne peut pas être la masse.",
+            code,
+            f"La sortie {of} ne peut pas être la masse.",
             params={"variant": "ground"},
         )
     elif analysis.output_ref_net == analysis.output_net:
         report.error(
-            "TF_INVALID",
+            code,
             "Le nœud de référence doit être différent du nœud de sortie.",
             params={"variant": "same_net"},
         )

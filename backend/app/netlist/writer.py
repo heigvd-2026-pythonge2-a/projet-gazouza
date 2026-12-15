@@ -5,6 +5,7 @@ from app.models import (
     Analysis,
     Component,
     DcAnalysis,
+    NoiseAnalysis,
     OpAnalysis,
     TfAnalysis,
     TranAnalysis,
@@ -74,6 +75,11 @@ def analysis_line(analysis: Analysis, names: dict[str, str]) -> str:
     if isinstance(analysis, AcAnalysis):
         start, stop = format_value(analysis.start_frequency), format_value(analysis.stop_frequency)
         return f".ac dec {analysis.points_per_decade} {start} {stop}"
+    if isinstance(analysis, NoiseAnalysis):
+        start, stop = format_value(analysis.start_frequency), format_value(analysis.stop_frequency)
+        source = names[analysis.input_source_id]
+        output = output_voltage(analysis.output_net, analysis.output_ref_net)
+        return f".noise {output} {source} dec {analysis.points_per_decade} {start} {stop}"
     if isinstance(analysis, TfAnalysis):
         return f".tf {tf_output(analysis, names)} {names[analysis.input_source_id]}"
     assert isinstance(analysis, DcAnalysis)
@@ -86,6 +92,10 @@ def tf_output(analysis: TfAnalysis, names: dict[str, str]) -> str:
     ground ('0') is the same as no reference."""
     if analysis.output_source_id is not None:
         return f"i({names[analysis.output_source_id]})"
-    if analysis.output_ref_net in (None, "0"):
-        return f"v({analysis.output_net})"
-    return f"v({analysis.output_net},{analysis.output_ref_net})"
+    assert analysis.output_net is not None
+    return output_voltage(analysis.output_net, analysis.output_ref_net)
+
+
+def output_voltage(net: str, ref: str | None) -> str:
+    """'v(out)' or 'v(out,ref)'. A reference on the ground ('0') is the same as none."""
+    return f"v({net})" if ref in (None, "0") else f"v({net},{ref})"
