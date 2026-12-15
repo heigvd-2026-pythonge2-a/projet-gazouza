@@ -6,17 +6,20 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
 
 from app.api.step import gather, run_step, step_values
 from app.engines import StepRunResult, StepSweepConfig, StepSweepResult, locate_ngspice
 from app.main import app
 from app.models import (
+    Analysis,
     Axis,
     Diagnostic,
     NetlistResult,
     OpAnalysis,
     ParameterStep,
     Schematic,
+    SimulationProgress,
     SimulationResult,
     StepDecade,
     StepLinear,
@@ -25,6 +28,7 @@ from app.models import (
     SweepInfo,
     Trace,
 )
+from app.netlist.generate import generate_netlist
 
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "shared" / "fixtures"
 client = TestClient(app)
@@ -193,7 +197,7 @@ def test_circuit_errors_come_first() -> None:
 def test_the_engine_gets_the_spice_name_and_values() -> None:
     seen: list[StepSweepConfig] = []
 
-    def runner(netlist, analysis, config, cancel_event):
+    def runner(netlist, analysis, config, cancel_event, on_progress=None):
         seen.append(config)
         return StepSweepResult(config.target_kind, config.target, config.unit, [], [])
 
@@ -302,3 +306,19 @@ def test_step_fixture_is_the_route_answer() -> None:
         assert got.axis.values == pytest.approx(want.axis.values)
         for a, b in zip(got.traces, want.traces, strict=True):
             assert a.values == pytest.approx(b.values, rel=1e-6, abs=1e-12)
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_the_progress_of_a_sweep_names_each_step() -> None:
+    # #608: the editor shows "value 2 of 3"; the engine fills step / step_count (#727).
+    schematic = Schematic.model_validate(fixture("rc_tran", "schematic.json"))
+    analysis = TypeAdapter(Analysis).validate_python(fixture("rc_tran", "analysis.json"))
+    step = ParameterStep.model_validate(component_step("c2", 1000, 2200, 4700))
+    seen: list[SimulationProgress] = []
+    netlist = generate_netlist(schematic, analysis)
+    result = run_step(
+        schematic, analysis, step, netlist, threading.Event(), on_progress=seen.append
+    )
+    assert result.errors == [] and len(result.steps) == 3
+    assert {(p.step, p.step_count) for p in seen} == {(1, 3), (2, 3), (3, 3)}

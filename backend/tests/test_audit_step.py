@@ -31,7 +31,7 @@ def fixture(circuit: str, name: str) -> dict:
 def test_a_dc_source_with_spaces_around_its_waveform_is_swept() -> None:
     seen: list[StepSweepConfig] = []
 
-    def runner(netlist, analysis, config, cancel_event):  # type: ignore[no-untyped-def]
+    def runner(netlist, analysis, config, cancel_event, on_progress=None):  # type: ignore[no-untyped-def]
         seen.append(config)
         return StepSweepResult(config.target_kind, config.target, config.unit, [], [])
 
@@ -95,7 +95,7 @@ def test_a_sweep_through_the_route_keeps_one_warning_per_led(
     from app.models import SimulationRequest, SimulationResult, Trace
     from tests.test_led_warnings import led_circuit
 
-    def runner(netlist, analysis, config, cancel_event):  # type: ignore[no-untyped-def]
+    def runner(netlist, analysis, config, cancel_event, on_progress=None):  # type: ignore[no-untyped-def]
         steps = []
         for index, (value, amps) in enumerate(zip(config.values, (0.04, 0.09, 0.06), strict=True)):
             traces = [
@@ -108,8 +108,7 @@ def test_a_sweep_through_the_route_keeps_one_warning_per_led(
         return StepSweepResult(config.target_kind, config.target, config.unit, [], steps)
 
     original = main_module.run_step
-    monkeypatch.setattr(main_module, "run_step",
-                        lambda *args: original(*args, runner=runner))  # fmt: skip
+    monkeypatch.setattr(main_module, "run_step", lambda *a, **kw: original(*a, **kw, runner=runner))
     request = SimulationRequest.model_validate(
         {
             "schematic": led_circuit("5", "100").model_dump(by_alias=True),

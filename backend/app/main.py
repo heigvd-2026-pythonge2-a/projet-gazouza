@@ -316,7 +316,14 @@ def _simulate_now(
         stepped = request.step is not None
         return run_noise(netlist, nodes, request.analysis, cancel, on_progress, stepped=stepped)
     if request.step is not None:  # one run per value (#608)
-        result = run_step(request.schematic, request.analysis, request.step, netlist, cancel)
+        result = run_step(
+            request.schematic,
+            request.analysis,
+            request.step,
+            netlist,
+            cancel,
+            on_progress=on_progress,  # step / step_count for the editor (#608)
+        )
         for step in result.steps:  # a LED may only burn out for some of the values
             one = SimulationResult(analysis=result.analysis, axis=step.axis, traces=step.traces)
             for warning in led_warnings(request.schematic, one, nodes=nodes):
