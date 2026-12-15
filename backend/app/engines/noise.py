@@ -1,5 +1,6 @@
 """SPICE small-signal noise analysis (``.noise``) preparation, execution, and parsing."""
 
+import math
 import re
 import threading
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from app.engines.runner import (
     _ANALYSIS_DIRECTIVES,
     DEFAULT_TIMEOUT_SECONDS,
     MAX_NETLIST_BYTES,
+    ProgressCallback,
     UnsafeNetlistError,
     _extract_error_summary,
     _format_spice_number,
@@ -30,7 +32,7 @@ from app.engines.runner import (
     apply_temperature_to_netlist,
     validate_netlist_safety,
 )
-from app.models import Axis, Diagnostic, NetlistResult
+from app.models import Axis, Diagnostic, NetlistResult, SimulationProgress
 
 _VALID_VARIATIONS: frozenset[str] = frozenset({"dec", "oct", "lin"})
 _UNSAFE_IDENTIFIER_RE = re.compile(r"[\s\x00-\x1f\x7f;()]")
@@ -339,6 +341,31 @@ def parse_noise_output(
     )
 
 
+def _build_noise_progress(
+    config: NoiseAnalysisConfig,
+    value: float,
+) -> SimulationProgress | None:
+    """Convert a raw ngspice ``Reference value`` into a ``SimulationProgress`` for ``.noise``."""
+    if not math.isfinite(value) or value <= 0:
+        return None
+    if config.variation == "lin":
+        span = config.stop_frequency - config.start_frequency
+        fraction = max(0.0, min(1.0, (value - config.start_frequency) / span)) if span > 0 else 1.0
+    else:
+        log_span = math.log(config.stop_frequency / config.start_frequency)
+        fraction = (
+            max(0.0, min(1.0, math.log(value / config.start_frequency) / log_span))
+            if log_span > 0
+            else 1.0
+        )
+    return SimulationProgress(
+        fraction=fraction,
+        value=value,
+        target=config.stop_frequency,
+        unit="Hz",
+    )
+
+
 def run_noise_analysis(
     netlist_result: NetlistResult,
     config: NoiseAnalysisConfig,
@@ -348,6 +375,7 @@ def run_noise_analysis(
     max_points: int | None = None,
     max_raw_bytes: int | None = None,
     cancel_event: threading.Event | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> NoiseResult:
     """Execute a SPICE ``.noise`` analysis with ngspice and return ``NoiseResult``."""
     warnings = list(netlist_result.warnings)
@@ -453,6 +481,16 @@ def run_noise_analysis(
                 warnings=warnings,
             )
 
+    progress_kwargs: dict[str, object] = {}
+    if on_progress is not None:
+
+        def _on_reference_value(value: float) -> None:
+            progress = _build_noise_progress(config, value)
+            if progress is not None:
+                on_progress(progress)
+
+        progress_kwargs["on_stdout_progress"] = _on_reference_value
+
     raw_bytes, job_errors, stdout_text, stderr_text = _run_raw_ngspice_job(
         prepared_netlist,
         netlist_result,
@@ -461,6 +499,7 @@ def run_noise_analysis(
         max_raw_bytes=effective_max_raw_bytes,
         cancel_event=cancel_event,
         available_ram_bytes=available_ram_bytes,
+        **progress_kwargs,  # type: ignore[arg-type]
     )
     if job_errors or raw_bytes is None:
         if job_errors:

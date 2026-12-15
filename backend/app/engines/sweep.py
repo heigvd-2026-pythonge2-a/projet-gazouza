@@ -1,5 +1,6 @@
 """Parametric sweep (`.step`) value generators, netlist rewriter, and runner."""
 
+import contextlib
 import math
 import re
 import threading
@@ -17,6 +18,7 @@ from app.engines.memory import (
 )
 from app.engines.runner import (
     DEFAULT_TIMEOUT_SECONDS,
+    ProgressCallback,
     UnsafeNetlistError,
     _estimate_saved_vector_count,
     _format_spice_number,
@@ -29,7 +31,13 @@ from app.engines.runner import (
     run_simulation,
     validate_netlist_safety,
 )
-from app.models import Analysis, Diagnostic, NetlistResult, SimulationResult
+from app.models import (
+    Analysis,
+    Diagnostic,
+    NetlistResult,
+    SimulationProgress,
+    SimulationResult,
+)
 
 MAX_SWEEP_STEPS: int = 100
 
@@ -490,6 +498,7 @@ def run_parameter_sweep(
     max_raw_bytes: int | None = None,
     cancel_event: threading.Event | None = None,
     max_workers: int | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> StepSweepResult:
     """Execute a parametric sweep across `config.values`, returning ordered `StepRunResult`s."""
     warnings = list(netlist_result.warnings)
@@ -665,9 +674,24 @@ def run_parameter_sweep(
     cancelled = False
     timed_out = False
     stop_on_error = threading.Event()
+    total_steps = len(step_netlists)
+    is_parallel = max_workers is not None and max_workers > 1 and total_steps > 1
+    progress_lock = threading.Lock()
+    step_fractions = [0.0] * total_steps
+    completed_steps = 0
+
+    def _emit_progress(progress: SimulationProgress) -> None:
+        if (
+            on_progress is None
+            or stop_on_error.is_set()
+            or (cancel_event is not None and cancel_event.is_set())
+        ):
+            return
+        with contextlib.suppress(Exception):
+            on_progress(progress)
 
     def _run_one(step_index: int, val: float, step_netlist: NetlistResult) -> StepRunResult | None:
-        nonlocal cancelled, timed_out
+        nonlocal cancelled, timed_out, completed_steps
         if cancel_event is not None and cancel_event.is_set():
             cancelled = True
             return None
@@ -677,6 +701,53 @@ def run_parameter_sweep(
         if remaining <= 0:
             timed_out = True
             return None
+
+        if on_progress is not None and not is_parallel:
+            _emit_progress(
+                SimulationProgress(
+                    fraction=step_index / total_steps,
+                    step=step_index + 1,
+                    step_count=total_steps,
+                )
+            )
+
+        step_on_progress: ProgressCallback | None = None
+        if on_progress is not None:
+            if not is_parallel:
+
+                def _on_seq_progress(p: SimulationProgress) -> None:
+                    inner_frac = p.fraction if p.fraction is not None else 0.0
+                    overall = max(0.0, min(1.0, (step_index + inner_frac) / total_steps))
+                    _emit_progress(
+                        SimulationProgress(
+                            fraction=overall,
+                            value=p.value,
+                            target=p.target,
+                            unit=p.unit,
+                            step=step_index + 1,
+                            step_count=total_steps,
+                        )
+                    )
+
+                step_on_progress = _on_seq_progress
+            else:
+
+                def _on_par_progress(p: SimulationProgress) -> None:
+                    with progress_lock:
+                        if p.fraction is not None:
+                            step_fractions[step_index] = max(0.0, min(1.0, p.fraction))
+                        overall = max(0.0, min(1.0, sum(step_fractions) / total_steps))
+                        current_step = min(total_steps, completed_steps + 1)
+                    _emit_progress(
+                        SimulationProgress(
+                            fraction=overall,
+                            step=current_step,
+                            step_count=total_steps,
+                        )
+                    )
+
+                step_on_progress = _on_par_progress
+
         sim_result = run_simulation(
             step_netlist,
             analysis,
@@ -685,6 +756,7 @@ def run_parameter_sweep(
             max_points=max_points,
             max_raw_bytes=per_step_max_raw_bytes,
             cancel_event=cancel_event,
+            on_progress=step_on_progress,
         )
         if max_raw_bytes is None and effective_total_raw_bytes is not None and sim_result.errors:
             updated_errors: list[Diagnostic] = []
@@ -714,6 +786,18 @@ def run_parameter_sweep(
             if any(err.code == "SIMULATION_TIMEOUT" for err in sim_result.errors):
                 timed_out = True
             stop_on_error.set()
+        elif on_progress is not None:
+            with progress_lock:
+                step_fractions[step_index] = 1.0
+                completed_steps += 1
+                done_count = completed_steps
+            _emit_progress(
+                SimulationProgress(
+                    fraction=min(1.0, done_count / total_steps),
+                    step=min(total_steps, done_count),
+                    step_count=total_steps,
+                )
+            )
         return StepRunResult(step_index=step_index, value=val, result=sim_result)
 
     steps: list[StepRunResult] = []
