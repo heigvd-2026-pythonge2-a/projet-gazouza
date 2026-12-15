@@ -1000,8 +1000,10 @@ export interface components {
      * TfAnalysis
      * @description DC small-signal transfer function (`.tf`, #609): gain, input and output resistances.
      *
-     *     The output is either a node voltage (`output_net`, optionally against `output_ref_net`) or
-     *     the current through a voltage source (`output_source_id`): exactly one of the two.
+     *     The output is either a voltage (`output_pin`, optionally against `output_ref_pin`) or the
+     *     current through a voltage source (`output_source_id`): exactly one of the two. A voltage is
+     *     given by a pin, not a node name: the editor knows the pins, while the automatic node names
+     *     (n1, n2...) are only made by the backend and change when the schematic changes.
      */
     TfAnalysis: {
       /**
@@ -1014,16 +1016,10 @@ export interface components {
        * @description Component id of the input source (V or I).
        */
       input_source_id: string;
-      /**
-       * Output Net
-       * @description SPICE node name of the output voltage, as in `Trace.net` ('out', 'n1').
-       */
-      output_net?: string | null;
-      /**
-       * Output Ref Net
-       * @description Optional reference node for a differential output: v(output_net, output_ref_net). None: against the ground. Only with `output_net`.
-       */
-      output_ref_net?: string | null;
+      /** @description A pin on the output node ({comp, pin}): its voltage is the output. */
+      output_pin?: components["schemas"]["PinTarget"] | null;
+      /** @description Optional pin on the reference node, for a differential output. None: against the ground. Only with `output_pin`. */
+      output_ref_pin?: components["schemas"]["PinTarget"] | null;
       /**
        * Output Source Id
        * @description Component id of a voltage source whose current is the output.

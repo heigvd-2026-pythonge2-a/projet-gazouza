@@ -459,7 +459,7 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 | `tran` | `stop_time`, `start_time` (facultatif, #654), `points` (facultatif, entier), `max_step` (facultatif) | `{"kind": "tran", "stop_time": 0.01, "points": 500}` | `.tran 20u 10m 0 20u` |
 | `ac` | `input_source_id`, `start_frequency`, `stop_frequency`, `points_per_decade` (**20 par défaut**) | `{"kind": "ac", "input_source_id": "c1", "start_frequency": 10, "stop_frequency": 1e5, "points_per_decade": 100}` | `.ac dec 100 10 100k` |
 | `dc` | `source_id`, `start`, `stop`, `step` | `{"kind": "dc", "source_id": "c1", "start": 0, "stop": 10, "step": 1}` | `.dc V1 0 10 1` |
-| `tf` | `input_source_id`, puis **soit** `output_net` (et `output_ref_net` facultatif), **soit** `output_source_id` (#609) | `{"kind": "tf", "input_source_id": "c1", "output_net": "out"}` | `.tf v(out) V1` |
+| `tf` | `input_source_id`, puis **soit** `output_pin` (et `output_ref_pin` facultatif), **soit** `output_source_id` (#609) | `{"kind": "tf", "input_source_id": "c1", "output_pin": {"comp": "c3", "pin": "1"}}` | `.tf v(out) V1` |
 
 - Les sources sont désignées par leur **id** : le nom SPICE est retrouvé à la traduction, donc
   renommer la source ne casse rien.
@@ -486,10 +486,13 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 ### Fonction de transfert (`.tf`, #609)
 
 Gain petits signaux autour du point de fonctionnement, résistance vue par la source d'entrée et
-résistance de sortie. La sortie est **soit** la tension d'un nœud (`output_net`, nom SPICE
-comme `Trace.net` ; avec `output_ref_net`, la tension entre les deux nœuds :
-`.tf v(out,ref) V1`), **soit** le courant d'une source de tension (`output_source_id` :
-`.tf i(V2) V1`). Donner les deux, ou aucun, est refusé à la validation (422).
+résistance de sortie. La sortie est **soit** la tension du nœud d'une broche (`output_pin`, une cible
+`{comp, pin}` comme celles des erreurs ; avec `output_ref_pin`, la tension entre les deux
+nœuds : `.tf v(out,ref) V1`), **soit** le courant d'une source de tension
+(`output_source_id` : `.tf i(V2) V1`). Donner les deux, ou aucun, est refusé à la validation
+(422). Une broche plutôt qu'un nom de nœud : l'éditeur connaît les broches, alors que les noms
+automatiques (`n1`, `n2`…) ne sont faits que par le backend et changent avec le schéma
+(relecture de #729). Une broche sur la masse en référence revient à ne pas en donner.
 
 Le résultat (`SimulationResult.analysis = "tf"`) n'a ni `axis` ni `traces`, mais un objet
 `transfer` :
@@ -626,7 +629,7 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `BAD_LABEL_NAME` | erreur | « « 2out » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques). » | l'étiquette |
 | `AC_SOURCE_NOT_FOUND` | erreur | « La source d'entrée de l'analyse AC n'existe pas ou n'est pas une source. » | aucune |
 | `DC_SOURCE_NOT_FOUND` | erreur | « La source balayée n'existe pas ou n'est pas une source. » | aucune |
-| `TF_INVALID` | erreur | Réglage impossible d'une fonction de transfert `.tf` (#609), `params.variant` dit lequel : source d'entrée absente ou qui n'est pas une source (`input_source`), sortie en courant qui n'est pas une source de tension (`output_source`), nœud de sortie ou de référence inconnu (`output_net`, `params.net`), sortie sur la masse (`ground`), référence égale à la sortie (`same_net`), `.tf` avec un `.step` (`step`). Ex. : « Le nœud de sortie « out » n'existe pas dans le circuit. » | la source, si elle existe |
+| `TF_INVALID` | erreur | Réglage impossible d'une fonction de transfert `.tf` (#609), `params.variant` dit lequel : source d'entrée absente ou qui n'est pas une source (`input_source`), sortie en courant qui n'est pas une source de tension (`output_source`), broche de sortie ou de référence qui n'existe pas (`output_pin`), sortie sur la masse (`ground`), référence sur le même nœud que la sortie (`same_net`), `.tf` avec un `.step` (`step`). Ex. : « La broche de sortie ou de référence n'existe plus : choisis-la à nouveau dans la fenêtre d'analyse. » | la source, si elle existe |
 | `STEP_INVALID` | erreur | Balayage `.step` impossible (#608) : composant balayé introuvable (`component_not_found`), composant sans valeur à balayer comme une diode (`not_steppable` : « D1 n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue. »), composant qui est déjà la source d'une analyse `.dc` (`dc_source` : toutes les courbes seraient identiques), plus de 100 valeurs (`too_many_values`), bornes impossibles (`bad_values`). `params.variant` dit lequel | le composant, s'il existe |
 | `WIRE_DANGLING` | avertissement | « Le fil w4 a un bout qui n'est relié à rien. » | le fil |
 | `JUNCTION_DANGLING` | avertissement | « La jonction j1 est reliée à moins de 2 fils. » | la jonction |

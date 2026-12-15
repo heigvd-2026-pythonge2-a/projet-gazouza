@@ -343,9 +343,11 @@ export const en: Record<MessageKey, string> = {
     "The input source of the transfer function does not exist or is not a source: choose it again in the analysis window.",
   "diag.TF_INVALID.outputSource":
     "An output current is measured in a voltage source of the schematic: choose it again in the analysis window.",
-  "diag.TF_INVALID.outputNet": 'The output node "{net}" does not exist in the circuit.',
+  "diag.TF_INVALID.outputPin":
+    "The output or reference pin no longer exists: choose it again in the analysis window.",
   "diag.TF_INVALID.ground": "The output of the transfer function cannot be the ground.",
-  "diag.TF_INVALID.sameNet": "The reference node must differ from the output node.",
+  "diag.TF_INVALID.sameNet":
+    "The reference is on the same node as the output: choose a pin of another node.",
   "diag.TF_INVALID.step":
     "The transfer function cannot run with a sweep (.step) yet: run it without a sweep.",
   "diag.SIMULATION_TIMEOUT":
@@ -359,6 +361,7 @@ export const en: Record<MessageKey, string> = {
   "diag.SIMULATION_FAILED.adviceDcStep": "increase the sweep step",
   "diag.SIMULATION_FAILED.adviceAcPoints": "reduce the points per decade or the frequency range",
   "diag.SIMULATION_FAILED.emptyNetlist": "The SPICE netlist is empty.",
+  "diag.SIMULATION_FAILED.tfMissing": "ngspice did not give the transfer function.",
   "diag.SIMULATION_FAILED.unsupportedAnalysis": 'Analysis type "{kind}" is not supported yet.',
   "diag.SIMULATION_FAILED.badTimeout": "The maximum simulation timeout must be strictly positive.",
   "diag.SIMULATION_FAILED.badMaxPoints":

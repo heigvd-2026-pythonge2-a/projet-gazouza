@@ -1823,29 +1823,27 @@
             "title": "Input Source Id",
             "description": "Component id of the input source (V or I)."
           },
-          "output_net": {
+          "output_pin": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/PinTarget"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Output Net",
-            "description": "SPICE node name of the output voltage, as in `Trace.net` ('out', 'n1')."
+            "description": "A pin on the output node ({comp, pin}): its voltage is the output."
           },
-          "output_ref_net": {
+          "output_ref_pin": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/PinTarget"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Output Ref Net",
-            "description": "Optional reference node for a differential output: v(output_net, output_ref_net). None: against the ground. Only with `output_net`."
+            "description": "Optional pin on the reference node, for a differential output. None: against the ground. Only with `output_pin`."
           },
           "output_source_id": {
             "anyOf": [
@@ -1865,7 +1863,7 @@
           "input_source_id"
         ],
         "title": "TfAnalysis",
-        "description": "DC small-signal transfer function (`.tf`, #609): gain, input and output resistances.\n\nThe output is either a node voltage (`output_net`, optionally against `output_ref_net`) or\nthe current through a voltage source (`output_source_id`): exactly one of the two."
+        "description": "DC small-signal transfer function (`.tf`, #609): gain, input and output resistances.\n\nThe output is either a voltage (`output_pin`, optionally against `output_ref_pin`) or the\ncurrent through a voltage source (`output_source_id`): exactly one of the two. A voltage is\ngiven by a pin, not a node name: the editor knows the pins, while the automatic node names\n(n1, n2...) are only made by the backend and change when the schematic changes."
       },
       "Trace": {
         "properties": {

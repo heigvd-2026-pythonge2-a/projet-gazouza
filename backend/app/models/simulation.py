@@ -8,7 +8,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.models.netlist import Diagnostic
+from app.models.netlist import Diagnostic, PinTarget
 from app.models.schematic import Schematic
 
 
@@ -64,20 +64,22 @@ class DcAnalysis(BaseModel):
 class TfAnalysis(BaseModel):
     """DC small-signal transfer function (`.tf`, #609): gain, input and output resistances.
 
-    The output is either a node voltage (`output_net`, optionally against `output_ref_net`) or
-    the current through a voltage source (`output_source_id`): exactly one of the two.
+    The output is either a voltage (`output_pin`, optionally against `output_ref_pin`) or the
+    current through a voltage source (`output_source_id`): exactly one of the two. A voltage is
+    given by a pin, not a node name: the editor knows the pins, while the automatic node names
+    (n1, n2...) are only made by the backend and change when the schematic changes.
     """
 
     kind: Literal["tf"] = "tf"
     input_source_id: str = Field(description="Component id of the input source (V or I).")
-    output_net: str | None = Field(
+    output_pin: PinTarget | None = Field(
         default=None,
-        description="SPICE node name of the output voltage, as in `Trace.net` ('out', 'n1').",
+        description="A pin on the output node ({comp, pin}): its voltage is the output.",
     )
-    output_ref_net: str | None = Field(
+    output_ref_pin: PinTarget | None = Field(
         default=None,
-        description="Optional reference node for a differential output: v(output_net, "
-        "output_ref_net). None: against the ground. Only with `output_net`.",
+        description="Optional pin on the reference node, for a differential output. None: "
+        "against the ground. Only with `output_pin`.",
     )
     output_source_id: str | None = Field(
         default=None,
@@ -86,10 +88,10 @@ class TfAnalysis(BaseModel):
 
     @model_validator(mode="after")
     def _one_output(self) -> Self:
-        if (self.output_net is None) == (self.output_source_id is None):
-            raise ValueError("a .tf needs exactly one of output_net and output_source_id")
-        if self.output_ref_net is not None and self.output_net is None:
-            raise ValueError("output_ref_net goes with output_net")
+        if (self.output_pin is None) == (self.output_source_id is None):
+            raise ValueError("a .tf needs exactly one of output_pin and output_source_id")
+        if self.output_ref_pin is not None and self.output_pin is None:
+            raise ValueError("output_ref_pin goes with output_pin")
         return self
 
 

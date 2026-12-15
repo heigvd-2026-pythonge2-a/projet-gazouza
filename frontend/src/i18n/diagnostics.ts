@@ -131,6 +131,8 @@ function translateSimulationFailed(
     }
     case "empty_netlist":
       return translate(locale, "diag.SIMULATION_FAILED.emptyNetlist");
+    case "tf_missing":
+      return translate(locale, "diag.SIMULATION_FAILED.tfMissing");
     case "unsupported_analysis": {
       const kind = strParam(params, "kind");
       return kind !== undefined
@@ -711,11 +713,9 @@ export function translateDiagnostic(
     }
     case "TF_INVALID": {
       const variant = strParam(p, "variant");
-      const net = strParam(p, "net");
-      if (variant === "output_net" && net)
-        return translate(locale, "diag.TF_INVALID.outputNet", { net });
       const keys = {
         input_source: "diag.TF_INVALID.inputSource",
+        output_pin: "diag.TF_INVALID.outputPin",
         output_source: "diag.TF_INVALID.outputSource",
         ground: "diag.TF_INVALID.ground",
         same_net: "diag.TF_INVALID.sameNet",

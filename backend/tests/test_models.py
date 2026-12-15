@@ -394,10 +394,12 @@ def test_progress_step_counts_from_one() -> None:
 
 # --- .tf (#609) -----------------------------------------------------------------------------
 
+OUT = {"comp": "c3", "pin": "1"}  # the output is given by a pin (review of #729)
+
 
 @pytest.mark.parametrize(
     "output",
-    [{"output_net": "out"}, {"output_net": "out", "output_ref_net": "ref"},
+    [{"output_pin": OUT}, {"output_pin": OUT, "output_ref_pin": {"comp": "c2", "pin": "1"}},
      {"output_source_id": "c3"}],
 )  # fmt: skip
 def test_a_tf_has_one_output(output: dict) -> None:
@@ -408,8 +410,9 @@ def test_a_tf_has_one_output(output: dict) -> None:
 
 @pytest.mark.parametrize(
     "output",
-    [{}, {"output_net": "out", "output_source_id": "c3"},
-     {"output_source_id": "c3", "output_ref_net": "ref"}],
+    [{}, {"output_pin": OUT, "output_source_id": "c3"},
+     {"output_source_id": "c3", "output_ref_pin": OUT}, {"output_pin": {"comp": "c3"}},
+     {"output_pin": "out"}],
 )  # fmt: skip
 def test_a_tf_without_exactly_one_output_is_refused(output: dict) -> None:
     with pytest.raises(ValidationError):
