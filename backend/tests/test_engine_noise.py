@@ -388,8 +388,10 @@ def test_run_noise_analysis_mocked_job_success_and_failure(
         ngspice_path: Path | None,
         max_raw_bytes: int,
         cancel_event: threading.Event | None,
+        on_stdout_progress: object = None,
         available_ram_bytes: int | None = None,
     ) -> tuple[bytes | None, list[Diagnostic], str, str]:
+        del on_stdout_progress
         captured["prepared"] = prepared_netlist
         return raw_bytes, [], "", ""
 
@@ -525,25 +527,7 @@ def test_build_noise_progress_variations_and_invalid() -> None:
 
 
 def test_run_noise_analysis_forwards_progress(monkeypatch: pytest.MonkeyPatch) -> None:
-    raw = (
-        b"Title: noise\n"
-        b"Plotname: Noise Spectral Density Curves\n"
-        b"Flags: real\n"
-        b"No. Variables: 3\n"
-        b"No. Points: 2\n"
-        b"Variables:\n"
-        b"\t0\tfrequency\tfrequency\n"
-        b"\t1\tonoisespectrum\tvoltage-density\n"
-        b"\t2\tinoisespectrum\tvoltage-density\n"
-        b"Values:\n"
-        b"0\t100.0\n\t1e-8\n\t1e-8\n"
-        b"1\t1000.0\n\t1e-8\n\t1e-8\n"
-    )
-
-    # Match exact variable names expected by parse_noise_output
-    raw = raw.replace(b"onoisespectrum", b"onoise_spectrum").replace(
-        b"inoisespectrum", b"inoise_spectrum"
-    )
+    raw = _build_binary_noise_raw(current_input=False)
 
     def _fake_job(*_args: object, **kwargs: object) -> tuple[bytes, list[Diagnostic], str, str]:
         cb = kwargs.get("on_stdout_progress")

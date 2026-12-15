@@ -583,6 +583,64 @@ def test_run_parameter_sweep_parallel_and_flaky_progress() -> None:
     assert len(res_flaky.steps) == 3
 
 
+def test_run_parameter_sweep_parallel_progress_monotonic_and_serialized() -> None:
+    nl = _make_divider_netlist()
+    cfg = StepSweepConfig(target_kind="component", target="R1", values=(1000.0, 2000.0), unit="Ω")
+
+    barrier = threading.Barrier(2, timeout=5.0)
+    first_completed = threading.Event()
+    worker_lock = threading.Lock()
+    next_worker_id = 0
+
+    active_callbacks = 0
+    concurrent_callback_seen = False
+    reported: list[SimulationProgress] = []
+
+    def _on_progress(p: SimulationProgress) -> None:
+        nonlocal active_callbacks, concurrent_callback_seen
+        if active_callbacks > 0:
+            concurrent_callback_seen = True
+        active_callbacks += 1
+        try:
+            time.sleep(0.01)
+            reported.append(p)
+            if p.fraction is not None and abs(p.fraction - 0.9) < 1e-9:
+                first_completed.set()
+        finally:
+            active_callbacks -= 1
+
+    def _fake_sim(_nl: NetlistResult, _analysis: object, **kwargs: object) -> SimulationResult:
+        nonlocal next_worker_id
+        with worker_lock:
+            worker_id = next_worker_id
+            next_worker_id += 1
+        cb = kwargs.get("on_progress")
+        assert callable(cb)
+        cb(SimulationProgress(fraction=0.8, value=8e-4, target=1e-3, unit="s"))
+        barrier.wait()
+        if worker_id == 1:
+            assert first_completed.wait(timeout=5.0)
+        return SimulationResult(analysis="tran", traces=[])
+
+    with patch("app.engines.sweep.run_simulation", side_effect=_fake_sim):
+        res = run_parameter_sweep(
+            nl,
+            TranAnalysis(stop_time=1e-3),
+            cfg,
+            max_workers=2,
+            on_progress=_on_progress,
+        )
+
+    assert not res.errors
+    assert len(res.steps) == 2
+    assert not concurrent_callback_seen
+    fractions = [p.fraction for p in reported if p.fraction is not None]
+    assert len(fractions) == 4
+    assert all(b >= a for a, b in zip(fractions, fractions[1:], strict=False))
+    assert any(abs(f - 0.9) < 1e-9 for f in fractions)
+    assert fractions[-1] == pytest.approx(1.0)
+
+
 @pytest.mark.ngspice
 @pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
 def test_e2e_r_sweep_tran() -> None:

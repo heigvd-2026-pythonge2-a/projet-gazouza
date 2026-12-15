@@ -3,7 +3,7 @@
 import math
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -491,7 +491,7 @@ def run_temperature_sweep(
                 warnings=warnings,
             )
 
-    progress_kwargs: dict[str, object] = {}
+    on_stdout_progress: Callable[[float], None] | None = None
     if on_progress is not None:
 
         def _on_reference_value(value: float) -> None:
@@ -499,7 +499,7 @@ def run_temperature_sweep(
             if progress is not None:
                 on_progress(progress)
 
-        progress_kwargs["on_stdout_progress"] = _on_reference_value
+        on_stdout_progress = _on_reference_value
 
     raw_bytes, job_errors, stdout_text, stderr_text = _run_raw_ngspice_job(
         prepared_netlist,
@@ -509,8 +509,8 @@ def run_temperature_sweep(
         max_raw_bytes=effective_max_raw_bytes,
         cancel_event=cancel_event,
         node_aliases=node_aliases or None,
+        on_stdout_progress=on_stdout_progress,
         available_ram_bytes=available_ram_bytes,
-        **progress_kwargs,  # type: ignore[arg-type]
     )
     if job_errors or raw_bytes is None:
         return SimulationResult(

@@ -738,13 +738,13 @@ def run_parameter_sweep(
                             step_fractions[step_index] = max(0.0, min(1.0, p.fraction))
                         overall = max(0.0, min(1.0, sum(step_fractions) / total_steps))
                         current_step = min(total_steps, completed_steps + 1)
-                    _emit_progress(
-                        SimulationProgress(
-                            fraction=overall,
-                            step=current_step,
-                            step_count=total_steps,
+                        _emit_progress(
+                            SimulationProgress(
+                                fraction=overall,
+                                step=current_step,
+                                step_count=total_steps,
+                            )
                         )
-                    )
 
                 step_on_progress = _on_par_progress
 
@@ -790,18 +790,19 @@ def run_parameter_sweep(
             with progress_lock:
                 step_fractions[step_index] = 1.0
                 completed_steps += 1
-                done_count = completed_steps
-            _emit_progress(
-                SimulationProgress(
-                    fraction=min(1.0, done_count / total_steps),
-                    step=min(total_steps, done_count),
-                    step_count=total_steps,
+                overall = max(0.0, min(1.0, sum(step_fractions) / total_steps))
+                _emit_progress(
+                    SimulationProgress(
+                        fraction=overall,
+                        step=min(total_steps, completed_steps),
+                        step_count=total_steps,
+                    )
                 )
-            )
         return StepRunResult(step_index=step_index, value=val, result=sim_result)
 
     steps: list[StepRunResult] = []
-    if max_workers is not None and max_workers > 1 and len(step_netlists) > 1:
+    if is_parallel:
+        assert max_workers is not None
         worker_count = min(max_workers, len(step_netlists))
         with ThreadPoolExecutor(max_workers=worker_count) as executor:
             futures = [
