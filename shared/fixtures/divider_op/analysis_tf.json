@@ -1,0 +1,8 @@
+{
+  "kind": "tf",
+  "input_source_id": "c1",
+  "output_pin": {
+    "comp": "c3",
+    "pin": "1"
+  }
+}

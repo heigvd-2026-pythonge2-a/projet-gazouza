@@ -7,12 +7,16 @@ from app.models import (
     DcAnalysis,
     OpAnalysis,
     SchematicParameter,
+    TfAnalysis,
     TranAnalysis,
 )
 from app.netlist.expression import braced, parameter_formula
 from app.netlist.library import PLACEHOLDER, ComponentType, spice_name
 from app.netlist.pwl import format_points, parse_points
 from app.netlist.values import format_value, parse_value
+
+# (component id, pin name) -> node name, as `connectivity.Nodes.pin_node`.
+PinNodes = dict[tuple[str, str], str]
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -73,8 +77,11 @@ def tran_max_step(analysis: TranAnalysis) -> float | None:
     return min(steps, default=None)
 
 
-def analysis_line(analysis: Analysis, names: dict[str, str]) -> str:
-    """The analysis directive. `names`: component id -> SPICE name (for the swept source)."""
+def analysis_line(
+    analysis: Analysis, names: dict[str, str], pin_node: PinNodes | None = None
+) -> str:
+    """The analysis directive. `names`: component id -> SPICE name (for the swept source).
+    `pin_node`: (component id, pin) -> node, for an output given by a pin (`.tf`)."""
     if isinstance(analysis, OpAnalysis):
         return ".op"
     if isinstance(analysis, TranAnalysis):
@@ -92,6 +99,28 @@ def analysis_line(analysis: Analysis, names: dict[str, str]) -> str:
     if isinstance(analysis, AcAnalysis):
         start, stop = format_value(analysis.start_frequency), format_value(analysis.stop_frequency)
         return f".ac dec {analysis.points_per_decade} {start} {stop}"
+    if isinstance(analysis, TfAnalysis):
+        output = tf_output(analysis, names, pin_node or {})
+        return f".tf {output} {names[analysis.input_source_id]}"
     assert isinstance(analysis, DcAnalysis)
     values = (format_value(v) for v in (analysis.start, analysis.stop, analysis.step))
     return f".dc {names[analysis.source_id]} {' '.join(values)}"
+
+
+def output_nodes(analysis: TfAnalysis, pin_node: PinNodes) -> tuple[str, str | None]:
+    """The output node of a `.tf` given by pins, and its reference node: None when there is
+    none or when it is the ground (v(out,0) is v(out)). The pins were checked
+    (checks.check_output_nodes)."""
+    assert analysis.output_pin is not None
+    output = pin_node[(analysis.output_pin.comp, analysis.output_pin.pin)]
+    ref = analysis.output_ref_pin
+    ref_node = None if ref is None else pin_node[(ref.comp, ref.pin)]
+    return output, None if ref_node == "0" else ref_node
+
+
+def tf_output(analysis: TfAnalysis, names: dict[str, str], pin_node: PinNodes) -> str:
+    """The output of a `.tf` (#609): 'v(out)', 'v(out,ref)' or 'i(V2)'."""
+    if analysis.output_source_id is not None:
+        return f"i({names[analysis.output_source_id]})"
+    output, ref = output_nodes(analysis, pin_node)
+    return f"v({output})" if ref is None else f"v({output},{ref})"

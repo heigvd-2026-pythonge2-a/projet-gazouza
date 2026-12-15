@@ -25,6 +25,7 @@ from app.models import (
     PinTarget,
     Schematic,
     Target,
+    TfAnalysis,
     TranAnalysis,
     WireTarget,
 )
@@ -594,6 +595,8 @@ def _check_analysis(report: Report, analysis: Analysis, components: dict[str, Co
             "La source balayée n'existe pas ou n'est pas une source.",
             params={"variant": "missing"},
         )
+    if isinstance(analysis, TfAnalysis):
+        _check_tf_sources(report, analysis, components)
 
     if not _finite(analysis):
         report.error(
@@ -703,6 +706,64 @@ def _check_points(report: Report, analysis: Analysis) -> None:
             f"La simulation produira au moins {_thousands(points)} points : elle peut être "
             f"lente et les courbes lourdes à afficher. Pour aller plus vite, {advice}.",
             params=params,
+        )
+
+
+def _check_tf_sources(
+    report: Report, analysis: TfAnalysis, components: dict[str, Component]
+) -> None:
+    """The sources of a `.tf` (#609): an input source, and a voltage source for an output
+    current (ngspice measures a current only through a voltage source)."""
+    source = components.get(analysis.input_source_id)
+    if source is None or source.type not in SOURCE_TYPES:
+        report.error(
+            "TF_INVALID",
+            "La source d'entrée de la fonction de transfert n'existe pas ou n'est pas une "
+            "source : choisis-la à nouveau dans la fenêtre d'analyse.",
+            *([ComponentTarget(comp=source.id)] if source else []),
+            params={"variant": "input_source"},
+        )
+    if analysis.output_source_id is None:
+        return
+    output = components.get(analysis.output_source_id)
+    if output is None or output.type != "voltage_source":
+        report.error(
+            "TF_INVALID",
+            "Une sortie en courant se mesure dans une source de tension du schéma : "
+            "choisis-la à nouveau dans la fenêtre d'analyse.",
+            *([ComponentTarget(comp=output.id)] if output else []),
+            params={"variant": "output_source"},
+        )
+
+
+def check_tf_nodes(report: Report, analysis: Analysis, nodes: Nodes) -> None:
+    """The output pins of a `.tf` (#609) exist, the output is not the ground, and the reference
+    is on another node. The ground is node '0'."""
+    if not isinstance(analysis, TfAnalysis) or analysis.output_pin is None:
+        return
+    pins = [p for p in (analysis.output_pin, analysis.output_ref_pin) if p is not None]
+    if any((p.comp, p.pin) not in nodes.pin_node for p in pins):
+        report.error(
+            "TF_INVALID",
+            "La broche de sortie ou de référence n'existe plus : choisis-la à nouveau dans la "
+            "fenêtre d'analyse.",
+            params={"variant": "output_pin"},
+        )
+        return
+    output, *ref = (nodes.pin_node[(p.comp, p.pin)] for p in pins)
+    if output == "0":
+        report.error(
+            "TF_INVALID",
+            "La sortie de la fonction de transfert ne peut pas être la masse.",
+            PinTarget(comp=analysis.output_pin.comp, pin=analysis.output_pin.pin),
+            params={"variant": "ground"},
+        )
+    elif ref and ref[0] == output:
+        report.error(
+            "TF_INVALID",
+            "La référence est reliée au même nœud que la sortie : choisis une broche d'un "
+            "autre nœud.",
+            params={"variant": "same_net"},
         )
 
 

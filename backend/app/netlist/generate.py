@@ -8,7 +8,7 @@
 import re
 
 from app.models import AcAnalysis, Analysis, Component, NetlistResult, Schematic, TranAnalysis
-from app.netlist.checks import check_nodes, check_structure, initial_voltages
+from app.netlist.checks import check_nodes, check_structure, check_tf_nodes, initial_voltages
 from app.netlist.connectivity import Nodes, build_nodes
 from app.netlist.library import ComponentType, get_library, spice_name
 from app.netlist.writer import analysis_line, component_line, parameter_line
@@ -101,6 +101,7 @@ def netlist_and_nodes(
 
     nodes = build_nodes(schematic, library)
     check_nodes(report, schematic, nodes, library)
+    check_tf_nodes(report, analysis, nodes)
     if report.errors:
         return NetlistResult(errors=report.errors, warnings=report.warnings), nodes
 
@@ -125,7 +126,7 @@ def netlist_and_nodes(
     lines += models.values()
     if isinstance(analysis, TranAnalysis) and (ic := initial_conditions_line(schematic, nodes)):
         lines.append(ic)
-    lines += [analysis_line(analysis, names), ".end"]
+    lines += [analysis_line(analysis, names, nodes.pin_node), ".end"]
 
     result = NetlistResult(
         netlist="\n".join(lines) + "\n",

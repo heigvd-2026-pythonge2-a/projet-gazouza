@@ -45,6 +45,11 @@ requête (C1 = 100 nF, 159,15 nF, 330 nF) et `lowpass_ac/result_step.json` la r�
 `POST /api/simulate` (un `axis` et des `traces` par valeur dans `steps`). Produits par
 `uv run python scripts/export_step_fixture.py` (dans `backend/`), avec ngspice.
 
+Fonction de transfert (`.tf`, #609) : `divider_op/analysis_tf.json` est l'analyse d'une requête
+(entrée V1, sortie `out`) et `divider_op/result_tf.json` la réponse de `POST /api/simulate`
+(objet `transfer` : gain 0,5 V/V, 2 kΩ en entrée, 500 Ω en sortie). Produits par ngspice ;
+`tests/test_api_tf.py` vérifie que la route donne toujours ce résultat.
+
 Les mêmes circuits sont expliqués pas à pas dans
 [`docs/exemples-netlist.md`](../../docs/exemples-netlist.md).
 
