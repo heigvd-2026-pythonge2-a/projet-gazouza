@@ -1,0 +1,17 @@
+{
+  "analysis": "tf",
+  "axis": null,
+  "traces": [],
+  "sweep": null,
+  "steps": [],
+  "transfer": {
+    "gain": 0.5,
+    "gain_unit": "V/V",
+    "input_resistance": 2000.0,
+    "output_resistance": 500.0,
+    "output": "v(out)",
+    "input_source": "V1"
+  },
+  "errors": [],
+  "warnings": []
+}

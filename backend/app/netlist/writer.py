@@ -6,6 +6,7 @@ from app.models import (
     Component,
     DcAnalysis,
     OpAnalysis,
+    TfAnalysis,
     TranAnalysis,
 )
 from app.netlist.library import PLACEHOLDER, ComponentType, spice_name
@@ -73,6 +74,18 @@ def analysis_line(analysis: Analysis, names: dict[str, str]) -> str:
     if isinstance(analysis, AcAnalysis):
         start, stop = format_value(analysis.start_frequency), format_value(analysis.stop_frequency)
         return f".ac dec {analysis.points_per_decade} {start} {stop}"
+    if isinstance(analysis, TfAnalysis):
+        return f".tf {tf_output(analysis, names)} {names[analysis.input_source_id]}"
     assert isinstance(analysis, DcAnalysis)
     values = (format_value(v) for v in (analysis.start, analysis.stop, analysis.step))
     return f".dc {names[analysis.source_id]} {' '.join(values)}"
+
+
+def tf_output(analysis: TfAnalysis, names: dict[str, str]) -> str:
+    """The output of a `.tf` (#609): 'v(out)', 'v(out,ref)' or 'i(V2)'. A reference on the
+    ground ('0') is the same as no reference."""
+    if analysis.output_source_id is not None:
+        return f"i({names[analysis.output_source_id]})"
+    if analysis.output_ref_net in (None, "0"):
+        return f"v({analysis.output_net})"
+    return f"v({analysis.output_net},{analysis.output_ref_net})"

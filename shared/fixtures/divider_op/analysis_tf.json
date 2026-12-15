@@ -1,0 +1,5 @@
+{
+  "kind": "tf",
+  "input_source_id": "c1",
+  "output_net": "out"
+}

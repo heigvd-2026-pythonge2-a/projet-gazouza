@@ -19,6 +19,7 @@ from app.api.imports import router as imports_router
 from app.api.library import router as library_router
 from app.api.models import router as models_router
 from app.api.step import run_step
+from app.api.transfer import run_tf, step_refused
 from app.engines import run_simulation
 from app.models import (
     Analysis,
@@ -30,6 +31,7 @@ from app.models import (
     SimulationRequest,
     SimulationResult,
     SimulationResultEvent,
+    TfAnalysis,
 )
 from app.netlist.generate import generate_netlist as build_netlist
 from app.netlist.generate import netlist_and_nodes
@@ -306,6 +308,10 @@ def _simulate_now(
     # Netlist errors stop here: the engine returns them without starting ngspice.
     # ngspice errors come back as diagnostics too: always HTTP 200.
     netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
+    if isinstance(request.analysis, TfAnalysis):  # three numbers, no curves (#609)
+        if request.step is not None:
+            return step_refused()
+        return run_tf(netlist, request.analysis, cancel)
     if request.step is not None:  # one run per value (#608)
         result = run_step(request.schematic, request.analysis, request.step, netlist, cancel)
         for step in result.steps:  # a LED may only burn out for some of the values
