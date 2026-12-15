@@ -142,13 +142,20 @@ ceux d'un **`.op` balayé** (paramètre ou température sur plusieurs valeurs) :
   axe vertical. Chaque courbe peut être déplacée d'un graphique à l'autre depuis son en-tête, et
   tout graphique ajouté peut être fermé (ses courbes reviennent sur le premier). Le zoom horizontal
   et les curseurs restent synchronisés sur tous les graphiques.
-- **Diagramme de Bode (`.ac`)** : deux graphiques liés (**gain en dB ou linéaire** et
-  **phase en degrés**) sur une **échelle de fréquence logarithmique**. Les boutons `dB` /
-  `Linéaire (V/V)` basculent l'unité du gain et des curseurs pendant toute la session (en mode
-  `dB`, toutes les grandeurs cochées partagent l'axe gauche ; en mode linéaire, les tensions
-  utilisent l'axe gauche en `V/V` et les courants l'axe droit en `A` — la lecture
-  directe en `V/V` suppose une source AC d'amplitude 1 V) ; le zoom et les curseurs restent
-  synchronisés entre les deux graphiques.
+- **Diagramme de Bode, retard de groupe et Nyquist (`.ac`)** : par défaut, deux graphiques liés
+  (**gain en dB ou linéaire** et **phase en degrés**) sur une **échelle de fréquence
+  logarithmique**. Les boutons `dB` / `Linéaire (V/V)` basculent l'unité du gain et des curseurs
+  pendant toute la session (en mode `dB`, toutes les grandeurs cochées partagent l'axe gauche ; en
+  mode linéaire, les tensions utilisent l'axe gauche en `V/V` et les courants l'axe droit en `A` —
+  la lecture directe en `V/V` suppose une source AC d'amplitude 1 V) ; le zoom et les curseurs
+  restent synchronisés entre les deux graphiques. Deux vues complémentaires sont accessibles à côté
+  de **Bode** :
+  - **Retard de groupe** : trace `−dφ/dω` (en secondes) à partir de la phase déroulée sur une
+    échelle de fréquence logarithmique (pour un passe-bas RC, le retard de groupe tend vers `R · C`
+    en basse fréquence).
+  - **Nyquist** : trace la partie imaginaire en fonction de la partie réelle dans le plan complexe,
+    indique le point critique `(−1, 0)` lorsqu'il est dans la fenêtre, et affiche au survol la
+    fréquence, `Re`, `Im`, le module et la phase.
 - **Balayage DC (`.dc`)** : trace les tensions et courants en fonction de la valeur de la source
   balayée (`V` ou `A`) en abscisse.
 - **Balayage de paramètre ou de température (`.step`)** :

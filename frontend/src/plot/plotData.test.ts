@@ -16,6 +16,9 @@ import {
   buildBodeCsv,
   buildBodePlotData,
   buildFftTraceOptions,
+  buildGroupDelayPlotData,
+  buildNyquistCsv,
+  buildNyquistData,
   buildOpCsv,
   buildPlotCsv,
   buildPlotData,
@@ -29,9 +32,11 @@ import {
   computeCursorReadout,
   computeDefaultHorizontalPositions,
   computeDefaultVerticalPositions,
+  computeGroupDelay,
   computeHorizontalCursorReadout,
   computeLogAxisSplits,
   computeLogXRange,
+  computeNyquistBounds,
   computeTraceMeasurements,
   computeVisibleTraceNames,
   computeZoomBounds,
@@ -2936,5 +2941,71 @@ describe("multi-step .step parameter & temperature sweeps (#608, #611)", () => {
     expect(buildFftTraceOptions(rcTranResult as SimulationResult).map((o) => o.name)).toEqual(
       (rcTranResult as SimulationResult).traces!.map((t) => t.name),
     );
+  });
+});
+
+describe("group delay and Nyquist for .ac (#617)", () => {
+  const acStepResult = acStepResultJson as SimulationResult;
+
+  it("computes low-frequency RC group delay ≈ R·C and RC/2 near cutoff on lowpass_ac", () => {
+    const rc = 1000 * 159.15494e-9; // ~159.15 us (fc = 1 kHz)
+    const gd = buildGroupDelayPlotData(acResult)!;
+    expect(gd).not.toBeNull();
+    expect(gd.xLog).toBe(true);
+    expect(gd.xUnit).toBe("Hz");
+    expect(gd.leftAxis?.scale).toBe("s");
+
+    const vOut = gd.series.find((s) => s.name === "v(out)")!;
+    expect(vOut.unit).toBe("s");
+    const delays = gd.data[vOut.seriesIndex]!;
+    // Low-frequency point (10 Hz) is well below fc = 1 kHz, so tau_g ≈ RC.
+    expect(delays[0]!).toBeGreaterThan(rc * 0.98);
+    expect(delays[0]!).toBeLessThan(rc * 1.02);
+
+    // At f = 1 kHz (fc), tau_g = RC / (1 + 1^2) = RC / 2.
+    const fcIdx = nearestIndex(gd.xValues, 1000, true);
+    expect(delays[fcIdx]!).toBeGreaterThan((rc / 2) * 0.95);
+    expect(delays[fcIdx]!).toBeLessThan((rc / 2) * 1.05);
+
+    // Works on stepped .ac: larger C1 gives proportionally larger low-frequency group delay.
+    const steppedGd = buildGroupDelayPlotData(acStepResult)!;
+    const out100 = steppedGd.series.find((s) => s.name === "v(out) (C1 = 100 nF)")!;
+    const out330 = steppedGd.series.find((s) => s.name === "v(out) (C1 = 330 nF)")!;
+    expect(steppedGd.data[out100.seriesIndex]![0]!).toBeCloseTo(100e-6, 5);
+    expect(steppedGd.data[out330.seriesIndex]![0]!).toBeCloseTo(330e-6, 5);
+
+    // Handles null phase gaps and short inputs cleanly.
+    expect(computeGroupDelay([10], [0])).toEqual([null]);
+    const gapped = computeGroupDelay([10, 20, 30, 40], [0, null, -90, -180]);
+    expect(gapped[0]).toBeNull();
+    expect(gapped[1]).toBeNull();
+    expect(gapped[2]).toBeCloseTo(0.025, 6);
+    expect(gapped[3]).toBeCloseTo(0.025, 6);
+  });
+
+  it("builds Nyquist complex trajectories, bounds, and CSV for single and stepped .ac", () => {
+    const nyq = buildNyquistData(acResult)!;
+    expect(nyq).not.toBeNull();
+    const vOut = nyq.series.find((s) => s.name === "v(out)")!;
+    expect(vOut.points.length).toBeGreaterThan(10);
+    // Low freq ≈ (1, 0), high freq ≈ (0, 0), cutoff ≈ (0.5, -0.5).
+    const first = vOut.points[0]!;
+    const last = vOut.points[vOut.points.length - 1]!;
+    expect(first.re).toBeGreaterThan(0.99);
+    expect(Math.abs(first.im)).toBeLessThan(0.02);
+    expect(last.re).toBeLessThan(0.01);
+    expect(Math.abs(last.im)).toBeLessThan(0.02);
+
+    const bounds = computeNyquistBounds(nyq, new Set(["v(out)"]))!;
+    expect(bounds.reMin).toBeLessThan(0);
+    expect(bounds.reMax).toBeGreaterThan(1);
+    expect(bounds.imMin).toBeLessThan(-0.5);
+    expect(bounds.imMax).toBeGreaterThan(0);
+
+    const csv = buildNyquistCsv(nyq, new Set(["v(out)"]))!;
+    expect(csv.split("\n")[0]).toBe("Fréquence (Hz),v(out) Re (V),v(out) Im (V)");
+
+    const steppedNyq = buildNyquistData(acStepResult)!;
+    expect(steppedNyq.series.filter((s) => s.baseName === "v(out)")).toHaveLength(3);
   });
 });
