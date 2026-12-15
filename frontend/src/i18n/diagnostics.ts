@@ -26,14 +26,16 @@ function numParam(params: DiagnosticParams | undefined, key: string): number | u
   return typeof val === "number" && Number.isFinite(val) ? val : undefined;
 }
 
-function formatByteSize(numBytes: number): string {
+export function formatByteSize(numBytes: number, locale: Locale): string {
+  const fr = locale === "fr";
+  const byteUnit = fr ? "o" : "B";
   if (numBytes < 1024) {
-    return `${Math.round(numBytes)} B`;
+    return `${Math.round(numBytes)} ${byteUnit}`;
   }
   if (numBytes >= 1024 ** 5) {
-    return "> 1,024 TiB";
+    return fr ? "> 1 024 Tio" : "> 1,024 TiB";
   }
-  const units = ["KiB", "MiB", "GiB", "TiB"];
+  const units = fr ? ["Kio", "Mio", "Gio", "Tio"] : ["KiB", "MiB", "GiB", "TiB"];
   let value = numBytes;
   for (let i = 0; i < units.length; i++) {
     value /= 1024;
@@ -41,11 +43,13 @@ function formatByteSize(numBytes: number): string {
       let formatted = value.toFixed(1);
       if (formatted.endsWith(".0")) {
         formatted = formatted.slice(0, -2);
+      } else if (fr) {
+        formatted = formatted.replace(".", ",");
       }
       return `${formatted} ${units[i]}`;
     }
   }
-  return `${Math.round(numBytes)} B`;
+  return `${Math.round(numBytes)} ${byteUnit}`;
 }
 
 function formatDiagSi(value: number, unit: string, locale: Locale): string {
@@ -187,8 +191,8 @@ function translateSimulationFailed(
         stepCount !== undefined && stepCount > 1
           ? translate(locale, "diag.SIMULATION_FAILED.sweepSuffix", { stepCount })
           : "";
-      const estimatedSize = formatByteSize(estimatedBytes);
-      const maxSize = formatByteSize(maxBytes);
+      const estimatedSize = formatByteSize(estimatedBytes, locale);
+      const maxSize = formatByteSize(maxBytes, locale);
       const availableRamBytes = numParam(params, "available_ram_bytes");
       const neededRamBytes = numParam(params, "needed_ram_bytes");
       const reason = strParam(params, "reason");
@@ -203,8 +207,8 @@ function translateSimulationFailed(
         return translate(locale, "diag.SIMULATION_FAILED.insufficientMemoryRam", {
           sweepSuffix,
           estimatedSize,
-          neededRam: formatByteSize(neededRamBytes),
-          availableRam: formatByteSize(availableRamBytes),
+          neededRam: formatByteSize(neededRamBytes, locale),
+          availableRam: formatByteSize(availableRamBytes, locale),
         });
       }
       return translate(locale, "diag.SIMULATION_FAILED.insufficientMemoryLimit", {
@@ -228,17 +232,17 @@ function translateSimulationFailed(
       if (reason === "ceiling") {
         return translate(locale, "diag.SIMULATION_FAILED.rawTooLargeCeiling", {
           sweepSuffix,
-          size: formatByteSize(bytes),
-          maxSize: formatByteSize(maxBytes),
+          size: formatByteSize(bytes, locale),
+          maxSize: formatByteSize(maxBytes, locale),
         });
       }
       if (availableRamBytes !== undefined && neededRamBytes !== undefined) {
         return translate(locale, "diag.SIMULATION_FAILED.rawTooLargeRam", {
           sweepSuffix,
-          size: formatByteSize(bytes),
-          neededRam: formatByteSize(neededRamBytes),
-          availableRam: formatByteSize(availableRamBytes),
-          maxSize: formatByteSize(maxBytes),
+          size: formatByteSize(bytes, locale),
+          neededRam: formatByteSize(neededRamBytes, locale),
+          availableRam: formatByteSize(availableRamBytes, locale),
+          maxSize: formatByteSize(maxBytes, locale),
         });
       }
       return translate(locale, "diag.SIMULATION_FAILED.rawTooLarge", {

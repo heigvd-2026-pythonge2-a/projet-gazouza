@@ -14,7 +14,7 @@ export function demoUnavailable(): string {
 }
 
 const files = import.meta.glob<unknown>(
-  "../../../shared/fixtures/*/{schematic,analysis,result,netlist}.json",
+  "../../../shared/fixtures/*/{schematic,analysis,result,netlist,step,result_step}.json",
   { eager: true, import: "default" },
 );
 
@@ -22,6 +22,9 @@ interface Example {
   request: SimulationRequest;
   result: unknown;
   netlist: unknown;
+  /** A parameter sweep of this circuit (#608) and its result, when the fixture has one. */
+  step?: unknown;
+  resultStep?: unknown;
 }
 
 /** The reference circuits: what is sent to simulate them, and the backend's answers. */
@@ -32,6 +35,8 @@ const examples: Example[] = [...new Set(Object.keys(files).map((k) => k.split("/
       request: { schematic: file("schematic"), analysis: file("analysis") } as SimulationRequest,
       result: file("result"),
       netlist: file("netlist"),
+      step: file("step"),
+      resultStep: file("result_step"),
     };
   },
 );
@@ -79,19 +84,28 @@ function circuitKey(schematic: Schematic): string {
 
 const sortedEntries = (o: object) => Object.entries(o).sort(([a], [b]) => a.localeCompare(b));
 
-/** Same analysis: same kind and settings, numbers equal up to rounding. */
-function sameAnalysis(a: object, b: object): boolean {
+/** Same settings: same keys, numbers equal up to rounding, lists and objects compared inside
+ * (the values of a sweep). Used for the analysis and the parameter sweep. */
+function sameSettings(a: unknown, b: unknown): boolean {
+  if (typeof a === "number" && typeof b === "number") {
+    return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((v, i) => sameSettings(v, b[i]))
+    );
+  }
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
   const ea = sortedEntries(a);
   const eb = sortedEntries(b);
   return (
     ea.length === eb.length &&
     ea.every(([k, v], i) => {
       const [kb, vb] = eb[i] ?? [];
-      if (k !== kb) return false;
-      if (typeof v === "number" && typeof vb === "number") {
-        return Math.abs(v - vb) <= 1e-9 * Math.max(Math.abs(v), Math.abs(vb));
-      }
-      return v === vb;
+      return k === kb && sameSettings(v, vb);
     })
   );
 }
@@ -103,17 +117,23 @@ function example(body: unknown): Example | undefined {
   const circuit = circuitKey(request.schematic);
   return examples.find(
     (e) =>
-      sameAnalysis(e.request.analysis, request.analysis) &&
+      sameSettings(e.request.analysis, request.analysis) &&
       circuitKey(e.request.schematic) === circuit,
   );
 }
 
 /** The demo's answer to `method path` with this JSON body, or `undefined` when it has none. */
 export function demoAnswer(method: string, path: string, body?: unknown): unknown {
-  if (method === "GET" && path === "/api/health") return { status: "démo" };
+  // Like the real backend's {"status": "ok"}: an identifier, not a text to translate.
+  if (method === "GET" && path === "/api/health") return { status: "demo" };
   if (method === "GET" && path === "/api/library") return library;
   if (method === "POST" && (path === "/api/simulate" || path === "/api/simulate/stream")) {
-    return example(body)?.result;
+    const found = example(body);
+    const step = (body as SimulationRequest | undefined)?.step;
+    // A sweep (#608) is answered only for the one the fixture holds; otherwise no answer, and
+    // the client says the demo cannot do it, instead of giving the result without the sweep.
+    if (step) return found?.step && sameSettings(found.step, step) ? found.resultStep : undefined;
+    return found?.result;
   }
   if (method === "POST" && path === "/api/netlist") return example(body)?.netlist;
   return undefined;

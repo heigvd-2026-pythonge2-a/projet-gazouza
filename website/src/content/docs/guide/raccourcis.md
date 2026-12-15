@@ -30,23 +30,23 @@ afficher cette liste à tout moment.
 
 ## Modifier
 
-| Geste                                 | Action                                                                                            |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Glisser                               | Déplacer la sélection (les fils suivent)                                                          |
-| <kbd>Ctrl</kbd> + glisser             | Déplacer sans que les fils suivent                                                                |
-| Flèches                               | Déplacer la sélection d'un pas                                                                    |
-| <kbd>R</kbd>                          | Tourner                                                                                           |
-| <kbd>Maj+R</kbd>                      | Tourner de 45° (composants à deux broches) ; un texte libre : tourner dans l'autre sens           |
-| <kbd>M</kbd>                          | Miroir                                                                                            |
-| Glisser un nom ou une valeur          | Déplacer ce texte seul (demi-case, près de son composant)                                         |
-| <kbd>O</kbd>                          | Replacer automatiquement les textes de la sélection                                               |
-| <kbd>Suppr</kbd>                      | Supprimer                                                                                         |
-| <kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd> | Copier / coller (avec de nouveaux noms)                                                           |
-| <kbd>Ctrl+D</kbd>                     | Dupliquer la sélection                                                                            |
-| Clic (après coller ou dupliquer)      | Poser la copie qui suit la souris (<kbd>R</kbd> / <kbd>M</kbd> avant : la tourner / la retourner) |
-| <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> | Annuler / rétablir                                                                                |
-| Double-clic sur un composant          | Changer sa valeur sur le schéma                                                                   |
-| Clic droit sur un composant           | Menu des actions                                                                                  |
+| Geste                                                            | Action                                                                                            |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Glisser                                                          | Déplacer la sélection (les fils suivent)                                                          |
+| <kbd>Ctrl</kbd> + glisser                                        | Déplacer sans que les fils suivent                                                                |
+| Flèches                                                          | Déplacer la sélection d'un pas                                                                    |
+| <kbd>R</kbd>                                                     | Tourner                                                                                           |
+| <kbd>Maj+R</kbd>                                                 | Tourner de 45° (composants à deux broches) ; un texte libre : tourner dans l'autre sens           |
+| <kbd>M</kbd>                                                     | Miroir                                                                                            |
+| Glisser un nom ou une valeur                                     | Déplacer ce texte seul (demi-case, près de son composant)                                         |
+| <kbd>O</kbd>                                                     | Replacer automatiquement les textes de la sélection                                               |
+| <kbd>Suppr</kbd> / <kbd>Retour arrière</kbd>                     | Supprimer                                                                                         |
+| <kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd>                            | Copier / coller (avec de nouveaux noms)                                                           |
+| <kbd>Ctrl+D</kbd>                                                | Dupliquer la sélection                                                                            |
+| Clic (après coller ou dupliquer)                                 | Poser la copie qui suit la souris (<kbd>R</kbd> / <kbd>M</kbd> avant : la tourner / la retourner) |
+| <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> (ou <kbd>Ctrl+Maj+Z</kbd>) | Annuler / rétablir                                                                                |
+| Double-clic sur un composant                                     | Changer sa valeur sur le schéma                                                                   |
+| Clic droit sur un composant                                      | Menu des actions                                                                                  |
 
 ## Composants
 
@@ -70,6 +70,7 @@ afficher cette liste à tout moment.
 | <kbd>Échap</kbd> (outil fil)             | Enlever le dernier coude                                            |
 | Clic sur un fil                          | Sélectionner un coude ou un tronçon, à glisser (dans tous les sens) |
 | Double-clic sur un fil                   | Sélectionner le fil entier                                          |
+| <kbd>Suppr</kbd> (coude / tronçon)       | Supprimer le fil entier / couper le fil à cet endroit               |
 
 ## Texte libre
 

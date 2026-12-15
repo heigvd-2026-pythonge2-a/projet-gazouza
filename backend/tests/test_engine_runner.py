@@ -1,7 +1,9 @@
 """Unit and ngspice integration tests for backend.app.engines.runner."""
 
+import contextlib
 import json
 import math
+import os
 import subprocess
 import sys
 import threading
@@ -58,18 +60,65 @@ def _patch_popen_from_run(
             self.kwargs = kwargs
             self.returncode = 0
             self._killed = False
+            self._ran = False
+            self._timed_out = False
+            self._r_out, self._w_out = os.pipe()
+            self._r_err, self._w_err = os.pipe()
+            self.stdout = os.fdopen(self._r_out, "rb")
+            self.stderr = os.fdopen(self._r_err, "rb")
+
+        def _close_write_pipes(self) -> None:
+            for fd_attr in ("_w_out", "_w_err"):
+                fd = getattr(self, fd_attr, None)
+                if fd is not None:
+                    setattr(self, fd_attr, None)
+                    with contextlib.suppress(OSError):
+                        os.close(fd)
+
+        def _invoke_once(self, timeout: float | None) -> None:
+            if self._ran:
+                return
+            self._ran = True
+            try:
+                res = fake_run(self.cmd, **{**self.kwargs, "timeout": timeout})
+            except subprocess.TimeoutExpired:
+                self._timed_out = True
+                self._close_write_pipes()
+                raise
+            except Exception:
+                self._close_write_pipes()
+                raise
+            self.returncode = int(res.returncode)
+            stdout_bytes = str(res.stdout).encode("utf-8")
+            stderr_bytes = str(res.stderr).encode("utf-8")
+            if self._w_out is not None and stdout_bytes:
+                os.write(self._w_out, stdout_bytes)
+            if self._w_err is not None and stderr_bytes:
+                os.write(self._w_err, stderr_bytes)
+            self._close_write_pipes()
 
         def communicate(self, timeout: float | None = None) -> tuple[str, str]:
             if self._killed:
+                self._close_write_pipes()
                 return "", ""
             res = fake_run(self.cmd, **{**self.kwargs, "timeout": timeout})
             self.returncode = int(res.returncode)
+            self._close_write_pipes()
             return str(res.stdout), str(res.stderr)
 
         def kill(self) -> None:
             self._killed = True
+            self._close_write_pipes()
 
-        def wait(self, timeout: float | None = None) -> int:  # pragma: no cover - fallback only
+        def wait(self, timeout: float | None = None) -> int:
+            if self._killed:
+                self._close_write_pipes()
+                return self.returncode
+            self._invoke_once(timeout)
+            if self._timed_out:
+                if timeout is not None and timeout > 0:
+                    time.sleep(timeout)
+                raise subprocess.TimeoutExpired(cmd=self.cmd, timeout=timeout or 0.0)
             return self.returncode
 
     monkeypatch.setattr(runner_module.subprocess, "Popen", _FakePopen)
@@ -529,6 +578,14 @@ def test_successful_run_executes_in_isolated_tempdir_with_create_no_window(
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     _patch_popen_from_run(monkeypatch, _fake_run)
+    real_run_sub = runner_module._run_ngspice_subprocess
+    recorded_sub_timeouts: list[float] = []
+
+    def _spy_run_sub(*args: Any, **kwargs: Any) -> tuple[int, str, str, str | None]:
+        recorded_sub_timeouts.append(kwargs["timeout"])
+        return real_run_sub(*args, **kwargs)
+
+    monkeypatch.setattr(runner_module, "_run_ngspice_subprocess", _spy_run_sub)
     monkeypatch.setattr(runner_module.sys, "platform", "win32")
     monkeypatch.setattr(runner_module.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
 
@@ -562,7 +619,8 @@ def test_successful_run_executes_in_isolated_tempdir_with_create_no_window(
     ]
     assert recorded["stdin"] is subprocess.DEVNULL
     assert DEFAULT_TIMEOUT_SECONDS == 3600.0
-    assert recorded["timeout"] == pytest.approx(DEFAULT_TIMEOUT_SECONDS, abs=1.0)
+    assert recorded_sub_timeouts == [pytest.approx(DEFAULT_TIMEOUT_SECONDS, abs=1.0)]
+    assert 0.0 < recorded["timeout"] <= 0.2
     assert "SPICE_ASCIIRAWFILE" not in recorded["env"]
     assert recorded["creationflags"] == 0x08000000
     assert recorded["shell"] is False
@@ -2228,17 +2286,19 @@ def test_build_ngspice_env_sets_spice_scripts_when_spinit_exists(
     env_flat = runner_module._build_ngspice_env(flat_exe)
     assert env_flat["SPICE_SCRIPTS"] == str(flat_scripts.resolve())
 
-    # Caller's explicit SPICE_SCRIPTS environment variable is preserved.
+    # Host SPICE_SCRIPTS environment variable is ignored when bundled spinit exists.
     custom_scripts = str(tmp_path / "custom_scripts")
     monkeypatch.setenv("SPICE_SCRIPTS", custom_scripts)
     env_override = runner_module._build_ngspice_env(bin_exe)
-    assert env_override["SPICE_SCRIPTS"] == custom_scripts
+    assert env_override["SPICE_SCRIPTS"] == str(bin_scripts.resolve())
 
-    # Missing spinit leaves SPICE_SCRIPTS unset.
-    monkeypatch.delenv("SPICE_SCRIPTS", raising=False)
+    # Missing spinit leaves SPICE_SCRIPTS unset even if set in host environment.
     bare_exe = tmp_path / "bare" / "ngspice_con.exe"
     bare_exe.parent.mkdir(parents=True)
     bare_exe.write_bytes(b"")
+    env_bare_with_host = runner_module._build_ngspice_env(bare_exe)
+    assert "SPICE_SCRIPTS" not in env_bare_with_host
+    monkeypatch.delenv("SPICE_SCRIPTS", raising=False)
     env_bare = runner_module._build_ngspice_env(bare_exe)
     assert "SPICE_SCRIPTS" not in env_bare
 
@@ -3680,23 +3740,28 @@ def test_run_simulation_cancel_event_kills_real_subprocess_and_cleans_tempdir(
     seen_cwds: list[Path] = []
     started = threading.Event()
 
-    def _sleeping_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+    def _sleeping_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
         seen_cwds.append(Path(kwargs["cwd"]))
         started.set()
         # Run a real sleeping Python subprocess ignoring the ngspice CLI args.
-        return real_popen(
-            [sys.executable, "-c", "import time; time.sleep(10)"],
-            cwd=kwargs["cwd"],
-            stdin=kwargs["stdin"],
-            stdout=kwargs["stdout"],
-            stderr=kwargs["stderr"],
-            text=kwargs["text"],
-            encoding=kwargs["encoding"],
-            errors=kwargs["errors"],
-            env=kwargs["env"],
-            creationflags=kwargs["creationflags"],
-            shell=kwargs["shell"],
-        )
+        forwarded = {
+            k: kwargs[k]
+            for k in (
+                "cwd",
+                "stdin",
+                "stdout",
+                "stderr",
+                "bufsize",
+                "text",
+                "encoding",
+                "errors",
+                "env",
+                "creationflags",
+                "shell",
+            )
+            if k in kwargs
+        }
+        return real_popen([sys.executable, "-c", "import time; time.sleep(10)"], **forwarded)
 
     monkeypatch.setattr(runner_module.subprocess, "Popen", _sleeping_popen)
     cancel_event = threading.Event()
@@ -3734,21 +3799,26 @@ def test_run_simulation_timeout_kills_real_subprocess_with_cancel_event(
     real_popen = subprocess.Popen
     seen_cwds: list[Path] = []
 
-    def _sleeping_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[str]:
+    def _sleeping_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
         seen_cwds.append(Path(kwargs["cwd"]))
-        return real_popen(
-            [sys.executable, "-c", "import time; time.sleep(10)"],
-            cwd=kwargs["cwd"],
-            stdin=kwargs["stdin"],
-            stdout=kwargs["stdout"],
-            stderr=kwargs["stderr"],
-            text=kwargs["text"],
-            encoding=kwargs["encoding"],
-            errors=kwargs["errors"],
-            env=kwargs["env"],
-            creationflags=kwargs["creationflags"],
-            shell=kwargs["shell"],
-        )
+        forwarded = {
+            k: kwargs[k]
+            for k in (
+                "cwd",
+                "stdin",
+                "stdout",
+                "stderr",
+                "bufsize",
+                "text",
+                "encoding",
+                "errors",
+                "env",
+                "creationflags",
+                "shell",
+            )
+            if k in kwargs
+        }
+        return real_popen([sys.executable, "-c", "import time; time.sleep(10)"], **forwarded)
 
     monkeypatch.setattr(runner_module.subprocess, "Popen", _sleeping_popen)
     cancel_event = threading.Event()

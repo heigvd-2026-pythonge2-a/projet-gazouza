@@ -43,12 +43,13 @@ const BACKGROUND_CHOICES: {
  */
 export function PlotExportButton({
   getCharts,
-  filenameBase = "courbes",
+  filenameBase,
 }: {
   getCharts: () => readonly ExportChartSpec[];
   filenameBase?: string;
 }) {
   const t = useT();
+  const resolvedFilenameBase = filenameBase ?? t("plot.export.filenameCurves");
   const [open, setOpen] = useState(false);
   const format = usePreferencesStore((p) => p.plotExportFormat);
   const background = usePreferencesStore((p) => p.plotExportBackground);
@@ -116,7 +117,7 @@ export function PlotExportButton({
     if (selected.length === 0) return;
     setExportError(null);
     setOpen(false);
-    void exportPlotImage(selected, { format, background, filenameBase })
+    void exportPlotImage(selected, { format, background, filenameBase: resolvedFilenameBase })
       .then((blob) => {
         if (!blob) {
           setExportError(t("plot.export.errorCreate"));

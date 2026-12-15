@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
+import acStepResultJson from "../../../shared/fixtures/lowpass_ac/result_step.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import {
@@ -19,8 +20,10 @@ import {
 import { fixtureDoc } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
+import { FftChart } from "./FftChart";
 import { PlotPanel } from "./PlotPanel";
 import { TranChart } from "./TranChart";
+import * as plotDataModule from "./plotData";
 import { buildPlotData, colorForTrace } from "./plotData";
 
 interface MockOpts {
@@ -47,7 +50,12 @@ interface MockOpts {
     splits?: (u: unknown, axisIdx: number, scaleMin: number, scaleMax: number) => number[];
     values?: (u: unknown, splits: Array<number | null | undefined>) => Array<string | number>;
   }>;
-  series?: Array<{ label?: string; scale?: string; stroke?: string; show?: boolean }>;
+  series?: Array<{
+    label?: string;
+    scale?: string;
+    stroke?: string | ((u: unknown, idx: number) => string);
+    show?: boolean;
+  }>;
   hooks?: {
     setScale?: Array<(u: unknown, key: string) => void>;
     draw?: Array<(u: unknown) => void>;
@@ -60,9 +68,12 @@ const mockInstances: Array<{
   over: HTMLDivElement;
   ctx: Record<string, unknown>;
   bbox: { left: number; top: number; width: number; height: number };
-  axes: Array<{ show?: boolean }>;
+  axes: Array<{ label?: string; show?: boolean }>;
+  series: Array<{ label?: string; scale?: string; show?: boolean }>;
   scales: Record<string, { min: number; max: number }>;
   setData: ReturnType<typeof vi.fn>;
+  addSeries: ReturnType<typeof vi.fn>;
+  delSeries: ReturnType<typeof vi.fn>;
   batch: ReturnType<typeof vi.fn>;
   setScale: ReturnType<typeof vi.fn<(key: string, limits: { min: number; max: number }) => void>>;
   setSeries: ReturnType<typeof vi.fn>;
@@ -78,10 +89,40 @@ vi.mock("uplot", () => {
     over: HTMLDivElement;
     ctx: Record<string, unknown> = {};
     bbox = { left: 0, top: 0, width: 400, height: 240 };
-    axes: Array<{ show?: boolean }>;
+    axes: Array<{ label?: string; show?: boolean }>;
+    series: Array<{ label?: string; scale?: string; show?: boolean }>;
     scales: Record<string, { min: number; max: number }>;
-    setData = vi.fn((nextData: ArrayLike<number | null | undefined>[]) => {
+    setData = vi.fn((nextData: ArrayLike<number | null | undefined>[], resetScales = true) => {
       this.data = nextData;
+      if (resetScales !== false) {
+        const xVals = nextData[0] ?? [0, 1];
+        if (xVals.length > 0) {
+          this.scales.x = this.applyXRange(xVals[0] ?? 0, xVals[xVals.length - 1] ?? 1);
+        }
+        this.syncYScales();
+      }
+    });
+    addSeries = vi.fn(
+      (
+        seriesOpts: {
+          label?: string;
+          scale?: string;
+          stroke?: string | ((u: unknown, idx: number) => string);
+          show?: boolean;
+        },
+        idx?: number,
+      ) => {
+        this.opts.series = this.opts.series ?? [{}];
+        const targetIdx = idx ?? this.opts.series.length;
+        this.opts.series.splice(targetIdx, 0, seriesOpts);
+        this.series = this.opts.series;
+      },
+    );
+    delSeries = vi.fn((idx: number) => {
+      if (this.opts.series && idx >= 1 && idx < this.opts.series.length) {
+        this.opts.series.splice(idx, 1);
+        this.series = this.opts.series;
+      }
     });
     batch = vi.fn((fn: (u: MockUPlot) => void) => {
       fn(this);
@@ -108,7 +149,11 @@ vi.mock("uplot", () => {
       const padTop = (opts.padding?.[0] ?? 0) * MockUPlot.pxRatio;
       this.bbox = { left: 0, top: padTop, width: 400, height: 240 };
       const xVals = data[0] ?? [0, 1];
-      this.axes = [{ show: true }, { show: true }, { show: true }];
+      this.axes = (opts.axes ?? [{}, {}, {}]).map((a) => ({
+        label: a.label,
+        show: a.show ?? true,
+      }));
+      this.series = opts.series ?? [];
       this.scales = {
         x: this.applyXRange(xVals[0] ?? 0, xVals[xVals.length - 1] ?? 1),
       };
@@ -2924,5 +2969,782 @@ describe("PlotPanel", () => {
       expect(gainChart!.scales.x).toEqual({ min: 10, max: fMax });
       expect(phaseChart!.scales.x).toEqual({ min: 10, max: fMax });
     });
+  });
+
+  it("uses fixed table layout and explicit column widths on cursor and measurement tables (#627)", async () => {
+    const user = userEvent.setup();
+    const expectFixedCols = (table: HTMLElement, widths: readonly string[]) => {
+      expect(table).toHaveStyle({ tableLayout: "fixed" });
+      const cols = Array.from(table.querySelectorAll("colgroup > col")) as HTMLElement[];
+      expect(cols.map((col) => col.style.width)).toEqual(widths);
+    };
+
+    act(() => editorState().setSimulation(rcResult));
+    const { unmount } = render(<PlotPanel />);
+    const cursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    expectFixedCols(cursorTable, ["22%", "26%", "26%", "26%"]);
+
+    const tranMeasTable = screen.getByRole("table", { name: "Mesures sur les courbes" });
+    expectFixedCols(tranMeasTable, ["20%", "16%", "16%", "16%", "16%", "16%"]);
+
+    await user.click(screen.getByRole("button", { name: "Horizontal" }));
+    expectFixedCols(screen.getByRole("table", { name: "Mesures des curseurs" }), [
+      "22%",
+      "26%",
+      "26%",
+      "26%",
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Croix" }));
+    expectFixedCols(screen.getByRole("table", { name: "Mesures des curseurs" }), [
+      "22%",
+      "26%",
+      "26%",
+      "26%",
+    ]);
+
+    act(() => editorState().setSimulation(dcResult));
+    const dcMeasTable = await screen.findByRole("table", { name: "Mesures sur les courbes" });
+    expectFixedCols(dcMeasTable, ["24%", "19%", "19%", "19%", "19%"]);
+
+    unmount();
+
+    act(() => editorState().setSimulation(acResult));
+    render(<PlotPanel />);
+    const bodeCursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    expectFixedCols(bodeCursorTable, ["22%", "12%", "22%", "22%", "22%"]);
+    const bodeMeasTable = screen.getByRole("table", { name: "Mesures de Bode" });
+    expectFixedCols(bodeMeasTable, ["24%", "22%", "32%", "22%"]);
+  });
+
+  it("uses A for linear Bode currents, shows FFT aliasing hint on adaptive steps, and jumps to equation units (#699)", async () => {
+    const user = userEvent.setup();
+    const r1Id = acResult.traces!.find((t) => t.name === "i(R1)")!.component_id!;
+    act(() => {
+      editorState().openDocument(fixtureDoc("lowpass_ac"));
+      editorState().setSimulation(acResult, { out: ["w2"] });
+      editorState().startProbe();
+      editorState().probeAt({ component: r1Id });
+    });
+
+    const { unmount } = render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    await user.click(screen.getByRole("button", { name: "Linéaire (V/V)" }));
+
+    const cursorTable = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(cursorTable).getAllByText(/[µm]?A/).length).toBeGreaterThan(0);
+
+    unmount();
+
+    const adaptiveTran: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 1e-6, 2e-6, 0.002, 0.005, 0.01] },
+      traces: [
+        {
+          name: "v(in)",
+          kind: "voltage",
+          unit: "V",
+          net: "in",
+          component_id: null,
+          values: [0, 5, 0, 5, 5, 0],
+          imag: null,
+        },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          net: null,
+          component_id: "r1",
+          values: [0.001, 0.005, 0.001, 0.005, 0.005, 0.001],
+          imag: null,
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().clearProbes();
+      editorState().setSimulation(adaptiveTran);
+    });
+    render(<PlotPanel />);
+    await user.click(screen.getByRole("button", { name: "FFT" }));
+    expect(screen.getByText(/repliement spectral/i)).toBeInTheDocument();
+
+    // Add an impedance equation (in Ω) alongside V and A, then jump C1 using 500Ω (range 0..1 kΩ).
+    const eqInput = screen.getByLabelText("Ajouter une équation de trace");
+    await user.type(eqInput, "v(in) / i(R1){enter}");
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    await user.clear(c1Input);
+    await user.type(c1Input, "500Ω{enter}");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps uPlot instances alive when adding/removing equations or toggling FFT scale, and skips measurements when showReadout=false (#699)", async () => {
+    const user = userEvent.setup();
+    const measSpy = vi.spyOn(plotDataModule, "computeTraceMeasurements");
+
+    const tranPlot = buildPlotData(rcResult)!;
+    const { unmount: unmountTran } = render(
+      <TranChart
+        plotData={tranPlot}
+        visibleNames={new Set(["v(in)", "v(out)"])}
+        showReadout={false}
+      />,
+    );
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    expect(measSpy).not.toHaveBeenCalled();
+    unmountTran();
+    mockInstances.length = 0;
+
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+    render(<PlotPanel />);
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const mainInstance = mockInstances[0]!;
+    expect(mainInstance.destroy).not.toHaveBeenCalled();
+
+    // Add a same-unit (V) equation: uPlot updates series/data in-place without recreation.
+    const eqInput = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(eqInput, "v(in) - v(out){enter}");
+    expect(mockInstances).toHaveLength(1);
+    expect(mainInstance.destroy).not.toHaveBeenCalled();
+    expect(mainInstance.addSeries).toHaveBeenCalled();
+
+    // Remove the equation: deleted in-place without recreating uPlot.
+    await user.click(screen.getByRole("button", { name: "Supprimer l'équation v(in) - v(out)" }));
+    expect(mockInstances).toHaveLength(1);
+    expect(mainInstance.destroy).not.toHaveBeenCalled();
+    expect(mainInstance.delSeries).toHaveBeenCalled();
+
+    // Open FFT, zoom X, then toggle Linear <-> dB: keeps the FFT uPlot instance and X zoom.
+    await user.click(screen.getByRole("button", { name: "FFT" }));
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    const fftInstance = mockInstances[1]!;
+    const zoomedMin = 200;
+    const zoomedMax = 1500;
+    act(() => {
+      fftInstance.setScale("x", { min: zoomedMin, max: zoomedMax });
+    });
+
+    const fftRegion = screen.getByRole("region", { name: "Spectre FFT" });
+    await user.click(within(fftRegion).getByRole("button", { name: "dB" }));
+    expect(mockInstances).toHaveLength(2);
+    expect(fftInstance.destroy).not.toHaveBeenCalled();
+    expect(fftInstance.scales.x!.min).toBe(zoomedMin);
+    expect(fftInstance.scales.x!.max).toBe(zoomedMax);
+  });
+
+  it("clips numeric table cells, resets cursors across analysis domains, and redraws FFT on trace color change", async () => {
+    const user = userEvent.setup();
+
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+    const { unmount } = render(<PlotPanel />);
+    const cursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    const firstNumericCell = within(cursorTable).getAllByRole("cell")[1]!;
+    expect(firstNumericCell).toHaveStyle({ overflow: "hidden", textOverflow: "ellipsis" });
+
+    // Move C1 to 1 ms (0.001), which still lies inside dcResult's [0, 10] V range.
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    await user.clear(c1Input);
+    await user.type(c1Input, "1ms{enter}");
+    expect(within(cursorTable).getByText("1 ms")).toBeInTheDocument();
+
+    // Switching from .tran to .dc resets C1/C2 to the .dc default positions (2 V / 8 V).
+    act(() => {
+      editorState().setSimulation(dcResult);
+    });
+    const dcCursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    expect(within(dcCursorTable).getAllByText("2 V").length).toBeGreaterThan(0);
+    expect(within(dcCursorTable).queryByText("1 mV")).not.toBeInTheDocument();
+
+    unmount();
+    mockInstances.length = 0;
+
+    // Re-rendering FftChart when only traceColor changes (e.g. removing another trace) triggers redraw().
+    const vIn = rcResult.traces![0]!;
+    const vOut = rcResult.traces![1]!;
+    const twoTraces: SimulationResult = { ...rcResult, traces: [vIn, vOut] };
+    const oneTrace: SimulationResult = { ...rcResult, traces: [vOut] };
+    const { rerender } = render(
+      <FftChart result={twoTraces} selectedTraceName={vOut.name} onSelectTrace={() => {}} />,
+    );
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const fftInstance = mockInstances[0]!;
+    fftInstance.redraw.mockClear();
+
+    rerender(<FftChart result={oneTrace} selectedTraceName={vOut.name} onSelectTrace={() => {}} />);
+    expect(mockInstances).toHaveLength(1);
+    expect(fftInstance.destroy).not.toHaveBeenCalled();
+    expect(fftInstance.redraw).toHaveBeenCalled();
+  });
+
+  it("renders multi-step .ac results with step filters, toggles, and probes (#608)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().setSimulation(acStepResultJson as SimulationResult);
+    });
+
+    const stepBar = await screen.findByRole("group", { name: "Valeurs du balayage" });
+    expect(within(stepBar).getByText("C1 :")).toBeInTheDocument();
+    const pill100 = within(stepBar).getByRole("button", { name: "100 nF" });
+    const pill330 = within(stepBar).getByRole("button", { name: "330 nF" });
+    expect(pill100).toHaveAttribute("aria-pressed", "true");
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out) (C1 = 330 nF)")).toBeChecked();
+
+    // Hiding the 100 nF step collapses its legend chips and shows "Toutes".
+    await user.click(pill100);
+    expect(pill100).toHaveAttribute("aria-pressed", "false");
+    expect(within(legend).queryByLabelText("v(out) (C1 = 100 nF)")).not.toBeInTheDocument();
+    const showAll = within(stepBar).getByRole("button", { name: "Toutes" });
+
+    // Restoring all steps brings 100 nF back.
+    await user.click(showAll);
+    expect(pill100).toHaveAttribute("aria-pressed", "true");
+    expect(pill330).toHaveAttribute("aria-pressed", "true");
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeInTheDocument();
+
+    // Probing v(out) keeps only v(out) checked across every step and unchecks v(in).
+    act(() => {
+      useEditorStore.setState({
+        probes: [{ trace: "v(out)", kind: "voltage", at: { wire: "w1" } }],
+      });
+    });
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(out) (C1 = 330 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in) (C1 = 100 nF)")).not.toBeChecked();
+    expect(within(legend).queryByLabelText("i(R1) (C1 = 100 nF)")).not.toBeInTheDocument();
+  });
+
+  it("evaluates trace equations across .tran steps and exposes per-step FFT options (#608)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    const stepTran: SimulationResult = {
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5, 5], imag: null },
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [0, 1, 3, 4],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+          traces: [
+            {
+              name: "v(in)",
+              kind: "voltage",
+              unit: "V",
+              net: "in",
+              values: [5, 5, 5, 5],
+              imag: null,
+            },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 1, 3, 4],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2200,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+          traces: [
+            {
+              name: "v(in)",
+              kind: "voltage",
+              unit: "V",
+              net: "in",
+              values: [5, 5, 5, 5],
+              imag: null,
+            },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5, 1.5, 2.5],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(stepTran);
+    });
+
+    const eqInput = await screen.findByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(eqInput, "v(in) - v(out){enter}");
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    expect(within(legend).getByLabelText("v(in) - v(out) (R1 = 1 kΩ)")).toBeChecked();
+    expect(within(legend).getByLabelText(/^v\(in\) - v\(out\) \(R1 = 2[.,]2 kΩ\)$/)).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "FFT" }));
+    const fftRegion = screen.getByRole("region", { name: "Spectre FFT" });
+    const traceSelect = within(fftRegion).getByLabelText("Trace FFT") as HTMLSelectElement;
+    expect([...traceSelect.options].map((o) => o.value)).toEqual([
+      "v(in) (R1 = 1 kΩ)",
+      "v(in) (R1 = 2.2 kΩ)".replace(".", formatSIValueDot()),
+      "v(out) (R1 = 1 kΩ)",
+      "v(out) (R1 = 2.2 kΩ)".replace(".", formatSIValueDot()),
+    ]);
+
+    function formatSIValueDot() {
+      return screen.queryAllByText(/2,2 kΩ/).length > 0 ? "," : ".";
+    }
+  });
+
+  it("renders a temperature curve above a multi-column comparison table for stepped .op (#611)", async () => {
+    render(<PlotPanel />);
+
+    const tempOp: SimulationResult = {
+      analysis: "op",
+      sweep: { target: "temperature", component_id: null, name: "temp", unit: "°C" },
+      axis: null,
+      traces: [{ name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.68], imag: null }],
+      steps: [
+        {
+          value: 125,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.48], imag: null },
+          ],
+        },
+        {
+          value: -40,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.81], imag: null },
+          ],
+        },
+        {
+          value: 25,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.68], imag: null },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(tempOp);
+    });
+
+    // Cursor inputs display the °C placeholder above the comparison table.
+    expect(await screen.findAllByPlaceholderText("25°C ou 5V")).toHaveLength(2);
+    expect(screen.queryByRole("group", { name: "Valeurs du balayage" })).not.toBeInTheDocument();
+
+    const opTable = screen.getByRole("table", { name: "Point de fonctionnement" });
+    expect(within(opTable).getByRole("columnheader", { name: "Grandeur" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "Unité" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "T = -40 °C" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "T = 25 °C" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "T = 125 °C" })).toBeInTheDocument();
+  });
+
+  it("isolates and restores legend traces cleanly while a sweep step is hidden (#723)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().setSimulation(acStepResultJson as SimulationResult);
+    });
+
+    const stepBar = await screen.findByRole("group", { name: "Valeurs du balayage" });
+    const pill100 = within(stepBar).getByRole("button", { name: "100 nF" });
+    await user.click(pill100);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    const vOut330 = within(legend).getByLabelText("v(out) (C1 = 330 nF)");
+    const vIn330 = within(legend).getByLabelText("v(in) (C1 = 330 nF)");
+
+    // Without probes: isolate v(out) (330 nF), restore, then show all steps again.
+    await user.dblClick(vOut330);
+    expect(vOut330).toBeChecked();
+    expect(vIn330).not.toBeChecked();
+
+    await user.dblClick(vOut330);
+    expect(vOut330).toBeChecked();
+    expect(vIn330).toBeChecked();
+
+    await user.click(within(stepBar).getByRole("button", { name: "Toutes" }));
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in) (C1 = 100 nF)")).toBeChecked();
+
+    // With active probes: hide 100 nF again, isolate v(out) (330 nF), then restore & show all.
+    act(() => {
+      useEditorStore.setState({
+        probes: [
+          { trace: "v(in)", kind: "voltage", at: { wire: "w0" } },
+          { trace: "v(out)", kind: "voltage", at: { wire: "w1" } },
+        ],
+      });
+    });
+    await user.click(within(stepBar).getByRole("button", { name: "100 nF" }));
+    const vOut330Probed = within(legend).getByLabelText("v(out) (C1 = 330 nF)");
+    const vIn330Probed = within(legend).getByLabelText("v(in) (C1 = 330 nF)");
+    expect(vOut330Probed).toBeChecked();
+    expect(vIn330Probed).toBeChecked();
+
+    await user.dblClick(vOut330Probed);
+    expect(vOut330Probed).toBeChecked();
+    expect(vIn330Probed).not.toBeChecked();
+
+    await user.dblClick(vOut330Probed);
+    expect(vOut330Probed).toBeChecked();
+    expect(vIn330Probed).toBeChecked();
+
+    await user.click(within(stepBar).getByRole("button", { name: "Toutes" }));
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in) (C1 = 100 nF)")).toBeChecked();
+  });
+
+  it("preserves per-step equation visibility toggles across re-simulations (#723)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    const makeStepTran = (scale: number): SimulationResult => ({
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [0, 1 * scale, 2 * scale],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 1 * scale, 2 * scale],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5 * scale, 1 * scale],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    act(() => {
+      editorState().setSimulation(makeStepTran(1));
+    });
+
+    const eqInput = await screen.findByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(eqInput, "v(in) - v(out){enter}");
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    const eq1k = within(legend).getByLabelText("v(in) - v(out) (R1 = 1 kΩ)");
+    const eq2k = within(legend).getByLabelText("v(in) - v(out) (R1 = 2 kΩ)");
+    expect(eq1k).toBeChecked();
+    expect(eq2k).toBeChecked();
+
+    await user.click(eq1k);
+    expect(eq1k).not.toBeChecked();
+    expect(eq2k).toBeChecked();
+
+    act(() => {
+      editorState().setSimulation(makeStepTran(1.5));
+    });
+
+    expect(within(legend).getByLabelText("v(in) - v(out) (R1 = 1 kΩ)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(in) - v(out) (R1 = 2 kΩ)")).toBeChecked();
+  });
+
+  it("switches .ac view between Bode, Retard de groupe, and Nyquist (#617)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().setSimulation(acResult);
+    });
+
+    const viewGroup = await screen.findByRole("group", { name: "Vue d'analyse fréquentielle" });
+    const bodeBtn = within(viewGroup).getByRole("button", { name: "Bode" });
+    const gdBtn = within(viewGroup).getByRole("button", { name: "Retard de groupe" });
+    const nyqBtn = within(viewGroup).getByRole("button", { name: "Nyquist" });
+    expect(bodeBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Switch to Group Delay: shows log-frequency TranChart with group delay cursor placeholder.
+    await user.click(gdBtn);
+    expect(gdBtn).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findAllByPlaceholderText("1kHz ou 100µs")).toHaveLength(2);
+
+    // Switch to Nyquist: shows SVG complex-plane chart and zoom/reset controls.
+    await user.click(nyqBtn);
+    expect(nyqBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("img", { name: "Diagramme de Nyquist" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Réinitialiser la vue" })).toBeInTheDocument();
+
+    // Unchecking all visible traces shows the empty Nyquist prompt.
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    await user.click(within(legend).getByLabelText("v(in)"));
+    await user.click(within(legend).getByLabelText("v(out)"));
+    expect(
+      screen.getByText("Coche au moins une trace pour afficher le diagramme de Nyquist."),
+    ).toBeInTheDocument();
+  });
+
+  it("supports Nyquist zoom/reset, critical point (-1, 0), hover readout, CSV export, and 1-point .ac guard (#617)", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:nyquist-csv");
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    onTestFinished(() => clickSpy.mockRestore());
+
+    const loopAc: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [10, 100, 1000] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [-1.5, -0.8, 0.2],
+          imag: [-0.4, 0.3, 0.5],
+        },
+      ],
+    };
+
+    render(<PlotPanel />);
+    act(() => {
+      editorState().setSimulation(loopAc);
+    });
+
+    const viewGroup = await screen.findByRole("group", { name: "Vue d'analyse fréquentielle" });
+    await user.click(within(viewGroup).getByRole("button", { name: "Nyquist" }));
+
+    const svg = screen.getByRole("img", { name: "Diagramme de Nyquist" });
+    // Critical point (-1, 0) is inside [-1.5, 0.2] x [-0.4, 0.5].
+    expect(within(svg).getByLabelText("Point critique (−1, 0)")).toBeInTheDocument();
+
+    // Mock bounding rect for hover & wheel zoom inside the plot area.
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 520,
+      height: 300,
+      right: 520,
+      bottom: 300,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Hover in the left margin ignores out-of-plot coordinates.
+    fireEvent.mouseMove(svg, { clientX: 5, clientY: 100 });
+    expect(
+      screen.getByText("Survole une courbe pour lire la fréquence et la valeur complexe."),
+    ).toBeInTheDocument();
+
+    // Hover near the first point (-1.5, -0.4) updates the readout.
+    const poly = svg.querySelector("polyline")!;
+    const [firstX, firstY] = poly.getAttribute("points")!.split(" ")[0]!.split(",").map(Number);
+    fireEvent.mouseMove(svg, { clientX: firstX!, clientY: firstY! });
+    expect(screen.getByText(/10 Hz/)).toBeInTheDocument();
+    expect(screen.getByText(/Re =/)).toBeInTheDocument();
+
+    // Zoom in, wheel zoom (both horizontal no-op and vertical), repeated zoom out stay finite, then reset.
+    const polyBefore = poly.getAttribute("points");
+    await user.click(screen.getByRole("button", { name: "Zoom +" }));
+    expect(svg.querySelector("polyline")!.getAttribute("points")).not.toBe(polyBefore);
+
+    const pointsAfterZoomIn = svg.querySelector("polyline")!.getAttribute("points");
+    fireEvent.wheel(svg, { deltaY: 0, clientX: 250, clientY: 150 });
+    expect(svg.querySelector("polyline")!.getAttribute("points")).toBe(pointsAfterZoomIn);
+
+    fireEvent.wheel(svg, { deltaY: -120, clientX: 250, clientY: 150 });
+    expect(svg.querySelector("polyline")!.getAttribute("points")).not.toBe(pointsAfterZoomIn);
+
+    const zoomOutBtn = screen.getByRole("button", { name: "Zoom −" });
+    for (let i = 0; i < 6; i++) {
+      await user.click(zoomOutBtn);
+    }
+    expect(svg.querySelector("polyline")!.getAttribute("points")).not.toContain("NaN");
+
+    await user.click(screen.getByRole("button", { name: "Réinitialiser la vue" }));
+    expect(svg.querySelector("polyline")!.getAttribute("points")).toBe(polyBefore);
+
+    // Export CSV downloads psice-nyquist.csv.
+    await user.click(screen.getByRole("button", { name: "Exporter CSV" }));
+    const downloads = clickSpy.mock.contexts.map((el) => (el as HTMLAnchorElement).download);
+    expect(downloads).toContain("psice-nyquist.csv");
+
+    // Single-point .ac disables Group delay cleanly.
+    const singleAc: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [1000] },
+      traces: [
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [0.5], imag: [-0.5] },
+      ],
+    };
+    act(() => {
+      editorState().setSimulation(singleAc);
+    });
+    expect(within(viewGroup).getByRole("button", { name: "Retard de groupe" })).toBeDisabled();
+  });
+
+  it("shows a Listen button in .tran, plays and stops via Web Audio, and hides it in .ac (#618)", async () => {
+    const user = userEvent.setup();
+    const start = vi.fn();
+    const stop = vi.fn();
+    const close = vi.fn().mockResolvedValue(undefined);
+    const originalAudioContext = globalThis.AudioContext;
+    onTestFinished(() => {
+      globalThis.AudioContext = originalAudioContext;
+    });
+
+    class MockAudioContext {
+      state = "running";
+      destination = {};
+      createBuffer(_ch: number, len: number) {
+        return { getChannelData: () => new Float32Array(len) };
+      }
+      createBufferSource() {
+        return {
+          buffer: null,
+          onended: null as (() => void) | null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start,
+          stop,
+        };
+      }
+      createGain() {
+        return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+      }
+      close = close;
+    }
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = MockAudioContext;
+
+    render(<PlotPanel />);
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+
+    const listenBtn = await screen.findByRole("button", { name: "Écouter" });
+    expect(listenBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByLabelText("Trace à écouter")).toHaveValue("v(out)");
+
+    await user.click(listenBtn);
+    expect(start).toHaveBeenCalledTimes(1);
+    const stopBtn = screen.getByRole("button", { name: "Arrêter" });
+    expect(stopBtn).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(stopBtn);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Écouter" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    // Changing simulation while playing stops audio AND resets button back to "Écouter".
+    await user.click(screen.getByRole("button", { name: "Écouter" }));
+    expect(screen.getByRole("button", { name: "Arrêter" })).toHaveAttribute("aria-pressed", "true");
+    const nextTranResult: SimulationResult = {
+      ...rcResult,
+      traces: (rcResult.traces ?? []).map((tr) => ({ ...tr, values: [...tr.values] })),
+    };
+    act(() => {
+      editorState().setSimulation(nextTranResult);
+    });
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Écouter" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    // Silent DC trace displays silentHint without starting Web Audio playback.
+    const startsBeforeDc = start.mock.calls.length;
+    const dcTranResult: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [3.3, 3.3, 3.3, 3.3],
+          imag: null,
+        },
+      ],
+    };
+    act(() => {
+      editorState().setSimulation(dcTranResult);
+    });
+    await user.click(screen.getByRole("button", { name: "Écouter" }));
+    expect(start).toHaveBeenCalledTimes(startsBeforeDc);
+    expect(screen.getByRole("button", { name: "Écouter" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Signal continu (aucune composante audible).",
+    );
+
+    // Unavailable Web Audio displays errorUnsupported notice.
+    (globalThis as unknown as { AudioContext?: unknown }).AudioContext = undefined;
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+    await user.click(screen.getByRole("button", { name: "Écouter" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "L'API Web Audio n'est pas disponible dans cet environnement.",
+    );
+
+    // Hidden in .ac analysis.
+    act(() => {
+      editorState().setSimulation(acResult);
+    });
+    expect(screen.queryByRole("button", { name: "Écouter" })).not.toBeInTheDocument();
   });
 });

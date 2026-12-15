@@ -8,17 +8,14 @@ Rôle **Bibliothèque et netlist** (Damien). Format décrit dans [`format-schema
                                                                                           └► Sondes (Noémi)
 ```
 
-Les exemples 1 à 4 sont les circuits de référence de `shared/fixtures/`. Les deux premiers existent
-déjà sur `main` (au format version 1) ; les deux derniers sont ceux que le README des fixtures
-annonce « à ajouter ». Tous seront migrés en version 2 dans la PR du contrat
-(`feat/schematic-contract`).
+Les exemples 1 à 4 reprennent des circuits de référence de `shared/fixtures/` (format version 2).
 
 | # | Fixture | Analyse | Ce que l'exemple montre |
 | --- | --- | --- | --- |
 | 1 | `divider_op` | `.op` | Étiquettes `in` et `out`, deux masses |
 | 2 | `rc_tran` | `.tran` | Source `pulse` |
-| 3 | `lowpass_ac` (nouveau) | `.ac` | Source d'entrée choisie par l'analyse (`AC 1` ajouté) |
-| 4 | `loaded_divider_dc` (nouveau) | `.dc` | Jonction en « T », noms automatiques `n1`, `n2` |
+| 3 | `lowpass_ac` | `.ac` | Source d'entrée choisie par l'analyse (`AC 1` ajouté) |
+| 4 | `loaded_divider_dc` | `.dc` | Jonction en « T », noms automatiques `n1`, `n2` |
 | 5 | — | `.op` | Un circuit faux : erreurs et avertissements |
 
 Dans la réponse :
@@ -27,13 +24,6 @@ Dans la réponse :
 - `nets` : pour chaque nœud, les fils qui le forment (clic sur un fil → tension du nœud) ;
 - `components` : pour chaque nom SPICE, l'id du composant (clic sur un composant → son courant) ;
 - `errors` / `warnings` : vides si tout va bien (voir la section 8 de `format-schema.md`).
-
-> **Migration des fixtures de `main`** : en version 1, `divider_op` et `rc_tran` nomment leurs nœuds
-> `in` et `out` sans étiquette. En version 2, sans étiquette, ils s'appelleraient `n1` et `n2`. On
-> ajoute donc les étiquettes `in` et `out` en migrant, pour garder les mêmes noms (et les mêmes
-> traces dans `result.json`). Les noms `GND1` et `GND2` des masses disparaissent. On leur donne aussi
-> un `title`, et leur `netlist.cir` change en conséquence : en-tête `* {title}`, et
-> `.tran 10u 5m 0 10u` au lieu de `.tran 0 5m 0 10u` pour `rc_tran`.
 
 ---
 
@@ -201,14 +191,13 @@ C1 out 0 1u
 `max_step` est donné, donc `.tran {max_step} {stop_time} 0 {max_step}` : pas d'affichage de 10 µs
 (1er argument) et pas de calcul limité à 10 µs (4e argument). Voir `format-schema.md`, section 6.
 
-### 3. Résultat attendu après simulation
+### 3. Résultat attendu après simulation (vérifié avec ngspice)
 
-v(out) vaut 3,16 V à 1 ms (63 %), 4,75 V à 3 ms, 4,97 V à 5 ms. Ces valeurs ont été vérifiées avec
-ngspice sur un RC identique (même R, C et échelon de 5 V) ; à revérifier avec cette netlist exacte.
+v(out) vaut 3,16 V à 1 ms (63 %), 4,75 V à 3 ms, 4,97 V à 5 ms.
 
 ---
 
-## Exemple 3 — Filtre passe-bas RC, Bode (`lowpass_ac`, nouveau)
+## Exemple 3 — Filtre passe-bas RC, Bode (`lowpass_ac`)
 
 Même circuit que l'exemple 2 avec C = 159,15 nF : coupure à fc = 1 / (2π·R·C) = 1 kHz.
 La source est une simple source `dc` à 0 V : c'est **l'analyse** qui la désigne comme entrée
@@ -259,7 +248,7 @@ Gain ≈ 0 dB à 100 Hz, −3 dB à la coupure (1 kHz), puis −20 dB par décad
 
 ---
 
-## Exemple 4 — Diviseur chargé, balayage DC (`loaded_divider_dc`, nouveau)
+## Exemple 4 — Diviseur chargé, balayage DC (`loaded_divider_dc`)
 
 Une **jonction** `j1` : trois fils se rejoignent au milieu du circuit (un « T »). Aucune étiquette :
 les nœuds prennent des **noms automatiques** `n1`, `n2`.

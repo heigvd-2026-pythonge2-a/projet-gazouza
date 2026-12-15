@@ -2,12 +2,29 @@ import type { CSSProperties } from "react";
 
 import { COLORS, UI } from "../store";
 
+export const PLOT_TABLE: CSSProperties = {
+  width: "100%",
+  tableLayout: "fixed",
+  borderCollapse: "collapse",
+  fontSize: 12,
+  background: UI.panel,
+  border: `1px solid ${UI.border}`,
+  borderRadius: 6,
+};
+
 export const PLOT_TABLE_CELL: CSSProperties = {
   padding: "3px 8px",
   borderBottom: `1px solid ${UI.border}`,
   textAlign: "right",
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+};
+
+export const PLOT_TABLE_LABEL_CELL: CSSProperties = {
+  ...PLOT_TABLE_CELL,
+  textAlign: "left",
 };
 
 export const PLOT_BTN: CSSProperties = {

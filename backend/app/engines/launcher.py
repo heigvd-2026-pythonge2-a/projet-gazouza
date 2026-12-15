@@ -22,6 +22,8 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
+from ctypes import byref as _ctypes_byref
+from ctypes import c_uint32 as _ctypes_dword
 from pathlib import Path
 from typing import Any, Self
 from urllib.parse import urlparse
@@ -61,6 +63,13 @@ _INSTANCE_INFO_FILENAME = "instance.json"
 _INTERNAL_OPEN_FILE_PATH = "/internal/open-file"
 _INSTANCE_TOKEN_HEADER = "X-Psice-Instance-Token"
 _INSTANCE_FORWARD_TIMEOUT_S = 1.5
+_SINGLE_INSTANCE_MUTEX_NAME = r"Local\PsiceSingleInstanceMutex"
+_ERROR_ALREADY_EXISTS = 183
+_SINGLE_INSTANCE_WAIT_TIMEOUT_S = 5.0
+_SINGLE_INSTANCE_POLL_INTERVAL_S = 0.05
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_STILL_ACTIVE = 259
+_EPHEMERAL_BIND_MAX_ATTEMPTS = 3
 _AUTO_ASSOCIATE_KEY = "auto_associate_psice"
 WINDOW_TITLE = "Psice"
 UNSAVED_CHANGES_JS = "Boolean(window.psiceHasUnsavedChanges?.())"
@@ -97,6 +106,12 @@ _SHCNF_IDLIST = 0x0000
 _ICON_RELATIVE_PATH = Path("assets") / "brand" / "psice.ico"
 # pywebview's Windows backend: importing it loads pythonnet and the WebView2 assemblies.
 _DESKTOP_RUNTIME_MODULE = "webview.platforms.edgechromium"
+_WEBVIEW2_CLIENT_GUID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+_WEBVIEW2_MISSING_TITLE = "Psice — Erreur"
+_WEBVIEW2_MISSING_MESSAGE = (
+    "Microsoft Edge WebView2 Runtime est requis pour exécuter Psice.\n\n"
+    "Veuillez installer « Microsoft Edge WebView2 Runtime » puis relancer l'application."
+)
 _LOGO_P_PATH = "M490.01 557.00V357.80H552.01A62.99 62.99 0 0 1 552.01 483.78H490.01"
 _LOGO_GLYPH_PATHS: tuple[tuple[str, str, str], ...] = (
     (
@@ -1044,15 +1059,28 @@ class RunningServer:
         if port is not None and (isinstance(port, bool) or not (0 <= port <= 65535)):
             raise ValueError(f"Port must be between 0 and 65535, got {port!r}.")
 
+        self._app = app
+        self._port = port
         self.host = host
-        self.port = find_free_port(host) if port in (None, 0) else port
-        self.url = f"http://{self.host}:{self.port}/"
         self._startup_timeout = startup_timeout
         self._shutdown_timeout = shutdown_timeout
-        self.config = _build_uvicorn_config(app, self.host, self.port)
-        self.server = uvicorn.Server(self.config)
         self._thread: threading.Thread | None = None
         self._error: BaseException | None = None
+        self._configure_port(find_free_port(host) if port in (None, 0) else port)
+
+    def _configure_port(self, port: int) -> None:
+        self.port = port
+        self.url = f"http://{self.host}:{self.port}/"
+        self.config = _build_uvicorn_config(self._app, self.host, self.port)
+        self.server = uvicorn.Server(self.config)
+
+    @staticmethod
+    def _is_bind_os_error(exc: BaseException | None) -> bool:
+        if isinstance(exc, OSError):
+            return True
+        if isinstance(exc, SystemExit):
+            return isinstance(exc.__cause__, OSError) or isinstance(exc.__context__, OSError)
+        return False
 
     def _serve(self) -> None:
         try:
@@ -1065,32 +1093,54 @@ class RunningServer:
         if self._thread is not None and self._thread.is_alive():
             return self
 
-        self._error = None
-        self._thread = threading.Thread(
-            target=self._serve,
-            name="psice-uvicorn",
-            daemon=True,
-        )
-        self._thread.start()
+        is_ephemeral = self._port in (None, 0)
+        max_attempts = _EPHEMERAL_BIND_MAX_ATTEMPTS if is_ephemeral else 1
+        for attempt in range(1, max_attempts + 1):
+            if attempt > 1:
+                self._configure_port(find_free_port(self.host))
 
-        deadline = time.monotonic() + self._startup_timeout
-        while not self.server.started:
-            if self._error is not None:
-                self.stop()
-                raise RuntimeError(
-                    f"Local backend server failed to start on {self.host}:{self.port}."
-                ) from self._error
-            if not self._thread.is_alive():
-                self.stop()
-                raise RuntimeError(
-                    f"Local backend server on {self.host}:{self.port} exited before becoming ready."
-                )
-            if time.monotonic() >= deadline:
-                self.stop()
-                raise TimeoutError("Timed out waiting for local backend server to start.")
-            time.sleep(0.02)
+            self._error = None
+            self._thread = threading.Thread(
+                target=self._serve,
+                name="psice-uvicorn",
+                daemon=True,
+            )
+            self._thread.start()
 
-        return self
+            deadline = time.monotonic() + self._startup_timeout
+            while not self.server.started:
+                if self._error is not None:
+                    self.stop()
+                    if (
+                        is_ephemeral
+                        and attempt < max_attempts
+                        and self._is_bind_os_error(self._error)
+                    ):
+                        logger.warning(
+                            "Ephemeral port %d failed to bind (attempt %d/%d); "
+                            "retrying with another port.",
+                            self.port,
+                            attempt,
+                            max_attempts,
+                        )
+                        break
+                    raise RuntimeError(
+                        f"Local backend server failed to start on {self.host}:{self.port}."
+                    ) from self._error
+                if not self._thread.is_alive():
+                    self.stop()
+                    raise RuntimeError(
+                        f"Local backend server on {self.host}:{self.port} "
+                        "exited before becoming ready."
+                    )
+                if time.monotonic() >= deadline:
+                    self.stop()
+                    raise TimeoutError("Timed out waiting for local backend server to start.")
+                time.sleep(0.02)
+            else:
+                return self
+
+        return self  # pragma: no cover - unreachable, loop returns or raises
 
     def stop(self) -> None:
         """Signal Uvicorn to exit and wait for the background thread to terminate."""
@@ -1820,6 +1870,132 @@ def get_file_association_status() -> dict[str, Any]:
     }
 
 
+def _configure_win32_kernel32(kernel32: object) -> None:
+    """Configure ctypes argtypes/restype on real Win32 functions to avoid HANDLE truncation."""
+    import ctypes
+
+    func_ptr_type = getattr(ctypes, "_FuncPtr", None)
+    if func_ptr_type is None:
+        return
+    create_mutex_fn = getattr(kernel32, "CreateMutexW", None)
+    if isinstance(create_mutex_fn, func_ptr_type):
+        create_mutex_fn.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        create_mutex_fn.restype = ctypes.c_void_p
+    get_last_error_fn = getattr(kernel32, "GetLastError", None)
+    if isinstance(get_last_error_fn, func_ptr_type):
+        get_last_error_fn.argtypes = []
+        get_last_error_fn.restype = ctypes.c_uint32
+    release_mutex_fn = getattr(kernel32, "ReleaseMutex", None)
+    if isinstance(release_mutex_fn, func_ptr_type):
+        release_mutex_fn.argtypes = [ctypes.c_void_p]
+        release_mutex_fn.restype = ctypes.c_int
+    open_process_fn = getattr(kernel32, "OpenProcess", None)
+    if isinstance(open_process_fn, func_ptr_type):
+        open_process_fn.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+        open_process_fn.restype = ctypes.c_void_p
+    get_exit_code_fn = getattr(kernel32, "GetExitCodeProcess", None)
+    if isinstance(get_exit_code_fn, func_ptr_type):
+        get_exit_code_fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        get_exit_code_fn.restype = ctypes.c_int
+    close_handle_fn = getattr(kernel32, "CloseHandle", None)
+    if isinstance(close_handle_fn, func_ptr_type):
+        close_handle_fn.argtypes = [ctypes.c_void_p]
+        close_handle_fn.restype = ctypes.c_int
+
+
+def _acquire_single_instance_mutex() -> tuple[Any | None, bool]:
+    """Acquire the Windows single-instance named mutex.
+
+    Returns ``(handle, already_exists)``. Outside Windows, or if Win32 APIs are
+    unavailable, returns ``(None, False)`` so startup proceeds without blocking.
+    """
+    if sys.platform != "win32":
+        return None, False
+    try:
+        import ctypes
+
+        win_dll = getattr(ctypes, "WinDLL", None)
+        if win_dll is None:
+            return None, False
+        kernel32 = win_dll("kernel32", use_last_error=True)
+        _configure_win32_kernel32(kernel32)
+        ctypes.set_last_error(0)
+        handle = kernel32.CreateMutexW(None, True, _SINGLE_INSTANCE_MUTEX_NAME)
+        last_error = ctypes.get_last_error()
+        if not handle:
+            return None, last_error == _ERROR_ALREADY_EXISTS
+        if last_error == _ERROR_ALREADY_EXISTS:
+            kernel32.CloseHandle(handle)
+            return None, True
+        return handle, False
+    except Exception:
+        logger.debug("Failed to acquire Windows single-instance mutex.", exc_info=True)
+        return None, False
+
+
+def _release_single_instance_mutex(handle: Any | None) -> None:
+    """Release and close a mutex handle returned by ``_acquire_single_instance_mutex``."""
+    if handle is None or sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        windll = getattr(ctypes, "windll", None)
+        if windll is None:
+            return
+        kernel32 = windll.kernel32
+        _configure_win32_kernel32(kernel32)
+        try:
+            kernel32.ReleaseMutex(handle)
+        finally:
+            kernel32.CloseHandle(handle)
+    except Exception:
+        logger.debug("Failed to release Windows single-instance mutex.", exc_info=True)
+
+
+def _is_process_alive(pid: int) -> bool:
+    """Return True when the process identified by ``pid`` appears to be alive."""
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            windll = getattr(ctypes, "windll", None)
+            if windll is None:
+                return False
+            kernel32 = windll.kernel32
+            _configure_win32_kernel32(kernel32)
+            handle = kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not handle:
+                return False
+            try:
+                dword_cls = getattr(ctypes, "c_uint32", _ctypes_dword)
+                byref_fn = getattr(ctypes, "byref", _ctypes_byref)
+                exit_code = dword_cls()
+                if not kernel32.GetExitCodeProcess(handle, byref_fn(exit_code)):
+                    return False
+                return int(exit_code.value) == _STILL_ACTIVE
+            finally:
+                kernel32.CloseHandle(handle)
+        except Exception:
+            logger.debug(
+                "Failed to verify Windows process liveness for PID %d.", pid, exc_info=True
+            )
+            return False
+
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
 def _write_instance_file(port: int, token: str) -> Path | None:
     """Write active single-instance metadata (PID, port, token) to disk."""
     path = resolve_instance_file_path()
@@ -1863,11 +2039,16 @@ def _try_forward_to_running_instance(open_file: Path | None) -> bool:
     if not isinstance(data, dict):
         return False
 
+    pid = data.get("pid")
     port = data.get("port")
     token = data.get("token")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
     if not isinstance(port, int) or isinstance(port, bool) or not (1 <= port <= 65535):
         return False
     if not isinstance(token, str) or not token:
+        return False
+    if not _is_process_alive(pid):
         return False
 
     body = json.dumps({"path": str(open_file.resolve()) if open_file is not None else None}).encode(
@@ -2189,6 +2370,103 @@ class DesktopApi:
         return self._window_manager.open_file_in_new_window(path)
 
 
+def _is_webview2_runtime_available() -> bool:
+    """Return True when Microsoft Edge WebView2 Runtime is available (or not on Windows)."""
+    if sys.platform != "win32":
+        return True
+
+    folder = os.environ.get("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", "").strip()
+    if folder and Path(folder).is_dir():
+        return True
+
+    try:
+        import winreg
+    except ImportError:
+        return False
+
+    candidates = (
+        (
+            winreg.HKEY_LOCAL_MACHINE,
+            rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{_WEBVIEW2_CLIENT_GUID}",
+        ),
+        (
+            winreg.HKEY_LOCAL_MACHINE,
+            rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{_WEBVIEW2_CLIENT_GUID}",
+        ),
+        (
+            winreg.HKEY_CURRENT_USER,
+            rf"Software\Microsoft\EdgeUpdate\Clients\{_WEBVIEW2_CLIENT_GUID}",
+        ),
+    )
+    for root, subkey in candidates:
+        try:
+            with winreg.OpenKey(root, subkey, 0, winreg.KEY_READ) as key:
+                version, _ = winreg.QueryValueEx(key, "pv")
+        except OSError:
+            continue
+        if isinstance(version, str):
+            cleaned = version.strip()
+            if cleaned and cleaned != "0.0.0.0":
+                return True
+    return False
+
+
+def _ensure_webview2_runtime() -> None:
+    """Abort with a clear French error when WebView2 Runtime is missing on Windows."""
+    if sys.platform != "win32" or _is_webview2_runtime_available():
+        return
+    if sys.stderr is None or getattr(sys, "frozen", False):
+        try:
+            import ctypes
+
+            windll = getattr(ctypes, "windll", None)
+            if windll is not None:
+                windll.user32.MessageBoxW(
+                    0, _WEBVIEW2_MISSING_MESSAGE, _WEBVIEW2_MISSING_TITLE, 0x10
+                )
+        except Exception:
+            logger.debug("Failed to display missing WebView2 error dialog.", exc_info=True)
+    exc = RuntimeError(_WEBVIEW2_MISSING_MESSAGE)
+    exc._notified = True  # type: ignore[attr-defined]
+    raise exc
+
+
+def _wait_and_forward_to_running_instance(
+    open_file: Path | None,
+    *,
+    timeout: float = _SINGLE_INSTANCE_WAIT_TIMEOUT_S,
+    poll_interval: float = _SINGLE_INSTANCE_POLL_INTERVAL_S,
+) -> bool:
+    """Retry forwarding briefly when an OS mutex indicates another instance is starting up."""
+    deadline = time.monotonic() + timeout
+    while True:
+        if _try_forward_to_running_instance(open_file):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll_interval)
+
+
+def _start_webview(
+    *,
+    debug: bool,
+    storage_path: str | None,
+    func: Callable[[], None] | None = None,
+) -> None:
+    """Start pywebview with EdgeChromium enforced on Windows."""
+    start_kwargs: dict[str, Any] = {
+        "debug": debug,
+        "icon": resolve_app_icon(),
+        "private_mode": False,
+        "storage_path": storage_path,
+    }
+    if func is not None:
+        start_kwargs["func"] = func
+    if sys.platform == "win32":
+        start_kwargs["gui"] = "edgechromium"
+    webview.start(**start_kwargs)
+
+
 def launch(
     *,
     dev_url: str | None = None,
@@ -2217,209 +2495,209 @@ def launch(
             "(lancez `uv run uvicorn app.main:app --reload` sur le port 8000)."
         )
 
-    if resolved_dev_url is None and port is None and _try_forward_to_running_instance(open_file):
-        return
+    mutex_handle: Any = None
+    if resolved_dev_url is None and port is None:
+        if _try_forward_to_running_instance(open_file):
+            return
+        mutex_handle, already_exists = _acquire_single_instance_mutex()
+        if already_exists and _wait_and_forward_to_running_instance(open_file):
+            return
 
-    if is_auto_associate_enabled():
-        register_file_association()
+    try:
+        _ensure_webview2_runtime()
 
-    launch_file_payload: tuple[str, str] | None = None
-    launch_file_error: str | None = None
-    if open_file is not None:
-        launch_file_payload, launch_file_error = _read_launch_file(open_file)
-        if launch_file_error is not None:
-            logger.warning("Unable to open launch file %s: %s", open_file, launch_file_error)
+        if is_auto_associate_enabled():
+            register_file_association()
 
-    if resolved_dev_url is not None:
+        launch_file_payload: tuple[str, str] | None = None
+        launch_file_error: str | None = None
+        if open_file is not None:
+            launch_file_payload, launch_file_error = _read_launch_file(open_file)
+            if launch_file_error is not None:
+                logger.warning("Unable to open launch file %s: %s", open_file, launch_file_error)
+
+        if resolved_dev_url is not None:
+            storage_path = resolve_storage_path()
+            desktop_api = DesktopApi()
+            window = _create_app_window(resolved_dev_url, js_api=desktop_api)
+            if launch_file_payload is not None or launch_file_error is not None:
+                dev_closed_event = threading.Event()
+                dev_file_handled = False
+
+                def _on_dev_loaded() -> None:
+                    nonlocal dev_file_handled
+                    if dev_file_handled or dev_closed_event.is_set():
+                        return
+                    dev_file_handled = _handle_launch_file(
+                        window,
+                        launch_file_payload,
+                        launch_file_error,
+                        dev_closed_event,
+                    )
+
+                def _on_dev_closed() -> None:
+                    dev_closed_event.set()
+
+                window.events.loaded += _on_dev_loaded
+                window.events.closed += _on_dev_closed
+                try:
+                    _start_webview(debug=debug, storage_path=storage_path)
+                finally:
+                    dev_closed_event.set()
+            else:
+                _start_webview(debug=debug, storage_path=storage_path)
+            return
+
         storage_path = resolve_storage_path()
-        desktop_api = DesktopApi()
-        window = _create_app_window(resolved_dev_url, js_api=desktop_api)
-        if launch_file_payload is not None or launch_file_error is not None:
-            dev_closed_event = threading.Event()
-            dev_file_handled = False
+        closed_event = threading.Event()
+        splash_ready_or_closed = threading.Event()
+        instance_token = secrets.token_hex(32)
+        window_manager = _WindowManager(
+            closed_event=closed_event,
+            splash_ready_or_closed=splash_ready_or_closed,
+            instance_token=instance_token,
+        )
+        desktop_api = DesktopApi(window_manager)
+        window_manager.set_api(desktop_api)
+        app = create_launcher_app(
+            frontend_dist=frontend_dist,
+            on_external_open=window_manager.handle_external_open,
+            instance_token=instance_token,
+        )
+        server_port: int | None = resolve_default_port() if port is None else port
+        fallback_notice: str | None = None
+        if port is None and server_port != DEFAULT_SERVER_PORT:
+            fallback_notice = _build_port_fallback_notice(
+                DEFAULT_SERVER_PORT,
+                is_psice_running=_is_psice_health_ok(LOCALHOST_HOST, DEFAULT_SERVER_PORT),
+            )
+            server_port = None
+        server = RunningServer(app, host=LOCALHOST_HOST, port=server_port)
+        window_manager.set_server(server)
+        try:
+            window = _create_app_window(None, html_content=build_splash_html(), js_api=desktop_api)
+        except Exception:
+            server.stop()
+            raise
 
-            def _on_dev_loaded() -> None:
-                nonlocal dev_file_handled
-                if dev_file_handled or dev_closed_event.is_set():
-                    return
-                dev_file_handled = _handle_launch_file(
+        window_manager.register_window(window)
+        worker_started = threading.Event()
+        worker_done = threading.Event()
+        splash_loaded_at: float | None = None
+        app_url_requested = False
+        notice_shown = False
+        launch_file_handled = False
+        startup_error: Exception | None = None
+
+        def _on_loaded() -> None:
+            nonlocal splash_loaded_at, notice_shown, launch_file_handled
+            if splash_loaded_at is None:
+                splash_loaded_at = time.monotonic()
+            splash_ready_or_closed.set()
+            if (
+                app_url_requested
+                and fallback_notice is not None
+                and not notice_shown
+                and not closed_event.is_set()
+            ):
+                notice_shown = True
+                notice_text = fallback_notice
+                threading.Thread(
+                    target=_display_port_fallback_notice,
+                    args=(window, notice_text),
+                    name="psice-port-notice",
+                    daemon=True,
+                ).start()
+            if app_url_requested and not launch_file_handled and not closed_event.is_set():
+                launch_file_handled = _handle_launch_file(
                     window,
                     launch_file_payload,
                     launch_file_error,
-                    dev_closed_event,
+                    closed_event,
                 )
 
-            def _on_dev_closed() -> None:
-                dev_closed_event.set()
+        def _on_closed() -> None:
+            window_manager.unregister_window(window)
 
-            window.events.loaded += _on_dev_loaded
-            window.events.closed += _on_dev_closed
+        window.events.loaded += _on_loaded
+        window.events.closed += _on_closed
+
+        def _startup_worker() -> None:
+            nonlocal server, fallback_notice, app_url_requested, startup_error
+            worker_started.set()
             try:
-                webview.start(
-                    debug=debug,
-                    icon=resolve_app_icon(),
-                    private_mode=False,
-                    storage_path=storage_path,
-                )
-            finally:
-                dev_closed_event.set()
-        else:
-            webview.start(
-                debug=debug,
-                icon=resolve_app_icon(),
-                private_mode=False,
-                storage_path=storage_path,
-            )
-        return
-
-    storage_path = resolve_storage_path()
-    closed_event = threading.Event()
-    splash_ready_or_closed = threading.Event()
-    instance_token = secrets.token_hex(32)
-    window_manager = _WindowManager(
-        closed_event=closed_event,
-        splash_ready_or_closed=splash_ready_or_closed,
-        instance_token=instance_token,
-    )
-    desktop_api = DesktopApi(window_manager)
-    window_manager.set_api(desktop_api)
-    app = create_launcher_app(
-        frontend_dist=frontend_dist,
-        on_external_open=window_manager.handle_external_open,
-        instance_token=instance_token,
-    )
-    server_port = resolve_default_port() if port is None else port
-    fallback_notice: str | None = None
-    if port is None and server_port != DEFAULT_SERVER_PORT:
-        fallback_notice = _build_port_fallback_notice(
-            DEFAULT_SERVER_PORT,
-            is_psice_running=_is_psice_health_ok(LOCALHOST_HOST, DEFAULT_SERVER_PORT),
-        )
-    server = RunningServer(app, host=LOCALHOST_HOST, port=server_port)
-    window_manager.set_server(server)
-    try:
-        window = _create_app_window(None, html_content=build_splash_html(), js_api=desktop_api)
-    except Exception:
-        server.stop()
-        raise
-
-    window_manager.register_window(window)
-    worker_started = threading.Event()
-    worker_done = threading.Event()
-    splash_loaded_at: float | None = None
-    app_url_requested = False
-    notice_shown = False
-    launch_file_handled = False
-    startup_error: Exception | None = None
-
-    def _on_loaded() -> None:
-        nonlocal splash_loaded_at, notice_shown, launch_file_handled
-        if splash_loaded_at is None:
-            splash_loaded_at = time.monotonic()
-        splash_ready_or_closed.set()
-        if (
-            app_url_requested
-            and fallback_notice is not None
-            and not notice_shown
-            and not closed_event.is_set()
-        ):
-            notice_shown = True
-            notice_text = fallback_notice
-            threading.Thread(
-                target=_display_port_fallback_notice,
-                args=(window, notice_text),
-                name="psice-port-notice",
-                daemon=True,
-            ).start()
-        if app_url_requested and not launch_file_handled and not closed_event.is_set():
-            launch_file_handled = _handle_launch_file(
-                window,
-                launch_file_payload,
-                launch_file_error,
-                closed_event,
-            )
-
-    def _on_closed() -> None:
-        window_manager.unregister_window(window)
-
-    window.events.loaded += _on_loaded
-    window.events.closed += _on_closed
-
-    def _startup_worker() -> None:
-        nonlocal server, fallback_notice, app_url_requested, startup_error
-        worker_started.set()
-        try:
-            try:
-                server.start()
-            except RuntimeError:
-                # Guard against another process binding DEFAULT_SERVER_PORT
-                # after resolve_default_port().
-                if port is not None or server.port != DEFAULT_SERVER_PORT or closed_event.is_set():
-                    raise
-                is_psice_running = _is_psice_health_ok(LOCALHOST_HOST, DEFAULT_SERVER_PORT)
-                logger.warning(
-                    "Default port %d became unavailable before server startup; "
-                    "retrying on an ephemeral port (localStorage will not persist).",
-                    DEFAULT_SERVER_PORT,
-                )
-                fallback_notice = _build_port_fallback_notice(
-                    DEFAULT_SERVER_PORT,
-                    is_psice_running=is_psice_running,
-                )
-                server = RunningServer(app, host=LOCALHOST_HOST, port=None)
-                window_manager.set_server(server)
-                if closed_event.is_set():
-                    server.stop()
-                    return
-                server.start()
-            _wait_for_health_endpoint(server.url, stop_event=closed_event)
-            if not splash_ready_or_closed.wait(SPLASH_READY_TIMEOUT_S):
-                logger.warning(
-                    "Splash screen did not emit 'loaded' within %.1fs; proceeding anyway.",
-                    SPLASH_READY_TIMEOUT_S,
-                )
-            if splash_loaded_at is not None and not closed_event.is_set():
-                remaining = SPLASH_MIN_DISPLAY_S - (time.monotonic() - splash_loaded_at)
-                if remaining > 0:
-                    closed_event.wait(remaining)
-            if not closed_event.is_set():
-                app_url_requested = True
-                window.load_url(server.url)
-                _write_instance_file(server.port, instance_token)
-        except Exception as exc:
-            if closed_event.is_set():
-                return
-            startup_error = exc
-            error_message = _format_launch_error(exc, port=port)
-            splash_ready_or_closed.wait(SPLASH_READY_TIMEOUT_S)
-            if not closed_event.is_set():
                 try:
-                    window.load_html(build_startup_error_html(error_message))
-                except Exception:
-                    logger.debug("Failed to display startup error in window.", exc_info=True)
-                else:
-                    exc._displayed_in_window = True  # type: ignore[attr-defined]
+                    server.start()
+                except RuntimeError:
+                    # Guard against another process binding DEFAULT_SERVER_PORT
+                    # after resolve_default_port().
+                    if (
+                        port is not None
+                        or server.port != DEFAULT_SERVER_PORT
+                        or closed_event.is_set()
+                    ):
+                        raise
+                    is_psice_running = _is_psice_health_ok(LOCALHOST_HOST, DEFAULT_SERVER_PORT)
+                    logger.warning(
+                        "Default port %d became unavailable before server startup; "
+                        "retrying on an ephemeral port (localStorage will not persist).",
+                        DEFAULT_SERVER_PORT,
+                    )
+                    fallback_notice = _build_port_fallback_notice(
+                        DEFAULT_SERVER_PORT,
+                        is_psice_running=is_psice_running,
+                    )
+                    server = RunningServer(app, host=LOCALHOST_HOST, port=None)
+                    window_manager.set_server(server)
+                    if closed_event.is_set():
+                        server.stop()
+                        return
+                    server.start()
+                _wait_for_health_endpoint(server.url, stop_event=closed_event)
+                if not closed_event.is_set():
+                    _write_instance_file(server.port, instance_token)
+                if not splash_ready_or_closed.wait(SPLASH_READY_TIMEOUT_S):
+                    logger.warning(
+                        "Splash screen did not emit 'loaded' within %.1fs; proceeding anyway.",
+                        SPLASH_READY_TIMEOUT_S,
+                    )
+                if splash_loaded_at is not None and not closed_event.is_set():
+                    remaining = SPLASH_MIN_DISPLAY_S - (time.monotonic() - splash_loaded_at)
+                    if remaining > 0:
+                        closed_event.wait(remaining)
+                if not closed_event.is_set():
+                    app_url_requested = True
+                    window.load_url(server.url)
+            except Exception as exc:
+                if closed_event.is_set():
+                    return
+                startup_error = exc
+                error_message = _format_launch_error(exc, port=port)
+                splash_ready_or_closed.wait(SPLASH_READY_TIMEOUT_S)
+                if not closed_event.is_set():
+                    try:
+                        window.load_html(build_startup_error_html(error_message))
+                    except Exception:
+                        logger.debug("Failed to display startup error in window.", exc_info=True)
+                    else:
+                        exc._displayed_in_window = True  # type: ignore[attr-defined]
+            finally:
+                worker_done.set()
+
+        try:
+            _start_webview(func=_startup_worker, debug=debug, storage_path=storage_path)
         finally:
-            worker_done.set()
+            closed_event.set()
+            splash_ready_or_closed.set()
+            _remove_instance_file(instance_token)
+            server.stop()
+            if worker_started.is_set():
+                worker_done.wait(timeout=SERVER_SHUTDOWN_TIMEOUT_S)
 
-    try:
-        webview.start(
-            func=_startup_worker,
-            debug=debug,
-            icon=resolve_app_icon(),
-            private_mode=False,
-            storage_path=storage_path,
-        )
+        if startup_error is not None:
+            raise startup_error
     finally:
-        closed_event.set()
-        splash_ready_or_closed.set()
-        _remove_instance_file(instance_token)
-        server.stop()
-        if worker_started.is_set():
-            worker_done.wait(timeout=SERVER_SHUTDOWN_TIMEOUT_S)
-
-    if startup_error is not None:
-        raise startup_error
+        _release_single_instance_mutex(mutex_handle)
 
 
 async def _asgi_get(app: ASGIApp, path: str, host: str) -> tuple[int, bytes]:
@@ -2680,7 +2958,7 @@ def _report_error(exc: Exception, message: str) -> None:
     logger.debug("Launcher failure details:", exc_info=exc)
     if sys.stderr is not None:
         print(f"Erreur : {message}", file=sys.stderr)
-    elif not getattr(exc, "_displayed_in_window", False):
+    elif not getattr(exc, "_displayed_in_window", False) and not getattr(exc, "_notified", False):
         _notify_error(message)
 
 

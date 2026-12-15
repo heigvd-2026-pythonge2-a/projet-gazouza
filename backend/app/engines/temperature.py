@@ -1,8 +1,9 @@
 """Temperature sweep (``.dc temp``) preparation, parsing, and execution."""
 
+import math
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from app.engines.runner import (
     _ANALYSIS_DIRECTIVES,
     DEFAULT_TIMEOUT_SECONDS,
     MAX_NETLIST_BYTES,
+    ProgressCallback,
     UnsafeNetlistError,
     _allocate_unique_name,
     _collect_existing_identifiers,
@@ -42,7 +44,7 @@ from app.engines.runner import (
     _validate_netlist_and_components_safety,
     validate_netlist_safety,
 )
-from app.models import Axis, Diagnostic, NetlistResult, SimulationResult
+from app.models import Axis, Diagnostic, NetlistResult, SimulationProgress, SimulationResult
 from app.models.netlist import DiagnosticCode
 
 _ABSOLUTE_ZERO_C: float = -273.15
@@ -353,6 +355,23 @@ def parse_temp_sweep_output(
     )
 
 
+def _build_temp_sweep_progress(
+    config: TempSweepConfig,
+    value: float,
+) -> SimulationProgress | None:
+    """Convert a raw ngspice ``Reference value`` into a ``SimulationProgress`` for ``.dc temp``."""
+    if not math.isfinite(value):
+        return None
+    span = config.stop_temp - config.start_temp
+    fraction = max(0.0, min(1.0, (value - config.start_temp) / span)) if span != 0 else 1.0
+    return SimulationProgress(
+        fraction=fraction,
+        value=value,
+        target=config.stop_temp,
+        unit="°C",
+    )
+
+
 def run_temperature_sweep(
     netlist_result: NetlistResult,
     config: TempSweepConfig,
@@ -362,6 +381,7 @@ def run_temperature_sweep(
     max_points: int | None = None,
     max_raw_bytes: int | None = None,
     cancel_event: threading.Event | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> SimulationResult:
     """Execute a ``.dc temp`` temperature sweep with ngspice in a temporary directory."""
     warnings = list(netlist_result.warnings)
@@ -471,6 +491,16 @@ def run_temperature_sweep(
                 warnings=warnings,
             )
 
+    on_stdout_progress: Callable[[float], None] | None = None
+    if on_progress is not None:
+
+        def _on_reference_value(value: float) -> None:
+            progress = _build_temp_sweep_progress(config, value)
+            if progress is not None:
+                on_progress(progress)
+
+        on_stdout_progress = _on_reference_value
+
     raw_bytes, job_errors, stdout_text, stderr_text = _run_raw_ngspice_job(
         prepared_netlist,
         netlist_result,
@@ -479,6 +509,7 @@ def run_temperature_sweep(
         max_raw_bytes=effective_max_raw_bytes,
         cancel_event=cancel_event,
         node_aliases=node_aliases or None,
+        on_stdout_progress=on_stdout_progress,
         available_ram_bytes=available_ram_bytes,
     )
     if job_errors or raw_bytes is None:

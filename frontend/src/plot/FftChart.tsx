@@ -4,11 +4,11 @@ import "uplot/dist/uPlot.min.css";
 import "./plot.css";
 
 import type { SimulationResult } from "../api/client";
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import { useElementSize } from "../layout";
 import { COLORS, PALETTES, UI, useThemeStore } from "../store";
 import { DEFAULT_FFT_DB_FLOOR, computeFft, type FftWindow } from "./fft";
-import { TRACE_COLORS, computeZoomBounds, wheelZoomFactor } from "./plotData";
+import { TRACE_COLORS, buildFftTraceOptions, computeZoomBounds, wheelZoomFactor } from "./plotData";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT } from "./plotStyles";
 import { formatAxisTick, formatSI } from "./siFormat";
 
@@ -35,6 +35,7 @@ export function FftChart({
   height = 220,
 }: FftChartProps) {
   const t = useT();
+  const locale = useLocale();
   const [scale, setScale] = useState<FftScale>("linear");
   const [windowKind, setWindowKind] = useState<FftWindow>("hann");
 
@@ -49,25 +50,28 @@ export function FftChart({
   const lastSizeRef = useRef<{ width: number; height: number } | null>(null);
   const theme = useThemeStore((s) => s.theme);
 
-  const traces = useMemo(() => result.traces ?? [], [result.traces]);
+  const traceOptions = useMemo(
+    () => (locale ? buildFftTraceOptions(result) : []),
+    [result, locale],
+  );
+
   const selectedIndex = useMemo(() => {
-    const idx = traces.findIndex((t) => t.name === selectedTraceName);
-    return idx >= 0 ? idx : traces.length > 0 ? 0 : -1;
-  }, [traces, selectedTraceName]);
-  const selectedTrace = selectedIndex >= 0 ? traces[selectedIndex] : undefined;
+    const idx = traceOptions.findIndex((o) => o.name === selectedTraceName);
+    return idx >= 0 ? idx : traceOptions.length > 0 ? 0 : -1;
+  }, [traceOptions, selectedTraceName]);
+  const selectedTrace = selectedIndex >= 0 ? traceOptions[selectedIndex] : undefined;
   const activeTraceName = selectedTrace?.name ?? "";
   const traceUnit = selectedTrace?.unit ?? "";
-  const traceColor =
-    selectedIndex >= 0
-      ? (TRACE_COLORS[selectedIndex % TRACE_COLORS.length] ?? TRACE_COLORS[0])
-      : TRACE_COLORS[0];
+  const traceColor = selectedTrace?.color ?? TRACE_COLORS[0];
+  const selectedAxisValues = selectedTrace?.axisValues;
+  const selectedValues = selectedTrace?.values;
 
   const fft = useMemo(() => {
-    if (!selectedTrace) return null;
-    return computeFft(result.axis?.values ?? [], selectedTrace.values, {
+    if (!selectedAxisValues || !selectedValues) return null;
+    return computeFft(selectedAxisValues, selectedValues, {
       window: windowKind,
     });
-  }, [result.axis, selectedTrace, windowKind]);
+  }, [selectedAxisValues, selectedValues, windowKind]);
 
   const yValues = useMemo(
     () => (fft && !fft.error ? (scale === "db" ? fft.magnitudesDb : fft.magnitudes) : []),
@@ -86,21 +90,40 @@ export function FftChart({
   const fMin = fft && fft.frequencies.length > 0 ? (fft.frequencies[0] ?? 0) : 0;
   const fMax =
     fft && fft.frequencies.length > 0 ? (fft.frequencies[fft.frequencies.length - 1] ?? 1) : 1;
+  const hasChart = Boolean(selectedTrace && fft && !fft.error && fft.frequencies.length > 0);
 
   const boundsRef = useRef({ fMin, fMax });
+  const latestRef = useRef({
+    fft,
+    yValues,
+    yLabel,
+    yUnit,
+    activeTraceName,
+    traceColor,
+    fMin,
+    fMax,
+  });
+  const createdDataRef = useRef<{ fft: typeof fft; yValues: number[]; traceColor: string } | null>(
+    null,
+  );
+  const domainKeyRef = useRef<string | null>(null);
   useEffect(() => {
     boundsRef.current = { fMin, fMax };
-  }, [fMin, fMax]);
+    latestRef.current = { fft, yValues, yLabel, yUnit, activeTraceName, traceColor, fMin, fMax };
+  });
 
   useEffect(() => {
     const host = chartHostRef.current;
-    if (!host || !fft || fft.error || fft.frequencies.length === 0) return;
+    if (!host || !hasChart) return;
 
     let cancelled = false;
     let teardown: (() => void) | undefined;
 
     import("uplot").then(({ default: UPlot }) => {
       if (cancelled) return;
+
+      const cur = latestRef.current;
+      if (!cur.fft || cur.fft.error || cur.fft.frequencies.length === 0) return;
 
       const palette = PALETTES[theme];
       const width = Math.max(260, Math.floor(boxSize.width || host.clientWidth || 480));
@@ -138,7 +161,7 @@ export function FftChart({
           {
             scale: "y",
             side: 3,
-            label: yLabel,
+            label: cur.yLabel,
             labelSize: 18,
             size: 62,
             font: "11px system-ui, sans-serif",
@@ -146,25 +169,27 @@ export function FftChart({
             stroke: palette.text,
             grid: { stroke: palette.border, width: 1 },
             ticks: { stroke: palette.inputBorder, width: 1 },
-            values: (_u, splits) => splits.map((v) => formatAxisTick(v, yUnit)),
+            values: (_u, splits) => splits.map((v) => formatAxisTick(v, latestRef.current.yUnit)),
           },
         ],
         series: [
           {},
           {
-            label: activeTraceName,
+            label: cur.activeTraceName,
             scale: "y",
-            stroke: traceColor,
+            stroke: () => latestRef.current.traceColor,
             width: 2,
             points: { show: false },
           },
         ],
       };
 
-      const data: uPlot.AlignedData = [fft.frequencies, yValues];
+      const data: uPlot.AlignedData = [cur.fft.frequencies, cur.yValues];
       const instance = new UPlot(opts, data, host);
       uplotRef.current = instance;
       lastSizeRef.current = { width, height: initialHeight };
+      createdDataRef.current = { fft: cur.fft, yValues: cur.yValues, traceColor: cur.traceColor };
+      domainKeyRef.current = `${cur.activeTraceName}:${cur.fft.sampleRateHz}:${cur.fft.frequencies.length}`;
 
       const over = instance.over;
 
@@ -210,6 +235,8 @@ export function FftChart({
         instance.destroy();
         uplotRef.current = null;
         lastSizeRef.current = null;
+        createdDataRef.current = null;
+        domainKeyRef.current = null;
       };
     });
 
@@ -217,9 +244,65 @@ export function FftChart({
       cancelled = true;
       teardown?.();
     };
-    // Rebuild uPlot when spectrum data, scale, trace styling, or theme changes.
+    // Keep uPlot alive across trace, window, and Linear/dB switches so X zoom is preserved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fft, yValues, xLabel, yLabel, yUnit, activeTraceName, traceColor, theme]);
+  }, [hasChart, theme, xLabel]);
+
+  // Synchronize spectrum data, Y axis label/unit, and series label in-place while preserving X zoom on Linear/dB switches.
+  useEffect(() => {
+    const instance = uplotRef.current;
+    if (!instance || !fft || fft.error || fft.frequencies.length === 0) return;
+    const prev = createdDataRef.current;
+    if (prev?.fft === fft && prev?.yValues === yValues) {
+      if (prev.traceColor !== traceColor) {
+        createdDataRef.current = { fft, yValues, traceColor };
+        instance.redraw();
+      }
+      return;
+    }
+
+    if (instance.axes[1]) {
+      instance.axes[1].label = yLabel;
+    }
+    if (instance.series[1]) {
+      instance.series[1].label = activeTraceName;
+    }
+
+    const nextDomainKey = `${activeTraceName}:${fft.sampleRateHz}:${fft.frequencies.length}`;
+    const sameDomain = domainKeyRef.current === nextDomainKey;
+    const prevMin = instance.scales.x?.min;
+    const prevMax = instance.scales.x?.max;
+    const keepZoom =
+      sameDomain &&
+      prevMin !== undefined &&
+      prevMax !== undefined &&
+      Number.isFinite(prevMin) &&
+      Number.isFinite(prevMax) &&
+      (prevMin > fMin || prevMax < fMax);
+
+    const data: uPlot.AlignedData = [fft.frequencies, yValues];
+    if (keepZoom) {
+      const clampedMin = Math.max(fMin, Math.min(prevMin, fMax));
+      const clampedMax = Math.min(fMax, Math.max(prevMax, fMin));
+      if (typeof instance.batch === "function") {
+        instance.batch(() => {
+          instance.setData(data, true);
+          if (clampedMax > clampedMin) {
+            instance.setScale("x", { min: clampedMin, max: clampedMax });
+          }
+        });
+      } else {
+        instance.setData(data, true);
+        if (clampedMax > clampedMin) {
+          instance.setScale("x", { min: clampedMin, max: clampedMax });
+        }
+      }
+    } else {
+      instance.setData(data, true);
+    }
+    createdDataRef.current = { fft, yValues, traceColor };
+    domainKeyRef.current = nextDomainKey;
+  }, [fft, yValues, yLabel, yUnit, activeTraceName, traceColor, fMin, fMax]);
 
   // Resize existing uPlot instance smoothly without losing zoom state.
   useEffect(() => {
@@ -283,7 +366,7 @@ export function FftChart({
       >
         <span style={{ fontWeight: 600, color: COLORS.text }}>FFT</span>
 
-        {traces.length > 0 && (
+        {traceOptions.length > 0 && (
           <label
             style={{
               display: "inline-flex",
@@ -299,9 +382,9 @@ export function FftChart({
               onChange={(e) => onSelectTrace(e.target.value)}
               style={PLOT_INPUT}
             >
-              {traces.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.name}
+              {traceOptions.map((o) => (
+                <option key={o.name} value={o.name}>
+                  {o.name}
                 </option>
               ))}
             </select>
@@ -435,6 +518,9 @@ export function FftChart({
               </span>
             )}
           </div>
+          {fft?.aliasingRisk && (
+            <div style={{ color: UI.muted, fontSize: 11 }}>{t("plot.fft.aliasingHint")}</div>
+          )}
 
           <div
             ref={boxRef}

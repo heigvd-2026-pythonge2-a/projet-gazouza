@@ -25,9 +25,18 @@ import {
 } from "./plotData";
 import { PlotExportButton } from "./PlotExportButton";
 import type { ExportChartSpec } from "./imageExport";
-import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_TABLE_CELL } from "./plotStyles";
+import {
+  PLOT_ACTIVE_BTN,
+  PLOT_BTN,
+  PLOT_TABLE,
+  PLOT_TABLE_CELL,
+  PLOT_TABLE_LABEL_CELL,
+} from "./plotStyles";
 import { useCursorNavigation } from "./useCursorNavigation";
 import { formatSI, formatSignedSI } from "./siFormat";
+
+const BODE_CURSOR_COL_WIDTHS = ["22%", "12%", "22%", "22%", "22%"] as const;
+const BODE_MEAS_COL_WIDTHS = ["24%", "22%", "32%", "22%"] as const;
 
 interface BodeChartProps {
   bode: BodePlotData;
@@ -59,15 +68,42 @@ export function BodeChart({
 
   const [showCursors, setShowCursors] = useState(true);
   const [mode, setMode] = useState<InteractionMode>("zoom");
-  const [rawC1X, setRawC1X] = useState(defaultC1X);
-  const [rawC2X, setRawC2X] = useState(defaultC2X);
-  const [xRange, setXRange] = useState<XRange>({
+  const boundsKey = `${bode.gain.xUnit}:${bode.gain.xMin}:${bode.gain.xMax}`;
+  const [rawC1, setRawC1] = useState<{ x: number; boundsKey: string }>(() => ({
+    x: defaultC1X,
+    boundsKey,
+  }));
+  const [rawC2, setRawC2] = useState<{ x: number; boundsKey: string }>(() => ({
+    x: defaultC2X,
+    boundsKey,
+  }));
+  const [rawXRange, setRawXRange] = useState<XRange & { boundsKey: string }>(() => ({
     min: bode.gain.xMin,
     max: bode.gain.xMax,
-  });
+    boundsKey,
+  }));
+  const xRange = useMemo<XRange>(
+    () =>
+      rawXRange.boundsKey === boundsKey
+        ? { min: rawXRange.min, max: rawXRange.max }
+        : { min: bode.gain.xMin, max: bode.gain.xMax },
+    [rawXRange, boundsKey, bode.gain.xMin, bode.gain.xMax],
+  );
+  const handleXRangeChange = useCallback(
+    (next: XRange) => {
+      setRawXRange({ ...next, boundsKey });
+    },
+    [boundsKey],
+  );
 
-  const c1X = rawC1X >= bode.gain.xMin && rawC1X <= bode.gain.xMax ? rawC1X : defaultC1X;
-  const c2X = rawC2X >= bode.gain.xMin && rawC2X <= bode.gain.xMax ? rawC2X : defaultC2X;
+  const c1X =
+    rawC1.boundsKey === boundsKey && rawC1.x >= bode.gain.xMin && rawC1.x <= bode.gain.xMax
+      ? rawC1.x
+      : defaultC1X;
+  const c2X =
+    rawC2.boundsKey === boundsKey && rawC2.x >= bode.gain.xMin && rawC2.x <= bode.gain.xMax
+      ? rawC2.x
+      : defaultC2X;
 
   const targetSeries = useMemo<CursorTargetSeries[]>(() => {
     const list: CursorTargetSeries[] = [];
@@ -88,15 +124,23 @@ export function BodeChart({
     return list;
   }, [bode, visibleNames]);
 
-  const availableYUnits = useMemo<PlotUnit[]>(
-    () => [bode.gain.leftAxis?.scale ?? "dB", "°"],
-    [bode.gain.leftAxis],
-  );
+  const availableYUnits = useMemo<PlotUnit[]>(() => {
+    const units: PlotUnit[] = [];
+    if (bode.gain.leftAxis) units.push(bode.gain.leftAxis.scale);
+    if (bode.gain.rightAxis && !units.includes(bode.gain.rightAxis.scale)) {
+      units.push(bode.gain.rightAxis.scale);
+    }
+    if (!units.includes("°")) units.push("°");
+    return units;
+  }, [bode.gain.leftAxis, bode.gain.rightAxis]);
 
-  const handleMoveCursor = useCallback((which: "c1" | "c2", x: number) => {
-    if (which === "c1") setRawC1X(x);
-    else setRawC2X(x);
-  }, []);
+  const handleMoveCursor = useCallback(
+    (which: "c1" | "c2", x: number) => {
+      if (which === "c1") setRawC1({ x, boundsKey });
+      else setRawC2({ x, boundsKey });
+    },
+    [boundsKey],
+  );
 
   const cursorNav = useCursorNavigation({
     xUnit: bode.gain.xUnit,
@@ -147,12 +191,14 @@ export function BodeChart({
   );
 
   const cutoffMarkers = useMemo<PlotMarker[]>(() => {
-    const yAxis: PlotUnit = gainUnit === "linear" ? "V/V" : "dB";
+    const unitByName = new Map(bode.gain.series.map((s) => [s.name, s.unit]));
+    const fallbackAxis: PlotUnit = gainUnit === "linear" ? "V/V" : "dB";
     const list: PlotMarker[] = [];
     for (const m of bodeMeasurements) {
       if (m.maxGainDb === null || m.cutoffFreqsHz.length === 0) continue;
       const cutoffDb = m.maxGainDb - 3;
-      const y = gainUnit === "linear" ? dbToLinear(cutoffDb) : cutoffDb;
+      const yAxis = unitByName.get(m.name) ?? fallbackAxis;
+      const y = yAxis === "dB" ? cutoffDb : dbToLinear(cutoffDb);
       for (const freq of m.cutoffFreqsHz) {
         list.push({
           x: freq,
@@ -164,17 +210,17 @@ export function BodeChart({
       }
     }
     return list;
-  }, [bodeMeasurements, gainUnit]);
+  }, [bode.gain.series, bodeMeasurements, gainUnit]);
 
   const resetZoom = () => {
-    setXRange({ min: bode.gain.xMin, max: bode.gain.xMax });
+    handleXRangeChange({ min: bode.gain.xMin, max: bode.gain.xMax });
   };
 
   const getExportCharts = useCallback(
     (): readonly ExportChartSpec[] => [
       {
         id: "gain",
-        title: bode.gain.leftAxis?.label ?? t("plot.axis.gainShort"),
+        title: bode.gain.leftAxis?.label ?? bode.gain.rightAxis?.label ?? t("plot.axis.gainShort"),
         plotData: bode.gain,
         visibleNames,
         xRange,
@@ -257,7 +303,7 @@ export function BodeChart({
         showControls={false}
         showReadout={false}
         xRange={xRange}
-        onXRangeChange={setXRange}
+        onXRangeChange={handleXRangeChange}
         controlledCursors={controlledCursors}
         markers={cutoffMarkers}
       />
@@ -269,29 +315,22 @@ export function BodeChart({
         showControls={false}
         showReadout={false}
         xRange={xRange}
-        onXRangeChange={setXRange}
+        onXRangeChange={handleXRangeChange}
         controlledCursors={controlledCursors}
       />
 
       {showCursors && (
         <div style={{ overflowX: "auto" }}>
-          <table
-            aria-label={t("plot.table.cursorsAria")}
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: 12,
-              background: UI.panel,
-              border: `1px solid ${UI.border}`,
-              borderRadius: 6,
-            }}
-          >
+          <table aria-label={t("plot.table.cursorsAria")} style={{ ...PLOT_TABLE, minWidth: 560 }}>
+            <colgroup>
+              {BODE_CURSOR_COL_WIDTHS.map((width, idx) => (
+                <col key={idx} style={{ width }} />
+              ))}
+            </colgroup>
             <thead>
               <tr style={{ color: UI.muted }}>
-                <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
-                <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
-                  {t("plot.table.quantity")}
-                </th>
+                <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.signal")}</th>
+                <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.quantity")}</th>
                 <th style={{ ...PLOT_TABLE_CELL, color: CURSOR_COLORS.c1 }}>
                   {t("plot.table.cursor1")}
                 </th>
@@ -303,10 +342,12 @@ export function BodeChart({
             </thead>
             <tbody>
               <tr>
-                <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", fontWeight: 600 }}>
+                <td style={{ ...PLOT_TABLE_LABEL_CELL, fontWeight: 600 }} title={bode.gain.xLabel}>
                   {bode.gain.xLabel}
                 </td>
-                <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>f</td>
+                <td style={PLOT_TABLE_LABEL_CELL} title="f">
+                  f
+                </td>
                 <td style={PLOT_TABLE_CELL}>{formatSI(gainReadout.x1, "Hz")}</td>
                 <td style={PLOT_TABLE_CELL}>{formatSI(gainReadout.x2, "Hz")}</td>
                 <td style={PLOT_TABLE_CELL}>{formatSignedSI(gainReadout.dx, "Hz")}</td>
@@ -339,52 +380,54 @@ function BodeMeasurementsTable({
       <div style={{ overflowX: "auto" }}>
         <table
           aria-label={t("plot.bode.measurements.tableAria")}
-          style={{
-            width: "100%",
-            borderCollapse: "collapse",
-            fontSize: 12,
-            background: UI.panel,
-            border: `1px solid ${UI.border}`,
-            borderRadius: 6,
-          }}
+          style={{ ...PLOT_TABLE, minWidth: 480 }}
         >
+          <colgroup>
+            {BODE_MEAS_COL_WIDTHS.map((width, idx) => (
+              <col key={idx} style={{ width }} />
+            ))}
+          </colgroup>
           <thead>
             <tr style={{ color: UI.muted }}>
-              <th style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>{t("plot.table.signal")}</th>
+              <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.signal")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.maxGain")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.cutoff")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.bode.measurements.bandwidth")}</th>
             </tr>
           </thead>
           <tbody>
-            {measurements.map((m) => (
-              <tr key={m.name}>
-                <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
-                  <span
-                    style={{
-                      display: "inline-block",
-                      width: 8,
-                      height: 8,
-                      borderRadius: "50%",
-                      background: m.color,
-                      marginRight: 6,
-                    }}
-                  />
-                  {m.name}
-                </td>
-                <td style={PLOT_TABLE_CELL}>
-                  {m.maxGainDb !== null ? formatSI(m.maxGainDb, "dB") : "—"}
-                </td>
-                <td style={PLOT_TABLE_CELL}>
-                  {m.cutoffFreqsHz.length > 0
-                    ? m.cutoffFreqsHz.map((f) => formatSI(f, "Hz")).join(" / ")
-                    : "—"}
-                </td>
-                <td style={PLOT_TABLE_CELL}>
-                  {m.bandwidthHz !== null ? formatSI(m.bandwidthHz, "Hz") : "—"}
-                </td>
-              </tr>
-            ))}
+            {measurements.map((m) => {
+              const cutoffText =
+                m.cutoffFreqsHz.length > 0
+                  ? m.cutoffFreqsHz.map((f) => formatSI(f, "Hz")).join(" / ")
+                  : "—";
+              return (
+                <tr key={m.name}>
+                  <td style={PLOT_TABLE_LABEL_CELL} title={m.name}>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        width: 8,
+                        height: 8,
+                        borderRadius: "50%",
+                        background: m.color,
+                        marginRight: 6,
+                      }}
+                    />
+                    {m.name}
+                  </td>
+                  <td style={PLOT_TABLE_CELL}>
+                    {m.maxGainDb !== null ? formatSI(m.maxGainDb, "dB") : "—"}
+                  </td>
+                  <td style={PLOT_TABLE_CELL} title={cutoffText}>
+                    {cutoffText}
+                  </td>
+                  <td style={PLOT_TABLE_CELL}>
+                    {m.bandwidthHz !== null ? formatSI(m.bandwidthHz, "Hz") : "—"}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -400,10 +443,12 @@ function BodeTraceRows({
   phase: CursorTraceDelta | undefined;
 }) {
   const t = useT();
+  const gainLabel = t("plot.axis.gainShort");
+  const phaseLabel = t("plot.axis.phaseShort");
   return (
     <>
       <tr>
-        <td style={{ ...PLOT_TABLE_CELL, textAlign: "left" }}>
+        <td style={PLOT_TABLE_LABEL_CELL} title={gain.name}>
           <span
             style={{
               display: "inline-block",
@@ -416,8 +461,8 @@ function BodeTraceRows({
           />
           {gain.name}
         </td>
-        <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }}>
-          {t("plot.axis.gainShort")}
+        <td style={{ ...PLOT_TABLE_LABEL_CELL, color: UI.muted }} title={gainLabel}>
+          {gainLabel}
         </td>
         <td style={PLOT_TABLE_CELL}>{gain.v1 !== null ? formatSI(gain.v1, gain.unit) : "—"}</td>
         <td style={PLOT_TABLE_CELL}>{gain.v2 !== null ? formatSI(gain.v2, gain.unit) : "—"}</td>
@@ -427,9 +472,9 @@ function BodeTraceRows({
       </tr>
       {phase && (
         <tr>
-          <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }} />
-          <td style={{ ...PLOT_TABLE_CELL, textAlign: "left", color: UI.muted }}>
-            {t("plot.axis.phaseShort")}
+          <td style={{ ...PLOT_TABLE_LABEL_CELL, color: UI.muted }} />
+          <td style={{ ...PLOT_TABLE_LABEL_CELL, color: UI.muted }} title={phaseLabel}>
+            {phaseLabel}
           </td>
           <td style={PLOT_TABLE_CELL}>{phase.v1 !== null ? formatSI(phase.v1, "°") : "—"}</td>
           <td style={PLOT_TABLE_CELL}>{phase.v2 !== null ? formatSI(phase.v2, "°") : "—"}</td>

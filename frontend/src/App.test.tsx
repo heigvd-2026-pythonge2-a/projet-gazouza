@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import type { SimulationResult } from "./api/client";
 import App from "./App";
 import { SHOW_INSPECTOR_EVENT } from "./editor";
 import { DEFAULT_LAYOUT, MIN_RESULTS_HEIGHT, type Layout } from "./layout";
@@ -16,6 +17,65 @@ vi.mock("./editor", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./editor")>()),
   SchematicCanvas: () => <div data-testid="schematic" />,
 }));
+
+vi.mock("uplot", () => {
+  class MockUPlot {
+    opts: {
+      scales?: Record<string, unknown>;
+      axes?: Array<{ label?: string; show?: boolean }>;
+      series?: unknown[];
+    };
+    data: ArrayLike<number | null | undefined>[];
+    over: HTMLDivElement;
+    ctx: Record<string, unknown> = {};
+    bbox = { left: 0, top: 0, width: 400, height: 240 };
+    axes: Array<{ label?: string; show?: boolean }>;
+    series: unknown[];
+    scales: Record<string, { min: number; max: number }>;
+    setData = vi.fn((nextData: ArrayLike<number | null | undefined>[]) => {
+      this.data = nextData;
+    });
+    setScale = vi.fn((key: string, limits: { min: number; max: number }) => {
+      this.scales[key] = limits;
+    });
+    setSeries = vi.fn();
+    setSize = vi.fn();
+    batch = vi.fn((fn: (u: MockUPlot) => void) => fn(this));
+    redraw = vi.fn();
+    destroy = vi.fn();
+    posToVal = vi.fn(() => 0);
+    valToPos = vi.fn(() => 0);
+    static Axis = { Side: { Top: 0, Right: 1, Bottom: 2, Left: 3 } };
+    static pxRatio = 1;
+
+    constructor(
+      opts: {
+        scales?: Record<string, unknown>;
+        axes?: Array<{ label?: string; show?: boolean }>;
+        series?: unknown[];
+      },
+      data: ArrayLike<number | null | undefined>[],
+      host: HTMLElement,
+    ) {
+      this.opts = opts;
+      this.data = data;
+      this.axes = (opts.axes ?? []).map((a) => ({ label: a.label, show: a.show ?? true }));
+      this.series = opts.series ?? [];
+      const xVals = data[0] ?? [0, 1];
+      this.scales = {
+        x: { min: Number(xVals[0] ?? 0), max: Number(xVals[xVals.length - 1] ?? 1) },
+      };
+      this.over = document.createElement("div");
+      const selectEl = document.createElement("div");
+      selectEl.className = "u-select";
+      this.over.appendChild(selectEl);
+      this.over.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 400, height: 240, right: 400, bottom: 240 }) as DOMRect;
+      host.appendChild(this.over);
+    }
+  }
+  return { default: MockUPlot };
+});
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -370,5 +430,100 @@ describe("App", () => {
     expect(button("Properties")).toBeInTheDocument();
     expect(button("Results: bottom")).toBeInTheDocument();
     expect(button("Reset layout")).toBeInTheDocument();
+  });
+
+  it("keeps PlotPanel mounted across edits and re-simulations (#701)", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(fixtureResult("rc_tran"));
+    });
+
+    const eqInput = screen.getByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(eqInput, "v(in) - v(out)");
+    await user.click(screen.getByRole("button", { name: "Ajouter" }));
+    expect(screen.getByRole("checkbox", { name: "v(in) - v(out)" })).toBeInTheDocument();
+
+    // Editing the schematic keeps PlotPanel visible with its stale banner and custom equations.
+    const resistor = editorState().doc.components.find((c) => c.type === "resistor")!;
+    act(() => editorState().setParam(resistor.id, "value", "2k"));
+    expect(screen.getByText("Le schéma a été modifié depuis cette simulation.")).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "v(in) - v(out)" })).toBeInTheDocument();
+
+    // Running a new simulation hides PlotPanel via CSS without unmounting it.
+    act(() => editorState().setSimulating(true));
+    expect(screen.getByText("Simulation en cours…")).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "v(in) - v(out)", hidden: true }),
+    ).not.toBeVisible();
+
+    act(() => {
+      editorState().setSimulating(false);
+      editorState().setSimulation(fixtureResult("rc_tran"));
+    });
+    expect(screen.getByRole("checkbox", { name: "v(in) - v(out)" })).toBeVisible();
+  });
+
+  it("persists layout to localStorage only when a splitter drag ends (#701)", () => {
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    render(<App />);
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+
+    const bar = screen.getByRole("separator", { name: "Redimensionner le panneau de droite" });
+    fireEvent.pointerDown(bar, { button: 0, clientX: 500, pointerId: 1 });
+    fireEvent.pointerMove(bar, { clientX: 460, pointerId: 1 });
+    fireEvent.pointerMove(bar, { clientX: 430, pointerId: 1 });
+    expect(setItemSpy.mock.calls.filter(([key]) => key === LAYOUT_STORAGE_KEY)).toHaveLength(0);
+
+    fireEvent.pointerUp(bar, { pointerId: 1 });
+    const savedCalls = setItemSpy.mock.calls.filter(([key]) => key === LAYOUT_STORAGE_KEY);
+    expect(savedCalls).toHaveLength(1);
+    expect(JSON.parse(savedCalls[0]![1]).sideWidth).toBe(510);
+  });
+
+  it("shows PlotPanel for stepped .op sweeps and SimulationReport for single .op (#608, #611)", () => {
+    render(<App />);
+
+    act(() => {
+      editorState().openDocument(fixtureDoc("divider_op"));
+      editorState().setSimulation(fixtureResult("divider_op"));
+    });
+    expect(screen.getByRole("checkbox", { name: "Afficher toutes les valeurs" })).toBeVisible();
+    expect(
+      screen.queryByRole("table", { name: "Point de fonctionnement" }),
+    ).not.toBeInTheDocument();
+
+    const baseOp = fixtureResult("divider_op");
+    const steppedOp: SimulationResult = {
+      ...baseOp,
+      sweep: { target: "temperature", name: "temp", unit: "°C" },
+      steps: [
+        {
+          value: 0,
+          traces: [
+            { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [5.02], imag: null },
+          ],
+        },
+        {
+          value: 25,
+          traces: [
+            { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [5.0], imag: null },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(steppedOp);
+    });
+    const opTable = screen.getByRole("table", { name: "Point de fonctionnement" });
+    expect(opTable).toBeVisible();
+    expect(within(opTable).getByRole("columnheader", { name: "T = 0 °C" })).toBeInTheDocument();
+    expect(within(opTable).getByRole("columnheader", { name: "T = 25 °C" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("checkbox", { name: "Afficher toutes les valeurs" }),
+    ).not.toBeInTheDocument();
   });
 });

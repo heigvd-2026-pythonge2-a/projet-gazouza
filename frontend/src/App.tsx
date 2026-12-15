@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 
-import { PlotPanel } from "./plot";
+import { PlotPanel, isSteppedResult } from "./plot";
 import {
   AnimateButton,
   EditorToolbar,
@@ -38,7 +38,7 @@ import {
   type Layout,
 } from "./layout";
 import { useT } from "./i18n";
-import { COLORS, UI, freshSimulation, useEditorStore, usePreferencesStore } from "./store";
+import { COLORS, UI, useEditorStore, usePreferencesStore } from "./store";
 
 /** Panel shown in full screen; the schematic keeps the palette beside it to stay editable. */
 type Maximized = "schematic" | "results" | null;
@@ -94,7 +94,11 @@ export default function App() {
   const [sideRef, side] = useElementSize<HTMLDivElement>();
   const right = layout.resultsPosition === "right";
 
-  useEffect(() => saveLayout(layout), [layout]);
+  const [draggingSplitter, setDraggingSplitter] = useState(false);
+
+  useEffect(() => {
+    if (!draggingSplitter) saveLayout(layout);
+  }, [layout, draggingSplitter]);
 
   // Stored sizes are what the user asked for; clamp them to what fits the window right now.
   const paletteWidth = clampPaletteWidth(layout.paletteWidth);
@@ -268,13 +272,13 @@ export default function App() {
 
   const simulating = useEditorStore((s) => s.simulating);
   const simError = useEditorStore((s) => s.simulationError);
-  const simResult = useEditorStore(freshSimulation);
+  const simResult = useEditorStore((s) => s.simulation?.result ?? null);
   const showPlot =
     !simulating &&
     !simError &&
     simResult !== null &&
     (simResult.errors ?? []).length === 0 &&
-    simResult.analysis !== "op";
+    (simResult.analysis !== "op" || isSteppedResult(simResult));
 
   /** Results panel: a slot for the plot module (src/plot). */
   const resultsPanel = (style: CSSProperties) => (
@@ -307,7 +311,10 @@ export default function App() {
           </div>
         </div>
         <PanelErrorBoundary panel={t("app.panelName.results")}>
-          {showPlot ? <PlotPanel /> : <SimulationReport />}
+          <div style={{ display: showPlot ? "block" : "none" }}>
+            <PlotPanel />
+          </div>
+          {!showPlot && <SimulationReport />}
         </PanelErrorBoundary>
       </div>
     </section>
@@ -421,6 +428,7 @@ export default function App() {
             direction={1}
             onChange={(w) => update({ paletteWidth: clampPaletteWidth(w) })}
             onReset={() => update({ paletteWidth: DEFAULT_LAYOUT.paletteWidth })}
+            onDragChange={setDraggingSplitter}
           />
         )}
         {/* Centre column. The schematic stays its first child, so it is never remounted. */}
@@ -474,6 +482,7 @@ export default function App() {
                   update({ resultsVisible: false, resultsFraction: start / center.height });
                 }
               }}
+              onDragChange={setDraggingSplitter}
             />
           )}
           {!right &&
@@ -501,6 +510,7 @@ export default function App() {
                 update({ sideWidth: start, inspectorVisible: false, resultsVisible: false });
               }
             }}
+            onDragChange={setDraggingSplitter}
           />
         )}
         {/* Side column. The inspector stays its last child, so it is never remounted. */}
@@ -554,6 +564,7 @@ export default function App() {
                   ...(fold === "panel" ? { inspectorVisible: false } : { resultsVisible: false }),
                 });
               }}
+              onDragChange={setDraggingSplitter}
             />
           )}
           <div

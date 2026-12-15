@@ -94,7 +94,10 @@ export function shortcutGroups(): ShortcutGroup[] {
           keys: t("editor.shortcuts.edit.placeCopy.keys"),
           action: t("editor.shortcuts.edit.placeCopy"),
         },
-        { keys: "Ctrl+Z / Ctrl+Y", action: t("editor.shortcuts.edit.undoRedo") },
+        {
+          keys: t("editor.shortcuts.edit.undoRedo.keys"),
+          action: t("editor.shortcuts.edit.undoRedo"),
+        },
         {
           keys: t("editor.shortcuts.edit.dblClick.keys"),
           action: t("editor.shortcuts.edit.dblClick"),
@@ -201,6 +204,10 @@ export function shortcutGroups(): ShortcutGroup[] {
         {
           keys: t("editor.shortcuts.probe.remove.keys"),
           action: t("editor.shortcuts.probe.remove"),
+        },
+        {
+          keys: t("editor.shortcuts.probe.diff.keys"),
+          action: t("editor.shortcuts.probe.diff"),
         },
         {
           keys: t("editor.shortcuts.probe.stop.keys"),

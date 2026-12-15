@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { useT } from "../i18n";
 import { UI } from "../store";
@@ -28,6 +28,8 @@ type Props = {
    * the size at the start of the drag. Lets the caller fold the panel away (#198).
    */
   onRelease?: (wanted: number, start: number) => void;
+  /** Called with `true` when pointer drag starts and `false` when it ends or unmounts. */
+  onDragChange?: (dragging: boolean) => void;
 };
 
 /** Draggable bar between two panels. Also usable with the arrow keys once focused. */
@@ -39,13 +41,29 @@ export function Splitter({
   onChange,
   onReset,
   onRelease,
+  onDragChange,
 }: Props) {
   const t = useT();
   const drag = useRef<{ start: number; value: number; wanted: number | null } | null>(null);
+  const onDragChangeRef = useRef(onDragChange);
   const [active, setActive] = useState(false);
   const [hover, setHover] = useState(false);
   const vertical = orientation === "vertical";
   const position = (e: PointerEvent) => (vertical ? e.clientX : e.clientY);
+
+  useEffect(() => {
+    onDragChangeRef.current = onDragChange;
+  }, [onDragChange]);
+
+  useEffect(
+    () => () => {
+      if (drag.current !== null) {
+        drag.current = null;
+        onDragChangeRef.current?.(false);
+      }
+    },
+    [],
+  );
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -53,6 +71,7 @@ export function Splitter({
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { start: position(e), value, wanted: null };
     setActive(true);
+    onDragChange?.(true);
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return;
@@ -62,9 +81,11 @@ export function Splitter({
   };
   const endDrag = (released: boolean) => {
     const ended = drag.current;
+    if (ended === null) return;
     drag.current = null;
     setActive(false);
-    if (released && ended?.wanted != null) onRelease?.(ended.wanted, ended.value);
+    onDragChange?.(false);
+    if (released && ended.wanted != null) onRelease?.(ended.wanted, ended.value);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const [less, more] = vertical ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];

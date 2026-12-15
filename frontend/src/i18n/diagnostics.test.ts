@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { translateDiagnostic, translateImportDiagnostic } from "./diagnostics";
+import { formatByteSize, translateDiagnostic, translateImportDiagnostic } from "./diagnostics";
 import type { MessageKey } from "./locales/fr";
 import { DICTIONARIES, translate } from "./translate";
 
@@ -361,5 +361,57 @@ describe("parameter sweep diagnostics (#608)", () => {
   it("keeps the backend's message for the bounds and unknown cases", () => {
     expect(step({ variant: "bad_values", detail: "x" })).toBe(message);
     expect(step({ variant: "not_steppable" })).toBe(message);
+  });
+});
+
+describe("memory size formatting (#701)", () => {
+  it("formats byte sizes in French with o/Kio/Mio/Gio/Tio and comma decimals", () => {
+    expect(formatByteSize(512, "fr")).toBe("512 o");
+    expect(formatByteSize(2 * 1024 * 1024 * 1024, "fr")).toBe("2 Gio");
+    expect(formatByteSize(1.5 * 1024 * 1024, "fr")).toBe("1,5 Mio");
+    expect(formatByteSize(Math.round(2.9 * 1024 * 1024 * 1024), "fr")).toBe("2,9 Gio");
+    expect(formatByteSize(1024 ** 5, "fr")).toBe("> 1 024 Tio");
+  });
+
+  it("formats byte sizes in English with B/KiB/MiB/GiB/TiB and dot decimals", () => {
+    expect(formatByteSize(512, "en")).toBe("512 B");
+    expect(formatByteSize(2 * 1024 * 1024 * 1024, "en")).toBe("2 GiB");
+    expect(formatByteSize(1.5 * 1024 * 1024, "en")).toBe("1.5 MiB");
+    expect(formatByteSize(1024 ** 5, "en")).toBe("> 1,024 TiB");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fallback",
+          params: {
+            variant: "raw_too_large",
+            bytes: 512,
+            max_bytes: 256,
+            reason: "ceiling",
+          },
+        },
+        "en",
+      ),
+    ).toContain("(512 B > 256 B)");
+
+    expect(
+      translateDiagnostic(
+        {
+          code: "SIMULATION_FAILED",
+          message: "fallback",
+          params: {
+            variant: "insufficient_memory",
+            estimated_bytes: 1.5 * 1024 * 1024,
+            max_bytes: 2 * 1024 * 1024 * 1024,
+            needed_ram_bytes: Math.round(2.9 * 1024 * 1024 * 1024),
+            available_ram_bytes: 1024 ** 5,
+          },
+        },
+        "en",
+      ),
+    ).toBe(
+      "Insufficient memory for this simulation: results estimated at 1.5 MiB (about 2.9 GiB RAM required, > 1,024 TiB available). Reduce the number of points or simulation duration.",
+    );
   });
 });
