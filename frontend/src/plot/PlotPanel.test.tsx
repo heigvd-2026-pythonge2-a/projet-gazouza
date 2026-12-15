@@ -19,6 +19,7 @@ import {
 import { fixtureDoc } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
+import { FftChart } from "./FftChart";
 import { PlotPanel } from "./PlotPanel";
 import { TranChart } from "./TranChart";
 import * as plotDataModule from "./plotData";
@@ -3130,5 +3131,51 @@ describe("PlotPanel", () => {
     expect(fftInstance.destroy).not.toHaveBeenCalled();
     expect(fftInstance.scales.x!.min).toBe(zoomedMin);
     expect(fftInstance.scales.x!.max).toBe(zoomedMax);
+  });
+
+  it("clips numeric table cells, resets cursors across analysis domains, and redraws FFT on trace color change", async () => {
+    const user = userEvent.setup();
+
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+    const { unmount } = render(<PlotPanel />);
+    const cursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    const firstNumericCell = within(cursorTable).getAllByRole("cell")[1]!;
+    expect(firstNumericCell).toHaveStyle({ overflow: "hidden", textOverflow: "ellipsis" });
+
+    // Move C1 to 1 ms (0.001), which still lies inside dcResult's [0, 10] V range.
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    await user.clear(c1Input);
+    await user.type(c1Input, "1ms{enter}");
+    expect(within(cursorTable).getByText("1 ms")).toBeInTheDocument();
+
+    // Switching from .tran to .dc resets C1/C2 to the .dc default positions (2 V / 8 V).
+    act(() => {
+      editorState().setSimulation(dcResult);
+    });
+    const dcCursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    expect(within(dcCursorTable).getAllByText("2 V").length).toBeGreaterThan(0);
+    expect(within(dcCursorTable).queryByText("1 mV")).not.toBeInTheDocument();
+
+    unmount();
+    mockInstances.length = 0;
+
+    // Re-rendering FftChart when only traceColor changes (e.g. removing another trace) triggers redraw().
+    const vIn = rcResult.traces![0]!;
+    const vOut = rcResult.traces![1]!;
+    const twoTraces: SimulationResult = { ...rcResult, traces: [vIn, vOut] };
+    const oneTrace: SimulationResult = { ...rcResult, traces: [vOut] };
+    const { rerender } = render(
+      <FftChart result={twoTraces} selectedTraceName={vOut.name} onSelectTrace={() => {}} />,
+    );
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const fftInstance = mockInstances[0]!;
+    fftInstance.redraw.mockClear();
+
+    rerender(<FftChart result={oneTrace} selectedTraceName={vOut.name} onSelectTrace={() => {}} />);
+    expect(mockInstances).toHaveLength(1);
+    expect(fftInstance.destroy).not.toHaveBeenCalled();
+    expect(fftInstance.redraw).toHaveBeenCalled();
   });
 });

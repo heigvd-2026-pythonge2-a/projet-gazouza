@@ -99,7 +99,9 @@ export function FftChart({
     fMin,
     fMax,
   });
-  const createdDataRef = useRef<{ fft: typeof fft; yValues: number[] } | null>(null);
+  const createdDataRef = useRef<{ fft: typeof fft; yValues: number[]; traceColor: string } | null>(
+    null,
+  );
   const domainKeyRef = useRef<string | null>(null);
   useEffect(() => {
     boundsRef.current = { fMin, fMax };
@@ -182,7 +184,7 @@ export function FftChart({
       const instance = new UPlot(opts, data, host);
       uplotRef.current = instance;
       lastSizeRef.current = { width, height: initialHeight };
-      createdDataRef.current = { fft: cur.fft, yValues: cur.yValues };
+      createdDataRef.current = { fft: cur.fft, yValues: cur.yValues, traceColor: cur.traceColor };
       domainKeyRef.current = `${cur.activeTraceName}:${cur.fft.sampleRateHz}:${cur.fft.frequencies.length}`;
 
       const over = instance.over;
@@ -246,7 +248,12 @@ export function FftChart({
   useEffect(() => {
     const instance = uplotRef.current;
     if (!instance || !fft || fft.error || fft.frequencies.length === 0) return;
-    if (createdDataRef.current?.fft === fft && createdDataRef.current?.yValues === yValues) {
+    const prev = createdDataRef.current;
+    if (prev?.fft === fft && prev?.yValues === yValues) {
+      if (prev.traceColor !== traceColor) {
+        createdDataRef.current = { fft, yValues, traceColor };
+        instance.redraw();
+      }
       return;
     }
 
@@ -289,7 +296,7 @@ export function FftChart({
     } else {
       instance.setData(data, true);
     }
-    createdDataRef.current = { fft, yValues };
+    createdDataRef.current = { fft, yValues, traceColor };
     domainKeyRef.current = nextDomainKey;
   }, [fft, yValues, yLabel, yUnit, activeTraceName, traceColor, fMin, fMax]);
 
