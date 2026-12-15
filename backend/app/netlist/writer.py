@@ -6,11 +6,13 @@ from app.models import (
     Component,
     DcAnalysis,
     OpAnalysis,
+    SchematicParameter,
     TranAnalysis,
 )
+from app.netlist.expression import braced, parameter_formula
 from app.netlist.library import PLACEHOLDER, ComponentType, spice_name
 from app.netlist.pwl import format_points, parse_points
-from app.netlist.values import format_value
+from app.netlist.values import format_value, parse_value
 
 
 def fill(template: str, values: dict[str, str]) -> str:
@@ -36,6 +38,9 @@ def component_line(
     for param in ctype.used_params(comp.params):
         if param.kind == "points":  # rewritten from the parsed numbers: '0,0 1ms 5V' -> '0 0 1m 5'
             params[param.name] = format_points(parse_points(params[param.name]))
+        elif (formula := braced(params[param.name])) is not None:
+            params[param.name] = formula_text(formula)  # '{ 2 * Rbase }' -> '{2*Rbase}'
+
     values = dict(params)
     if ctype.waveforms:
         values["waveform"] = fill(ctype.waveforms[params["waveform"]], params)
@@ -43,6 +48,20 @@ def component_line(
     values.update({f"pin:{pin.name}": pin_node[(comp.id, pin.name)] for pin in ctype.pins})
     line = fill(ctype.spice, values)
     return f"{line} AC 1" if ac_input else line
+
+
+def formula_text(formula: str) -> str:
+    """A checked formula as one SPICE token: '{2*Rbase}'. Its spaces only separate terms
+    from operators (checks.py refuses two terms in a row), so they can go."""
+    return "{" + "".join(formula.split()) + "}"
+
+
+def parameter_line(parameter: SchematicParameter) -> str:
+    """'.param Rbase=1k' or '.param R2={2*Rbase}' (#612). Only checked parameters come here: a
+    valid name, and a number (rewritten from its value) or a checked formula."""
+    formula = parameter_formula(parameter.value)
+    value = format_value(parse_value(parameter.value)) if formula is None else formula_text(formula)
+    return f".param {parameter.name.strip()}={value}"
 
 
 def tran_max_step(analysis: TranAnalysis) -> float | None:

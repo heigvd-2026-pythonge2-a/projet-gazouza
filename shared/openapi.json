@@ -523,6 +523,7 @@
               "STEP_INVALID",
               "TF_INVALID",
               "INITIAL_VOLTAGE",
+              "BAD_PARAMETER",
               "LED_OVERCURRENT",
               "LED_REVERSE_VOLTAGE",
               "SINGULAR_MATRIX",
@@ -1205,11 +1206,40 @@
             "type": "array",
             "title": "Texts",
             "description": "Ignored by the netlist."
+          },
+          "parameters": {
+            "items": {
+              "$ref": "#/components/schemas/SchematicParameter"
+            },
+            "type": "array",
+            "title": "Parameters",
+            "description": "Named values for the formulas `{...}` of the component values (#612). Empty in a file written before them."
           }
         },
         "type": "object",
         "title": "Schematic",
         "description": "Root document, saved as-is on disk (`.psice`; older files: `.psice.json`)."
+      },
+      "SchematicParameter": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Letters, digits and _, starting with a letter or _. Case is ignored."
+          },
+          "value": {
+            "type": "string",
+            "title": "Value",
+            "description": "A value as the user types it ('1k'), or a formula of the other parameters ('2*Rbase', braces optional)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "SchematicParameter",
+        "description": "A named value of the schematic (#612), used in the values of the components written\nas a formula between braces: `Rbase` = `1k`, then `R1` = `{2*Rbase}`. Written in the\nnetlist as `.param Rbase=1k`."
       },
       "SimulationProgress": {
         "properties": {

@@ -24,7 +24,8 @@ relient deux extrémités. **Chaque fil dit explicitement à quoi il est accroch
   "components": [ ... ],
   "junctions": [ ... ],
   "wires": [ ... ],
-  "texts": [ ... ]
+  "texts": [ ... ],
+  "parameters": [ ... ]
 }
 ```
 
@@ -36,6 +37,7 @@ relient deux extrémités. **Chaque fil dit explicitement à quoi il est accroch
 | `junctions` | Les points où des fils se rejoignent hors d'une broche (un « T »). |
 | `wires` | Les fils. |
 | `texts` | Facultatif. Le texte libre, décoratif (section 4). |
+| `parameters` | Facultatif. Les paramètres du schéma, utilisés par les valeurs écrites comme formule (section 4, #612). |
 
 L'**analyse** n'est pas dans le schéma : elle est envoyée à côté (section 6).
 
@@ -198,6 +200,39 @@ cet endroit. Trois fils arrivent alors sur la jonction. Le backend ne voit donc 
 « fil sur fil » : tout reste explicite.
 
 Une jonction reliée à moins de 2 fils ne sert à rien : avertissement `JUNCTION_DANGLING`.
+
+### Les paramètres et les valeurs écrites comme formule (#612)
+
+```json
+"parameters": [
+  { "name": "Rbase", "value": "1k" },
+  { "name": "Rhaut", "value": "2*Rbase" }
+]
+```
+
+Un paramètre est une valeur nommée du schéma. Une valeur de composant écrite **entre accolades**
+est une formule de ces paramètres : `"resistance": "{2*Rbase}"`. Changer `Rbase` change alors
+tous les composants qui l'utilisent, et un balayage `.step` sur un seul composant reste possible.
+
+- `name` : lettres, chiffres et `_`, en commençant par une lettre ou `_`. La casse ne compte pas
+  (`Rbase` et `RBASE` sont le même paramètre, comme dans ngspice), un nom n'est donné qu'une
+  fois, et il ne peut pas être celui d'une fonction ou d'une constante des formules (`sin`, `pi`,
+  `time`…).
+- `value` : une valeur comme dans un champ (`1k`, `4.7u`), ou une formule des autres paramètres,
+  avec ou sans accolades (`2*Rbase`, `{2*Rbase}`). L'ordre de la liste ne compte pas, mais deux
+  paramètres ne peuvent pas dépendre l'un de l'autre (une boucle).
+- Une formule (dans un paramètre ou entre les accolades d'une valeur) est vérifiée comme celle
+  d'une source à formule, sauf qu'elle se calcule **avant** la simulation : ni `v()`, ni `i()`,
+  ni `time`, et pas `u()`, `u2()`, `uramp()`, `pi` ni `temper`, que ngspice refuse dans un
+  `.param` (vérifié avec ngspice 47). La formule d'une source à formule peut lire les paramètres
+  (`Gain*v(in)`).
+- Les accolades ne servent qu'aux composants écrits dans la netlist : pas à la tension initiale
+  d'une étiquette. Une valeur entre accolades n'est pas vérifiée comme un nombre (son signe,
+  `MILLI_SUFFIX`) : c'est ngspice qui la calcule.
+
+Netlist : une ligne `.param` par paramètre, juste après l'en-tête (`.param Rbase=1k`,
+`.param Rhaut={2*Rbase}`), et la valeur telle quelle sur la ligne du composant, espaces retirés
+(`R1 in out {2*Rbase}`).
 
 ### Le texte libre
 
@@ -522,7 +557,8 @@ et `step_count`. **Pas encore envoyés** : `run_parameter_sweep` (moteur) n'a pa
    2. un nœud qui touche une étiquette prend son nom ;
    3. les autres s'appellent `n1`, `n2`… dans l'ordre où on les rencontre en parcourant les
       composants (ordre de la liste), puis leurs broches (ordre de la bibliothèque).
-4. **Écrire l'en-tête** : `* ` suivi du `title` du schéma (ou `* Psice` s'il n'y en a pas).
+4. **Écrire l'en-tête** : `* ` suivi du `title` du schéma (ou `* Psice` s'il n'y en a pas),
+   puis une ligne `.param` par paramètre du schéma (section 4, #612).
 5. **Écrire une ligne par composant** (sauf masses et étiquettes), en remplissant le modèle `spice`.
    `{name}` est le **nom SPICE** : le `name` du composant, précédé de `X` pour un sous-circuit
    (préfixe `X`) dont le nom ne commence pas déjà par `X`, **sans tenir compte de la casse**
@@ -580,7 +616,8 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `DUPLICATE_ID` | erreur | « Deux éléments ont le même identifiant c2. » (composants, jonctions et fils partagent les mêmes ids) | les éléments |
 | `DUPLICATE_NAME` | erreur | « Plusieurs composants s'appellent R1. » (masses et étiquettes non concernées). Deux noms différents qui donnent le même nom SPICE (`U1` et `XU1`) : « U1 et XU1 donnent le même nom XU1 dans la netlist : renomme l'un des deux. » | les composants |
 | `BAD_PREFIX` | erreur | « C1 n'est pas un nom valide pour « Résistance » : il doit commencer par R et ne contenir que des lettres, des chiffres et _. » Pour un ampli-op (nom libre) : « 1U n'est pas un nom valide pour « Ampli-op idéal » : il doit commencer par une lettre et ne contenir que des lettres, des chiffres et _ (par ex. U1). » | le composant |
-| `BAD_VALUE` | erreur | « R1 : « 1kk » n'est pas une valeur valide pour « Résistance ». » (pour un choix : « … n'est pas un choix possible. ») | le composant |
+| `BAD_VALUE` | erreur | « R1 : « 1kk » n'est pas une valeur valide pour « Résistance ». » (pour un choix : « … n'est pas un choix possible. »). Une valeur entre accolades (#612) : les `variant` `expression_*` de la formule d'une source B, par ex. « R1 : « Rbase » n'est pas connu dans une formule. » (paramètre inconnu), et `expression_probe_value` pour un `v()` ou `i()` | le composant |
+| `BAD_PARAMETER` | erreur | Un paramètre du schéma (#612), `params.parameter` le nomme : nom invalide (`variant: "name"`), nom d'une fonction ou d'une constante (`reserved`), nom déjà pris (`duplicate`), valeur qui n'est pas une formule possible (`expression_*`, comme `BAD_VALUE`), ou paramètres qui dépendent les uns des autres (`cycle`, `params.cycle` : « A → B → A »). Ex. : « Paramètre « 2x » : un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre ou _. » | aucune |
 | `MISSING_PARAM` | erreur | « R1 : « Résistance » n'est pas renseigné. » | le composant |
 | `UNKNOWN_TYPE` | erreur | « Le type « triode » n'existe pas dans la bibliothèque. » | le composant |
 | `UNKNOWN_ENDPOINT` | erreur | « Le fil w3 est accroché à un composant ou une broche qui n'existe pas. » (ou « … à une jonction qui n'existe pas. ») | le fil |

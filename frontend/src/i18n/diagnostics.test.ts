@@ -314,6 +314,53 @@ describe("transfer function diagnostics (#609)", () => {
   });
 });
 
+describe("values written as a formula and parameters (#612)", () => {
+  it("translates a value that reads a voltage", () => {
+    const params = {
+      subject_kind: "named",
+      subject_name: "R1",
+      variant: "expression_probe_value",
+      probe: "v(out)",
+    };
+    expect(translateDiagnostic({ code: "BAD_VALUE", message: "fr", params }, "en")).toBe(
+      'R1: "v(out)": a value is computed before the simulation and cannot read a voltage or a current; for that, use a formula source (B).',
+    );
+  });
+
+  const parameter = (params: Record<string, string>) =>
+    translateDiagnostic({ code: "BAD_PARAMETER", message: "Message du backend.", params }, "en");
+
+  it("translates each case of BAD_PARAMETER in English", () => {
+    expect(parameter({ parameter: "2x", variant: "name" })).toBe(
+      'Parameter "2x": a name is made of letters, digits and _, starting with a letter or _.',
+    );
+    expect(parameter({ parameter: "pi", variant: "reserved" })).toBe(
+      'Parameter "pi": this name is already that of a function or a constant of the formulas.',
+    );
+    expect(parameter({ parameter: "RBASE", variant: "duplicate" })).toBe(
+      'Parameter "RBASE": another parameter already has this name (case does not matter).',
+    );
+    expect(parameter({ parameter: "A", variant: "cycle", cycle: "A → B → A" })).toBe(
+      "The parameters A → B → A depend on each other: none of them can be computed.",
+    );
+    expect(parameter({ parameter: "A", variant: "expression_name", name: "zz" })).toBe(
+      'Parameter "A": "zz" is not known in a formula.',
+    );
+  });
+
+  it("keeps the backend's message when a value is missing or the case is unknown", () => {
+    expect(parameter({ variant: "cycle" })).toBe("Message du backend.");
+    expect(parameter({ variant: "name" })).toBe("Message du backend.");
+    expect(parameter({ parameter: "A", variant: "other" })).toBe("Message du backend.");
+  });
+
+  it("matches the backend's French messages", () => {
+    expect(translate("fr", "diag.BAD_PARAMETER.cycle", { cycle: "A → A" })).toBe(
+      "Les paramètres A → A dépendent les uns des autres : aucun ne peut être calculé.",
+    );
+  });
+});
+
 describe("parameter sweep diagnostics (#608)", () => {
   const message = "Message du backend.";
   const step = (params: Record<string, string | number>) =>

@@ -273,6 +273,17 @@ export const fr = {
     "{subject} : « {probe} » : i() prend le nom d'une source de tension du schéma.",
   "diag.BAD_VALUE.expressionName": "{subject} : « {name} » n'est pas connu dans une formule.",
   "diag.BAD_VALUE.expressionEmpty": "{subject} : la formule est vide.",
+  "diag.BAD_VALUE.expressionProbeValue":
+    "{subject} : « {probe} » : une valeur se calcule avant la simulation et ne peut pas lire une tension ou un courant ; pour cela, utilise une source à formule (B).",
+  "diag.BAD_PARAMETER.subject": "Paramètre « {parameter} »",
+  "diag.BAD_PARAMETER.name":
+    "Paramètre « {parameter} » : un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre ou _.",
+  "diag.BAD_PARAMETER.reserved":
+    "Paramètre « {parameter} » : ce nom est déjà celui d'une fonction ou d'une constante des formules.",
+  "diag.BAD_PARAMETER.duplicate":
+    "Paramètre « {parameter} » : un autre paramètre porte déjà ce nom (les majuscules ne comptent pas).",
+  "diag.BAD_PARAMETER.cycle":
+    "Les paramètres {cycle} dépendent les uns des autres : aucun ne peut être calculé.",
   "diag.BAD_VALUE.expressionSyntax":
     "{subject} : la formule est mal construite près de « {near} » : il faut un opérateur (+, -, *, /…) entre deux termes, et un terme après chaque opérateur.",
   "diag.BAD_VALUE.expressionNumber":

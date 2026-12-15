@@ -1,6 +1,6 @@
 ---
 title: Circuits de référence
-description: Les fixtures partagées de Psice — sept circuits qui figent le contrat d'API entre les modules.
+description: Les fixtures partagées de Psice — huit circuits qui figent le contrat d'API entre les modules.
 ---
 
 Le dossier
@@ -8,7 +8,7 @@ Le dossier
 contient des circuits d'exemple qui **figent le contrat d'API**. Chaque module développe et teste
 sa partie contre ces fichiers, sans attendre les autres.
 
-## Les sept circuits
+## Les huit circuits
 
 | Dossier               | Circuit                                                                          | Analyse | Ce qu'il montre                                                                |
 | --------------------- | -------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------ |
@@ -19,6 +19,7 @@ sa partie contre ces fichiers, sans attendre les autres.
 | `half_wave_rectifier` | Sinus 5 V / 50 Hz, diode de redressement, charge 1 kΩ, sur 40 ms                 | `.tran` | Diode et son `.model` écrit dans la netlist                                    |
 | `shorted_resistor_op` | Diviseur 10 V et R3 dont un fil relie les deux pattes                            | `.op`   | Avertissement `SHORTED_COMPONENT`, fil avec des points de passage              |
 | `transformer_supply`  | Sinus 230 V crête / 50 Hz, transformateur 10:1, diode, 100 µF et 1 kΩ, sur 60 ms | `.tran` | Transformateur (sous-circuit `XT1`) : 23 V crête au secondaire, sortie filtrée |
+| `formula_source`      | Sinus 1 V / 1 kHz, source B `V = 2*v(in)`, charge 1 kΩ, sur 3 ms                 | `.tran` | Source à formule : `v(in)` lu par son étiquette, sortie de 2 V crête           |
 
 Les fichiers `result.json` sont les **vraies sorties** de ngspice-47.
 
@@ -35,7 +36,7 @@ Les fichiers `result.json` sont les **vraies sorties** de ngspice-47.
 
 Seuls les quatre premiers circuits ont un `circuit.asc` ; ce sont aussi ceux du bouton
 **Exemples** de l'éditeur. La [démo en ligne](/projet-gazouza/demarrer/essayer/) sait simuler les
-sept, puisqu'elle répond avec leurs fichiers `result.json`.
+huit, puisqu'elle répond avec leurs fichiers `result.json`.
 
 À la racine, `library.json` est la réponse exacte de `GET /api/library`, utilisée par les tests
 de l'éditeur à la place du backend.
