@@ -347,6 +347,17 @@ export const fr = {
     "{name} est déjà la source balayée par l'analyse DC : balaie un autre composant, sinon toutes les courbes seraient identiques.",
   "diag.STEP_INVALID.tooManyValues":
     "Le balayage donne {count} valeurs : {max} au plus. Réduis l'intervalle ou le nombre de points.",
+  "diag.TF_INVALID.inputSource":
+    "La source d'entrée de la fonction de transfert n'existe pas ou n'est pas une source : choisis-la à nouveau dans la fenêtre d'analyse.",
+  "diag.TF_INVALID.outputSource":
+    "Une sortie en courant se mesure dans une source de tension du schéma : choisis-la à nouveau dans la fenêtre d'analyse.",
+  "diag.TF_INVALID.outputPin":
+    "La broche de sortie ou de référence n'existe plus : choisis-la à nouveau dans la fenêtre d'analyse.",
+  "diag.TF_INVALID.ground": "La sortie de la fonction de transfert ne peut pas être la masse.",
+  "diag.TF_INVALID.sameNet":
+    "La référence est reliée au même nœud que la sortie : choisis une broche d'un autre nœud.",
+  "diag.TF_INVALID.step":
+    "La fonction de transfert ne se lance pas encore avec un balayage (.step) : lance-la sans balayage.",
   "diag.SIMULATION_TIMEOUT":
     "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
   "diag.SIMULATION_FAILED.manyPoints":
@@ -359,6 +370,7 @@ export const fr = {
   "diag.SIMULATION_FAILED.adviceAcPoints":
     "réduis le nombre de points par décade ou la plage de fréquences",
   "diag.SIMULATION_FAILED.emptyNetlist": "La netlist SPICE est vide.",
+  "diag.SIMULATION_FAILED.tfMissing": "ngspice n'a pas donné la fonction de transfert.",
   "diag.SIMULATION_FAILED.unsupportedAnalysis":
     "Le type d'analyse « {kind} » n'est pas encore pris en charge.",
   "diag.SIMULATION_FAILED.badTimeout":

@@ -291,6 +291,35 @@ describe("formula of a B source (#614)", () => {
   });
 });
 
+describe("transfer function diagnostics (#609)", () => {
+  const message = "Message du backend.";
+  const tf = (params: Record<string, string | number>) =>
+    translateDiagnostic({ code: "TF_INVALID", message, params }, "en");
+
+  it("translates each case of TF_INVALID in English", () => {
+    expect(tf({ variant: "output_pin" })).toBe(
+      "The output or reference pin no longer exists: choose it again in the analysis window.",
+    );
+    expect(tf({ variant: "same_net" })).toBe(
+      "The reference is on the same node as the output: choose a pin of another node.",
+    );
+    for (const variant of ["input_source", "output_source", "ground", "step"]) {
+      expect(tf({ variant })).not.toBe(message);
+    }
+  });
+
+  it("keeps the backend's message for an unknown case", () => {
+    expect(tf({ variant: "new_case" })).toBe(message);
+  });
+
+  it("translates a transfer function that ngspice did not give", () => {
+    const params = { variant: "tf_missing" };
+    expect(translateDiagnostic({ code: "SIMULATION_FAILED", message, params }, "en")).toBe(
+      "ngspice did not give the transfer function.",
+    );
+  });
+});
+
 describe("values written as a formula and parameters (#612)", () => {
   it("translates a value that reads a voltage", () => {
     const params = {

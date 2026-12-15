@@ -59,12 +59,13 @@ Le corps de `POST /api/netlist`, `POST /api/simulate` et `POST /api/simulate/str
 }
 ```
 
-| `kind` | Champs (unités SI)                                                                                                                   |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `op`   | aucun                                                                                                                                |
-| `tran` | `stop_time`, `start_time` (début de l'enregistrement, facultatif), `points` (au moins N points, facultatif), `max_step` (facultatif) |
-| `ac`   | `input_source_id`, `start_frequency`, `stop_frequency`, `points_per_decade` (20 par défaut)                                          |
-| `dc`   | `source_id`, `start`, `stop`, `step`                                                                                                 |
+| `kind` | Champs (unités SI)                                                                                                                            |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `op`   | aucun                                                                                                                                         |
+| `tran` | `stop_time`, `start_time` (début de l'enregistrement, facultatif), `points` (au moins N points, facultatif), `max_step` (facultatif)          |
+| `ac`   | `input_source_id`, `start_frequency`, `stop_frequency`, `points_per_decade` (20 par défaut)                                                   |
+| `dc`   | `source_id`, `start`, `stop`, `step`                                                                                                          |
+| `tf`   | `input_source_id`, puis soit `output_pin` (`{comp, pin}`, et `output_ref_pin` facultatif), soit `output_source_id` ; résultat dans `transfer` |
 
 Champ facultatif `step` : relancer l'analyse pour plusieurs valeurs d'un composant ou de la
 température (`.step`, 100 valeurs au plus) :

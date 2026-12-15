@@ -131,6 +131,8 @@ function translateSimulationFailed(
     }
     case "empty_netlist":
       return translate(locale, "diag.SIMULATION_FAILED.emptyNetlist");
+    case "tf_missing":
+      return translate(locale, "diag.SIMULATION_FAILED.tfMissing");
     case "unsupported_analysis": {
       const kind = strParam(params, "kind");
       return kind !== undefined
@@ -708,6 +710,19 @@ export function translateDiagnostic(
       if (variant === "too_many_values" && count !== undefined && max !== undefined)
         return translate(locale, "diag.STEP_INVALID.tooManyValues", { count, max });
       return diagnostic.message;
+    }
+    case "TF_INVALID": {
+      const variant = strParam(p, "variant");
+      const keys = {
+        input_source: "diag.TF_INVALID.inputSource",
+        output_pin: "diag.TF_INVALID.outputPin",
+        output_source: "diag.TF_INVALID.outputSource",
+        ground: "diag.TF_INVALID.ground",
+        same_net: "diag.TF_INVALID.sameNet",
+        step: "diag.TF_INVALID.step",
+      } as const;
+      const key = variant ? keys[variant as keyof typeof keys] : undefined;
+      return key ? translate(locale, key) : diagnostic.message;
     }
     case "SIMULATION_TIMEOUT": {
       const timeout = numParam(p, "timeout");

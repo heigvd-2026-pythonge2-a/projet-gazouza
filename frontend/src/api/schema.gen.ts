@@ -303,6 +303,7 @@ export interface components {
         | "SHORTED_COMPONENT"
         | "TRAN_STEP_TOO_LARGE"
         | "STEP_INVALID"
+        | "TF_INVALID"
         | "INITIAL_VOLTAGE"
         | "BAD_PARAMETER"
         | "LED_OVERCURRENT"
@@ -372,6 +373,7 @@ export interface components {
             | components["schemas"]["TranAnalysis"]
             | components["schemas"]["AcAnalysis"]
             | components["schemas"]["DcAnalysis"]
+            | components["schemas"]["TfAnalysis"]
           )
         | null;
       /**
@@ -754,7 +756,8 @@ export interface components {
         | components["schemas"]["OpAnalysis"]
         | components["schemas"]["TranAnalysis"]
         | components["schemas"]["AcAnalysis"]
-        | components["schemas"]["DcAnalysis"];
+        | components["schemas"]["DcAnalysis"]
+        | components["schemas"]["TfAnalysis"];
       /** @description Optional: run the analysis for several values (`.step`). */
       step?: components["schemas"]["ParameterStep"] | null;
     };
@@ -764,7 +767,7 @@ export interface components {
        * Analysis
        * @enum {string}
        */
-      analysis: "op" | "tran" | "ac" | "dc";
+      analysis: "op" | "tran" | "ac" | "dc" | "tf";
       axis?: components["schemas"]["Axis"] | null;
       /**
        * Traces
@@ -778,6 +781,8 @@ export interface components {
        * @description One entry per swept value, in order; empty without a `.step`. All or nothing: if one value fails, `steps` is empty and `errors` explains why.
        */
       steps?: components["schemas"]["StepResult"][];
+      /** @description Set only for a `.tf`, when it succeeded (#609). */
+      transfer?: components["schemas"]["TransferFunction"] | null;
       /** Errors */
       errors?: components["schemas"]["Diagnostic"][];
       /** Warnings */
@@ -992,6 +997,36 @@ export interface components {
       y: number;
     };
     /**
+     * TfAnalysis
+     * @description DC small-signal transfer function (`.tf`, #609): gain, input and output resistances.
+     *
+     *     The output is either a voltage (`output_pin`, optionally against `output_ref_pin`) or the
+     *     current through a voltage source (`output_source_id`): exactly one of the two. A voltage is
+     *     given by a pin, not a node name: the editor knows the pins, while the automatic node names
+     *     (n1, n2...) are only made by the backend and change when the schematic changes.
+     */
+    TfAnalysis: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "tf";
+      /**
+       * Input Source Id
+       * @description Component id of the input source (V or I).
+       */
+      input_source_id: string;
+      /** @description A pin on the output node ({comp, pin}): its voltage is the output. */
+      output_pin?: components["schemas"]["PinTarget"] | null;
+      /** @description Optional pin on the reference node, for a differential output. None: against the ground. Only with `output_pin`. */
+      output_ref_pin?: components["schemas"]["PinTarget"] | null;
+      /**
+       * Output Source Id
+       * @description Component id of a voltage source whose current is the output.
+       */
+      output_source_id?: string | null;
+    };
+    /**
      * Trace
      * @description One node voltage or branch current.
      */
@@ -1064,6 +1099,41 @@ export interface components {
        * @description Optional advanced setting, in seconds. With `points` too, the smaller step of the two is used.
        */
       max_step?: number | null;
+    };
+    /**
+     * TransferFunction
+     * @description Result of a `.tf` (#609). `gain_unit` says what the gain is: 'V/V' (voltage in and
+     *     out), 'A/A' (current in and out), 'Ω' (current in, voltage out: transresistance) or 'S'
+     *     (voltage in, current out: transconductance).
+     */
+    TransferFunction: {
+      /** Gain */
+      gain: number;
+      /**
+       * Gain Unit
+       * @enum {string}
+       */
+      gain_unit: "V/V" | "A/A" | "Ω" | "S";
+      /**
+       * Input Resistance
+       * @description Seen by the input source, in ohms.
+       */
+      input_resistance: number;
+      /**
+       * Output Resistance
+       * @description Seen at the output, in ohms.
+       */
+      output_resistance: number;
+      /**
+       * Output
+       * @description The output measured: 'v(out)', 'v(a,b)' or 'i(V2)'.
+       */
+      output: string;
+      /**
+       * Input Source
+       * @description SPICE name of the input source ('V1').
+       */
+      input_source: string;
     };
     /** ValidationError */
     ValidationError: {
