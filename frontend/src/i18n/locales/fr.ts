@@ -336,6 +336,15 @@ export const fr = {
     "{name} est déjà la source balayée par l'analyse DC : balaie un autre composant, sinon toutes les courbes seraient identiques.",
   "diag.STEP_INVALID.tooManyValues":
     "Le balayage donne {count} valeurs : {max} au plus. Réduis l'intervalle ou le nombre de points.",
+  "diag.TF_INVALID.inputSource":
+    "La source d'entrée de la fonction de transfert n'existe pas ou n'est pas une source : choisis-la à nouveau dans la fenêtre d'analyse.",
+  "diag.TF_INVALID.outputSource":
+    "Une sortie en courant se mesure dans une source de tension du schéma : choisis-la à nouveau dans la fenêtre d'analyse.",
+  "diag.TF_INVALID.outputNet": "Le nœud de sortie « {net} » n'existe pas dans le circuit.",
+  "diag.TF_INVALID.ground": "La sortie de la fonction de transfert ne peut pas être la masse.",
+  "diag.TF_INVALID.sameNet": "Le nœud de référence doit être différent du nœud de sortie.",
+  "diag.TF_INVALID.step":
+    "La fonction de transfert ne se lance pas encore avec un balayage (.step) : lance-la sans balayage.",
   "diag.SIMULATION_TIMEOUT":
     "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
   "diag.SIMULATION_FAILED.manyPoints":

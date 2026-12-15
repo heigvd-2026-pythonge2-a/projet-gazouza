@@ -61,8 +61,41 @@ class DcAnalysis(BaseModel):
     step: float = Field(gt=0)
 
 
+class TfAnalysis(BaseModel):
+    """DC small-signal transfer function (`.tf`, #609): gain, input and output resistances.
+
+    The output is either a node voltage (`output_net`, optionally against `output_ref_net`) or
+    the current through a voltage source (`output_source_id`): exactly one of the two.
+    """
+
+    kind: Literal["tf"] = "tf"
+    input_source_id: str = Field(description="Component id of the input source (V or I).")
+    output_net: str | None = Field(
+        default=None,
+        description="SPICE node name of the output voltage, as in `Trace.net` ('out', 'n1').",
+    )
+    output_ref_net: str | None = Field(
+        default=None,
+        description="Optional reference node for a differential output: v(output_net, "
+        "output_ref_net). None: against the ground. Only with `output_net`.",
+    )
+    output_source_id: str | None = Field(
+        default=None,
+        description="Component id of a voltage source whose current is the output.",
+    )
+
+    @model_validator(mode="after")
+    def _one_output(self) -> Self:
+        if (self.output_net is None) == (self.output_source_id is None):
+            raise ValueError("a .tf needs exactly one of output_net and output_source_id")
+        if self.output_ref_net is not None and self.output_net is None:
+            raise ValueError("output_ref_net goes with output_net")
+        return self
+
+
 Analysis = Annotated[
-    OpAnalysis | TranAnalysis | AcAnalysis | DcAnalysis, Field(discriminator="kind")
+    OpAnalysis | TranAnalysis | AcAnalysis | DcAnalysis | TfAnalysis,
+    Field(discriminator="kind"),
 ]
 
 
@@ -187,8 +220,21 @@ class SweepInfo(BaseModel):
     unit: str = Field(description="'Ω', 'F', 'H', 'V', 'A' or '°C'.")
 
 
+class TransferFunction(BaseModel):
+    """Result of a `.tf` (#609). `gain_unit` says what the gain is: 'V/V' (voltage in and
+    out), 'A/A' (current in and out), 'Ω' (current in, voltage out: transresistance) or 'S'
+    (voltage in, current out: transconductance)."""
+
+    gain: float
+    gain_unit: Literal["V/V", "A/A", "Ω", "S"]
+    input_resistance: float = Field(description="Seen by the input source, in ohms.")
+    output_resistance: float = Field(description="Seen at the output, in ohms.")
+    output: str = Field(description="The output measured: 'v(out)', 'v(a,b)' or 'i(V2)'.")
+    input_source: str = Field(description="SPICE name of the input source ('V1').")
+
+
 class SimulationResult(BaseModel):
-    analysis: Literal["op", "tran", "ac", "dc"]
+    analysis: Literal["op", "tran", "ac", "dc", "tf"]
     axis: Axis | None = None
     traces: list[Trace] = Field(
         default_factory=list,
@@ -199,6 +245,9 @@ class SimulationResult(BaseModel):
         default_factory=list,
         description="One entry per swept value, in order; empty without a `.step`. All or "
         "nothing: if one value fails, `steps` is empty and `errors` explains why.",
+    )
+    transfer: TransferFunction | None = Field(
+        default=None, description="Set only for a `.tf`, when it succeeded (#609)."
     )
     errors: list[Diagnostic] = Field(default_factory=list)
     warnings: list[Diagnostic] = Field(default_factory=list)

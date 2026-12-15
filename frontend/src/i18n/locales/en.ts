@@ -328,6 +328,15 @@ export const en: Record<MessageKey, string> = {
     "{name} is already the source swept by the DC analysis: sweep another component, or every curve would be the same.",
   "diag.STEP_INVALID.tooManyValues":
     "The sweep gives {count} values: {max} at most. Narrow the range or reduce the number of points.",
+  "diag.TF_INVALID.inputSource":
+    "The input source of the transfer function does not exist or is not a source: choose it again in the analysis window.",
+  "diag.TF_INVALID.outputSource":
+    "An output current is measured in a voltage source of the schematic: choose it again in the analysis window.",
+  "diag.TF_INVALID.outputNet": 'The output node "{net}" does not exist in the circuit.',
+  "diag.TF_INVALID.ground": "The output of the transfer function cannot be the ground.",
+  "diag.TF_INVALID.sameNet": "The reference node must differ from the output node.",
+  "diag.TF_INVALID.step":
+    "The transfer function cannot run with a sweep (.step) yet: run it without a sweep.",
   "diag.SIMULATION_TIMEOUT":
     "The ngspice simulation exceeded the {timeout} s timeout and was aborted.",
   "diag.SIMULATION_FAILED.manyPoints":

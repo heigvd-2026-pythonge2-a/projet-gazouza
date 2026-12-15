@@ -291,6 +291,29 @@ describe("formula of a B source (#614)", () => {
   });
 });
 
+describe("transfer function diagnostics (#609)", () => {
+  const message = "Message du backend.";
+  const tf = (params: Record<string, string | number>) =>
+    translateDiagnostic({ code: "TF_INVALID", message, params }, "en");
+
+  it("translates each case of TF_INVALID in English", () => {
+    expect(tf({ variant: "output_net", net: "out" })).toBe(
+      'The output node "out" does not exist in the circuit.',
+    );
+    expect(tf({ variant: "same_net" })).toBe(
+      "The reference node must differ from the output node.",
+    );
+    for (const variant of ["input_source", "output_source", "ground", "step"]) {
+      expect(tf({ variant })).not.toBe(message);
+    }
+  });
+
+  it("keeps the backend's message for an unknown case", () => {
+    expect(tf({ variant: "new_case" })).toBe(message);
+    expect(tf({ variant: "output_net" })).toBe(message);
+  });
+});
+
 describe("parameter sweep diagnostics (#608)", () => {
   const message = "Message du backend.";
   const step = (params: Record<string, string | number>) =>

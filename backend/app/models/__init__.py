@@ -48,8 +48,10 @@ from app.models.simulation import (
     StepResult,
     StepValues,
     SweepInfo,
+    TfAnalysis,
     Trace,
     TranAnalysis,
+    TransferFunction,
 )
 
 __all__ = [
@@ -95,11 +97,13 @@ __all__ = [
     "StepResult",
     "StepValues",
     "SweepInfo",
+    "TfAnalysis",
     "Target",
     "Text",
     "TextOffset",
     "Trace",
     "TranAnalysis",
+    "TransferFunction",
     "Wire",
     "WireEnd",
     "WireTarget",

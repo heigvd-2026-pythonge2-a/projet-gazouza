@@ -4,6 +4,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from app.models import (
+    Analysis,
     Component,
     ComponentTarget,
     Diagnostic,
@@ -21,6 +22,7 @@ from app.models import (
     SimulationResult,
     Text,
     TextOffset,
+    TfAnalysis,
     Trace,
     TranAnalysis,
     Wire,
@@ -388,3 +390,38 @@ def test_progress_step_counts_from_one() -> None:
     assert SimulationProgress(step=1, step_count=3).step == 1
     with pytest.raises(ValidationError):
         SimulationProgress(step=0, step_count=3)
+
+
+# --- .tf (#609) -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "output",
+    [{"output_net": "out"}, {"output_net": "out", "output_ref_net": "ref"},
+     {"output_source_id": "c3"}],
+)  # fmt: skip
+def test_a_tf_has_one_output(output: dict) -> None:
+    tf = {"kind": "tf", "input_source_id": "c1", **output}
+    analysis = TypeAdapter(Analysis).validate_python(tf)
+    assert isinstance(analysis, TfAnalysis)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [{}, {"output_net": "out", "output_source_id": "c3"},
+     {"output_source_id": "c3", "output_ref_net": "ref"}],
+)  # fmt: skip
+def test_a_tf_without_exactly_one_output_is_refused(output: dict) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(Analysis).validate_python({"kind": "tf", "input_source_id": "c1", **output})
+
+
+def test_a_tf_result_carries_the_transfer_function() -> None:
+    result = SimulationResult.model_validate(
+        {"analysis": "tf", "transfer": {
+            "gain": 0.5, "gain_unit": "V/V", "input_resistance": 2000.0,
+            "output_resistance": 500.0, "output": "v(out)", "input_source": "V1",
+        }}
+    )  # fmt: skip
+    assert result.transfer is not None and result.transfer.gain_unit == "V/V"
+    assert result.axis is None and result.traces == []
