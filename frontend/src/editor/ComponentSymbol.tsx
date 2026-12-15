@@ -76,7 +76,11 @@ function SymbolShapeNode({
 
 /** The texts of a component alone (a ghost, a preview): placed as if nothing were around. */
 function standaloneCaptions(c: PlacedComponent): Caption[] {
-  return layoutCaptions({ components: [c], wires: [], junctions: [], texts: [] }).get(c.id) ?? [];
+  return (
+    layoutCaptions({ components: [c], wires: [], junctions: [], texts: [], parameters: [] }).get(
+      c.id,
+    ) ?? []
+  );
 }
 
 interface CaptionTextProps {

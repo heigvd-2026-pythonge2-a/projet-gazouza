@@ -36,6 +36,7 @@ const FILE = JSON.stringify({
     junctions: [],
     wires: [{ id: "w1", from: { comp: "c1", pin: "2" }, to: { comp: "c2", pin: "1" }, points: [] }],
     texts: [],
+    parameters: [],
   },
 });
 

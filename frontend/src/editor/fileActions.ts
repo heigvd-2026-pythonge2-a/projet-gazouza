@@ -242,13 +242,20 @@ async function openImported(result: ImportResult) {
     );
     return;
   }
-  const { components = [], junctions = [], wires = [], texts = [] } = result.schematic;
+  const {
+    components = [],
+    junctions = [],
+    wires = [],
+    texts = [],
+    parameters = [],
+  } = result.schematic;
   let doc;
   try {
     doc = readDoc({
       components,
       junctions,
       texts,
+      parameters,
       wires: wires.map((w) => ({ ...w, points: w.points ?? [] })),
     });
   } catch (error: unknown) {

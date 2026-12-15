@@ -76,6 +76,7 @@ export function fixtureDocument(schematic: EditorDoc): EditorDoc {
     junctions: copy.junctions,
     wires: copy.wires.map((w: EditorWire) => ({ ...w, points: w.points ?? [] })),
     texts: copy.texts ?? [],
+    parameters: copy.parameters ?? [],
   };
 }
 

@@ -21,6 +21,7 @@ import {
   type PlacedComponent,
 } from "./document";
 import { getDef, symbolBounds, visibleParams, type ComponentDef } from "./library";
+import { bracedFormula } from "./parameters";
 
 export type CaptionKind = "name" | "value";
 
@@ -82,7 +83,10 @@ export function captionTexts(c: PlacedComponent, def: ComponentDef = getDef(c.ty
   const shown = visibleParams(def, c.params);
   const main = shown.find((p) => p.kind === "value");
   const value = main ? (c.params[main.name] ?? "") : "";
-  if (value) out.push({ kind: "value", text: `${value}${main?.unit ?? ""}` });
+  if (value) {
+    const text = bracedFormula(value) !== null ? value.trim() : `${value}${main?.unit ?? ""}`;
+    out.push({ kind: "value", text });
+  }
   // A B source shows its formula as SPICE writes it: "V=2*v(in)", "I=1m*time" (#614).
   const formula = main ? undefined : shown.find((p) => p.kind === "expression");
   const expression = formula ? (c.params[formula.name] ?? "").trim() : "";

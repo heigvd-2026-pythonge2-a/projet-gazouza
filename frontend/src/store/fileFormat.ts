@@ -12,6 +12,7 @@ import {
   type GridPoint,
   type PlacedComponent,
   type Rotation,
+  type SchematicParameter,
   type TextStyle,
   type WireEnd,
 } from "./document";
@@ -54,6 +55,7 @@ export const MAX_COMPONENTS = 5_000;
 export const MAX_WIRES = 10_000;
 export const MAX_JUNCTIONS = 10_000;
 export const MAX_TEXTS = 5_000;
+export const MAX_SCHEMATIC_PARAMETERS = 200;
 export const MAX_WIRE_POINTS = 1_000;
 export const MAX_PARAMS = 64;
 export const MAX_PARAM_LENGTH = 10_000;
@@ -253,6 +255,23 @@ export function readDoc(raw: unknown): EditorDoc {
       ...textStyleFields(item),
     };
   });
+  // Files saved before the schematic parameters (#612) have none.
+  if (raw.parameters !== undefined && !Array.isArray(raw.parameters)) {
+    return fail(t("store.file.invalidParameters"));
+  }
+  const rawParameters = raw.parameters ?? [];
+  if (rawParameters.length > MAX_SCHEMATIC_PARAMETERS) {
+    return fail(t("store.file.tooManyParameters"));
+  }
+  const parameters: SchematicParameter[] = rawParameters.map((item: unknown) => {
+    if (!isObject(item) || typeof item.name !== "string" || typeof item.value !== "string") {
+      return fail(t("store.file.invalidParameter"));
+    }
+    if (item.name.length > MAX_PARAM_LENGTH || item.value.length > MAX_PARAM_LENGTH) {
+      return fail(t("store.file.parameterTooLong"));
+    }
+    return { name: item.name, value: item.value };
+  });
   // From the lists, not from `ids`: a Map or a Set would hide two components (or junctions) with
   // the same id (#502).
   const seen = new Set<string>();
@@ -260,5 +279,5 @@ export function readDoc(raw: unknown): EditorDoc {
     if (seen.has(item.id)) return fail(t("store.file.duplicateId", { id: item.id }));
     seen.add(item.id);
   }
-  return { components, wires, junctions, texts };
+  return { components, wires, junctions, texts, parameters };
 }

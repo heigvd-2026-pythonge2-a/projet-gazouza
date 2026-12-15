@@ -35,6 +35,15 @@ describe("toSchematic", () => {
     expect(s.wires?.map((w) => [w.id, w.from, w.to])).toEqual(
       schematic.wires.map((w) => [w.id, w.from, w.to]),
     );
+    expect(s.parameters).toBeUndefined();
+  });
+
+  it("includes schematic parameters when defined (#612)", () => {
+    const doc = {
+      ...fixtureDoc("divider_op"),
+      parameters: [{ name: "Rbase", value: "1k" }],
+    };
+    expect(toSchematic(doc).parameters).toEqual([{ name: "Rbase", value: "1k" }]);
   });
 });
 

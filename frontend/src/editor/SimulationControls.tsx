@@ -35,6 +35,7 @@ import {
   type OperatingPointGroup,
 } from "../store";
 import { ParameterStepControls } from "./ParameterStepControls";
+import { SchematicParametersControls } from "./SchematicParametersControls";
 import { runSimulation } from "./simulationActions";
 import { COLORS, UI } from "./theme";
 import { showArea } from "./viewCommands";
@@ -455,6 +456,7 @@ export function SimulationControls() {
           </>
         )}
         <ParameterStepControls />
+        <SchematicParametersControls />
         <SlowWarning />
       </div>
     </>

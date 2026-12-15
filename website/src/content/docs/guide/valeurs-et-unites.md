@@ -74,10 +74,10 @@ Une formule fausse ou un paramètre inconnu donne l'erreur `BAD_VALUE` sur le co
 paramètre mal écrit l'erreur `BAD_PARAMETER` (voir
 [Messages d'erreur](/projet-gazouza/guide/erreurs/)).
 
-:::caution[Pas encore dans l'éditeur]
-La liste des paramètres ne se saisit pas encore dans l'éditeur (#612) : elle s'écrit pour l'instant
-dans le fichier `.psice` (clé `parameters`) ou par le [serveur MCP](/projet-gazouza/developpeurs/serveur-mcp/).
-:::
+Dans l'éditeur, clique sur **Paramètres (.param)…** dans la barre d'analyse pour ajouter ou
+modifier les paramètres du schéma (**+ Ajouter un paramètre**), puis écris une formule entre
+accolades (par ex. `{2*Rbase}`) dans le champ de valeur d'un composant : Psice vérifie le nom,
+les parenthèses, les paramètres utilisés et les dépendances en boucle dès la saisie.
 
 ## Dans les fichiers
 

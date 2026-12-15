@@ -28,6 +28,7 @@ describe("nodeIndex", () => {
       ],
       junctions: [{ id: "j1", position: { x: 2, y: -2 } }],
       texts: [],
+      parameters: [],
       wires: [
         { id: "w1", from: { comp: "R1", pin: "1" }, to: { junction: "j1" }, points: [] },
         { id: "w2", from: { junction: "j1" }, to: { comp: "R2", pin: "1" }, points: [] },
@@ -52,6 +53,7 @@ describe("nodeIndex", () => {
       ],
       junctions: [],
       texts: [],
+      parameters: [],
       wires: [
         // Horizontal from R1/1 (0,0) to R2/1 (4,0), vertical from R3/2 (2,-2) to R4/1 (2,6).
         { id: "h", from: { comp: "R1", pin: "1" }, to: { comp: "R2", pin: "1" }, points: [] },
@@ -73,6 +75,7 @@ describe("nodeIndex", () => {
       ],
       junctions: [],
       texts: [],
+      parameters: [],
       wires: [
         { id: "w1", from: { comp: "R2", pin: "2" }, to: { comp: "R3", pin: "2" }, points: [] },
       ],
@@ -95,6 +98,7 @@ describe("nodeIndex", () => {
       ],
       junctions: [],
       texts: [],
+      parameters: [],
       wires: [],
     };
     const index = nodeIndex(doc);
@@ -109,6 +113,7 @@ describe("nodeIndex", () => {
       junctions: [],
       wires: [],
       texts: [],
+      parameters: [],
     };
     expect(nodeIndex(doc)).toBe(nodeIndex(doc));
     expect(nodeIndex(doc)({ wire: "nope" })).toBeNull();
