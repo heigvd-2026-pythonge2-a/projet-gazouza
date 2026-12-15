@@ -522,6 +522,7 @@
               "TRAN_STEP_TOO_LARGE",
               "STEP_INVALID",
               "TF_INVALID",
+              "NOISE_INVALID",
               "INITIAL_VOLTAGE",
               "LED_OVERCURRENT",
               "LED_REVERSE_VOLTAGE",
@@ -658,6 +659,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/TfAnalysis"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NoiseAnalysis"
                   }
                 ],
                 "discriminator": {
@@ -665,6 +669,7 @@
                   "mapping": {
                     "ac": "#/components/schemas/AcAnalysis",
                     "dc": "#/components/schemas/DcAnalysis",
+                    "noise": "#/components/schemas/NoiseAnalysis",
                     "op": "#/components/schemas/OpAnalysis",
                     "tf": "#/components/schemas/TfAnalysis",
                     "tran": "#/components/schemas/TranAnalysis"
@@ -913,6 +918,145 @@
         },
         "type": "object",
         "title": "NetlistResult"
+      },
+      "NoiseAnalysis": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "noise",
+            "title": "Kind",
+            "default": "noise"
+          },
+          "input_source_id": {
+            "type": "string",
+            "title": "Input Source Id",
+            "description": "Component id of the input source (V or I)."
+          },
+          "output_net": {
+            "type": "string",
+            "title": "Output Net",
+            "description": "SPICE node name of the output, as in `Trace.net`."
+          },
+          "output_ref_net": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Ref Net",
+            "description": "Optional reference node: noise of v(output_net, output_ref_net). None: against the ground."
+          },
+          "start_frequency": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Start Frequency"
+          },
+          "stop_frequency": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Stop Frequency",
+            "description": "Above start_frequency (NOISE_INVALID)."
+          },
+          "points_per_decade": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Points Per Decade",
+            "default": 20
+          }
+        },
+        "type": "object",
+        "required": [
+          "input_source_id",
+          "output_net",
+          "start_frequency",
+          "stop_frequency"
+        ],
+        "title": "NoiseAnalysis",
+        "description": "Small-signal noise (`.noise`, #610): noise density at the output and referred to the\ninput, over a frequency sweep (per decade, like `.ac`)."
+      },
+      "NoiseSpectrum": {
+        "properties": {
+          "output_spectrum": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Output Spectrum",
+            "description": "Output noise density, in V/√Hz."
+          },
+          "input_spectrum": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Input Spectrum",
+            "description": "Noise referred to the input."
+          },
+          "input_unit": {
+            "type": "string",
+            "enum": [
+              "V/√Hz",
+              "A/√Hz"
+            ],
+            "title": "Input Unit"
+          },
+          "output_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Total",
+            "description": "Output noise integrated over the sweep, in V (rms)."
+          },
+          "input_total": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Total",
+            "description": "Input noise integrated over the sweep, in `input_total_unit`."
+          },
+          "input_total_unit": {
+            "type": "string",
+            "enum": [
+              "V",
+              "A"
+            ],
+            "title": "Input Total Unit"
+          },
+          "output": {
+            "type": "string",
+            "title": "Output",
+            "description": "The output measured: 'v(out)' or 'v(a,b)'."
+          },
+          "input_source": {
+            "type": "string",
+            "title": "Input Source",
+            "description": "SPICE name of the input source ('V1')."
+          }
+        },
+        "type": "object",
+        "required": [
+          "output_spectrum",
+          "input_spectrum",
+          "input_unit",
+          "input_total_unit",
+          "output",
+          "input_source"
+        ],
+        "title": "NoiseSpectrum",
+        "description": "Result of a `.noise` (#610). The spectra have one value per frequency of\n`SimulationResult.axis`. The input noise is in A/√Hz when the input is a current source."
       },
       "OpAnalysis": {
         "properties": {
@@ -1334,6 +1478,9 @@
               },
               {
                 "$ref": "#/components/schemas/TfAnalysis"
+              },
+              {
+                "$ref": "#/components/schemas/NoiseAnalysis"
               }
             ],
             "title": "Analysis",
@@ -1342,6 +1489,7 @@
               "mapping": {
                 "ac": "#/components/schemas/AcAnalysis",
                 "dc": "#/components/schemas/DcAnalysis",
+                "noise": "#/components/schemas/NoiseAnalysis",
                 "op": "#/components/schemas/OpAnalysis",
                 "tf": "#/components/schemas/TfAnalysis",
                 "tran": "#/components/schemas/TranAnalysis"
@@ -1376,7 +1524,8 @@
               "tran",
               "ac",
               "dc",
-              "tf"
+              "tf",
+              "noise"
             ],
             "title": "Analysis"
           },
@@ -1427,6 +1576,17 @@
               }
             ],
             "description": "Set only for a `.tf`, when it succeeded (#609)."
+          },
+          "noise": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoiseSpectrum"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only for a `.noise`, when it succeeded (#610); `axis` holds the frequencies, `traces` stays empty."
           },
           "errors": {
             "items": {

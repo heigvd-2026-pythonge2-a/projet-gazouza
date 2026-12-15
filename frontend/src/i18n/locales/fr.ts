@@ -345,6 +345,15 @@ export const fr = {
   "diag.TF_INVALID.sameNet": "Le nœud de référence doit être différent du nœud de sortie.",
   "diag.TF_INVALID.step":
     "La fonction de transfert ne se lance pas encore avec un balayage (.step) : lance-la sans balayage.",
+  "diag.NOISE_INVALID.inputSource":
+    "La source d'entrée de l'analyse de bruit n'existe pas ou n'est pas une source : choisis-la à nouveau dans la fenêtre d'analyse.",
+  "diag.NOISE_INVALID.outputNet": "Le nœud de sortie « {net} » n'existe pas dans le circuit.",
+  "diag.NOISE_INVALID.ground": "La sortie de l'analyse de bruit ne peut pas être la masse.",
+  "diag.NOISE_INVALID.sameNet": "Le nœud de référence doit être différent du nœud de sortie.",
+  "diag.NOISE_INVALID.range":
+    "La fréquence de début ({start}) doit être plus basse que la fréquence de fin ({stop}).",
+  "diag.NOISE_INVALID.step":
+    "L'analyse de bruit ne se lance pas encore avec un balayage (.step) : lance-la sans balayage.",
   "diag.SIMULATION_TIMEOUT":
     "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
   "diag.SIMULATION_FAILED.manyPoints":

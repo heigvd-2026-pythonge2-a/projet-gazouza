@@ -291,6 +291,29 @@ describe("formula of a B source (#614)", () => {
   });
 });
 
+describe("noise analysis diagnostics (#610)", () => {
+  const message = "Message du backend.";
+  const noise = (params: Record<string, string | number>) =>
+    translateDiagnostic({ code: "NOISE_INVALID", message, params }, "en");
+
+  it("translates each case of NOISE_INVALID in English", () => {
+    expect(noise({ variant: "output_net", net: "out" })).toBe(
+      'The output node "out" does not exist in the circuit.',
+    );
+    expect(noise({ variant: "range", start: 1000, stop: 10 })).toMatch(
+      /^The start frequency \(1 ?kHz\) must be lower than the stop frequency \(10 ?Hz\)\.$/,
+    );
+    for (const variant of ["input_source", "ground", "same_net", "step"]) {
+      expect(noise({ variant })).not.toBe(message);
+    }
+  });
+
+  it("keeps the backend's message for an unknown case", () => {
+    expect(noise({ variant: "new_case" })).toBe(message);
+    expect(noise({ variant: "range" })).toBe(message);
+  });
+});
+
 describe("transfer function diagnostics (#609)", () => {
   const message = "Message du backend.";
   const tf = (params: Record<string, string | number>) =>

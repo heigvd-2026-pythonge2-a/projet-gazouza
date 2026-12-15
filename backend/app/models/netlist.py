@@ -34,6 +34,7 @@ DiagnosticCode = Literal[
     "TRAN_STEP_TOO_LARGE",
     "STEP_INVALID",
     "TF_INVALID",  # settings of a .tf (#609): input, output source or node
+    "NOISE_INVALID",  # settings of a .noise (#610): input, output node, frequencies
     "INITIAL_VOLTAGE",  # initial voltage of a label (#653): conflict, or not a .tran
     # After the simulation (Damien): a LED that would burn out
     "LED_OVERCURRENT",

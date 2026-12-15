@@ -12,6 +12,7 @@ from app.models import (
     JunctionEnd,
     JunctionTarget,
     NetTarget,
+    NoiseAnalysis,
     ParameterStep,
     PinEnd,
     PinTarget,
@@ -425,3 +426,38 @@ def test_a_tf_result_carries_the_transfer_function() -> None:
     )  # fmt: skip
     assert result.transfer is not None and result.transfer.gain_unit == "V/V"
     assert result.axis is None and result.traces == []
+
+
+# --- .noise (#610) --------------------------------------------------------------------------
+
+NOISE = {"kind": "noise", "input_source_id": "c1", "output_net": "out",
+         "start_frequency": 10, "stop_frequency": 1e5}  # fmt: skip
+
+
+def test_a_noise_analysis_sweeps_per_decade_by_default() -> None:
+    analysis = TypeAdapter(Analysis).validate_python(NOISE)
+    assert isinstance(analysis, NoiseAnalysis) and analysis.points_per_decade == 20
+    assert analysis.output_ref_net is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"output_net": None}, {"start_frequency": 0}, {"stop_frequency": -1},
+     {"points_per_decade": 0}, {"stop_frequency": float("inf")}],
+)  # fmt: skip
+def test_a_bad_noise_analysis_is_refused(change: dict) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(Analysis).validate_python({**NOISE, **change})
+
+
+def test_a_noise_result_carries_the_spectra() -> None:
+    result = SimulationResult.model_validate(
+        {"analysis": "noise", "axis": {"name": "frequency", "unit": "Hz", "values": [10, 100]},
+         "noise": {
+            "output_spectrum": [1e-9, 1e-9], "input_spectrum": [2e-9, 2e-9],
+            "input_unit": "V/√Hz", "output_total": 1e-8, "input_total": 2e-8,
+            "input_total_unit": "V", "output": "v(out)", "input_source": "V1",
+        }}
+    )  # fmt: skip
+    assert result.noise is not None and result.noise.input_unit == "V/√Hz"
+    assert result.traces == []

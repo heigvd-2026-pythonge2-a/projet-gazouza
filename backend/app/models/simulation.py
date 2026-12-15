@@ -93,8 +93,27 @@ class TfAnalysis(BaseModel):
         return self
 
 
+class NoiseAnalysis(BaseModel):
+    """Small-signal noise (`.noise`, #610): noise density at the output and referred to the
+    input, over a frequency sweep (per decade, like `.ac`)."""
+
+    model_config = ConfigDict(allow_inf_nan=False)  # 1e999 or NaN: 422, not a crash
+
+    kind: Literal["noise"] = "noise"
+    input_source_id: str = Field(description="Component id of the input source (V or I).")
+    output_net: str = Field(description="SPICE node name of the output, as in `Trace.net`.")
+    output_ref_net: str | None = Field(
+        default=None,
+        description="Optional reference node: noise of v(output_net, output_ref_net). None: "
+        "against the ground.",
+    )
+    start_frequency: float = Field(gt=0)
+    stop_frequency: float = Field(gt=0, description="Above start_frequency (NOISE_INVALID).")
+    points_per_decade: int = Field(default=20, gt=0)
+
+
 Analysis = Annotated[
-    OpAnalysis | TranAnalysis | AcAnalysis | DcAnalysis | TfAnalysis,
+    OpAnalysis | TranAnalysis | AcAnalysis | DcAnalysis | TfAnalysis | NoiseAnalysis,
     Field(discriminator="kind"),
 ]
 
@@ -233,8 +252,26 @@ class TransferFunction(BaseModel):
     input_source: str = Field(description="SPICE name of the input source ('V1').")
 
 
+class NoiseSpectrum(BaseModel):
+    """Result of a `.noise` (#610). The spectra have one value per frequency of
+    `SimulationResult.axis`. The input noise is in A/√Hz when the input is a current source."""
+
+    output_spectrum: list[float] = Field(description="Output noise density, in V/√Hz.")
+    input_spectrum: list[float] = Field(description="Noise referred to the input.")
+    input_unit: Literal["V/√Hz", "A/√Hz"]
+    output_total: float | None = Field(
+        default=None, description="Output noise integrated over the sweep, in V (rms)."
+    )
+    input_total: float | None = Field(
+        default=None, description="Input noise integrated over the sweep, in `input_total_unit`."
+    )
+    input_total_unit: Literal["V", "A"]
+    output: str = Field(description="The output measured: 'v(out)' or 'v(a,b)'.")
+    input_source: str = Field(description="SPICE name of the input source ('V1').")
+
+
 class SimulationResult(BaseModel):
-    analysis: Literal["op", "tran", "ac", "dc", "tf"]
+    analysis: Literal["op", "tran", "ac", "dc", "tf", "noise"]
     axis: Axis | None = None
     traces: list[Trace] = Field(
         default_factory=list,
@@ -248,6 +285,11 @@ class SimulationResult(BaseModel):
     )
     transfer: TransferFunction | None = Field(
         default=None, description="Set only for a `.tf`, when it succeeded (#609)."
+    )
+    noise: NoiseSpectrum | None = Field(
+        default=None,
+        description="Set only for a `.noise`, when it succeeded (#610); `axis` holds the "
+        "frequencies, `traces` stays empty.",
     )
     errors: list[Diagnostic] = Field(default_factory=list)
     warnings: list[Diagnostic] = Field(default_factory=list)

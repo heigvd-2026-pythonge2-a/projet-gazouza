@@ -425,6 +425,7 @@ Les valeurs sont des **nombres en unités SI** (secondes, hertz, volts).
 | `ac` | `input_source_id`, `start_frequency`, `stop_frequency`, `points_per_decade` (**20 par défaut**) | `{"kind": "ac", "input_source_id": "c1", "start_frequency": 10, "stop_frequency": 1e5, "points_per_decade": 100}` | `.ac dec 100 10 100k` |
 | `dc` | `source_id`, `start`, `stop`, `step` | `{"kind": "dc", "source_id": "c1", "start": 0, "stop": 10, "step": 1}` | `.dc V1 0 10 1` |
 | `tf` | `input_source_id`, puis **soit** `output_net` (et `output_ref_net` facultatif), **soit** `output_source_id` (#609) | `{"kind": "tf", "input_source_id": "c1", "output_net": "out"}` | `.tf v(out) V1` |
+| `noise` | `input_source_id`, `output_net`, `output_ref_net` (facultatif), `start_frequency`, `stop_frequency`, `points_per_decade` (**20 par défaut**) (#610) | `{"kind": "noise", "input_source_id": "c1", "output_net": "out", "start_frequency": 10, "stop_frequency": 1e5}` | `.noise v(out) V1 dec 20 10 100k` |
 
 - Les sources sont désignées par leur **id** : le nom SPICE est retrouvé à la traduction, donc
   renommer la source ne casse rien.
@@ -470,6 +471,25 @@ Le résultat (`SimulationResult.analysis = "tf"`) n'a ni `axis` ni `traces`, mai
 `gain_unit` vaut `V/V` (tension → tension), `A/A` (courant → courant), `Ω` (source de courant
 → tension) ou `S` (source de tension → courant). Réglages impossibles : `TF_INVALID`
 (section 8). Pas encore de `.step` avec une `.tf` (`TF_INVALID`, `variant: "step"`).
+
+### Analyse de bruit (`.noise`, #610)
+
+Densité de bruit à la sortie (`output_net`, ou entre `output_net` et `output_ref_net`) et
+ramenée à l'entrée, sur un balayage en fréquence par décade comme le `.ac`. Le résultat
+(`SimulationResult.analysis = "noise"`) a un `axis` en fréquence, pas de `traces`, et un objet
+`noise` :
+
+```json
+"noise": {
+  "output_spectrum": [4.07e-9, …], "input_spectrum": [8.14e-9, …], "input_unit": "V/√Hz",
+  "output_total": 1.29e-6, "input_total": 2.57e-6, "input_total_unit": "V",
+  "output": "v(out)", "input_source": "V1"
+}
+```
+
+`output_spectrum` est en V/√Hz ; `input_spectrum` en V/√Hz, ou en A/√Hz si l'entrée est une
+source de courant ; les totaux sont intégrés sur le balayage (V, ou A). Réglages impossibles
+(source, nœud, `start_frequency ≥ stop_frequency`, `.step`) : `NOISE_INVALID` (section 8).
 
 ### Balayage d'un paramètre (`.step`, #608, #611)
 
@@ -589,6 +609,7 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `BAD_LABEL_NAME` | erreur | « « 2out » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques). » | l'étiquette |
 | `AC_SOURCE_NOT_FOUND` | erreur | « La source d'entrée de l'analyse AC n'existe pas ou n'est pas une source. » | aucune |
 | `DC_SOURCE_NOT_FOUND` | erreur | « La source balayée n'existe pas ou n'est pas une source. » | aucune |
+| `NOISE_INVALID` | erreur | Réglage impossible d'une analyse de bruit `.noise` (#610), `params.variant` dit lequel : source d'entrée absente ou qui n'est pas une source (`input_source`), nœud de sortie ou de référence inconnu (`output_net`, `params.net`), sortie sur la masse (`ground`), référence égale à la sortie (`same_net`), fréquence de début pas plus basse que celle de fin (`range`, `params.start` / `stop` en Hz), `.noise` avec un `.step` (`step`). | la source, si elle existe |
 | `TF_INVALID` | erreur | Réglage impossible d'une fonction de transfert `.tf` (#609), `params.variant` dit lequel : source d'entrée absente ou qui n'est pas une source (`input_source`), sortie en courant qui n'est pas une source de tension (`output_source`), nœud de sortie ou de référence inconnu (`output_net`, `params.net`), sortie sur la masse (`ground`), référence égale à la sortie (`same_net`), `.tf` avec un `.step` (`step`). Ex. : « Le nœud de sortie « out » n'existe pas dans le circuit. » | la source, si elle existe |
 | `STEP_INVALID` | erreur | Balayage `.step` impossible (#608) : composant balayé introuvable (`component_not_found`), composant sans valeur à balayer comme une diode (`not_steppable` : « D1 n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue. »), composant qui est déjà la source d'une analyse `.dc` (`dc_source` : toutes les courbes seraient identiques), plus de 100 valeurs (`too_many_values`), bornes impossibles (`bad_values`). `params.variant` dit lequel | le composant, s'il existe |
 | `WIRE_DANGLING` | avertissement | « Le fil w4 a un bout qui n'est relié à rien. » | le fil |

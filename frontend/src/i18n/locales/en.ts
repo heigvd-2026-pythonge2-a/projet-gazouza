@@ -337,6 +337,15 @@ export const en: Record<MessageKey, string> = {
   "diag.TF_INVALID.sameNet": "The reference node must differ from the output node.",
   "diag.TF_INVALID.step":
     "The transfer function cannot run with a sweep (.step) yet: run it without a sweep.",
+  "diag.NOISE_INVALID.inputSource":
+    "The input source of the noise analysis does not exist or is not a source: choose it again in the analysis window.",
+  "diag.NOISE_INVALID.outputNet": 'The output node "{net}" does not exist in the circuit.',
+  "diag.NOISE_INVALID.ground": "The output of the noise analysis cannot be the ground.",
+  "diag.NOISE_INVALID.sameNet": "The reference node must differ from the output node.",
+  "diag.NOISE_INVALID.range":
+    "The start frequency ({start}) must be lower than the stop frequency ({stop}).",
+  "diag.NOISE_INVALID.step":
+    "The noise analysis cannot run with a sweep (.step) yet: run it without a sweep.",
   "diag.SIMULATION_TIMEOUT":
     "The ngspice simulation exceeded the {timeout} s timeout and was aborted.",
   "diag.SIMULATION_FAILED.manyPoints":

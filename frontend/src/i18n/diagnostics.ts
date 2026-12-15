@@ -704,6 +704,27 @@ export function translateDiagnostic(
       const key = variant ? keys[variant as keyof typeof keys] : undefined;
       return key ? translate(locale, key) : diagnostic.message;
     }
+    case "NOISE_INVALID": {
+      const variant = strParam(p, "variant");
+      const net = strParam(p, "net");
+      if (variant === "output_net" && net)
+        return translate(locale, "diag.NOISE_INVALID.outputNet", { net });
+      const start = numParam(p, "start");
+      const stop = numParam(p, "stop");
+      if (variant === "range" && start !== undefined && stop !== undefined)
+        return translate(locale, "diag.NOISE_INVALID.range", {
+          start: formatDiagSi(start, "Hz", locale),
+          stop: formatDiagSi(stop, "Hz", locale),
+        });
+      const keys = {
+        input_source: "diag.NOISE_INVALID.inputSource",
+        ground: "diag.NOISE_INVALID.ground",
+        same_net: "diag.NOISE_INVALID.sameNet",
+        step: "diag.NOISE_INVALID.step",
+      } as const;
+      const key = variant ? keys[variant as keyof typeof keys] : undefined;
+      return key ? translate(locale, key) : diagnostic.message;
+    }
     case "SIMULATION_TIMEOUT": {
       const timeout = numParam(p, "timeout");
       return timeout !== undefined
