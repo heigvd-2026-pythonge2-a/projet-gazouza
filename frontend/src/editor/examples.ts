@@ -63,6 +63,8 @@ export function analysisSettings(analysis: Analysis): Partial<AnalysisSettings> 
       };
     case "tf": // provisional (review of #729): the editor part of #609 fills it
       return {};
+    case "noise": // provisional (review of #732): the editor part of #610 fills it
+      return {};
   }
 }
 

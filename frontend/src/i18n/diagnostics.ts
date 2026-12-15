@@ -133,6 +133,8 @@ function translateSimulationFailed(
       return translate(locale, "diag.SIMULATION_FAILED.emptyNetlist");
     case "tf_missing":
       return translate(locale, "diag.SIMULATION_FAILED.tfMissing");
+    case "noise_missing":
+      return translate(locale, "diag.SIMULATION_FAILED.noiseMissing");
     case "unsupported_analysis": {
       const kind = strParam(params, "kind");
       return kind !== undefined
@@ -720,6 +722,25 @@ export function translateDiagnostic(
         ground: "diag.TF_INVALID.ground",
         same_net: "diag.TF_INVALID.sameNet",
         step: "diag.TF_INVALID.step",
+      } as const;
+      const key = variant ? keys[variant as keyof typeof keys] : undefined;
+      return key ? translate(locale, key) : diagnostic.message;
+    }
+    case "NOISE_INVALID": {
+      const variant = strParam(p, "variant");
+      const start = numParam(p, "start");
+      const stop = numParam(p, "stop");
+      if (variant === "range" && start !== undefined && stop !== undefined)
+        return translate(locale, "diag.NOISE_INVALID.range", {
+          start: formatDiagSi(start, "Hz", locale),
+          stop: formatDiagSi(stop, "Hz", locale),
+        });
+      const keys = {
+        input_source: "diag.NOISE_INVALID.inputSource",
+        output_pin: "diag.NOISE_INVALID.outputPin",
+        ground: "diag.NOISE_INVALID.ground",
+        same_net: "diag.NOISE_INVALID.sameNet",
+        step: "diag.NOISE_INVALID.step",
       } as const;
       const key = variant ? keys[variant as keyof typeof keys] : undefined;
       return key ? translate(locale, key) : diagnostic.message;

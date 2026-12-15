@@ -358,6 +358,17 @@ export const fr = {
     "La référence est reliée au même nœud que la sortie : choisis une broche d'un autre nœud.",
   "diag.TF_INVALID.step":
     "La fonction de transfert ne se lance pas encore avec un balayage (.step) : lance-la sans balayage.",
+  "diag.NOISE_INVALID.inputSource":
+    "La source d'entrée de l'analyse de bruit n'existe pas ou n'est pas une source : choisis-la à nouveau dans la fenêtre d'analyse.",
+  "diag.NOISE_INVALID.outputPin":
+    "La broche de sortie ou de référence n'existe plus : choisis-la à nouveau dans la fenêtre d'analyse.",
+  "diag.NOISE_INVALID.ground": "La sortie de l'analyse de bruit ne peut pas être la masse.",
+  "diag.NOISE_INVALID.sameNet":
+    "La référence est reliée au même nœud que la sortie : choisis une broche d'un autre nœud.",
+  "diag.NOISE_INVALID.range":
+    "La fréquence de début ({start}) doit être plus basse que la fréquence de fin ({stop}).",
+  "diag.NOISE_INVALID.step":
+    "L'analyse de bruit ne se lance pas encore avec un balayage (.step) : lance-la sans balayage.",
   "diag.SIMULATION_TIMEOUT":
     "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
   "diag.SIMULATION_FAILED.manyPoints":
@@ -371,6 +382,7 @@ export const fr = {
     "réduis le nombre de points par décade ou la plage de fréquences",
   "diag.SIMULATION_FAILED.emptyNetlist": "La netlist SPICE est vide.",
   "diag.SIMULATION_FAILED.tfMissing": "ngspice n'a pas donné la fonction de transfert.",
+  "diag.SIMULATION_FAILED.noiseMissing": "ngspice n'a pas donné le bruit.",
   "diag.SIMULATION_FAILED.unsupportedAnalysis":
     "Le type d'analyse « {kind} » n'est pas encore pris en charge.",
   "diag.SIMULATION_FAILED.badTimeout":

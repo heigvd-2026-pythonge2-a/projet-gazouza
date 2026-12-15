@@ -304,6 +304,7 @@ export interface components {
         | "TRAN_STEP_TOO_LARGE"
         | "STEP_INVALID"
         | "TF_INVALID"
+        | "NOISE_INVALID"
         | "INITIAL_VOLTAGE"
         | "BAD_PARAMETER"
         | "LED_OVERCURRENT"
@@ -374,6 +375,7 @@ export interface components {
             | components["schemas"]["AcAnalysis"]
             | components["schemas"]["DcAnalysis"]
             | components["schemas"]["TfAnalysis"]
+            | components["schemas"]["NoiseAnalysis"]
           )
         | null;
       /**
@@ -508,6 +510,86 @@ export interface components {
       errors?: components["schemas"]["Diagnostic"][];
       /** Warnings */
       warnings?: components["schemas"]["Diagnostic"][];
+    };
+    /**
+     * NoiseAnalysis
+     * @description Small-signal noise (`.noise`, #610): noise density at the output and referred to the
+     *     input, over a frequency sweep (per decade, like `.ac`).
+     */
+    NoiseAnalysis: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "noise";
+      /**
+       * Input Source Id
+       * @description Component id of the input source (V or I).
+       */
+      input_source_id: string;
+      /** @description A pin on the output node ({comp, pin}), as for `TfAnalysis` (#729). */
+      output_pin: components["schemas"]["PinTarget"];
+      /** @description Optional pin on the reference node. None: against the ground. */
+      output_ref_pin?: components["schemas"]["PinTarget"] | null;
+      /** Start Frequency */
+      start_frequency: number;
+      /**
+       * Stop Frequency
+       * @description Above start_frequency (NOISE_INVALID).
+       */
+      stop_frequency: number;
+      /**
+       * Points Per Decade
+       * @default 20
+       */
+      points_per_decade: number;
+    };
+    /**
+     * NoiseSpectrum
+     * @description Result of a `.noise` (#610). The spectra have one value per frequency of
+     *     `SimulationResult.axis`. The input noise is in A/√Hz when the input is a current source.
+     */
+    NoiseSpectrum: {
+      /**
+       * Output Spectrum
+       * @description Output noise density, in V/√Hz.
+       */
+      output_spectrum: number[];
+      /**
+       * Input Spectrum
+       * @description Noise referred to the input.
+       */
+      input_spectrum: number[];
+      /**
+       * Input Unit
+       * @enum {string}
+       */
+      input_unit: "V/√Hz" | "A/√Hz";
+      /**
+       * Output Total
+       * @description Output noise integrated over the sweep, in V (rms).
+       */
+      output_total?: number | null;
+      /**
+       * Input Total
+       * @description Input noise integrated over the sweep, in `input_total_unit`.
+       */
+      input_total?: number | null;
+      /**
+       * Input Total Unit
+       * @enum {string}
+       */
+      input_total_unit: "V" | "A";
+      /**
+       * Output
+       * @description The output measured: 'v(out)' or 'v(a,b)'.
+       */
+      output: string;
+      /**
+       * Input Source
+       * @description SPICE name of the input source ('V1').
+       */
+      input_source: string;
     };
     /** OpAnalysis */
     OpAnalysis: {
@@ -757,7 +839,8 @@ export interface components {
         | components["schemas"]["TranAnalysis"]
         | components["schemas"]["AcAnalysis"]
         | components["schemas"]["DcAnalysis"]
-        | components["schemas"]["TfAnalysis"];
+        | components["schemas"]["TfAnalysis"]
+        | components["schemas"]["NoiseAnalysis"];
       /** @description Optional: run the analysis for several values (`.step`). */
       step?: components["schemas"]["ParameterStep"] | null;
     };
@@ -767,7 +850,7 @@ export interface components {
        * Analysis
        * @enum {string}
        */
-      analysis: "op" | "tran" | "ac" | "dc" | "tf";
+      analysis: "op" | "tran" | "ac" | "dc" | "tf" | "noise";
       axis?: components["schemas"]["Axis"] | null;
       /**
        * Traces
@@ -783,6 +866,8 @@ export interface components {
       steps?: components["schemas"]["StepResult"][];
       /** @description Set only for a `.tf`, when it succeeded (#609). */
       transfer?: components["schemas"]["TransferFunction"] | null;
+      /** @description Set only for a `.noise`, when it succeeded (#610); `axis` holds the frequencies, `traces` stays empty. */
+      noise?: components["schemas"]["NoiseSpectrum"] | null;
       /** Errors */
       errors?: components["schemas"]["Diagnostic"][];
       /** Warnings */
