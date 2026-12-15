@@ -266,6 +266,19 @@ describe("evaluateTraceExpression", () => {
       expect(groupedDecimal.value.values).toEqual([0.5, 0.5, 0.5]);
     }
 
+    const unaryDecimal = evaluateTraceExpression("sin(0,5) + abs(-1,5) + sqrt(2,5)", TRAN_CTX);
+    expect(unaryDecimal.ok).toBe(true);
+    if (unaryDecimal.ok) {
+      const expected = Math.sin(0.5) + Math.abs(-1.5) + Math.sqrt(2.5);
+      expect(unaryDecimal.value.values[0]).toBeCloseTo(expected, 9);
+    }
+
+    const idtWithInitial = evaluateTraceExpression("idt(v(out),0)", TRAN_CTX);
+    expect(idtWithInitial.ok).toBe(true);
+    if (idtWithInitial.ok) {
+      expect(idtWithInitial.value.values[0]).toBe(0);
+    }
+
     const numericNetCtx: ExpressionContext = {
       axisName: "time",
       axisUnit: "s",

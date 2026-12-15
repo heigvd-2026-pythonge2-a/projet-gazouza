@@ -1446,6 +1446,14 @@ describe("buildRawCsv (#487)", () => {
           values: [4],
           imag: null,
         },
+        {
+          name: "\n=1+1",
+          kind: "voltage",
+          unit: "V",
+          net: "f",
+          values: [2],
+          imag: null,
+        },
       ],
     };
     const opCsv = buildOpCsv(formulaOp)!;
@@ -1455,6 +1463,7 @@ describe("buildRawCsv (#487)", () => {
     expect(rows[3]).toBe("'-neg,-2,'-V");
     expect(rows[4]).toBe("'@at,0,'@V");
     expect(rows[5]).toBe("'\ttab,4,'  =1");
+    expect(rows.slice(6).join("\n")).toBe('"\'\n=1+1",2,V');
 
     const formulaTran: SimulationResult = {
       analysis: "tran",

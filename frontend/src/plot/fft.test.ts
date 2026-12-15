@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
+import type { SimulationResult } from "../api/client";
 import { computeFft } from "./fft";
 
 describe("computeFft", () => {
@@ -275,11 +277,23 @@ describe("computeFft", () => {
     const downsampled = computeFft(xs, bigDcRipple, { maxPoints: 128 });
     expect(downsampled.aliasingRisk).toBe(true);
 
-    // Adaptive SPICE steps with dtUniform > 2 * minInputDt flags aliasingRisk.
+    // Adaptive SPICE steps with >= 5% fine steps flag aliasingRisk.
     const adaptiveX = [0, 1e-6, 2e-6, 0.002, 0.004, 0.006, 0.008, 0.01];
     const adaptiveY = adaptiveX.map((t) => Math.sin(2 * Math.PI * 500 * t));
     const adaptiveRes = computeFft(adaptiveX, adaptiveY);
     expect(adaptiveRes.error).toBeNull();
     expect(adaptiveRes.aliasingRisk).toBe(true);
+
+    // Isolated ngspice startup ramp (< 5% tiny initial steps) does not falsely trigger aliasingRisk.
+    const startupX = [0, 1e-11, 5e-11, ...Array.from({ length: 100 }, (_, i) => (i + 1) * 1e-5)];
+    const startupY = startupX.map((t) => Math.sin(2 * Math.PI * 500 * t));
+    const startupRes = computeFft(startupX, startupY);
+    expect(startupRes.error).toBeNull();
+    expect(startupRes.aliasingRisk).toBe(false);
+
+    const rc = rcTranResult as SimulationResult;
+    const rcFft = computeFft(rc.axis!.values, rc.traces![0]!.values);
+    expect(rcFft.error).toBeNull();
+    expect(rcFft.aliasingRisk).toBe(false);
   });
 });

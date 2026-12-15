@@ -18,13 +18,13 @@ export const PLOT_TABLE_CELL: CSSProperties = {
   textAlign: "right",
   fontVariantNumeric: "tabular-nums",
   whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
 };
 
 export const PLOT_TABLE_LABEL_CELL: CSSProperties = {
   ...PLOT_TABLE_CELL,
   textAlign: "left",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
 };
 
 export const PLOT_BTN: CSSProperties = {

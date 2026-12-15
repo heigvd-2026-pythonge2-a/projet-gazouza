@@ -3333,7 +3333,7 @@ export function computeTraceMeasurements(
 
 function csvCell(value: string): string {
   // Neutralize spreadsheet formula prefixes while keeping numeric formatting untouched.
-  const safe = /^[\t\r ]*[=+\-@]|^[\t\r]/.test(value) ? `'${value}` : value;
+  const safe = /^[\t\r\n ]*[=+\-@]|^[\t\r\n]/.test(value) ? `'${value}` : value;
   if (/[",\r\n]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }
