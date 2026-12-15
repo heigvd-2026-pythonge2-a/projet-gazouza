@@ -20,6 +20,7 @@ import {
 import { fixtureDoc } from "../store/testFixtures";
 import { installFakeCanvas } from "../test/canvas";
 import { editorState, resetEditorStore } from "../test/editorStore";
+import { FftChart } from "./FftChart";
 import { PlotPanel } from "./PlotPanel";
 import { TranChart } from "./TranChart";
 import * as plotDataModule from "./plotData";
@@ -3133,6 +3134,52 @@ describe("PlotPanel", () => {
     expect(fftInstance.scales.x!.max).toBe(zoomedMax);
   });
 
+  it("clips numeric table cells, resets cursors across analysis domains, and redraws FFT on trace color change", async () => {
+    const user = userEvent.setup();
+
+    act(() => {
+      editorState().setSimulation(rcResult);
+    });
+    const { unmount } = render(<PlotPanel />);
+    const cursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    const firstNumericCell = within(cursorTable).getAllByRole("cell")[1]!;
+    expect(firstNumericCell).toHaveStyle({ overflow: "hidden", textOverflow: "ellipsis" });
+
+    // Move C1 to 1 ms (0.001), which still lies inside dcResult's [0, 10] V range.
+    const c1Input = screen.getByLabelText("Position ou valeur pour C1");
+    await user.clear(c1Input);
+    await user.type(c1Input, "1ms{enter}");
+    expect(within(cursorTable).getByText("1 ms")).toBeInTheDocument();
+
+    // Switching from .tran to .dc resets C1/C2 to the .dc default positions (2 V / 8 V).
+    act(() => {
+      editorState().setSimulation(dcResult);
+    });
+    const dcCursorTable = await screen.findByRole("table", { name: "Mesures des curseurs" });
+    expect(within(dcCursorTable).getAllByText("2 V").length).toBeGreaterThan(0);
+    expect(within(dcCursorTable).queryByText("1 mV")).not.toBeInTheDocument();
+
+    unmount();
+    mockInstances.length = 0;
+
+    // Re-rendering FftChart when only traceColor changes (e.g. removing another trace) triggers redraw().
+    const vIn = rcResult.traces![0]!;
+    const vOut = rcResult.traces![1]!;
+    const twoTraces: SimulationResult = { ...rcResult, traces: [vIn, vOut] };
+    const oneTrace: SimulationResult = { ...rcResult, traces: [vOut] };
+    const { rerender } = render(
+      <FftChart result={twoTraces} selectedTraceName={vOut.name} onSelectTrace={() => {}} />,
+    );
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const fftInstance = mockInstances[0]!;
+    fftInstance.redraw.mockClear();
+
+    rerender(<FftChart result={oneTrace} selectedTraceName={vOut.name} onSelectTrace={() => {}} />);
+    expect(mockInstances).toHaveLength(1);
+    expect(fftInstance.destroy).not.toHaveBeenCalled();
+    expect(fftInstance.redraw).toHaveBeenCalled();
+  });
+
   it("renders multi-step .ac results with step filters, toggles, and probes (#608)", async () => {
     const user = userEvent.setup();
     render(<PlotPanel />);
@@ -3314,6 +3361,141 @@ describe("PlotPanel", () => {
     expect(within(opTable).getByRole("columnheader", { name: "T = -40 °C" })).toBeInTheDocument();
     expect(within(opTable).getByRole("columnheader", { name: "T = 25 °C" })).toBeInTheDocument();
     expect(within(opTable).getByRole("columnheader", { name: "T = 125 °C" })).toBeInTheDocument();
+  });
+
+  it("isolates and restores legend traces cleanly while a sweep step is hidden (#723)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().setSimulation(acStepResultJson as SimulationResult);
+    });
+
+    const stepBar = await screen.findByRole("group", { name: "Valeurs du balayage" });
+    const pill100 = within(stepBar).getByRole("button", { name: "100 nF" });
+    await user.click(pill100);
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    const vOut330 = within(legend).getByLabelText("v(out) (C1 = 330 nF)");
+    const vIn330 = within(legend).getByLabelText("v(in) (C1 = 330 nF)");
+
+    // Without probes: isolate v(out) (330 nF), restore, then show all steps again.
+    await user.dblClick(vOut330);
+    expect(vOut330).toBeChecked();
+    expect(vIn330).not.toBeChecked();
+
+    await user.dblClick(vOut330);
+    expect(vOut330).toBeChecked();
+    expect(vIn330).toBeChecked();
+
+    await user.click(within(stepBar).getByRole("button", { name: "Toutes" }));
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in) (C1 = 100 nF)")).toBeChecked();
+
+    // With active probes: hide 100 nF again, isolate v(out) (330 nF), then restore & show all.
+    act(() => {
+      useEditorStore.setState({
+        probes: [
+          { trace: "v(in)", kind: "voltage", at: { wire: "w0" } },
+          { trace: "v(out)", kind: "voltage", at: { wire: "w1" } },
+        ],
+      });
+    });
+    await user.click(within(stepBar).getByRole("button", { name: "100 nF" }));
+    const vOut330Probed = within(legend).getByLabelText("v(out) (C1 = 330 nF)");
+    const vIn330Probed = within(legend).getByLabelText("v(in) (C1 = 330 nF)");
+    expect(vOut330Probed).toBeChecked();
+    expect(vIn330Probed).toBeChecked();
+
+    await user.dblClick(vOut330Probed);
+    expect(vOut330Probed).toBeChecked();
+    expect(vIn330Probed).not.toBeChecked();
+
+    await user.dblClick(vOut330Probed);
+    expect(vOut330Probed).toBeChecked();
+    expect(vIn330Probed).toBeChecked();
+
+    await user.click(within(stepBar).getByRole("button", { name: "Toutes" }));
+    expect(within(legend).getByLabelText("v(out) (C1 = 100 nF)")).toBeChecked();
+    expect(within(legend).getByLabelText("v(in) (C1 = 100 nF)")).toBeChecked();
+  });
+
+  it("preserves per-step equation visibility toggles across re-simulations (#723)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    const makeStepTran = (scale: number): SimulationResult => ({
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [0, 1 * scale, 2 * scale],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 1 * scale, 2 * scale],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5 * scale, 1 * scale],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    act(() => {
+      editorState().setSimulation(makeStepTran(1));
+    });
+
+    const eqInput = await screen.findByRole("combobox", { name: "Ajouter une équation de trace" });
+    await user.type(eqInput, "v(in) - v(out){enter}");
+
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    const eq1k = within(legend).getByLabelText("v(in) - v(out) (R1 = 1 kΩ)");
+    const eq2k = within(legend).getByLabelText("v(in) - v(out) (R1 = 2 kΩ)");
+    expect(eq1k).toBeChecked();
+    expect(eq2k).toBeChecked();
+
+    await user.click(eq1k);
+    expect(eq1k).not.toBeChecked();
+    expect(eq2k).toBeChecked();
+
+    act(() => {
+      editorState().setSimulation(makeStepTran(1.5));
+    });
+
+    expect(within(legend).getByLabelText("v(in) - v(out) (R1 = 1 kΩ)")).not.toBeChecked();
+    expect(within(legend).getByLabelText("v(in) - v(out) (R1 = 2 kΩ)")).toBeChecked();
   });
 
   it("switches .ac view between Bode, Retard de groupe, and Nyquist (#617)", async () => {

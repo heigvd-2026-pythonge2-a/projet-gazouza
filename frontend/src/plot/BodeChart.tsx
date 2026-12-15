@@ -68,9 +68,15 @@ export function BodeChart({
 
   const [showCursors, setShowCursors] = useState(true);
   const [mode, setMode] = useState<InteractionMode>("zoom");
-  const [rawC1X, setRawC1X] = useState(defaultC1X);
-  const [rawC2X, setRawC2X] = useState(defaultC2X);
-  const boundsKey = `${bode.gain.xMin}:${bode.gain.xMax}`;
+  const boundsKey = `${bode.gain.xUnit}:${bode.gain.xMin}:${bode.gain.xMax}`;
+  const [rawC1, setRawC1] = useState<{ x: number; boundsKey: string }>(() => ({
+    x: defaultC1X,
+    boundsKey,
+  }));
+  const [rawC2, setRawC2] = useState<{ x: number; boundsKey: string }>(() => ({
+    x: defaultC2X,
+    boundsKey,
+  }));
   const [rawXRange, setRawXRange] = useState<XRange & { boundsKey: string }>(() => ({
     min: bode.gain.xMin,
     max: bode.gain.xMax,
@@ -90,8 +96,14 @@ export function BodeChart({
     [boundsKey],
   );
 
-  const c1X = rawC1X >= bode.gain.xMin && rawC1X <= bode.gain.xMax ? rawC1X : defaultC1X;
-  const c2X = rawC2X >= bode.gain.xMin && rawC2X <= bode.gain.xMax ? rawC2X : defaultC2X;
+  const c1X =
+    rawC1.boundsKey === boundsKey && rawC1.x >= bode.gain.xMin && rawC1.x <= bode.gain.xMax
+      ? rawC1.x
+      : defaultC1X;
+  const c2X =
+    rawC2.boundsKey === boundsKey && rawC2.x >= bode.gain.xMin && rawC2.x <= bode.gain.xMax
+      ? rawC2.x
+      : defaultC2X;
 
   const targetSeries = useMemo<CursorTargetSeries[]>(() => {
     const list: CursorTargetSeries[] = [];
@@ -122,10 +134,13 @@ export function BodeChart({
     return units;
   }, [bode.gain.leftAxis, bode.gain.rightAxis]);
 
-  const handleMoveCursor = useCallback((which: "c1" | "c2", x: number) => {
-    if (which === "c1") setRawC1X(x);
-    else setRawC2X(x);
-  }, []);
+  const handleMoveCursor = useCallback(
+    (which: "c1" | "c2", x: number) => {
+      if (which === "c1") setRawC1({ x, boundsKey });
+      else setRawC2({ x, boundsKey });
+    },
+    [boundsKey],
+  );
 
   const cursorNav = useCursorNavigation({
     xUnit: bode.gain.xUnit,
@@ -381,34 +396,38 @@ function BodeMeasurementsTable({
             </tr>
           </thead>
           <tbody>
-            {measurements.map((m) => (
-              <tr key={m.name}>
-                <td style={PLOT_TABLE_LABEL_CELL} title={m.name}>
-                  <span
-                    style={{
-                      display: "inline-block",
-                      width: 8,
-                      height: 8,
-                      borderRadius: "50%",
-                      background: m.color,
-                      marginRight: 6,
-                    }}
-                  />
-                  {m.name}
-                </td>
-                <td style={PLOT_TABLE_CELL}>
-                  {m.maxGainDb !== null ? formatSI(m.maxGainDb, "dB") : "—"}
-                </td>
-                <td style={PLOT_TABLE_CELL}>
-                  {m.cutoffFreqsHz.length > 0
-                    ? m.cutoffFreqsHz.map((f) => formatSI(f, "Hz")).join(" / ")
-                    : "—"}
-                </td>
-                <td style={PLOT_TABLE_CELL}>
-                  {m.bandwidthHz !== null ? formatSI(m.bandwidthHz, "Hz") : "—"}
-                </td>
-              </tr>
-            ))}
+            {measurements.map((m) => {
+              const cutoffText =
+                m.cutoffFreqsHz.length > 0
+                  ? m.cutoffFreqsHz.map((f) => formatSI(f, "Hz")).join(" / ")
+                  : "—";
+              return (
+                <tr key={m.name}>
+                  <td style={PLOT_TABLE_LABEL_CELL} title={m.name}>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        width: 8,
+                        height: 8,
+                        borderRadius: "50%",
+                        background: m.color,
+                        marginRight: 6,
+                      }}
+                    />
+                    {m.name}
+                  </td>
+                  <td style={PLOT_TABLE_CELL}>
+                    {m.maxGainDb !== null ? formatSI(m.maxGainDb, "dB") : "—"}
+                  </td>
+                  <td style={PLOT_TABLE_CELL} title={cutoffText}>
+                    {cutoffText}
+                  </td>
+                  <td style={PLOT_TABLE_CELL}>
+                    {m.bandwidthHz !== null ? formatSI(m.bandwidthHz, "Hz") : "—"}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

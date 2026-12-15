@@ -334,6 +334,7 @@ Ce projet est distribué sous les termes de la **licence MIT**. Voir le fichier 
 
 ### Logiciels tiers et dépendances
 
-Psice intègre ou utilise des composants externes soumis à leurs propres licences :
-- **ngspice** (inclus dans les binaires Windows) : distribué sous licence **BSD 3-Clause**. Les mentions de copyright et les termes de la licence ngspice doivent être conservés lors de la distribution.
-- **Dépendances logicielles** : Les bibliothèques tierces (écosystèmes Python et Node.js, `pywebview`, etc.) sont régies par leurs licences respectives (MIT, Apache-2.0, ISC, etc.).
+Psice intègre ou utilise des composants externes soumis à leurs propres licences (détails dans [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)) :
+- **ngspice** (inclus dans les binaires Windows) : distribué principalement sous licence **BSD 3-Clause**, avec des sous-composants et DLL sous **LGPL v2 / LGPL v2.1+** (`KLU`, `numparam`, `sndfile.dll`), **MPL-2.0** (`osdi`), **BSD 2-Clause** (`samplerate.dll`), **Apache-2.0 avec exception LLVM** (`libomp140`) et domaine public (`spice2poly.cm`). Les code-models inutilisés (dont `table.cm` sous GPL v2+) sont exclus du build Windows (`build.ps1`). Les mentions de copyright et les termes de licence doivent être conservés lors de la distribution.
+- **Dépendances logicielles** : les bibliothèques tierces Python et Node.js (`FastAPI`, `Pydantic`, `Uvicorn`, `Starlette`, `Click`, `pywebview`, `pythonnet`, `clr-loader`, `OpenSSL`, `certifi`, `Microsoft.Web.WebView2`, `React`, `Konva`, `uPlot`, `Zustand`, etc.) sont régies par leurs licences respectives (MIT, BSD 3-Clause, Apache-2.0, MPL-2.0, licence SDK Microsoft WebView2).
+- **Logo** : le dessin du logo est sous licence MIT, à l'exception des contours des lettres « sice » issus de **Segoe UI Semibold** (Microsoft, utilisés uniquement pour le logo ; la police n'est pas distribuée).

@@ -389,4 +389,80 @@ describe("Plot module in English (#521)", () => {
     }
     clickSpy.mockRestore();
   });
+
+  it("updates stepped FFT trace options and selection when switching locale FR -> EN", async () => {
+    const user = userEvent.setup();
+    useLocaleStore.getState().setLocale("fr");
+    render(<PlotPanel />);
+
+    const stepTran: SimulationResult = {
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [0, 1, 3, 4],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+          traces: [
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 1, 3, 4],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2200,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002, 0.003] },
+          traces: [
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5, 1.5, 2.5],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(stepTran);
+    });
+
+    await user.click(await screen.findByRole("button", { name: "FFT" }));
+    const fftRegionFr = screen.getByRole("region", { name: "Spectre FFT" });
+    const traceSelectFr = within(fftRegionFr).getByLabelText("Trace FFT") as HTMLSelectElement;
+    expect([...traceSelectFr.options].map((o) => o.value)).toEqual([
+      "v(out) (R1 = 1 kΩ)",
+      "v(out) (R1 = 2,2 kΩ)",
+    ]);
+
+    act(() => {
+      useLocaleStore.getState().setLocale("en");
+    });
+
+    const fftRegionEn = await screen.findByRole("region", { name: "FFT spectrum" });
+    const traceSelectEn = within(fftRegionEn).getByLabelText("FFT trace") as HTMLSelectElement;
+    expect([...traceSelectEn.options].map((o) => o.value)).toEqual([
+      "v(out) (R1 = 1 kΩ)",
+      "v(out) (R1 = 2.2 kΩ)",
+    ]);
+    expect(traceSelectEn.value).toBe("v(out) (R1 = 1 kΩ)");
+  });
 });
