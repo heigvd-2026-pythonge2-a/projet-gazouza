@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
+import acStepResultJson from "../../../shared/fixtures/lowpass_ac/result_step.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import type { Probe } from "../store";
@@ -10,6 +11,7 @@ import {
   TRACE_COLORS,
   activeProbeNames,
   addChartGroup,
+  alignStepAxes,
   axisLabelForUnit,
   buildBodeCsv,
   buildBodePlotData,
@@ -17,6 +19,8 @@ import {
   buildPlotCsv,
   buildPlotData,
   buildRawCsv,
+  buildStepLabels,
+  buildSteppedOpPlotData,
   colorForTrace,
   computeAxisDataBounds,
   computeBodeMeasurements,
@@ -35,9 +39,13 @@ import {
   defaultVisibleTraceNames,
   findCrossing,
   formatSlope,
+  formatStepLabel,
+  formatStepSeriesName,
+  formatStepValue,
   hitTestCursors,
   hoverCursorForHit,
   interpolateAt,
+  isSteppedResult,
   layoutTopCursorBadges,
   linearToDb,
   moveTraceToChart,
@@ -47,11 +55,13 @@ import {
   pruneTraceChoices,
   reconcileChartGroups,
   removeChartGroup,
+  resampleSeriesToAxis,
   resolveCursorJump,
   resolveCursorYAxis,
   selectLegendTraceNames,
   seriesHasGraduatedAxis,
   slicePlotDataForGroup,
+  sortSteppedEntries,
   splitChartGroups,
   toggleIsolateTrace,
   ungraduatedSeries,
@@ -2379,5 +2389,359 @@ describe("layoutTopCursorBadges (#660)", () => {
     expect(rightEdge.c2).toEqual({ x: 436, width: 24 });
     expect(rightEdge.c1!.x + rightEdge.c1!.width).toBeLessThanOrEqual(rightEdge.c2!.x);
     expect(rightEdge.c2!.x + rightEdge.c2!.width).toBeLessThanOrEqual(460);
+  });
+});
+
+describe("multi-step .step parameter & temperature sweeps (#608, #611)", () => {
+  const acStepResult = acStepResultJson as SimulationResult;
+
+  it("expands shared/fixtures/lowpass_ac/result_step.json into 3 Bode curves per signal with distinct cutoffs", () => {
+    expect(isSteppedResult(acStepResult)).toBe(true);
+    expect(formatStepValue(1e-7, acStepResult.sweep)).toBe("100 nF");
+    expect(formatStepLabel(1e-7, acStepResult.sweep)).toBe("C1 = 100 nF");
+
+    const bode = buildBodePlotData(acStepResult, "db")!;
+    expect(bode).not.toBeNull();
+    expect(bode.gain.series.map((s) => s.name)).toEqual([
+      "v(in) (C1 = 100 nF)",
+      expect.stringMatching(/^v\(in\) \(C1 = 159[.,]15 nF\)$/),
+      "v(in) (C1 = 330 nF)",
+      "v(out) (C1 = 100 nF)",
+      expect.stringMatching(/^v\(out\) \(C1 = 159[.,]15 nF\)$/),
+      "v(out) (C1 = 330 nF)",
+      "i(V1) (C1 = 100 nF)",
+      expect.stringMatching(/^i\(V1\) \(C1 = 159[.,]15 nF\)$/),
+      "i(V1) (C1 = 330 nF)",
+      "i(R1) (C1 = 100 nF)",
+      expect.stringMatching(/^i\(R1\) \(C1 = 159[.,]15 nF\)$/),
+      "i(R1) (C1 = 330 nF)",
+      "i(C1) (C1 = 100 nF)",
+      expect.stringMatching(/^i\(C1\) \(C1 = 159[.,]15 nF\)$/),
+      "i(C1) (C1 = 330 nF)",
+    ]);
+    expect(bode.gain.series[3]?.baseName).toBe("v(out)");
+    expect(bode.gain.series[3]?.stepIndex).toBe(0);
+    expect(bode.gain.series[5]?.stepIndex).toBe(2);
+    // All 3 v(out) step series get distinct colors.
+    expect(new Set(bode.gain.series.slice(3, 6).map((s) => s.color)).size).toBe(3);
+
+    const outNames = new Set(
+      bode.gain.series.filter((s) => s.baseName === "v(out)").map((s) => s.name),
+    );
+    const meas = computeBodeMeasurements(bode, outNames);
+    expect(meas).toHaveLength(3);
+    // Larger C1 -> lower RC cutoff frequency (~1591 Hz, ~1000 Hz, ~482 Hz).
+    const cutoffs = meas.map((m) => m.cutoffFreqsHz[0]!);
+    expect(cutoffs[0]).toBeGreaterThan(1500);
+    expect(cutoffs[1]).toBeGreaterThan(950);
+    expect(cutoffs[1]).toBeLessThan(1050);
+    expect(cutoffs[2]).toBeLessThan(520);
+
+    const bodeCsv = buildBodeCsv(bode, outNames)!;
+    expect(bodeCsv.split("\n")[0]).toContain("v(out) (C1 = 100 nF) Gain (dB)");
+    const rawCsv = buildRawCsv(acStepResult)!;
+    const rawHeader = rawCsv.split("\n")[0]!;
+    expect(rawHeader).toContain("v(out) (C1 = 100 nF) Re (V)");
+    expect(rawHeader).toContain("v(out) (C1 = 330 nF) Im (V)");
+
+    const linBode = buildBodePlotData(acStepResult, "linear")!;
+    expect(linBode.gain.series[3]?.unit).toBe("V/V");
+  });
+
+  it("aligns adaptive step axes, resamples series cleanly, and disambiguates colliding step labels", () => {
+    const identical = alignStepAxes([
+      [0, 1, 2],
+      [0, 1, 2],
+    ]);
+    expect(identical).toEqual([0, 1, 2]);
+
+    const grid = alignStepAxes([
+      [0, 1e-12, 1, 2],
+      [0, 0.5, 2],
+    ]);
+    // Keeps tiny 1e-12 step distinct from 0 instead of collapsing it across span=2.
+    expect(grid).toEqual([0, 1e-12, 0.5, 1, 2]);
+    expect(resampleSeriesToAxis([0, 0.5, 2], [0, 1, 4], grid)).toEqual([0, 2e-12, 1, 2, 4]);
+    // Out-of-bounds points become null gaps.
+    expect(resampleSeriesToAxis([0.5, 1], [10, 20], [0, 0.5, 0.75, 1, 2])).toEqual([
+      null,
+      10,
+      15,
+      20,
+      null,
+    ]);
+    // Log interpolation at geometric midpoint sqrt(10 * 1000) = 100.
+    expect(resampleSeriesToAxis([10, 1000], [0, 20], [10, 100, 1000], true)[1]).toBeCloseTo(10, 9);
+
+    const sweep = { target: "component" as const, component_id: "r1", name: "R1", unit: "Ω" };
+    expect(buildStepLabels([{ value: 1000.1 }, { value: 1000.2 }], sweep)).toEqual([
+      expect.stringMatching(/^R1 = 1[.,]0001 kΩ$/),
+      expect.stringMatching(/^R1 = 1[.,]0002 kΩ$/),
+    ]);
+    expect(buildStepLabels([{ value: 1000 }, { value: 1000 }], sweep)).toEqual([
+      "R1 = 1 kΩ #1",
+      "R1 = 1 kΩ #2",
+    ]);
+  });
+
+  it("aligns adaptive .tran steps, derives probes, handles equations/missing stepValues, and reverses descending .dc", () => {
+    const stepTran: SimulationResult = {
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [0, 2, 4], imag: null },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          component_id: "r1",
+          values: [0.005, 0.003, 0.001],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 2, 4],
+              imag: null,
+            },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.005, 0.003, 0.001],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2000,
+          axis: { name: "time", unit: "s", values: [0, 0.0005, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5, 2],
+              imag: null,
+            },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.0025, 0.00225, 0.0015],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    const probes: Probe[] = [
+      { trace: "v(out)", kind: "voltage", at: { wire: "w1" } },
+      {
+        kind: "power",
+        trace: "p(R1)",
+        at: { component: "r1" },
+        componentName: "R1",
+        terms: [
+          { voltage: "v(in)", current: "i(R1)", sign: 1 },
+          { voltage: "v(out)", current: "i(R1)", sign: -1 },
+        ],
+      },
+    ];
+    const aug = withDerivedProbes(stepTran, probes);
+    expect(aug.steps![0]!.traces?.some((t) => t.name === "p(R1)")).toBe(true);
+    expect(aug.steps![1]!.traces?.some((t) => t.name === "p(R1)")).toBe(true);
+
+    // Passing one computed trace with stepValues AND one without stepValues must not zero out points.
+    const plot = buildPlotData(aug, [
+      {
+        name: "v(in) - v(out)",
+        unit: "V",
+        values: [5, 3, 1],
+        stepValues: [
+          [5, 3, 1],
+          [5, 4.5, 3],
+        ],
+      },
+      {
+        name: "ref",
+        unit: "V",
+        values: [2.5, 2.5, 2.5],
+      },
+    ])!;
+    expect(plot).not.toBeNull();
+    expect(plot.xValues).toEqual([0, 0.0005, 0.001, 0.002]);
+
+    const eqStep1 = plot.series.find((s) => s.name === "v(in) - v(out) (R1 = 2 kΩ)")!;
+    expect(eqStep1.isEquation).toBe(true);
+    expect(plot.data[eqStep1.seriesIndex]).toEqual([5, 4.5, 4, 3]);
+
+    const refSingle = plot.series.find((s) => s.name === "ref")!;
+    expect(plot.data[refSingle.seriesIndex]).toEqual([2.5, 2.5, 2.5, 2.5]);
+
+    expect([...activeProbeNames(plot.series, ["v(out)"])]).toEqual([
+      "v(out) (R1 = 1 kΩ)",
+      "v(out) (R1 = 2 kΩ)",
+    ]);
+
+    const rawCsv = buildRawCsv(stepTran)!;
+    expect(rawCsv.split("\n")).toHaveLength(5);
+    expect(rawCsv.split("\n")[0]).toContain("v(out) (R1 = 2 kΩ) (V)");
+
+    const descDc: SimulationResult = {
+      analysis: "dc",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "V1", unit: "V", values: [5, 0] },
+      traces: [
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [2.5, 0], imag: null },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "V1", unit: "V", values: [5, 0] },
+          traces: [
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [2.5, 0],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2000,
+          axis: { name: "V1", unit: "V", values: [5, 0] },
+          traces: [
+            { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [4, 0], imag: null },
+          ],
+        },
+      ],
+    };
+    const dcPlot = buildPlotData(descDc)!;
+    expect(dcPlot.xValues).toEqual([0, 5]);
+    expect(dcPlot.data[1]).toEqual([0, 2.5]);
+    expect(dcPlot.data[2]).toEqual([0, 4]);
+  });
+
+  it("builds stepped .op curves sorted by temperature, computes V/°C slope, parses °C/F/H, and exports table CSV", () => {
+    const tempOp: SimulationResult = {
+      analysis: "op",
+      sweep: { target: "temperature", component_id: null, name: "temp", unit: "°C" },
+      axis: null,
+      traces: [{ name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.48], imag: null }],
+      steps: [
+        {
+          value: 125,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.48], imag: null },
+            {
+              name: "i(D1)",
+              kind: "current",
+              unit: "A",
+              component_id: "d1",
+              values: [0.004],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: -40,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.81], imag: null },
+            {
+              name: "i(D1)",
+              kind: "current",
+              unit: "A",
+              component_id: "d1",
+              values: [0.002],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 25,
+          axis: null,
+          traces: [
+            { name: "v(d)", kind: "voltage", unit: "V", net: "d", values: [0.68], imag: null },
+            {
+              name: "i(D1)",
+              kind: "current",
+              unit: "A",
+              component_id: "d1",
+              values: [0.003],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(sortSteppedEntries(tempOp.steps!).map((e) => e.step.value)).toEqual([-40, 25, 125]);
+    expect(formatStepSeriesName("v(d)", "T = 25 °C")).toBe("v(d) (T = 25 °C)");
+    expect(axisLabelForUnit("°C")).toBe("Température (°C)");
+
+    const plot = buildSteppedOpPlotData(tempOp, [
+      { name: "v(d)*i(D1)", unit: "W", values: [0.00162, 0.00204, 0.00192] },
+    ])!;
+    expect(plot).not.toBeNull();
+    expect(plot.xUnit).toBe("°C");
+    expect(plot.xLabel).toBe("Température (°C)");
+    expect(plot.xValues).toEqual([-40, 25, 125]);
+    expect(plot.data[1]).toEqual([0.81, 0.68, 0.48]);
+
+    // -2 mV/°C diode temperature coefficient via crosshair readout.
+    const cross = computeCrossCursorReadout(plot, -40, 0.81, "V", 125, 0.48, "V");
+    expect(cross.slopeUnit).toBe("V/°C");
+    expect(cross.slope).toBeCloseTo(-0.002, 6);
+    expect(formatSlope(cross.slope, "V", plot.xUnit)).toBe("-2 mV/°C");
+
+    // Stepped .op CSV has Grandeur,Unité and ascending temperature step columns.
+    const opCsv = buildOpCsv(tempOp)!;
+    const lines = opCsv.split("\n");
+    expect(lines[0]).toBe("Grandeur,Unité,T = -40 °C,T = 25 °C,T = 125 °C");
+    expect(lines[1]).toBe("v(d),V,0.81,0.68,0.48");
+
+    // Cursor input parsing handles °C, F, H without breaking bare femto `10f` on time axes.
+    expect(parseCursorInput("25°C", { xUnit: "°C", yUnits: ["V", "A"] })).toEqual({
+      kind: "x",
+      value: 25,
+    });
+    expect(parseCursorInput("-40 °C", { xUnit: "°C", yUnits: ["V"] })).toEqual({
+      kind: "x",
+      value: -40,
+    });
+    expect("error" in parseCursorInput("5m°C", { xUnit: "°C", yUnits: ["V"] })).toBe(true);
+    expect(parseCursorInput("100nF", { xUnit: "F", yUnits: ["V"] })).toEqual({
+      kind: "x",
+      value: 1e-7,
+    });
+    expect(parseCursorInput("10mH", { xUnit: "H", yUnits: ["V"] })).toEqual({
+      kind: "x",
+      value: 0.01,
+    });
+    expect(parseCursorInput("10f", { xUnit: "s", yUnits: ["V", "A"] })).toEqual({
+      kind: "x",
+      value: 1e-14,
+    });
   });
 });
