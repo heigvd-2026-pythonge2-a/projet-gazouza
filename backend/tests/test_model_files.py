@@ -136,6 +136,9 @@ def test_an_unknown_model_is_still_refused() -> None:
         (".subckt A 1 2 3\n+ 4 5\nR1 1 2 1k\n.ends", ("subckt", 5)),
         (".subckt A 1 2\n+ 3 4 5 params: Gain=10\n+ Rout=75\n.ends", ("subckt", 5)),
         (".model Q1\n+ NPN(Bf=100)", ("model", "npn")),
+        # A comment or blank line does not end the header (review of #710).
+        (".model Q1\n* type below\n+ NPN(Bf=100)", ("model", "npn")),
+        (".subckt A 1 2\n\n+ 3 4\n.ends", ("subckt", 4)),
     ],
 )
 def test_model_shape(text: str, shape: tuple) -> None:

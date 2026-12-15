@@ -38,6 +38,10 @@ client = TestClient(app)
         ".subckt X a b\n.tran 1m\n.ends X",
         ".model Q1 NPN\rshell calc",  # a lone \r ends a line for ngspice (review of #704)
         ".model Q1 NPN\r\n.include x.lib",
+        # A word cut by a '+' with no space after it, seen whole as runner.py does (#710).
+        ".subckt X a b\nsh\n+ell calc\n.ends X",
+        ".subckt X a b\n.model QX d\n+ummy(a=1)\n.ends X",
+        "+shell calc",  # a '+' line with nothing before it is still checked
     ],
 )
 def test_a_model_text_cannot_run_a_command(text: str) -> None:
@@ -193,3 +197,9 @@ def test_led_traces_without_values_give_no_warning() -> None:
     ]
     empty = SimulationResult(analysis="op", traces=traces)
     assert led_warnings(led_circuit("5", "1k"), empty) == []
+
+
+def test_a_comment_inside_a_root_model_is_accepted() -> None:
+    from app.netlist.library import check_model
+
+    check_model("npn", "QX", ".model QX\n* a comment inside\n+ NPN(Bf=100)")
