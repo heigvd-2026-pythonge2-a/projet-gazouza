@@ -50,6 +50,12 @@ Fonction de transfert (`.tf`, #609) : `divider_op/analysis_tf.json` est l'analys
 (objet `transfer` : gain 0,5 V/V, 2 kΩ en entrée, 500 Ω en sortie). Produits par ngspice ;
 `tests/test_api_tf.py` vérifie que la route donne toujours ce résultat.
 
+Analyse de bruit (`.noise`, #610) : `divider_op/analysis_noise.json` (entrée V1, sortie `out`,
+10 Hz à 100 kHz, 2 points par décade) et `divider_op/result_noise.json` la réponse de
+`POST /api/simulate` (objet `noise`) : 2,88 nV/√Hz en sortie, le bruit thermique √(4kTR) de
+R1 // R2 = 500 Ω à 27 °C, et le double ramené à l'entrée (gain 0,5). Produits par ngspice ;
+`tests/test_api_noise.py` vérifie que la route donne toujours ce résultat.
+
 Les mêmes circuits sont expliqués pas à pas dans
 [`docs/exemples-netlist.md`](../../docs/exemples-netlist.md).
 

@@ -5,6 +5,7 @@ from app.models import (
     Analysis,
     Component,
     DcAnalysis,
+    NoiseAnalysis,
     OpAnalysis,
     SchematicParameter,
     TfAnalysis,
@@ -99,6 +100,12 @@ def analysis_line(
     if isinstance(analysis, AcAnalysis):
         start, stop = format_value(analysis.start_frequency), format_value(analysis.stop_frequency)
         return f".ac dec {analysis.points_per_decade} {start} {stop}"
+    if isinstance(analysis, NoiseAnalysis):
+        start, stop = format_value(analysis.start_frequency), format_value(analysis.stop_frequency)
+        output, ref = output_nodes(analysis, pin_node or {})
+        voltage = f"v({output})" if ref is None else f"v({output},{ref})"
+        source = names[analysis.input_source_id]
+        return f".noise {voltage} {source} dec {analysis.points_per_decade} {start} {stop}"
     if isinstance(analysis, TfAnalysis):
         output = tf_output(analysis, names, pin_node or {})
         return f".tf {output} {names[analysis.input_source_id]}"
@@ -107,9 +114,11 @@ def analysis_line(
     return f".dc {names[analysis.source_id]} {' '.join(values)}"
 
 
-def output_nodes(analysis: TfAnalysis, pin_node: PinNodes) -> tuple[str, str | None]:
-    """The output node of a `.tf` given by pins, and its reference node: None when there is
-    none or when it is the ground (v(out,0) is v(out)). The pins were checked
+def output_nodes(
+    analysis: TfAnalysis | NoiseAnalysis, pin_node: PinNodes
+) -> tuple[str, str | None]:
+    """The output node of a `.tf` or a `.noise` given by pins, and its reference node: None
+    when there is none or when it is the ground (v(out,0) is v(out)). The pins were checked
     (checks.check_output_nodes)."""
     assert analysis.output_pin is not None
     output = pin_node[(analysis.output_pin.comp, analysis.output_pin.pin)]

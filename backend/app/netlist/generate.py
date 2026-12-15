@@ -7,8 +7,16 @@
 
 import re
 
-from app.models import AcAnalysis, Analysis, Component, NetlistResult, Schematic, TranAnalysis
-from app.netlist.checks import check_nodes, check_structure, check_tf_nodes, initial_voltages
+from app.models import (
+    AcAnalysis,
+    Analysis,
+    Component,
+    NetlistResult,
+    NoiseAnalysis,
+    Schematic,
+    TranAnalysis,
+)
+from app.netlist.checks import check_nodes, check_output_nodes, check_structure, initial_voltages
 from app.netlist.connectivity import Nodes, build_nodes
 from app.netlist.library import ComponentType, get_library, spice_name
 from app.netlist.writer import analysis_line, component_line, parameter_line
@@ -101,7 +109,7 @@ def netlist_and_nodes(
 
     nodes = build_nodes(schematic, library)
     check_nodes(report, schematic, nodes, library)
-    check_tf_nodes(report, analysis, nodes)
+    check_output_nodes(report, analysis, nodes)
     if report.errors:
         return NetlistResult(errors=report.errors, warnings=report.warnings), nodes
 
@@ -112,7 +120,10 @@ def netlist_and_nodes(
         for c in schematic.components
         if library[c.type].spice is not None
     }
-    ac_input = analysis.input_source_id if isinstance(analysis, AcAnalysis) else None
+    # ngspice needs 'AC 1' on the input of a .noise too, or stops on 'ac input not found'.
+    ac_input = (
+        analysis.input_source_id if isinstance(analysis, AcAnalysis | NoiseAnalysis) else None
+    )
 
     lines = [header(schematic.title), *map(parameter_line, schematic.parameters)]
     models: dict[str, str] = {}  # model name (lower case) -> text, each written once
