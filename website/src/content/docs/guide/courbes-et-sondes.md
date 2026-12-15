@@ -273,7 +273,7 @@ grandeurs pour chaque trace affichée (en interpolant sur l'échelle logarithmiq
   - **Toutes les valeurs brutes** (via le menu **▾** à droite de **Exporter CSV**) : exporte
     **toutes** les traces calculées par la simulation et toutes les étapes d'un balayage `.step`,
     même celles masquées dans la légende ou dans la barre d'étapes (sans inclure les sondes
-    différentielles, les sondes de puissance ni d'éventuelles formules personnelles). En `.dc`
+    différentielles, les sondes de puissance ni d'éventuelles formules personnalisées). En `.dc`
     décroissant, les lignes sont triées par abscisse croissante comme sur les courbes ; en `.ac`,
     chaque trace est exportée avec ses parties réelle et imaginaire (`Re` et `Im`) afin de pouvoir
     refaire n'importe quel calcul complexe dans Excel, LibreOffice Calc ou Python

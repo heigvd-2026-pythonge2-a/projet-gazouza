@@ -4,18 +4,11 @@ import "uplot/dist/uPlot.min.css";
 import "./plot.css";
 
 import type { SimulationResult } from "../api/client";
-import { useT } from "../i18n";
+import { useLocale, useT } from "../i18n";
 import { useElementSize } from "../layout";
 import { COLORS, PALETTES, UI, useThemeStore } from "../store";
 import { DEFAULT_FFT_DB_FLOOR, computeFft, type FftWindow } from "./fft";
-import {
-  TRACE_COLORS,
-  buildStepLabels,
-  computeZoomBounds,
-  formatStepSeriesName,
-  isSteppedResult,
-  wheelZoomFactor,
-} from "./plotData";
+import { TRACE_COLORS, buildFftTraceOptions, computeZoomBounds, wheelZoomFactor } from "./plotData";
 import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT } from "./plotStyles";
 import { formatAxisTick, formatSI } from "./siFormat";
 
@@ -42,6 +35,7 @@ export function FftChart({
   height = 220,
 }: FftChartProps) {
   const t = useT();
+  const locale = useLocale();
   const [scale, setScale] = useState<FftScale>("linear");
   const [windowKind, setWindowKind] = useState<FftWindow>("hann");
 
@@ -56,59 +50,10 @@ export function FftChart({
   const lastSizeRef = useRef<{ width: number; height: number } | null>(null);
   const theme = useThemeStore((s) => s.theme);
 
-  const traceOptions = useMemo(() => {
-    if (isSteppedResult(result)) {
-      const steps = result.steps!;
-      const validSteps = steps.filter(
-        (s) => s.axis && s.axis.values.length > 0 && (s.traces?.length ?? 0) > 0,
-      );
-      if (validSteps.length > 0) {
-        const baseNames: string[] = [];
-        const seen = new Set<string>();
-        for (const s of validSteps) {
-          for (const tr of s.traces ?? []) {
-            if (!seen.has(tr.name)) {
-              seen.add(tr.name);
-              baseNames.push(tr.name);
-            }
-          }
-        }
-        const stepLabels = buildStepLabels(validSteps, result.sweep);
-        const opts: {
-          name: string;
-          unit: string;
-          axisValues: readonly number[];
-          values: readonly number[];
-          color: string;
-        }[] = [];
-        for (const baseName of baseNames) {
-          for (let k = 0; k < validSteps.length; k++) {
-            const step = validSteps[k]!;
-            const tr = step.traces?.find((t) => t.name === baseName);
-            const name = formatStepSeriesName(baseName, stepLabels[k]!);
-            const idx = opts.length;
-            opts.push({
-              name,
-              unit: tr?.unit ?? "",
-              axisValues: tr ? (step.axis?.values ?? []) : [],
-              values: tr?.values ?? [],
-              color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? TRACE_COLORS[0],
-            });
-          }
-        }
-        return opts;
-      }
-    }
-    const baseTraces = result.traces ?? [];
-    const baseAxis = result.axis?.values ?? [];
-    return baseTraces.map((tr, idx) => ({
-      name: tr.name,
-      unit: tr.unit,
-      axisValues: baseAxis,
-      values: tr.values,
-      color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? TRACE_COLORS[0],
-    }));
-  }, [result]);
+  const traceOptions = useMemo(
+    () => (locale ? buildFftTraceOptions(result) : []),
+    [result, locale],
+  );
 
   const selectedIndex = useMemo(() => {
     const idx = traceOptions.findIndex((o) => o.name === selectedTraceName);

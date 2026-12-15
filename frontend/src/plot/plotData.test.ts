@@ -15,6 +15,7 @@ import {
   axisLabelForUnit,
   buildBodeCsv,
   buildBodePlotData,
+  buildFftTraceOptions,
   buildOpCsv,
   buildPlotCsv,
   buildPlotData,
@@ -2752,5 +2753,188 @@ describe("multi-step .step parameter & temperature sweeps (#608, #611)", () => {
       kind: "x",
       value: 1e-14,
     });
+  });
+
+  it("derives differential and power probes in stepped .op, aligns stepped colorForTrace, and builds FFT options", () => {
+    const probes: Probe[] = [
+      {
+        kind: "voltage",
+        trace: "v(in)",
+        minus: { trace: "v(out)", at: { wire: "w2" } },
+        at: { wire: "w1" },
+      },
+      {
+        kind: "power",
+        trace: "p(R1)",
+        at: { component: "r1" },
+        componentName: "R1",
+        terms: [
+          { voltage: "v(in)", current: "i(R1)", sign: 1 },
+          { voltage: "v(out)", current: "i(R1)", sign: -1 },
+        ],
+      },
+    ];
+
+    const unsteppedOp = dividerOpResult as SimulationResult;
+    expect(withDerivedProbes(unsteppedOp, probes)).toBe(unsteppedOp);
+
+    const steppedOp: SimulationResult = {
+      analysis: "op",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: null,
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5], imag: null },
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [2.5], imag: null },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          component_id: "r1",
+          values: [0.0025],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: null,
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5], imag: null },
+            { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [2.5], imag: null },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.0025],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2000,
+          axis: null,
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5], imag: null },
+            { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [3], imag: null },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.001],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    const augOp = withDerivedProbes(steppedOp, probes);
+    const opPlot = buildSteppedOpPlotData(augOp)!;
+    const diffSeries = opPlot.series.find((s) => s.name === "v(in) - v(out)")!;
+    const powerSeries = opPlot.series.find((s) => s.name === "p(R1)")!;
+    expect(opPlot.data[diffSeries.seriesIndex]).toEqual([2.5, 2]);
+    expect(opPlot.data[powerSeries.seriesIndex]![0]).toBeCloseTo(0.00625, 9);
+    expect(opPlot.data[powerSeries.seriesIndex]![1]).toBeCloseTo(0.002, 9);
+    expect(colorForTrace(steppedOp, probes, "v(out)")).toBe(
+      opPlot.series.find((s) => s.name === "v(out)")!.color,
+    );
+    expect(colorForTrace(steppedOp, probes, "p(R1)")).toBe(powerSeries.color);
+
+    const bode = buildBodePlotData(acStepResult, "db")!;
+    for (const base of ["v(in)", "v(out)", "i(R1)"]) {
+      const firstStepSeries = bode.gain.series.find(
+        (s) => s.baseName === base && s.stepIndex === 0,
+      )!;
+      expect(colorForTrace(acStepResult, [], base)).toBe(firstStepSeries.color);
+    }
+
+    const stepTran: SimulationResult = {
+      analysis: "tran",
+      sweep: { target: "component", component_id: "r1", name: "R1", unit: "Ω" },
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+      traces: [
+        { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [0, 2, 4], imag: null },
+        {
+          name: "i(R1)",
+          kind: "current",
+          unit: "A",
+          component_id: "r1",
+          values: [0.005, 0.003, 0.001],
+          imag: null,
+        },
+      ],
+      steps: [
+        {
+          value: 1000,
+          axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 2, 4],
+              imag: null,
+            },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.005, 0.003, 0.001],
+              imag: null,
+            },
+          ],
+        },
+        {
+          value: 2000,
+          axis: { name: "time", unit: "s", values: [0, 0.0005, 0.002] },
+          traces: [
+            { name: "v(in)", kind: "voltage", unit: "V", net: "in", values: [5, 5, 5], imag: null },
+            {
+              name: "v(out)",
+              kind: "voltage",
+              unit: "V",
+              net: "out",
+              values: [0, 0.5, 2],
+              imag: null,
+            },
+            {
+              name: "i(R1)",
+              kind: "current",
+              unit: "A",
+              component_id: "r1",
+              values: [0.0025, 0.00225, 0.0015],
+              imag: null,
+            },
+          ],
+        },
+      ],
+    };
+    const tranPlot = buildPlotData(withDerivedProbes(stepTran, probes))!;
+    expect(colorForTrace(stepTran, probes, "v(out)")).toBe(
+      tranPlot.series.find((s) => s.baseName === "v(out)" && s.stepIndex === 0)!.color,
+    );
+    expect(colorForTrace(stepTran, probes, "p(R1)")).toBe(
+      tranPlot.series.find((s) => s.baseName === "p(R1)" && s.stepIndex === 0)!.color,
+    );
+
+    const fftOpts = buildFftTraceOptions(stepTran);
+    expect(fftOpts.map((o) => o.name)).toEqual([
+      "v(in) (R1 = 1 kΩ)",
+      "v(in) (R1 = 2 kΩ)",
+      "v(out) (R1 = 1 kΩ)",
+      "v(out) (R1 = 2 kΩ)",
+      "i(R1) (R1 = 1 kΩ)",
+      "i(R1) (R1 = 2 kΩ)",
+    ]);
+    expect(fftOpts[3]?.axisValues).toEqual([0, 0.0005, 0.002]);
+    expect(buildFftTraceOptions(rcTranResult as SimulationResult).map((o) => o.name)).toEqual(
+      (rcTranResult as SimulationResult).traces!.map((t) => t.name),
+    );
   });
 });

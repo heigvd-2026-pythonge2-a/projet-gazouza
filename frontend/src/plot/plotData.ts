@@ -75,7 +75,7 @@ export interface PlotSeriesMeta {
   name: string;
   /** Unstepped signal or equation name (equals `name` when not expanded by `.step`). */
   baseName?: string;
-  /** Zero-based index in the simulation `steps` array when expanded by `.step`. */
+  /** Zero-based index among valid simulation steps when expanded by `.step`. */
   stepIndex?: number;
   /** Human-readable `.step` parameter value label (e.g. `R1 = 1 kΩ` or `T = 25 °C`). */
   stepLabel?: string;
@@ -276,15 +276,19 @@ function deriveExtraTraces(
 
 /**
  * Append synthetic traces for active differential probes (`values(plus) - values(minus)`) and
- * instantaneous power probes (`sum(sign * v * i)`, in watts) in `.tran` and `.dc` analyses,
- * including on every `.step` entry when present.
- * Returns `result` untouched for other analyses (`.ac`, `.op`) or when no derived probe applies.
+ * instantaneous power probes (`sum(sign * v * i)`, in watts) in `.tran`, `.dc`, and stepped `.op`
+ * analyses, including on every `.step` entry when present.
+ * Returns `result` untouched for other analyses (`.ac`, unstepped `.op`) or when no derived probe applies.
  */
 export function withDerivedProbes(
   result: SimulationResult,
   probes: readonly Probe[],
 ): PlotSimulationResult {
-  if ((result.analysis !== "tran" && result.analysis !== "dc") || probes.length === 0) {
+  const isSteppedOp = result.analysis === "op" && isSteppedResult(result);
+  if (
+    (result.analysis !== "tran" && result.analysis !== "dc" && !isSteppedOp) ||
+    probes.length === 0
+  ) {
     return result;
   }
 
@@ -310,6 +314,7 @@ export function withDerivedProbes(
 /**
  * Return the deterministic `TRACE_COLORS` color assigned to `name` in plots and legends,
  * matching raw traces as well as synthetic differential and power probes for `result` and `probes`.
+ * For stepped sweeps, aligns with the color of the signal's first step curve.
  */
 export function colorForTrace(
   result: SimulationResult | null,
@@ -317,19 +322,61 @@ export function colorForTrace(
   name: string,
 ): string {
   if (!result) return TRACE_COLORS[0];
-  const baseTraces = result.traces ?? [];
+
+  let stepCount = 1;
+  let baseTraces: readonly Pick<PlotTrace, "name" | "kind" | "unit">[] = result.traces ?? [];
+  const stepTraceLists: (readonly RawTrace[])[] = [];
+
+  if (isSteppedResult(result)) {
+    const steps = result.steps!;
+    if (result.analysis === "op") {
+      const sorted = sortSteppedEntries(steps);
+      const collected = collectStepBaseTraces(
+        sorted.map(({ step }) => step) as readonly { traces?: PlotTrace[] }[],
+      );
+      if (collected.length > 0) {
+        stepCount = 1;
+        baseTraces = collected;
+      }
+      for (const { step } of sorted) {
+        if (step.traces && step.traces.length > 0) stepTraceLists.push(step.traces);
+      }
+    } else if (result.analysis === "ac") {
+      const validSteps = steps.filter(
+        (s) =>
+          s.axis && (s.traces?.length ?? 0) > 0 && positiveAcIndices(s.axis, s.traces!) !== null,
+      );
+      if (validSteps.length > 0) {
+        stepCount = validSteps.length;
+        baseTraces = collectStepBaseTraces(validSteps as readonly { traces?: PlotTrace[] }[]);
+      }
+    } else if (result.analysis === "tran" || result.analysis === "dc") {
+      const validSteps = steps.filter((s) => s.axis && s.axis.values.length > 0);
+      if (validSteps.length > 0) {
+        stepCount = validSteps.length;
+        baseTraces = collectStepBaseTraces(validSteps as readonly { traces?: PlotTrace[] }[]);
+      }
+      for (const step of validSteps) {
+        if (step.traces && step.traces.length > 0) stepTraceLists.push(step.traces);
+      }
+    }
+  }
+
   const baseIdx = baseTraces.findIndex((t) => t.name === name);
   if (baseIdx >= 0) {
-    return TRACE_COLORS[baseIdx % TRACE_COLORS.length] ?? TRACE_COLORS[0];
+    return TRACE_COLORS[(baseIdx * stepCount) % TRACE_COLORS.length] ?? TRACE_COLORS[0];
   }
-  if (
-    (result.analysis !== "tran" && result.analysis !== "dc") ||
-    baseTraces.length === 0 ||
-    probes.length === 0
-  ) {
+
+  const canDerive =
+    result.analysis === "tran" ||
+    result.analysis === "dc" ||
+    (result.analysis === "op" && isSteppedResult(result));
+  if (!canDerive || baseTraces.length === 0 || probes.length === 0) {
     return TRACE_COLORS[0];
   }
 
+  const candidateLists: (readonly RawTrace[])[] =
+    stepTraceLists.length > 0 ? stepTraceLists : [result.traces ?? []];
   const seen = new Set(baseTraces.map((t) => t.name));
   let nextIdx = baseTraces.length;
 
@@ -337,14 +384,15 @@ export function colorForTrace(
     const derivedName = probeName(probe);
     if (seen.has(derivedName)) continue;
 
-    const valid =
+    const valid = candidateLists.some((traceList) =>
       probe.kind === "power"
-        ? resolvePowerTerms(baseTraces, probe) !== null
-        : resolveDifferentialTraces(baseTraces, probe) !== null;
+        ? resolvePowerTerms(traceList, probe) !== null
+        : resolveDifferentialTraces(traceList, probe) !== null,
+    );
     if (!valid) continue;
 
     if (derivedName === name) {
-      return TRACE_COLORS[nextIdx % TRACE_COLORS.length] ?? TRACE_COLORS[0];
+      return TRACE_COLORS[(nextIdx * stepCount) % TRACE_COLORS.length] ?? TRACE_COLORS[0];
     }
     seen.add(derivedName);
     nextIdx++;
@@ -1156,6 +1204,7 @@ function buildSteppedBodePlotData(
   const gainSeries: PlotSeriesMeta[] = [];
   const phaseSeries: PlotSeriesMeta[] = [];
   const missingY = () => new Array<number | null>(xValues.length).fill(null);
+  const exactGrids = prepared.map((p) => axesEqual(p.xValues, xValues));
 
   for (const base of baseTraces) {
     const isCurrent = base.kind === "current" || base.unit === "A";
@@ -1164,7 +1213,7 @@ function buildSteppedBodePlotData(
     for (let k = 0; k < prepared.length; k++) {
       const p = prepared[k]!;
       const curve = p.curves.get(base.name);
-      const exactGrid = axesEqual(p.xValues, xValues);
+      const exactGrid = exactGrids[k]!;
       let gains: (number | null)[];
       let phases: (number | null)[];
       let linearMags: (number | null)[];
@@ -3500,12 +3549,13 @@ function buildSteppedRawCsv(result: SimulationResult): string | null {
   const headerCells = [xHeader];
   const columns: (number | null)[][] = [];
   const missingY = () => new Array<number | null>(xValues.length).fill(null);
+  const exactGrids = prepared.map((p) => axesEqual(p.xValues, xValues));
 
   for (const base of baseTraces) {
     for (let k = 0; k < prepared.length; k++) {
       const p = prepared[k]!;
       const colName = formatStepSeriesName(base.name, stepLabels[k]!);
-      const exactGrid = axesEqual(p.xValues, xValues);
+      const exactGrid = exactGrids[k]!;
       const rawRe = p.reMap.get(base.name);
       const resampledRe = rawRe
         ? exactGrid
@@ -3594,4 +3644,63 @@ export function buildRawCsv(result: SimulationResult): string | null {
     ].join(","),
   );
   return [header, ...rows].join("\n");
+}
+
+export interface FftTraceOption {
+  name: string;
+  unit: string;
+  axisValues: readonly number[];
+  values: readonly number[];
+  color: string;
+}
+
+/**
+ * Build selectable FFT signal options (per step when `.step` is active) using the active locale
+ * for step labels and matching the series order and colors used in `buildPlotData`.
+ */
+export function buildFftTraceOptions(result: SimulationResult): FftTraceOption[] {
+  if (isSteppedResult(result)) {
+    const validSteps = (result.steps ?? []).filter(
+      (s) => s.axis && s.axis.values.length > 0 && (s.traces?.length ?? 0) > 0,
+    );
+    if (validSteps.length > 0) {
+      const baseNames: string[] = [];
+      const seen = new Set<string>();
+      for (const s of validSteps) {
+        for (const tr of s.traces ?? []) {
+          if (!seen.has(tr.name)) {
+            seen.add(tr.name);
+            baseNames.push(tr.name);
+          }
+        }
+      }
+      const stepLabels = buildStepLabels(validSteps, result.sweep);
+      const opts: FftTraceOption[] = [];
+      for (const baseName of baseNames) {
+        for (let k = 0; k < validSteps.length; k++) {
+          const step = validSteps[k]!;
+          const tr = step.traces?.find((t) => t.name === baseName);
+          const idx = opts.length;
+          opts.push({
+            name: formatStepSeriesName(baseName, stepLabels[k]!),
+            unit: tr?.unit ?? "",
+            axisValues: tr ? (step.axis?.values ?? []) : [],
+            values: tr?.values ?? [],
+            color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? TRACE_COLORS[0],
+          });
+        }
+      }
+      return opts;
+    }
+  }
+
+  const baseTraces = result.traces ?? [];
+  const baseAxis = result.axis?.values ?? [];
+  return baseTraces.map((tr, idx) => ({
+    name: tr.name,
+    unit: tr.unit,
+    axisValues: baseAxis,
+    values: tr.values,
+    color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? TRACE_COLORS[0],
+  }));
 }
