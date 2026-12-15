@@ -1362,6 +1362,285 @@ export function buildBodePlotData(
 }
 
 /**
+ * Compute group delay `τ_g(ω) = -dφ/dω` (in seconds) from strictly increasing frequencies
+ * (`freqsHz`) and unwrapped phase angles (`phasesDeg`). Uses a 2nd-order Lagrange derivative on
+ * non-uniform grids for interior points, falling back to one-sided differences at boundaries or
+ * next to missing/null phase samples.
+ */
+export function computeGroupDelay(
+  freqsHz: readonly number[],
+  phasesDeg: ArrayLike<number | null | undefined>,
+): (number | null)[] {
+  const n = Math.min(freqsHz.length, phasesDeg.length);
+  const out = new Array<number | null>(n).fill(null);
+  if (n < 2) return out;
+
+  const degToRad = Math.PI / 180;
+  const twoPi = 2 * Math.PI;
+  const omega = new Array<number | null>(n);
+  const phi = new Array<number | null>(n);
+  for (let i = 0; i < n; i++) {
+    const f = finiteNumber(freqsHz[i]);
+    const p = finiteNumber(phasesDeg[i]);
+    omega[i] = f !== null && f > 0 ? twoPi * f : null;
+    phi[i] = p !== null ? p * degToRad : null;
+  }
+
+  for (let i = 0; i < n; i++) {
+    const w = omega[i] ?? null;
+    const p = phi[i] ?? null;
+    if (w === null || p === null) continue;
+
+    const wPrev = i > 0 ? (omega[i - 1] ?? null) : null;
+    const pPrev = i > 0 ? (phi[i - 1] ?? null) : null;
+    const wNext = i + 1 < n ? (omega[i + 1] ?? null) : null;
+    const pNext = i + 1 < n ? (phi[i + 1] ?? null) : null;
+
+    const hasPrev = wPrev !== null && pPrev !== null && w > wPrev;
+    const hasNext = wNext !== null && pNext !== null && wNext > w;
+
+    if (hasPrev && hasNext) {
+      const hMinus = w - wPrev;
+      const hPlus = wNext - w;
+      const dPhi =
+        (-hPlus / (hMinus * (hMinus + hPlus))) * pPrev +
+        ((hPlus - hMinus) / (hMinus * hPlus)) * p +
+        (hMinus / (hPlus * (hMinus + hPlus))) * pNext;
+      out[i] = Number.isFinite(dPhi) ? -dPhi : null;
+    } else if (hasNext) {
+      const dPhi = (pNext - p) / (wNext - w);
+      out[i] = Number.isFinite(dPhi) ? -dPhi : null;
+    } else if (hasPrev) {
+      const dPhi = (p - pPrev) / (w - wPrev);
+      out[i] = Number.isFinite(dPhi) ? -dPhi : null;
+    }
+  }
+  return out;
+}
+
+/**
+ * Convert an `.ac` `SimulationResult` (single or multi-step `.step`) into a log-frequency
+ * group-delay dataset (`τ_g = -dφ/dω` in seconds) compatible with `TranChart`.
+ */
+export function buildGroupDelayPlotData(result: SimulationResult): TranPlotData | null {
+  const bode = buildBodePlotData(result, "db");
+  if (!bode || bode.phase.xValues.length < 2) return null;
+
+  const delaySeries: PlotSeriesMeta[] = [];
+  const delayArrays: (number | null)[][] = [];
+
+  for (const s of bode.phase.series) {
+    const phaseArr = bode.phase.data[s.seriesIndex];
+    const delays = phaseArr
+      ? computeGroupDelay(bode.phase.xValues, phaseArr)
+      : new Array<number | null>(bode.phase.xValues.length).fill(null);
+    delaySeries.push({
+      ...s,
+      unit: "s",
+    });
+    delayArrays.push(delays);
+  }
+
+  return {
+    xLabel: bode.phase.xLabel,
+    xUnit: bode.phase.xUnit,
+    xLog: true,
+    xValues: bode.phase.xValues,
+    leftAxis: { scale: "s", label: t("plot.axis.groupDelay") },
+    rightAxis: null,
+    series: delaySeries,
+    data: [bode.phase.xValues, ...delayArrays],
+    xMin: bode.phase.xMin,
+    xMax: bode.phase.xMax,
+    hasVoltage: true,
+    hasCurrent: false,
+  };
+}
+
+export interface NyquistPoint {
+  freq: number;
+  re: number;
+  im: number;
+}
+
+export interface NyquistSeriesData {
+  name: string;
+  baseName?: string;
+  stepIndex?: number;
+  stepLabel?: string;
+  kind: "voltage" | "current" | "computed";
+  unit: PlotUnit;
+  color: string;
+  points: (NyquistPoint | null)[];
+}
+
+export interface NyquistPlotData {
+  series: NyquistSeriesData[];
+}
+
+export interface NyquistBounds {
+  reMin: number;
+  reMax: number;
+  imMin: number;
+  imMax: number;
+}
+
+/**
+ * Convert an `.ac` `SimulationResult` (single or multi-step `.step`) into complex-plane
+ * Nyquist series `(Re, Im)` ordered by ascending frequency, matching `buildBodePlotData` colors.
+ */
+export function buildNyquistData(result: SimulationResult): NyquistPlotData | null {
+  if (isSteppedResult(result)) {
+    const prepared: Array<{
+      step: NonNullable<SimulationResult["steps"]>[number];
+      xValues: number[];
+      indices: number[];
+      traces: NonNullable<SimulationResult["traces"]>;
+    }> = [];
+    for (const step of result.steps ?? []) {
+      const stepTraces = step.traces ?? [];
+      if (!step.axis || stepTraces.length === 0) continue;
+      const pos = positiveAcIndices(step.axis, stepTraces);
+      if (!pos) continue;
+      prepared.push({ step, xValues: pos.xValues, indices: pos.indices, traces: stepTraces });
+    }
+    if (prepared.length > 0) {
+      const baseTraces = collectStepBaseTraces(prepared as readonly { traces?: PlotTrace[] }[]);
+      if (baseTraces.length === 0) return null;
+      const stepLabels = buildStepLabels(
+        prepared.map((p) => p.step),
+        result.sweep,
+      );
+      const series: NyquistSeriesData[] = [];
+      for (const base of baseTraces) {
+        for (let k = 0; k < prepared.length; k++) {
+          const p = prepared[k]!;
+          const tr = p.traces.find((item) => item.name === base.name);
+          const points: (NyquistPoint | null)[] = tr
+            ? p.indices.map((rawIdx, posIdx) => {
+                const re = finiteNumber(tr.values[rawIdx]);
+                const im = tr.imag ? finiteNumber(tr.imag[rawIdx]) : null;
+                if (re === null || im === null) return null;
+                return { freq: p.xValues[posIdx]!, re, im };
+              })
+            : [];
+          const stepLabel = stepLabels[k]!;
+          const seriesIdx = series.length;
+          series.push({
+            name: formatStepSeriesName(base.name, stepLabel),
+            baseName: base.name,
+            stepIndex: k,
+            stepLabel,
+            kind: base.kind,
+            unit: base.unit,
+            color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
+            points,
+          });
+        }
+      }
+      return series.length > 0 ? { series } : null;
+    }
+  }
+
+  const traces = result.traces ?? [];
+  if (!result.axis) return null;
+  const pos = positiveAcIndices(result.axis, traces);
+  if (!pos) return null;
+
+  const series: NyquistSeriesData[] = traces.map((tr, idx) => ({
+    name: tr.name,
+    kind: tr.kind,
+    unit: tr.unit,
+    color: TRACE_COLORS[idx % TRACE_COLORS.length] ?? "#2563eb",
+    points: pos.indices.map((rawIdx, posIdx) => {
+      const re = finiteNumber(tr.values[rawIdx]);
+      const im = tr.imag ? finiteNumber(tr.imag[rawIdx]) : null;
+      if (re === null || im === null) return null;
+      return { freq: pos.xValues[posIdx]!, re, im };
+    }),
+  }));
+
+  return series.length > 0 ? { series } : null;
+}
+
+/**
+ * Compute padded `(Re, Im)` viewport bounds for visible Nyquist series.
+ */
+export function computeNyquistBounds(
+  nyquist: NyquistPlotData,
+  visibleNames: ReadonlySet<string>,
+): NyquistBounds | null {
+  let reMin = Infinity;
+  let reMax = -Infinity;
+  let imMin = Infinity;
+  let imMax = -Infinity;
+
+  for (const s of nyquist.series) {
+    if (!visibleNames.has(s.name)) continue;
+    for (const pt of s.points) {
+      if (!pt) continue;
+      if (pt.re < reMin) reMin = pt.re;
+      if (pt.re > reMax) reMax = pt.re;
+      if (pt.im < imMin) imMin = pt.im;
+      if (pt.im > imMax) imMax = pt.im;
+    }
+  }
+  if (!Number.isFinite(reMin) || !Number.isFinite(imMin)) return null;
+
+  const reSpan = reMax - reMin;
+  const imSpan = imMax - imMin;
+  const rePad = reSpan > 0 ? reSpan * 0.1 : Math.max(Math.abs(reMin) * 0.2, 0.5);
+  const imPad = imSpan > 0 ? imSpan * 0.1 : Math.max(Math.abs(imMin) * 0.2, 0.5);
+  return {
+    reMin: reMin - rePad,
+    reMax: reMax + rePad,
+    imMin: imMin - imPad,
+    imMax: imMax + imPad,
+  };
+}
+
+/**
+ * Build RFC 4180 CSV content for visible Nyquist traces (`Fréquence (Hz)`, `Re`, `Im`).
+ */
+export function buildNyquistCsv(
+  nyquist: NyquistPlotData,
+  visibleNames: ReadonlySet<string>,
+): string | null {
+  const visible = nyquist.series.filter((s) => visibleNames.has(s.name));
+  if (visible.length === 0) return null;
+
+  const freqSet = new Set<number>();
+  const lookup = visible.map((s) => {
+    const byFreq = new Map<number, NyquistPoint>();
+    for (const pt of s.points) {
+      if (!pt) continue;
+      freqSet.add(pt.freq);
+      byFreq.set(pt.freq, pt);
+    }
+    return byFreq;
+  });
+  if (freqSet.size === 0) return null;
+
+  const freqs = [...freqSet].sort((a, b) => a - b);
+  const headerCells = [csvCell(axisLabelFor("frequency", "Hz"))];
+  for (const s of visible) {
+    headerCells.push(
+      csvCell(s.unit ? `${s.name} Re (${s.unit})` : `${s.name} Re`),
+      csvCell(s.unit ? `${s.name} Im (${s.unit})` : `${s.name} Im`),
+    );
+  }
+  const rows = freqs.map((f) => {
+    const cells = [formatCsvNumber(f)];
+    for (const byFreq of lookup) {
+      const pt = byFreq.get(f);
+      cells.push(formatCsvNumber(pt?.re), formatCsvNumber(pt?.im));
+    }
+    return cells.join(",");
+  });
+  return [headerCells.join(","), ...rows].join("\n");
+}
+
+/**
  * Return the index of the sample in sorted ascending `xValues` closest to `targetX`.
  * When `log` is true, distances are compared in log10 space (for Bode frequency axes).
  */

@@ -6,12 +6,16 @@ import { COLORS, UI, probeName, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
 import { FftChart } from "./FftChart";
 import { MultiTranChart } from "./MultiTranChart";
+import { NyquistChart } from "./NyquistChart";
 import { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
+import { TranChart } from "./TranChart";
 import { saveCsvFile } from "./csvExport";
 import {
   activeProbeNames,
   addChartGroup,
   buildBodePlotData,
+  buildGroupDelayPlotData,
+  buildNyquistData,
   buildOpCsv,
   buildPlotData,
   buildRawCsv,
@@ -939,6 +943,16 @@ function CurveSection({
 
   const [showFft, setShowFft] = useState(false);
   const [fftTraceName, setFftTraceName] = useState("");
+  const locale = useLocale();
+  const [acView, setAcView] = useState<"bode" | "groupDelay" | "nyquist">("bode");
+  const groupDelayData = useMemo(
+    () => (locale && bodeData && acView === "groupDelay" ? buildGroupDelayPlotData(result) : null),
+    [locale, bodeData, acView, result],
+  );
+  const nyquistData = useMemo(
+    () => (bodeData && acView === "nyquist" ? buildNyquistData(result) : null),
+    [bodeData, acView, result],
+  );
   const rawFftNames = useMemo(() => {
     if (result.analysis !== "tran") return [] as string[];
     if (isSteppedResult(result)) {
@@ -1023,15 +1037,66 @@ function CurveSection({
           </button>
         </div>
       )}
+      {bodeData && (
+        <div
+          role="group"
+          aria-label={t("plot.acView.aria")}
+          style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}
+        >
+          <button
+            type="button"
+            style={acView === "bode" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={acView === "bode"}
+            onClick={() => setAcView("bode")}
+            title={t("plot.acView.bodeTitle")}
+          >
+            {t("plot.acView.bode")}
+          </button>
+          <button
+            type="button"
+            style={acView === "groupDelay" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={acView === "groupDelay"}
+            onClick={() => setAcView("groupDelay")}
+            title={t("plot.acView.groupDelayTitle")}
+          >
+            {t("plot.acView.groupDelay")}
+          </button>
+          <button
+            type="button"
+            style={acView === "nyquist" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={acView === "nyquist"}
+            onClick={() => setAcView("nyquist")}
+            title={t("plot.acView.nyquistTitle")}
+          >
+            {t("plot.acView.nyquist")}
+          </button>
+        </div>
+      )}
       {bodeData ? (
-        <BodeChart
-          bode={bodeData}
-          visibleNames={visibleNames}
-          gainUnit={gainUnit}
-          onGainUnitChange={onGainUnitChange}
-          onExportRawCsv={handleExportRawCsv}
-          rawExportHint={rawExportHint}
-        />
+        acView === "groupDelay" && groupDelayData ? (
+          <TranChart
+            plotData={groupDelayData}
+            visibleNames={visibleNames}
+            onExportRawCsv={handleExportRawCsv}
+            rawExportHint={rawExportHint}
+          />
+        ) : acView === "nyquist" && nyquistData ? (
+          <NyquistChart
+            nyquist={nyquistData}
+            visibleNames={visibleNames}
+            onExportRawCsv={handleExportRawCsv}
+            rawExportHint={rawExportHint}
+          />
+        ) : (
+          <BodeChart
+            bode={bodeData}
+            visibleNames={visibleNames}
+            gainUnit={gainUnit}
+            onGainUnitChange={onGainUnitChange}
+            onExportRawCsv={handleExportRawCsv}
+            rawExportHint={rawExportHint}
+          />
+        )
       ) : plotData ? (
         <MultiTranChart
           plotData={plotData}

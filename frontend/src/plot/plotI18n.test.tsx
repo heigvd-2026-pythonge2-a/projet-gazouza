@@ -181,6 +181,14 @@ describe("Plot module in English (#521)", () => {
 
     await user.click(screen.getByRole("button", { name: "Linear (V/V)" }));
     expect(screen.getAllByPlaceholderText("1kHz or 0.7V/V")).toHaveLength(2);
+
+    // Group delay & Nyquist views are localized in English (#617).
+    const viewGroup = screen.getByRole("group", { name: "Frequency response view" });
+    await user.click(within(viewGroup).getByRole("button", { name: "Group delay" }));
+    expect(screen.getAllByPlaceholderText("1kHz or 100µs")).toHaveLength(2);
+    await user.click(within(viewGroup).getByRole("button", { name: "Nyquist" }));
+    expect(screen.getByRole("img", { name: "Nyquist plot" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset view" })).toBeInTheDocument();
   });
 
   it("translates the FFT view and the equation label", async () => {

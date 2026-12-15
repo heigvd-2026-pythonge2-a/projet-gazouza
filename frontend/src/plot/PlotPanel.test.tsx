@@ -3315,4 +3315,38 @@ describe("PlotPanel", () => {
     expect(within(opTable).getByRole("columnheader", { name: "T = 25 °C" })).toBeInTheDocument();
     expect(within(opTable).getByRole("columnheader", { name: "T = 125 °C" })).toBeInTheDocument();
   });
+
+  it("switches .ac view between Bode, Retard de groupe, and Nyquist (#617)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+
+    act(() => {
+      editorState().setSimulation(acResult);
+    });
+
+    const viewGroup = await screen.findByRole("group", { name: "Vue d'analyse fréquentielle" });
+    const bodeBtn = within(viewGroup).getByRole("button", { name: "Bode" });
+    const gdBtn = within(viewGroup).getByRole("button", { name: "Retard de groupe" });
+    const nyqBtn = within(viewGroup).getByRole("button", { name: "Nyquist" });
+    expect(bodeBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Switch to Group Delay: shows log-frequency TranChart with group delay cursor placeholder.
+    await user.click(gdBtn);
+    expect(gdBtn).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findAllByPlaceholderText("1kHz ou 100µs")).toHaveLength(2);
+
+    // Switch to Nyquist: shows SVG complex-plane chart and zoom/reset controls.
+    await user.click(nyqBtn);
+    expect(nyqBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("img", { name: "Diagramme de Nyquist" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Réinitialiser la vue" })).toBeInTheDocument();
+
+    // Unchecking all visible traces shows the empty Nyquist prompt.
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    await user.click(within(legend).getByLabelText("v(in)"));
+    await user.click(within(legend).getByLabelText("v(out)"));
+    expect(
+      screen.getByText("Coche au moins une trace pour afficher le diagramme de Nyquist."),
+    ).toBeInTheDocument();
+  });
 });
