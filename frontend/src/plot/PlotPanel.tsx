@@ -945,13 +945,18 @@ function CurveSection({
   const [fftTraceName, setFftTraceName] = useState("");
   const locale = useLocale();
   const [acView, setAcView] = useState<"bode" | "groupDelay" | "nyquist">("bode");
+  const canShowGroupDelay = Boolean(bodeData && bodeData.phase.xValues.length >= 2);
+  const effectiveAcView = acView === "groupDelay" && !canShowGroupDelay ? "bode" : acView;
   const groupDelayData = useMemo(
-    () => (locale && bodeData && acView === "groupDelay" ? buildGroupDelayPlotData(result) : null),
-    [locale, bodeData, acView, result],
+    () =>
+      locale && bodeData && effectiveAcView === "groupDelay"
+        ? buildGroupDelayPlotData(result)
+        : null,
+    [locale, bodeData, effectiveAcView, result],
   );
   const nyquistData = useMemo(
-    () => (bodeData && acView === "nyquist" ? buildNyquistData(result) : null),
-    [bodeData, acView, result],
+    () => (bodeData && effectiveAcView === "nyquist" ? buildNyquistData(result) : null),
+    [bodeData, effectiveAcView, result],
   );
   const rawFftNames = useMemo(() => {
     if (result.analysis !== "tran") return [] as string[];
@@ -1045,8 +1050,8 @@ function CurveSection({
         >
           <button
             type="button"
-            style={acView === "bode" ? PLOT_ACTIVE_BTN : PLOT_BTN}
-            aria-pressed={acView === "bode"}
+            style={effectiveAcView === "bode" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={effectiveAcView === "bode"}
             onClick={() => setAcView("bode")}
             title={t("plot.acView.bodeTitle")}
           >
@@ -1054,8 +1059,12 @@ function CurveSection({
           </button>
           <button
             type="button"
-            style={acView === "groupDelay" ? PLOT_ACTIVE_BTN : PLOT_BTN}
-            aria-pressed={acView === "groupDelay"}
+            disabled={!canShowGroupDelay}
+            style={{
+              ...(effectiveAcView === "groupDelay" ? PLOT_ACTIVE_BTN : PLOT_BTN),
+              ...(canShowGroupDelay ? {} : { opacity: 0.5, cursor: "not-allowed" }),
+            }}
+            aria-pressed={effectiveAcView === "groupDelay"}
             onClick={() => setAcView("groupDelay")}
             title={t("plot.acView.groupDelayTitle")}
           >
@@ -1063,8 +1072,8 @@ function CurveSection({
           </button>
           <button
             type="button"
-            style={acView === "nyquist" ? PLOT_ACTIVE_BTN : PLOT_BTN}
-            aria-pressed={acView === "nyquist"}
+            style={effectiveAcView === "nyquist" ? PLOT_ACTIVE_BTN : PLOT_BTN}
+            aria-pressed={effectiveAcView === "nyquist"}
             onClick={() => setAcView("nyquist")}
             title={t("plot.acView.nyquistTitle")}
           >
@@ -1073,14 +1082,14 @@ function CurveSection({
         </div>
       )}
       {bodeData ? (
-        acView === "groupDelay" && groupDelayData ? (
+        effectiveAcView === "groupDelay" && groupDelayData ? (
           <TranChart
             plotData={groupDelayData}
             visibleNames={visibleNames}
             onExportRawCsv={handleExportRawCsv}
             rawExportHint={rawExportHint}
           />
-        ) : acView === "nyquist" && nyquistData ? (
+        ) : effectiveAcView === "nyquist" && nyquistData ? (
           <NyquistChart
             nyquist={nyquistData}
             visibleNames={visibleNames}

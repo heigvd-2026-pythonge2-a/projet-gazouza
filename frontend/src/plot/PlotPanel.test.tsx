@@ -3349,4 +3349,104 @@ describe("PlotPanel", () => {
       screen.getByText("Coche au moins une trace pour afficher le diagramme de Nyquist."),
     ).toBeInTheDocument();
   });
+
+  it("supports Nyquist zoom/reset, critical point (-1, 0), hover readout, CSV export, and 1-point .ac guard (#617)", async () => {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => "blob:nyquist-csv");
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    onTestFinished(() => clickSpy.mockRestore());
+
+    const loopAc: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [10, 100, 1000] },
+      traces: [
+        {
+          name: "v(out)",
+          kind: "voltage",
+          unit: "V",
+          net: "out",
+          values: [-1.5, -0.8, 0.2],
+          imag: [-0.4, 0.3, 0.5],
+        },
+      ],
+    };
+
+    render(<PlotPanel />);
+    act(() => {
+      editorState().setSimulation(loopAc);
+    });
+
+    const viewGroup = await screen.findByRole("group", { name: "Vue d'analyse fréquentielle" });
+    await user.click(within(viewGroup).getByRole("button", { name: "Nyquist" }));
+
+    const svg = screen.getByRole("img", { name: "Diagramme de Nyquist" });
+    // Critical point (-1, 0) is inside [-1.5, 0.2] x [-0.4, 0.5].
+    expect(within(svg).getByLabelText("Point critique (−1, 0)")).toBeInTheDocument();
+
+    // Mock bounding rect for hover & wheel zoom inside the plot area.
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 520,
+      height: 300,
+      right: 520,
+      bottom: 300,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    // Hover in the left margin ignores out-of-plot coordinates.
+    fireEvent.mouseMove(svg, { clientX: 5, clientY: 100 });
+    expect(
+      screen.getByText("Survole une courbe pour lire la fréquence et la valeur complexe."),
+    ).toBeInTheDocument();
+
+    // Hover near the first point (-1.5, -0.4) updates the readout.
+    const poly = svg.querySelector("polyline")!;
+    const [firstX, firstY] = poly.getAttribute("points")!.split(" ")[0]!.split(",").map(Number);
+    fireEvent.mouseMove(svg, { clientX: firstX!, clientY: firstY! });
+    expect(screen.getByText(/10 Hz/)).toBeInTheDocument();
+    expect(screen.getByText(/Re =/)).toBeInTheDocument();
+
+    // Zoom in, wheel zoom (both horizontal no-op and vertical), repeated zoom out stay finite, then reset.
+    const polyBefore = poly.getAttribute("points");
+    await user.click(screen.getByRole("button", { name: "Zoom +" }));
+    expect(svg.querySelector("polyline")!.getAttribute("points")).not.toBe(polyBefore);
+
+    const pointsAfterZoomIn = svg.querySelector("polyline")!.getAttribute("points");
+    fireEvent.wheel(svg, { deltaY: 0, clientX: 250, clientY: 150 });
+    expect(svg.querySelector("polyline")!.getAttribute("points")).toBe(pointsAfterZoomIn);
+
+    fireEvent.wheel(svg, { deltaY: -120, clientX: 250, clientY: 150 });
+    expect(svg.querySelector("polyline")!.getAttribute("points")).not.toBe(pointsAfterZoomIn);
+
+    const zoomOutBtn = screen.getByRole("button", { name: "Zoom −" });
+    for (let i = 0; i < 6; i++) {
+      await user.click(zoomOutBtn);
+    }
+    expect(svg.querySelector("polyline")!.getAttribute("points")).not.toContain("NaN");
+
+    await user.click(screen.getByRole("button", { name: "Réinitialiser la vue" }));
+    expect(svg.querySelector("polyline")!.getAttribute("points")).toBe(polyBefore);
+
+    // Export CSV downloads psice-nyquist.csv.
+    await user.click(screen.getByRole("button", { name: "Exporter CSV" }));
+    const downloads = clickSpy.mock.contexts.map((el) => (el as HTMLAnchorElement).download);
+    expect(downloads).toContain("psice-nyquist.csv");
+
+    // Single-point .ac disables Group delay cleanly.
+    const singleAc: SimulationResult = {
+      analysis: "ac",
+      axis: { name: "frequency", unit: "Hz", values: [1000] },
+      traces: [
+        { name: "v(out)", kind: "voltage", unit: "V", net: "out", values: [0.5], imag: [-0.5] },
+      ],
+    };
+    act(() => {
+      editorState().setSimulation(singleAc);
+    });
+    expect(within(viewGroup).getByRole("button", { name: "Retard de groupe" })).toBeDisabled();
+  });
 });

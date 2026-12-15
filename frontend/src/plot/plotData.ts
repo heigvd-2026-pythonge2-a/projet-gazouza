@@ -1403,9 +1403,7 @@ export function computeGroupDelay(
       const hMinus = w - wPrev;
       const hPlus = wNext - w;
       const dPhi =
-        (-hPlus / (hMinus * (hMinus + hPlus))) * pPrev +
-        ((hPlus - hMinus) / (hMinus * hPlus)) * p +
-        (hMinus / (hPlus * (hMinus + hPlus))) * pNext;
+        (hPlus * ((p - pPrev) / hMinus) + hMinus * ((pNext - p) / hPlus)) / (hMinus + hPlus);
       out[i] = Number.isFinite(dPhi) ? -dPhi : null;
     } else if (hasNext) {
       const dPhi = (pNext - p) / (wNext - w);
