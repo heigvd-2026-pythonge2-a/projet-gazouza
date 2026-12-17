@@ -84,6 +84,11 @@ inductance ou valeur continue d'une source) ou `temperature` (en °C, sans `comp
 `values.kind` vaut `list` (`values`), `linear` (`start`, `stop`, `step`), `decade` ou `octave`
 (`start`, `stop`, `points` par décade ou par octave).
 
+Exemples complets dans `shared/fixtures/` : `lowpass_ac/step.json` (balayage de C1) et
+`half_wave_rectifier/step_temperature.json` (−20, 27 et 80 °C sur un `.dc`, la tension de la
+diode baisse d'environ 2 mV/°C), avec leur réponse (`result_step.json`,
+`result_temperature.json`).
+
 ### `NetlistResult`
 
 ```json

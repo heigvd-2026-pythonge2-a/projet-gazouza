@@ -45,6 +45,13 @@ requête (C1 = 100 nF, 159,15 nF, 330 nF) et `lowpass_ac/result_step.json` la r�
 `POST /api/simulate` (un `axis` et des `traces` par valeur dans `steps`). Produits par
 `uv run python scripts/export_step_fixture.py` (dans `backend/`), avec ngspice.
 
+Balayage en température (#611) : sur le redresseur, `half_wave_rectifier/analysis_temperature.json`
+est un `.dc` de V1 de 0 à 5 V, `step_temperature.json` le champ `step` (−20, 27 et 80 °C) et
+`result_temperature.json` la réponse de `POST /api/simulate` (`sweep.unit` = `°C`). À 5 V, la
+tension aux bornes de la diode passe de 0,72 V à −20 °C à 0,54 V à 80 °C, soit environ
+−1,8 mV/°C. Produits par le même script ; `tests/test_api_step.py` vérifie que la route donne
+toujours ce résultat et que la pente reste proche de −2 mV/°C.
+
 Fonction de transfert (`.tf`, #609) : `divider_op/analysis_tf.json` est l'analyse d'une requête
 (entrée V1, sortie `out`) et `divider_op/result_tf.json` la réponse de `POST /api/simulate`
 (objet `transfer` : gain 0,5 V/V, 2 kΩ en entrée, 500 Ω en sortie). Produits par ngspice ;

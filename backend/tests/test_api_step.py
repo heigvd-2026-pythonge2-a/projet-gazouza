@@ -308,6 +308,50 @@ def test_step_fixture_is_the_route_answer() -> None:
             assert a.values == pytest.approx(b.values, rel=1e-6, abs=1e-12)
 
 
+def temperature_request() -> dict:
+    # half_wave_rectifier/*_temperature.json: a .dc of V1 at -20, 27 and 80 °C (#611).
+    return {
+        "schematic": fixture("half_wave_rectifier", "schematic.json"),
+        "analysis": fixture("half_wave_rectifier", "analysis_temperature.json"),
+        "step": fixture("half_wave_rectifier", "step_temperature.json"),
+    }
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_temperature_fixture_is_the_route_answer() -> None:
+    expected = SimulationResult.model_validate(
+        fixture("half_wave_rectifier", "result_temperature.json")
+    )
+    result = SimulationResult.model_validate(
+        client.post("/api/simulate", json=temperature_request()).json()
+    )
+    assert result.errors == []
+    assert result.sweep == expected.sweep
+    assert [s.value for s in result.steps] == [s.value for s in expected.steps]
+    for got, want in zip(result.steps, expected.steps, strict=True):
+        assert got.axis.values == pytest.approx(want.axis.values)
+        for a, b in zip(got.traces, want.traces, strict=True):
+            assert a.values == pytest.approx(b.values, rel=1e-6, abs=1e-12)
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_a_diode_loses_about_2_mv_per_degree() -> None:
+    # #611 acceptance: the forward voltage of a silicon diode drops by about 2 mV/°C.
+    result = SimulationResult.model_validate(
+        client.post("/api/simulate", json=temperature_request()).json()
+    )
+    assert result.sweep is not None and result.sweep.unit == "°C"
+    drops = {}
+    for step in result.steps:
+        values = {t.name: t.values for t in step.traces}
+        drops[step.value] = values["v(in)"][-1] - values["v(out)"][-1]  # at V1 = 5 V
+    assert drops[-20.0] > drops[27.0] > drops[80.0]
+    slope = (drops[80.0] - drops[-20.0]) / 100  # V/°C
+    assert -2.5e-3 < slope < -1.5e-3
+
+
 @pytest.mark.ngspice
 @pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
 def test_the_progress_of_a_sweep_names_each_step() -> None:
