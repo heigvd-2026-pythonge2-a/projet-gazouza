@@ -128,6 +128,15 @@ inductance ou valeur continue d'une source) ou `temperature` (en °C, sans `comp
   `axis` et `traces` sont alors ceux de la première valeur. Si une seule valeur échoue, tout
   le balayage échoue : `errors` est rempli et `steps` est vide. Sans `step` : `sweep` vaut
   `null` et `steps` est vide.
+- `transfer` : seulement pour une `.tf` réussie, sans `axis` ni `traces` : `gain` et son unité
+  `gain_unit` (`V/V`, `A/A`, `Ω` ou `S`), `input_resistance` et `output_resistance` (en Ω),
+  `output` (`v(out)`, `v(a,b)` ou `i(V2)`) et `input_source` (`V1`).
+- `noise` : seulement pour une `.noise` réussie ; `axis` donne les fréquences et `traces` reste
+  vide. `output_spectrum` (en V/√Hz) et `input_spectrum` (en `input_unit`, V/√Hz ou A/√Hz) ont
+  une valeur par fréquence, `output_total` et `input_total` sont intégrés sur le balayage.
+- `.tf` et `.noise` ne se combinent pas encore avec un `step` (`TF_INVALID`, `NOISE_INVALID`).
+  Exemples : `divider_op/result_tf.json` et `divider_op/result_noise.json` dans
+  `shared/fixtures/`.
 
 ### `POST /api/simulate/stream`
 

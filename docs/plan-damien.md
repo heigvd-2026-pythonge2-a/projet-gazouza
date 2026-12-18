@@ -6,12 +6,12 @@ on ne passe pas à la suivante tant que ses tests ne sont pas verts.
 > Document de suivi, partagé avec l'équipe pour qu'elle voie l'ordre de mon travail et les
 > décisions qui me bloquent (voir « Décisions à prendre en équipe » en bas).
 
-## État au 8 décembre 2026
+## État au 18 décembre 2026
 
 Les phases 0 à 7 sont terminées : la netlist, les quatre analyses, l'API, les diodes, amplis-op
 et transistors (MOSFET canal P en plus), l'export de la netlist et l'import `.asc` fonctionnent
-dans l'application. Il reste la phase 8 (finition, rapport et démo, issues #117 et #118). Toutes
-les décisions d'équipe sont prises (tableau en bas).
+dans l'application. La phase 8 est en cours : le rapport est le site de documentation (#117,
+fermée), il reste la démo (#118). Toutes les décisions d'équipe sont prises (tableau en bas).
 
 Le travail a débordé du plan, par exemple :
 
@@ -20,7 +20,16 @@ Le travail a débordé du plan, par exemple :
 - fichiers de modèles depuis une fiche technique (`POST /api/models`) et modèles réels des
   composants des labos ;
 - traduction des diagnostics (`Diagnostic.params`) ;
-- serveur MCP (`app/mcp/`) et route en streaming `POST /api/simulate/stream`.
+- serveur MCP (`app/mcp/`) et route en streaming `POST /api/simulate/stream`, qui donne aussi
+  l'étape en cours d'un balayage ;
+- balayage `.step` d'un paramètre ou de la température (contrat, API et fixture) ;
+- nouveaux composants : sources commandées E, G, F, H, transformateur, sources PWL et sources à
+  formule (B), avec leur import `.asc` et des fixtures de référence ;
+- contrat des paramètres de schéma (`.param`, saisis dans l'éditeur depuis #734) ;
+- contrat et API de la fonction de transfert (`.tf`) et du bruit (`.noise`) : leurs fenêtres
+  dans l'éditeur sont en cours ;
+- durcissement de l'API avant la livraison (taille des requêtes, simulations simultanées,
+  fichiers de modèles).
 
 Quelques noms de fichiers ont changé en route : les nœuds sont dans `netlist/connectivity.py`
 (pas `nodes.py`/`connections.py`), et la ligne d'analyse est écrite dans `netlist/generate.py`

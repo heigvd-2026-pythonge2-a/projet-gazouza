@@ -42,8 +42,9 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   bidirectionnelle. Elle ne change que le dessin du drapeau. Une étiquette sans port est en
   **Automatique** : Psice déduit sa direction du circuit.
 - Les **valeurs**, converties au format de Psice. Une valeur écrite avec un paramètre
-  (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier, car Psice n'a pas de
-  `.param` : un avertissement donne les valeurs utilisées.
+  (`{R}`, `{2*R}`) prend le nombre défini par le `.param` du fichier : l'import remplace chaque
+  paramètre par sa valeur, dans les composants comme dans l'analyse, et un avertissement donne
+  les valeurs utilisées.
 - Les **sources commandées** `E`, `G`, `F` et `H` avec un gain. En LTspice, `F` et `H` n'ont que
   deux broches et nomment la source de tension que traverse le courant de commande (`Vs 10`) :
   si c'est une source de **0 V** (un ampèremètre), le `F` ou le `H` de Psice prend sa place, ses

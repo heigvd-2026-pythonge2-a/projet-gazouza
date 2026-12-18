@@ -74,7 +74,8 @@ projet-gazouza/
 ├── backend/
 │   ├── app/
 │   │   ├── main.py          application FastAPI, routes de simulation
-│   │   ├── api/             autres routes (bibliothèque, import, fichiers de modèles)
+│   │   ├── api/             autres routes (bibliothèque, import, fichiers de modèles),
+│   │   │                    exécution des .tf, .noise et .step
 │   │   ├── models/          modèles Pydantic (contrat d'API)
 │   │   ├── netlist/         génération de netlist SPICE, bibliothèque de composants (library/)
 │   │   ├── importers/       import .asc LTspice

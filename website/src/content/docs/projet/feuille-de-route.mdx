@@ -32,22 +32,35 @@ classe les exigences en trois priorités. Le projet est accepté quand toutes le
 | Bonus | FFT d'une courbe temporelle | Fait |
 
 Toutes les exigences, bonus compris, fonctionnent dans l'application. Le dernier jalon
-(S11-12) sert à stabiliser, tester et livrer.
+(S11-12) sert à stabiliser, tester et livrer : la dernière version publiée est sur la
+[page des releases](https://github.com/heigvd-2026-pythonge2-a/projet-gazouza/releases/latest).
 
 ## Au-delà du cahier des charges
 
 En chemin, Psice a gagné des fonctions que le cahier des charges ne demandait pas :
 
+- le **balayage** d'un paramètre ou de la température : la simulation est relancée pour
+  plusieurs valeurs d'un composant (ou plusieurs températures) et les courbes se superposent ;
+  en `.op`, un tableau et une courbe montrent chaque tension en fonction de la valeur balayée ;
 - une sonde de **puissance** (<kbd>Alt</kbd> + clic) et la **différence** de deux points
   (<kbd>Ctrl</kbd> + clic) ;
 - des **équations** de courbes (`v(out) / v(in)`, `v(out) * i(R1)`…) et des curseurs
   horizontaux et en croix ;
-- les **modèles réels** des composants des labos (amplis-op, transistors, diodes), et l'ajout
-  d'un modèle depuis une fiche technique ;
-- des **interrupteurs** et boutons-poussoirs, des **textes libres** mis en forme sur le schéma ;
+- des **paramètres** de schéma (`.param`) et des valeurs écrites en formule (`{2*Rbase}`) ;
+- en `.ac`, le **retard de groupe** et le diagramme de **Nyquist** en plus du Bode ; en `.tran`,
+  le bouton **Écouter** pour entendre une courbe ;
+- les **modèles réels** des composants des labos (amplis-op, comparateurs, transistors,
+  diodes), et l'ajout d'un modèle depuis une fiche technique ;
+- d'autres composants : **sources commandées** (E, G, F, H), **sources à formule**,
+  **transformateur**, sources **point par point** (PWL), **interrupteurs** et
+  boutons-poussoirs, et une **LED** qui s'allume selon son courant ;
+- des **textes libres** mis en forme sur le schéma ;
 - l'interface en **français ou en anglais** ;
 - un [serveur MCP](/projet-gazouza/developpeurs/serveur-mcp/) pour que les assistants IA
   lisent et simulent des schémas Psice.
+
+Deux analyses de plus, la **fonction de transfert** (`.tf`) et le **bruit** (`.noise`), sont
+déjà prises en charge par le moteur et l'API ; leurs fenêtres dans l'éditeur sont en cours.
 
 ## Composants du périmètre
 
@@ -64,8 +77,11 @@ macOS / Linux, hébergement en ligne.
 
 ## Livrables
 
-- Le code source sur GitHub ;
-- les tests automatisés du moteur (pytest, au moins 80 % de couverture) ;
-- l'application Windows zippée, ngspice inclus ;
-- le rapport de projet ;
+- Le [code source](https://github.com/heigvd-2026-pythonge2-a/projet-gazouza) sur GitHub ;
+- les tests automatisés du moteur (pytest, au moins 80 % de couverture, vérifiés par la CI à
+  chaque PR) ;
+- l'application Windows zippée, ngspice inclus, publiée avec chaque
+  [release](https://github.com/heigvd-2026-pythonge2-a/projet-gazouza/releases) ;
+- le rapport de projet : **ce site**, qui décrit l'application, son fonctionnement et son
+  architecture ;
 - une démonstration orale.

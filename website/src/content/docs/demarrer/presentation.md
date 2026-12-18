@@ -21,6 +21,8 @@ l'essentiel. Ce qui compte en cours, c'est de **comprendre le comportement des c
   générée automatiquement.
 - **Mesurer** d'un clic : la tension d'un fil, le courant ou la puissance d'un composant, des
   curseurs et des mesures (crête, moyenne, temps de montée) sur les courbes.
+- **Comparer** : relancer la simulation pour plusieurs valeurs d'un composant ou de la
+  température, et superposer les courbes.
 - **Comprendre ses erreurs** : les messages sont rédigés pour des débutants, en français ou en
   anglais, et le schéma surligne l'élément fautif.
 - **Reprendre ses circuits LTspice** : les fichiers `.asc` du cours s'importent dans l'éditeur.

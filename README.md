@@ -52,15 +52,18 @@ Projet de groupe de 2ᵉ année — HEIG-VD.
 | MVP | Sauvegarde et ouverture des schémas (fichiers `.psice`) | Fait |
 | Important | Diodes, amplis-op, transistors (BJT, MOSFET), modèles `.model` / `.subckt` | Fait |
 | Important | Analyses AC (diagramme de Bode) et DC | Fait |
-| Important | Balayage de paramètres (`.step`) | En cours : moteur, API et éditeur faits ; affichage multi-courbes à faire (#608) |
+| Important | Balayage de paramètres (`.step`), y compris en température | Fait |
 | Important | Animation du courant sur le schéma, annuler / rétablir, copier-coller | Fait |
 | Important | Import des schémas LTspice (.asc) (restreint aux composants supportés du périmètre) | Fait |
 | Important | Mesures sur les courbes (crête, moyenne, temps de montée) et export (PNG, CSV, netlist) | Fait |
 | Bonus | FFT d'une courbe temporelle | Fait |
 
 En plus du cahier des charges : sonde de puissance et différence de deux points, équations de
-courbes, modèles réels des composants des labos, interrupteurs, textes libres, interface en
-français ou en anglais, et un serveur MCP pour les assistants IA. Le détail est dans le
+courbes, paramètres de schéma (`.param`) et valeurs en formule, retard de groupe et diagramme
+de Nyquist, écoute d'une courbe, modèles réels des composants des labos, sources commandées,
+sources à formule, transformateur, sources point par point (PWL), interrupteurs, textes libres,
+interface en français ou en anglais, et un serveur MCP pour les assistants IA. La fonction de transfert (`.tf`) et le bruit (`.noise`) sont déjà
+dans le moteur et l'API ; leurs fenêtres dans l'éditeur sont en cours. Le détail est dans le
 [guide d'utilisation](https://heigvd-2026-pythonge2-a.github.io/projet-gazouza/guide/editeur/).
 
 ---
@@ -124,7 +127,8 @@ projet-gazouza/
 │   │   │   └── launcher.py  démarre le serveur et ouvre la fenêtre
 │   │   └── mcp/             serveur MCP pour les assistants IA
 │   ├── vendor/ngspice/      binaires ngspice Windows
-│   ├── scripts/             export du contrat (openapi.json) et de la bibliothèque
+│   ├── scripts/             export du contrat (openapi.json), de la bibliothèque et de
+│   │                        fixtures, vérification des fichiers de modèles
 │   ├── tests/
 │   ├── pyproject.toml
 │   └── uv.lock

@@ -4,8 +4,9 @@ description: Tous les messages d'erreur et avertissements de Psice, ce qu'ils ve
 ---
 
 Avant de simuler, Psice **vérifie le schéma** et rassemble toutes les erreurs d'un coup. Chaque
-message est en français et nomme le composant concerné. Il désigne aussi l'élément fautif
-(composant, broche, fil, jonction ou nœud), pour que l'éditeur le surligne.
+message est écrit dans la langue de l'interface (français ou anglais) et nomme le composant
+concerné. Il désigne aussi l'élément fautif (composant, broche, fil, jonction ou nœud), pour que
+l'éditeur le surligne.
 
 :::note[Déjà visible dans l'éditeur]
 Pendant que tu dessines, les broches non reliées sont déjà marquées en **rouge** et comptées

@@ -42,9 +42,10 @@ import Team from '../../components/Team.astro';
 <AppShowcase />
 
 <Aside type="note" title="Psice est dans sa dernière ligne droite">
-	Toutes les exigences du cahier des charges fonctionnent : éditeur, quatre analyses, courbes,
-	sonde, mesures, import `.asc`, export et annuler / rétablir. Le dernier jalon est consacré à
-	la stabilisation et à la livraison. Voir la
+	Toutes les exigences du cahier des charges fonctionnent, bonus compris : éditeur, quatre
+	analyses, courbes, sonde, mesures, import `.asc`, export, annuler / rétablir et FFT. Le dernier
+	jalon est consacré à la stabilisation et à la livraison ; il a aussi apporté le balayage d'un
+	paramètre ou de la température. Voir la
 	[feuille de route](/projet-gazouza/projet/feuille-de-route/).
 </Aside>
 
@@ -67,11 +68,12 @@ import Team from '../../components/Team.astro';
 	</Card>
 	<Card title="Aucune directive à taper" icon="setting">
 		Choisis l'analyse dans une fenêtre guidée : point de fonctionnement, temporelle,
-		fréquentielle (Bode) ou balayage DC.
+		fréquentielle (Bode) ou balayage DC. Relance-la pour plusieurs valeurs d'un composant ou de
+		la température, et compare les courbes.
 	</Card>
 	<Card title="Sonde au clic" icon="magnifier">
-		Clique sur un fil pour voir sa tension, sur un composant pour voir son courant. Le courant
-		peut même s'animer sur le schéma.
+		Clique sur un fil pour voir sa tension, sur un composant pour voir son courant (et
+		<kbd>Alt</kbd> + clic pour sa puissance). Le courant peut même s'animer sur le schéma.
 	</Card>
 	<Card title="Des erreurs qui expliquent" icon="warning">
 		Pas de masse ? Broche en l'air ? Psice le dit en clair (en français ou en anglais) et
