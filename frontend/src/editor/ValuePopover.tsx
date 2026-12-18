@@ -39,6 +39,7 @@ export function ValuePopover({
 }) {
   const t = useT();
   const component = useEditorStore((s) => s.doc.components.find((c) => c.id === componentId));
+  const parameters = useEditorStore((s) => s.doc.parameters);
   const setParam = useEditorStore((s) => s.setParam);
   const ref = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -71,7 +72,7 @@ export function ValuePopover({
   }, []);
 
   const value = !gone ? (component.params[param.name] ?? "") : "";
-  const problem = !gone ? paramProblem(component.type, param, value) : null;
+  const problem = !gone ? paramProblem(component.type, param, value, parameters) : null;
   const problemColor = problem?.level === "warning" ? WARNING : UI.error;
   const problemMessage = problem?.message ?? null;
   const more = !gone && def !== null && visibleParams(def, component.params).length > 1;

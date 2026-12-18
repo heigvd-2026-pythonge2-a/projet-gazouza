@@ -8,6 +8,7 @@ import {
   MAX_JUNCTIONS,
   MAX_PARAMS,
   MAX_PARAM_LENGTH,
+  MAX_SCHEMATIC_PARAMETERS,
   MAX_TEXTS,
   MAX_WIRES,
   MAX_WIRE_POINTS,
@@ -43,8 +44,9 @@ describe("serializeDoc / parseDoc", () => {
     });
     doc = r.doc;
     const c = doc.components[0]!;
-    doc = addWire(doc, [pinPosition(c, "1"), { x: 5, y: 0 }, { x: 5, y: 5 }])!.doc;
-    expect(parseDoc(serializeDoc(doc))).toEqual(doc);
+    doc = addWire(r.doc, [pinPosition(c, "1"), { x: 5, y: 0 }, { x: 5, y: 5 }])!.doc;
+    const withParams = { ...doc, parameters: [{ name: "Rbase", value: "1k" }] };
+    expect(parseDoc(serializeDoc(withParams))).toEqual(withParams);
   });
 
   it("moves the delay of a sine saved before #165 to sin_delay", () => {
@@ -295,5 +297,31 @@ describe("parseDoc bounds and prototype safety", () => {
       ],
     }));
     expectInvalid(paramTooLong, /trop long/);
+
+    expectInvalid(
+      fileWith((d) => ({ ...d, parameters: "not-an-array" })),
+      /paramètres du schéma invalides/,
+    );
+    expectInvalid(
+      fileWith((d) => ({ ...d, parameters: [{ name: "Rbase", value: 1000 }] })),
+      /paramètre du schéma invalide/,
+    );
+    expectInvalid(
+      fileWith((d) => ({
+        ...d,
+        parameters: Array.from({ length: MAX_SCHEMATIC_PARAMETERS + 1 }, (_, i) => ({
+          name: `P${i}`,
+          value: "1",
+        })),
+      })),
+      /trop de paramètres du schéma/,
+    );
+    expectInvalid(
+      fileWith((d) => ({
+        ...d,
+        parameters: [{ name: "P1", value: "1".repeat(MAX_PARAM_LENGTH + 1) }],
+      })),
+      /paramètre du schéma trop long/,
+    );
   });
 });

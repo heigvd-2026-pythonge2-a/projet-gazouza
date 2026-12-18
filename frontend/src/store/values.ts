@@ -3,17 +3,14 @@
 // MILLI_SUFFIX) at simulation time: these checks only warn the user earlier.
 
 import { t } from "../i18n";
-import { nameProblem, netNameProblem, type EditorDoc } from "./document";
+import { nameProblem, netNameProblem, type EditorDoc, type SchematicParameter } from "./document";
 import { getDef, visibleParams, type ParamDef } from "./library";
-
-/** Units allowed after the suffix, ignored like in SPICE ("1kOhm", "10uF"). */
-const UNITS = ["ohm", "Ω", "hz", "v", "a", "s", "h", "f"];
-
-/** A SPICE number: number, optional exponent, optional suffix, optional unit. */
-const VALUE = new RegExp(
-  `^(?<number>[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)(?<suffix>meg|[fpnumkgt])?(?<unit>${UNITS.join("|")})?$`,
-  "i",
-);
+import {
+  SPICE_VALUE_RE,
+  bracedFormula,
+  definedParameterNames,
+  valueFormulaProblem,
+} from "./parameters";
 
 export interface ValueProblem {
   /** An error makes the simulation fail; a warning is probably not what the user meant. */
@@ -32,12 +29,12 @@ export function valueProblem(text: string, unit = ""): ValueProblem | null {
     const fixed = value.replace(",", ".");
     return {
       level: "error",
-      message: VALUE.test(fixed)
+      message: SPICE_VALUE_RE.test(fixed)
         ? t("store.value.decimalCommaSuggestion", { fixed })
         : t("store.value.decimalComma"),
     };
   }
-  const match = VALUE.exec(value);
+  const match = SPICE_VALUE_RE.exec(value);
   if (!match?.groups) return { level: "error", message: t("store.value.unrecognized") };
   const { number = "", suffix, unit: typedUnit } = match.groups;
   if (suffix === "M") {
@@ -71,7 +68,7 @@ export function invalidValues(doc: EditorDoc): InvalidValue[] {
     const def = getDef(c.type);
     return visibleParams(def, c.params).flatMap((p) => {
       if (p.kind !== "value") return [];
-      const problem = paramProblem(c.type, p, c.params[p.name] ?? "");
+      const problem = paramProblem(c.type, p, c.params[p.name] ?? "", doc.parameters);
       return problem?.level === "error"
         ? [
             {
@@ -89,9 +86,15 @@ export function invalidValues(doc: EditorDoc): InvalidValue[] {
 
 /**
  * What is wrong with `value` typed for the parameter `p` of a component of type `type`, or null:
- * the node name of a label, or a SPICE number. Other parameters (choices) are never wrong.
+ * the node name of a label, a braced formula of `parameters` (`{2*Rbase}`), or a SPICE number.
+ * Other parameters (choices) are never wrong.
  */
-export function paramProblem(type: string, p: ParamDef, value: string): ValueProblem | null {
+export function paramProblem(
+  type: string,
+  p: ParamDef,
+  value: string,
+  parameters: readonly SchematicParameter[] = [],
+): ValueProblem | null {
   if (type === "label" && p.name === "net") {
     const message = netNameProblem(value);
     return message ? { level: "error", message } : null;
@@ -99,6 +102,12 @@ export function paramProblem(type: string, p: ParamDef, value: string): ValuePro
   if (p.kind !== "value") return null;
   // An optional value left empty means "none" (the initial voltage of a label, #653).
   if (p.optional && value.trim() === "") return null;
+  if (type !== "label") {
+    const formula = bracedFormula(value);
+    if (formula !== null) {
+      return valueFormulaProblem(formula, definedParameterNames(parameters));
+    }
+  }
   return valueProblem(value, p.unit);
 }
 
@@ -123,7 +132,7 @@ export function componentProblems(doc: EditorDoc): ComponentProblem[] {
       if (message) found.push({ comp: c.id, param: null, level: "error", message });
     }
     for (const p of visibleParams(def, c.params)) {
-      const problem = paramProblem(c.type, p, c.params[p.name] ?? "");
+      const problem = paramProblem(c.type, p, c.params[p.name] ?? "", doc.parameters);
       if (problem) found.push({ comp: c.id, param: p.name, ...problem });
     }
     const first = found.find((f) => f.level === "error") ?? found[0];

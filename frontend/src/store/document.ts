@@ -8,6 +8,7 @@
 // Every operation returns a new document and never mutates its input, so undo/redo can later
 // be implemented by keeping snapshots.
 
+import type { Schematic } from "../api/client";
 import { t } from "../i18n";
 import {
   isDiagonalRotation,
@@ -136,21 +137,31 @@ export const textStyle = (t: EditorText): TextStyle => ({
   mirror: t.mirror ?? TEXT_STYLE_DEFAULTS.mirror,
 });
 
+export type SchematicParameter = NonNullable<Schematic["parameters"]>[number];
+
 export interface EditorDoc {
   components: PlacedComponent[];
   wires: EditorWire[];
   junctions: EditorJunction[];
   texts: EditorText[];
+  parameters: SchematicParameter[];
 }
 
-export const emptyDoc = (): EditorDoc => ({ components: [], wires: [], junctions: [], texts: [] });
+export const emptyDoc = (): EditorDoc => ({
+  components: [],
+  wires: [],
+  junctions: [],
+  texts: [],
+  parameters: [],
+});
 
-/** True when the schematic holds nothing at all: no component, wire, junction or text. */
+/** True when the schematic holds nothing at all: no component, wire, junction, text or parameter. */
 export const isEmptyDoc = (doc: EditorDoc): boolean =>
   doc.components.length === 0 &&
   doc.wires.length === 0 &&
   doc.junctions.length === 0 &&
-  doc.texts.length === 0;
+  doc.texts.length === 0 &&
+  doc.parameters.length === 0;
 
 // --- Geometry -------------------------------------------------------------------------------
 
@@ -1769,6 +1780,7 @@ function moveWithWires(doc: EditorDoc, ids: ReadonlySet<string>, delta: GridPoin
       ids.has(w.id) ? { ...w, from: moveEnd(w.from), to: moveEnd(w.to) } : w,
     ),
     texts: doc.texts.map((t) => (ids.has(t.id) ? { ...t, position: shift(t.position, delta) } : t)),
+    parameters: doc.parameters,
   };
   // Pins a re-aligned wire may run over: those its wires already reach (#259). Sliding a component
   // along a wire past another pin of the same node then keeps the wire straight, instead of making
@@ -2341,7 +2353,7 @@ export function copyItems(doc: EditorDoc, ids: ReadonlySet<string>): Clip {
     return inside(w.from) && inside(w.to);
   });
   const texts = doc.texts.filter((t) => ids.has(t.id));
-  const clip = structuredClone({ components, wires, junctions, texts });
+  const clip = structuredClone({ components, wires, junctions, texts, parameters: [] });
   return cleanJunctions(clip, new Set(junctions.map((j) => j.id)));
 }
 
@@ -2386,10 +2398,11 @@ export function turnClip(clip: Clip, centre: GridPoint, turn: "rotate" | "mirror
         turn === "rotate"
           ? { rotation: ((rotation + 270) % 360) as TextRotation }
           : { rotation: ((360 - rotation) % 360) as TextRotation, mirror: !mirror };
-      const one = { components: [], wires: [], junctions: [], texts: [t] };
+      const one = { components: [], wires: [], junctions: [], texts: [t], parameters: [] };
       const next = setTextStyle(one, t.id, style).texts[0] ?? t;
       return { ...next, position: move(t.position) };
     }),
+    parameters: clip.parameters,
   };
 }
 
@@ -2456,6 +2469,7 @@ export function pasteClip(
       wires: [...doc.wires, ...wires],
       junctions: [...doc.junctions, ...junctions],
       texts: [...doc.texts, ...texts],
+      parameters: doc.parameters,
     },
     ids: [...components, ...wires, ...junctions, ...texts].map((item) => item.id),
   };
@@ -2482,6 +2496,7 @@ export function deleteItems(doc: EditorDoc, ids: ReadonlySet<string>): EditorDoc
     components: doc.components.filter((c) => !ids.has(c.id)),
     junctions: doc.junctions.filter((j) => !ids.has(j.id)),
     texts: doc.texts.filter((t) => !ids.has(t.id)),
+    parameters: doc.parameters,
     wires: doc.wires
       .filter((w) => !ids.has(w.id))
       .map((w) => ({ ...w, from: detach(w.from), to: detach(w.to) })),

@@ -28,6 +28,7 @@ export function fixtureDoc(name: string): EditorDoc {
     junctions: s.junctions,
     wires: s.wires.map((w: EditorWire) => ({ ...w, points: w.points ?? [] })),
     texts: s.texts ?? [],
+    parameters: s.parameters ?? [],
   };
 }
 
