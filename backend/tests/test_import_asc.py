@@ -1027,13 +1027,44 @@ def test_real_parts_keep_their_library_model() -> None:
             "model": "Q2N2222A"} in result.warning_params  # fmt: skip
 
 
-def test_comparator_symbols_are_not_taken_for_op_amps() -> None:
-    # LT1018 is in the library, but the comparator symbol has other pins than an op-amp.
-    result = import_asc(asc(r"SYMBOL Comparators\LT1018 0 0 R0", "SYMATTR InstName U1",
+def test_lt1011_comparator_is_not_taken_for_an_op_amp() -> None:
+    # LT1011 is in the library, but its comparator symbol has GND, BAL and STROBE pins too.
+    result = import_asc(asc(r"SYMBOL Comparators\LT1011 0 0 R0", "SYMATTR InstName U1",
                             "SYMBOL LT1011 200 0 R0", "SYMATTR InstName U2"))  # fmt: skip
     assert result.schematic.components == []
     assert len(result.errors) == 2
     assert "n'est pas pris en charge" in result.errors[0]
+
+
+@pytest.mark.parametrize(
+    ("symbol", "flags"),
+    [
+        # Pins of Comparators\LT1018.asy at R0 (#740).
+        (r"Comparators\LT1018 0 0 R0",
+         {"+": (-32, 16), "-": (-32, -16), "out": (32, 0), "V+": (0, -32), "V-": (0, 32)}),
+        # Written without its folder, LTspice still draws the comparator.
+        ("LT1018 0 0 R90",
+         {"+": (-16, -32), "-": (16, -32), "out": (0, 32), "V+": (32, 0), "V-": (-32, 0)}),
+        # The Schmitt trigger of a student's schematic (TP7), as LTspice wires it.
+        (r"Comparators\LT1018 480 240 M180",
+         {"+": (448, 224), "-": (448, 256), "out": (512, 240), "V+": (480, 272),
+          "V-": (480, 208)}),
+    ],
+)  # fmt: skip
+def test_lt1018_comparator_is_imported(symbol: str, flags: dict[str, tuple[int, int]]) -> None:
+    names = {"+": "inp", "-": "inn", "out": "out", "V+": "vp", "V-": "vn"}
+    lines = [f"SYMBOL {symbol}", "SYMATTR InstName U1"]
+    lines += [f"FLAG {x} {y} {names[pin]}" for pin, (x, y) in flags.items()]
+    result = import_asc(asc(*lines))
+    assert result.errors == [] and result.warnings == []
+    comps = {c.id: c for c in result.schematic.components}
+    (comparator,) = [c for c in comps.values() if c.type == "opamp_real"]
+    assert comparator.name == "U1" and comparator.params["model"] == "LT1018"
+    nets = {}
+    for wire in result.schematic.wires:
+        pin, label = sorted(ends(wire), key=lambda e: comps[e[0]].type == "label")
+        nets[pin[1]] = comps[label[0]].params["net"]
+    assert nets == names
 
 
 def test_pnp_is_turned_over() -> None:

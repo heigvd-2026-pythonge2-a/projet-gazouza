@@ -24,7 +24,8 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   aussi dessinés avec les symboles européens de LTspice : `EuropeanResistor`, `EuropeanCap`…),
   bobines, sources de tension et de courant (y compris les piles et batteries), masses et
   étiquettes de nœud, diodes (une Schottky devient une diode générique), Zener et LED,
-  amplis-op (idéal et réels), transistors NPN, PNP et MOSFET canal N et P.
+  amplis-op (idéal et réels), comparateur LT1018 (symbole `Comparators\LT1018`, qui devient un
+  ampli-op réel de modèle LT1018), transistors NPN, PNP et MOSFET canal N et P.
 - Les **fils**, avec leurs connexions : un fil qui touche le milieu d'un autre devient une
   jonction, et des fils qui passent l'un sur l'autre sur une longueur ne forment plus qu'un
   seul tracé, avec une jonction là où ils se séparent.
@@ -124,7 +125,9 @@ d'être ignoré en silence. Par exemple :
   broches ne tombent pas sur les fils, l'avertissement les nomme pour que tu refasses les
   liaisons ;
 - un symbole que Psice ne connaît pas (MOSFET à 4 broches `nmos4`/`pmos4`, interrupteur commandé `sw`…) : il est
-  laissé de côté.
+  laissé de côté. C'est aussi le cas du comparateur `LT1011` : son symbole LTspice a des broches
+  GND, BAL et STROBE que le modèle de Psice n'a pas. Place-le à la main (ampli-op réel, modèle
+  LT1011).
 
 ## Après l'import
 

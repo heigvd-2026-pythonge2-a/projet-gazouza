@@ -946,9 +946,10 @@ LED_COLOURS = {
 TRANSISTOR_MODELS = {"npn": "Q_NPN_GP", "pnp": "Q_PNP_GP", "nmos": "M_NMOS_GP", "pmos": "M_PMOS_GP"}
 
 
-# Comparators of the library (opamp_real.json): LTspice resolves 'SYMBOL LT1018' to its
+# Comparators of the library (opamp_real.json): LTspice resolves 'SYMBOL LT1011' to its
 # comparator symbol, not to an op-amp outline (checked in LTspice's lib\sym\Comparators).
-COMPARATORS = {"LT1011", "LT1018"}
+# The LT1018 has its own entry in SYMBOLS (#740), found before this check.
+COMPARATORS = {"LT1011"}
 
 
 @dataclass(frozen=True)
@@ -1005,7 +1006,7 @@ def _matched(match: _Match, ltspice_model: str, name: str, result: AscImport) ->
 def _library_opamp(symbol_name: str) -> bool:
     """A symbol written without its folder ('LT1055' instead of 'OpAmps\\LT1055') that is a
     real op-amp of the library. Not the comparators: LTspice draws them with their own symbol
-    (Comparators\\LT1018), whose pins are not those of an op-amp."""
+    (Comparators\\LT1011), whose pins are not those of an op-amp."""
     name = symbol_name.replace("/", "\\")
     if "\\" in name or name.upper() in COMPARATORS:
         return False
