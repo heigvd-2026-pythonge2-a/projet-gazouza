@@ -22,10 +22,12 @@ from app.models import (
     Analysis,
     DcAnalysis,
     JunctionEnd,
+    NoiseAnalysis,
     OpAnalysis,
     PinEnd,
     Point,
     Schematic,
+    TfAnalysis,
     TranAnalysis,
 )
 from app.netlist.generate import generate_netlist
@@ -1175,3 +1177,93 @@ def test_spice_line_of_other_components_is_still_reported() -> None:
     result = import_asc(asc("SYMBOL cap 0 0 R0", "SYMATTR InstName C1", "SYMATTR Value 1u",
                             "SYMATTR SpiceLine Rser=1m"))  # fmt: skip
     assert any("« Rser=1m » sont ignorés" in w for w in result.warnings)
+
+
+# --- .tf and .noise (#609, #610) ----------------------------------------------------------------
+
+# A divider: V1 on 'in', R1 from 'in' to 'out', R2 from 'out' to the ground, flags on each node.
+TF_DIVIDER = (
+    "SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value 10",
+    "SYMBOL res 96 -16 R0", "SYMATTR InstName R1", "SYMATTR Value 1k",
+    "SYMBOL res 96 96 R0", "SYMATTR InstName R2", "SYMATTR Value 1k",
+    "WIRE 0 16 112 0", "WIRE 112 80 112 112",
+    "FLAG 0 96 0", "FLAG 112 192 0", "FLAG 112 0 in", "FLAG 112 96 out",
+)  # fmt: skip
+
+
+def divider(directive: str):  # type: ignore[no-untyped-def]
+    return import_asc(asc(*TF_DIVIDER, f"TEXT 0 0 Left 2 !{directive}"))
+
+
+def node_of(result, pin) -> str:  # type: ignore[no-untyped-def]
+    from app.netlist.generate import netlist_and_nodes
+
+    _, nodes = netlist_and_nodes(result.schematic, result.analysis)
+    assert nodes is not None
+    return nodes.pin_node[(pin.comp, pin.pin)]
+
+
+def test_tf_gives_a_pin_on_the_output_node() -> None:
+    result = divider(".tf V(out) V1")
+    analysis = result.analysis
+    assert isinstance(analysis, TfAnalysis)
+    assert analysis.input_source_id == "c1" and analysis.output_ref_pin is None
+    assert node_of(result, analysis.output_pin) == "out"
+    assert not any(w.startswith("La directive") for w in result.warnings)
+
+
+def test_tf_with_a_reference_and_a_current_output() -> None:
+    result = divider(".tf v( out , in ) V1")
+    assert isinstance(result.analysis, TfAnalysis)
+    assert node_of(result, result.analysis.output_ref_pin) == "in"
+    current = divider(".tf I(V1) V1").analysis
+    assert current == TfAnalysis(input_source_id="c1", output_source_id="c1")
+
+
+@pytest.mark.parametrize(
+    ("directive", "per_decade"),
+    [(".noise V(out) V1 dec 20 10 100k", 20), (".NOISE v(OUT) v1 oct 10 1k 100k", 33)],
+)
+def test_noise_is_imported(directive: str, per_decade: int) -> None:
+    result = divider(directive)
+    analysis = result.analysis
+    assert isinstance(analysis, NoiseAnalysis)
+    assert analysis.points_per_decade == per_decade
+    assert node_of(result, analysis.output_pin) == "out"
+
+
+@pytest.mark.parametrize(
+    "directive",
+    [
+        ".tf V(nowhere) V1",  # no node of that name
+        ".tf V(0) V1",  # the ground
+        ".tf V(out) R1",  # not a source
+        ".tf I(R1) V1",  # a current is measured in a voltage source only
+        ".noise I(V1) V1 dec 10 1 1k",  # .noise measures a voltage
+        ".noise V(out) V1 list 10k",
+        ".noise V(out) V1 dec 10 1k 10",  # start after stop
+        ".tf V(out) V1 dec 10 1 1k",
+        ".tf V(out)",
+    ],
+)
+def test_unreadable_tf_and_noise(directive: str) -> None:
+    result = divider(directive)
+    assert result.analysis is None
+    assert f"La directive « {directive} » n'a pas pu être lue." in result.warnings
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_imported_tf_simulates() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    imported = divider(".tf V(out) V1")
+    request = {
+        "schematic": imported.schematic.model_dump(mode="json", by_alias=True),
+        "analysis": imported.analysis.model_dump(mode="json"),
+    }
+    result = TestClient(app).post("/api/simulate", json=request).json()
+    assert result["errors"] == []
+    assert result["transfer"]["gain"] == pytest.approx(0.5)

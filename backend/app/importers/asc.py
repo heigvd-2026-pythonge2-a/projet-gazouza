@@ -38,18 +38,22 @@ from app.models import (
     DcAnalysis,
     Junction,
     JunctionEnd,
+    NoiseAnalysis,
     OpAnalysis,
     PinEnd,
+    PinTarget,
     Point,
     Schematic,
     Text,
+    TfAnalysis,
     TranAnalysis,
     Wire,
 )
 from app.models.schematic import TextAlign, TextSize
 from app.netlist.checks import RESERVED_NODE_NAMES
-from app.netlist.connectivity import UnionFind
+from app.netlist.connectivity import Nodes, UnionFind
 from app.netlist.expression import ExpressionError, check_expression
+from app.netlist.generate import netlist_and_nodes
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, get_library, spice_name
 from app.netlist.pwl import PointsError, format_points, parse_points
 from app.netlist.values import InvalidValueError, format_value, parse_value
@@ -1469,6 +1473,8 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
                 analysis = TranAnalysis(stop_time=values[1], start_time=start, max_step=max_step)
         elif command == ".ac":
             analysis = _ac(args, result)
+        elif command in (".tf", ".noise"):
+            analysis = _small_signal(directive, by_name, result)
         elif command == ".dc":
             args = _dc_args(args, result)
             source = by_name.get(args[0].lower()) if args else None
@@ -1512,6 +1518,76 @@ def _analysis(asc: AscFile, components: list[Component], result: AscImport) -> A
     if len(found) > 1:
         result.warn("Plusieurs analyses : seule la première est gardée.", "several_analyses")
     return found[0] if found else None
+
+
+# '.tf V(out) V1', '.tf V(a,b) I1', '.tf I(V2) V1' and
+# '.noise V(out[,ref]) V1 dec|oct|lin <points> <start> <stop>' (#609, #610).
+SMALL_SIGNAL = re.compile(
+    r"\.(?P<kind>tf|noise)\s+"
+    r"(?:[vV]\(\s*(?P<out>[^,()\s]+)\s*(?:,\s*(?P<ref>[^,()\s]+)\s*)?\)"
+    r"|[iI]\(\s*(?P<current>[^,()\s]+)\s*\))"
+    r"\s+(?P<source>\S+)(?P<sweep>(?:\s+\S+){4})?\s*",
+    re.IGNORECASE,
+)
+
+
+def _small_signal(
+    directive: str, by_name: dict[str, Component], result: AscImport
+) -> Analysis | None:
+    """A `.tf` or a `.noise`: the output node becomes a pin on it (the contract names pins,
+    not nodes), the source a component id. None (and the caller's 'unreadable' warning) when
+    something cannot be found."""
+    match = SMALL_SIGNAL.fullmatch(directive.strip())
+    if match is None or result.schematic is None:
+        return None
+    source = by_name.get(match["source"].lower())
+    if source is None or source.type not in ("voltage_source", "current_source"):
+        return None
+    if match["current"] is not None:  # the current through a voltage source: .tf only
+        output = by_name.get(match["current"].lower())
+        if match["kind"].lower() != "tf" or output is None or output.type != "voltage_source":
+            return None
+        return TfAnalysis(input_source_id=source.id, output_source_id=output.id)
+    _, nodes = netlist_and_nodes(result.schematic, OpAnalysis())
+    if nodes is None:  # the circuit itself has errors: its nodes are unknown
+        return None
+    out = _pin_on_node(match["out"], nodes, result.schematic)
+    ref = _pin_on_node(match["ref"], nodes, result.schematic) if match["ref"] else None
+    if out is None or (match["ref"] and ref is None):
+        return None
+    if match["kind"].lower() == "tf":
+        if match["sweep"]:
+            return None
+        return TfAnalysis(input_source_id=source.id, output_pin=out, output_ref_pin=ref)
+    sweep_args = (match["sweep"] or "").split()
+    if len(sweep_args) != 4 or sweep_args[0].lower() not in ("dec", "oct", "lin"):
+        return None
+    values = _numbers(sweep_args[1:])
+    if len(values) != 3 or values[0] < 1 or values[1] <= 0 or values[2] <= values[1]:
+        return None
+    return NoiseAnalysis(
+        input_source_id=source.id,
+        output_pin=out,
+        output_ref_pin=ref,
+        start_frequency=values[1],
+        stop_frequency=values[2],
+        points_per_decade=_per_decade(sweep_args[0].lower(), values[0], values[1], values[2]),
+    )
+
+
+def _pin_on_node(name: str, nodes: Nodes, schematic: Schematic) -> PinTarget | None:
+    """A pin on the node LTspice calls `name` ('out', 'N001' is not kept: only a named node
+    can be found), a component's pin before a label's. Never the ground."""
+    wanted = name.lower()
+    if wanted in ("0", "gnd"):
+        return None
+    labels = {c.id for c in schematic.components if c.type == "label"}
+    pins = sorted(
+        (comp in labels, comp, pin)
+        for (comp, pin), node in nodes.pin_node.items()
+        if node.lower() == wanted
+    )
+    return PinTarget(comp=pins[0][1], pin=pins[0][2]) if pins else None
 
 
 def _per_decade(sweep: str, points: float, start: float, stop: float) -> int:
