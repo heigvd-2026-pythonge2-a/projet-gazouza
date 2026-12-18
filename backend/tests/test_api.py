@@ -334,6 +334,47 @@ def test_stream_sends_progress_lines_then_the_result(monkeypatch: pytest.MonkeyP
     assert events[2]["result"]["analysis"] == "tran"
 
 
+def test_stream_sends_the_step_of_a_sweep(monkeypatch: pytest.MonkeyPatch) -> None:
+    # #608: the progress of a .step reaches the editor with `step` and `step_count`, which
+    # the engine fills in (#727); the route only has to hand `on_progress` down to it.
+    from app.api.step import run_step
+    from app.engines import StepRunResult, StepSweepResult
+
+    monkeypatch.setattr(main_module, "PROGRESS_INTERVAL_SECONDS", 0.01)
+    sent = threading.Event()
+    write_line = main_module._ndjson_line
+
+    def counting_line(event: object) -> str:
+        line = write_line(event)  # type: ignore[arg-type]
+        if '"type":"progress"' in line:
+            sent.set()
+        return line
+
+    def sweep(netlist, analysis, config, cancel_event, on_progress=None):  # type: ignore[no-untyped-def]
+        assert on_progress is not None
+        on_progress(SimulationProgress(fraction=0.5, step=2, step_count=3))
+        assert sent.wait(timeout=5)
+        runs = [
+            StepRunResult(i, value, SimulationResult(analysis="op"))
+            for i, value in enumerate(config.values)
+        ]
+        return StepSweepResult(config.target_kind, config.target, config.unit, [], runs)
+
+    monkeypatch.setattr(main_module, "_ndjson_line", counting_line)
+    monkeypatch.setattr(main_module, "run_step", lambda *a, **kw: run_step(*a, **kw, runner=sweep))
+    request = fixture_request("divider_op")
+    request["step"] = {
+        "target": "component",
+        "component_id": "c3",
+        "values": {"kind": "list", "values": [1000, 2000, 3000]},
+    }
+    events = stream_events(request)
+
+    assert [e["type"] for e in events] == ["progress", "result"]
+    assert (events[0]["progress"]["step"], events[0]["progress"]["step_count"]) == (2, 3)
+    assert len(events[1]["result"]["steps"]) == 3
+
+
 def test_unexpected_engine_error_after_an_early_close_is_read() -> None:
     loop = asyncio.new_event_loop()
     try:

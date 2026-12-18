@@ -543,6 +543,26 @@ export const fr = {
   "store.value.femtoWarning":
     "« {value} » se lit {number} femto (fF). Pour des farads, écris « {number} ».",
 
+  "store.param.nameRequired": "Le nom du paramètre est obligatoire.",
+  "store.param.nameInvalid":
+    "Un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre ou _.",
+  "store.param.nameReserved":
+    "Ce nom est déjà celui d'une fonction ou d'une constante des formules.",
+  "store.param.nameDuplicate":
+    "Un autre paramètre porte déjà ce nom (les majuscules ne comptent pas).",
+  "store.param.cycle":
+    "Les paramètres {cycle} dépendent les uns des autres : aucun ne peut être calculé.",
+  "store.param.formulaEmpty": "La formule est vide.",
+  "store.param.formulaChar": "Le caractère « {char} » n'a pas sa place dans une formule.",
+  "store.param.formulaParens": "Les parenthèses ne vont pas par paires.",
+  "store.param.formulaProbeValue":
+    "« {probe} » : une valeur se calcule avant la simulation et ne peut pas lire une tension ou un courant ; pour cela, utilise une source à formule (B).",
+  "store.param.formulaName": "« {name} » n'est pas connu dans une formule.",
+  "store.param.formulaNumber":
+    "« {number} » : un nombre ne peut être suivi que d'un préfixe (k, m, u, meg…) ; pour multiplier, écris * (2*pi).",
+  "store.param.formulaSyntax":
+    "La formule est mal construite près de « {near} » : il faut un opérateur (+, -, *, /…) entre deux termes, et un terme après chaque opérateur.",
+
   "store.file.invalid": "Ce fichier n'est pas un schéma Psice valide ({detail}).",
   "store.file.position": "{what} : position invalide",
   "store.file.missingComponentIdOrType": "composant sans identifiant ou sans type",
@@ -570,6 +590,10 @@ export const fr = {
   "store.file.invalidTexts": "textes invalides",
   "store.file.invalidText": "texte invalide",
   "store.file.textTooLong": "{id} : texte trop long",
+  "store.file.invalidParameters": "paramètres du schéma invalides",
+  "store.file.tooManyParameters": "trop de paramètres du schéma",
+  "store.file.invalidParameter": "paramètre du schéma invalide",
+  "store.file.parameterTooLong": "paramètre du schéma trop long",
   "store.file.duplicateId": "identifiant en double : {id}",
 
   "store.net.ground": "Masse",
@@ -720,6 +744,7 @@ export const fr = {
   "editor.inspector.noParams": "Ce composant n'a pas de paramètre.",
   "editor.inspector.suffixes": "Suffixes : p, n, u (micro), m (milli), k, Meg (méga), G.",
   "editor.inspector.milliNote": "Attention : « M » veut dire milli, pas méga.",
+  "editor.inspector.formulaNote": "Formules entre accolades : {2*Rbase} (paramètres du schéma).",
   "editor.inspector.textHeading": "Texte",
   "editor.inspector.textContent": "Contenu",
   "editor.inspector.textDecorative": "Texte décoratif : il n'a aucun effet sur la simulation.",
@@ -1126,7 +1151,22 @@ export const fr = {
   "editor.sim.step.perOctave": "valeurs par octave",
   "editor.sim.step.count.one": "{count} valeur",
   "editor.sim.step.count.other": "{count} valeurs",
+  "editor.sim.params.button": "Paramètres (.param)…",
+  "editor.sim.params.buttonCount": "Paramètres (.param) : {count}",
+  "editor.sim.params.buttonInvalid": "Paramètres (.param) : à corriger",
+  "editor.sim.params.buttonTitle":
+    "Définir des paramètres nommés pour les valeurs écrites comme formule ({2*Rbase})",
+  "editor.sim.params.panelLabel": "Paramètres du schéma",
+  "editor.sim.params.hint":
+    "Définis des valeurs nommées (ex. Rbase = 1k), puis écris {2*Rbase} dans un composant.",
+  "editor.sim.params.empty": "Aucun paramètre pour l'instant.",
+  "editor.sim.params.nameLabel": "Nom du paramètre {index}",
+  "editor.sim.params.valueLabel": "Valeur du paramètre {index}",
+  "editor.sim.params.removeLabel": "Supprimer le paramètre {name}",
+  "editor.sim.params.add": "+ Ajouter un paramètre",
   "editor.sim.action.emptySchematic": "Le schéma est vide : pose des composants avant de simuler.",
+  "editor.sim.action.unnamedParameter":
+    "Un paramètre du schéma n'a pas de nom : donne-lui un nom ou supprime-le dans « Paramètres (.param) ».",
   "editor.sim.action.unexpectedError": "La simulation a échoué de façon inattendue.",
   "editor.sim.action.changedDuringSim": "Le schéma a changé pendant la simulation : relance-la.",
   "editor.sim.action.netlistFailed": "La netlist ne peut pas être générée :",

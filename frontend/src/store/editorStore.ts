@@ -59,8 +59,14 @@ import {
   type GridPoint,
   type GridRect,
   type Rotation,
+  type SchematicParameter,
   type WirePart,
 } from "./document";
+import {
+  addSchematicParameter,
+  removeSchematicParameter,
+  updateSchematicParameter,
+} from "./parameters";
 import { moveCaption, releaseCoveredCaptions, resetCaptions, type CaptionKind } from "./captions";
 import { emptyHistory, record, redo, seal, undo, type History } from "./history";
 import { DEFAULT_STEP, type StepSettings } from "./parameterStep";
@@ -243,6 +249,9 @@ interface EditorState {
   moveSelection: (delta: GridPoint, options?: { merge?: boolean; detach?: boolean }) => void;
   renameComponent: (id: string, name: string) => void;
   setParam: (id: string, param: string, value: string) => void;
+  addSchematicParameter: (param?: SchematicParameter) => void;
+  updateSchematicParameter: (index: number, patch: Partial<SchematicParameter>) => void;
+  removeSchematicParameter: (index: number) => void;
   /** Opens a closed switch, closes an open one (#43): one undo step each time. */
   toggleSwitch: (id: string) => void;
   /** Holds a push button down (closed), or lets it go (null). */
@@ -580,6 +589,22 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   setParam: (id, param, value) =>
     set((s) => change(s, setParam(s.doc, id, param, value), `param:${id}:${param}`)),
+
+  addSchematicParameter: (param) => set((s) => change(s, addSchematicParameter(s.doc, param))),
+
+  updateSchematicParameter: (index, patch) =>
+    set((s) => {
+      const next = updateSchematicParameter(s.doc, index, patch);
+      if (next === s.doc) return {};
+      const field = "name" in patch ? "name" : "value";
+      return change(s, next, `schemParam:${index}:${field}`);
+    }),
+
+  removeSchematicParameter: (index) =>
+    set((s) => {
+      const next = removeSchematicParameter(s.doc, index);
+      return next === s.doc ? {} : change(s, next);
+    }),
 
   toggleSwitch: (id) =>
     set((s) => {

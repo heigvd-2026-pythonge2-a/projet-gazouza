@@ -526,6 +526,24 @@ export const en: Record<MessageKey, string> = {
   "store.value.milliWarning": 'In SPICE, "M" means milli. For mega, write "{suggestion}".',
   "store.value.femtoWarning": '"{value}" means {number} femto (fF). For farads, write "{number}".',
 
+  "store.param.nameRequired": "Parameter name is required.",
+  "store.param.nameInvalid":
+    "A name is made of letters, digits and _, starting with a letter or _.",
+  "store.param.nameReserved":
+    "This name is already that of a function or a constant of the formulas.",
+  "store.param.nameDuplicate": "Another parameter already has this name (case does not matter).",
+  "store.param.cycle": "The parameters {cycle} depend on each other: none of them can be computed.",
+  "store.param.formulaEmpty": "The formula is empty.",
+  "store.param.formulaChar": 'The character "{char}" has no place in a formula.',
+  "store.param.formulaParens": "The parentheses do not pair up.",
+  "store.param.formulaProbeValue":
+    '"{probe}": a value is computed before the simulation and cannot read a voltage or a current; for that, use a formula source (B).',
+  "store.param.formulaName": '"{name}" is not known in a formula.',
+  "store.param.formulaNumber":
+    '"{number}": a number can only be followed by a prefix (k, m, u, meg…); to multiply, write * (2*pi).',
+  "store.param.formulaSyntax":
+    'The formula is badly built near "{near}": put an operator (+, -, *, /…) between two terms, and a term after each operator.',
+
   "store.file.invalid": "This file is not a valid Psice schematic ({detail}).",
   "store.file.position": "{what}: invalid position",
   "store.file.missingComponentIdOrType": "component missing id or type",
@@ -553,6 +571,10 @@ export const en: Record<MessageKey, string> = {
   "store.file.invalidTexts": "invalid texts",
   "store.file.invalidText": "invalid text",
   "store.file.textTooLong": "{id}: text too long",
+  "store.file.invalidParameters": "invalid schematic parameters",
+  "store.file.tooManyParameters": "too many schematic parameters",
+  "store.file.invalidParameter": "invalid schematic parameter",
+  "store.file.parameterTooLong": "schematic parameter too long",
   "store.file.duplicateId": "duplicate id: {id}",
 
   "store.net.ground": "Ground",
@@ -693,6 +715,7 @@ export const en: Record<MessageKey, string> = {
   "editor.inspector.noParams": "This component has no parameters.",
   "editor.inspector.suffixes": "Suffixes: p, n, u (micro), m (milli), k, Meg (mega), G.",
   "editor.inspector.milliNote": 'Note: "M" means milli, not mega.',
+  "editor.inspector.formulaNote": "Formulas in braces: {2*Rbase} (schematic parameters).",
   "editor.inspector.textHeading": "Text",
   "editor.inspector.textContent": "Content",
   "editor.inspector.textDecorative": "Decorative text: it has no effect on simulation.",
@@ -1091,7 +1114,22 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.step.perOctave": "values per octave",
   "editor.sim.step.count.one": "{count} value",
   "editor.sim.step.count.other": "{count} values",
+  "editor.sim.params.button": "Parameters (.param)…",
+  "editor.sim.params.buttonCount": "Parameters (.param): {count}",
+  "editor.sim.params.buttonInvalid": "Parameters (.param): fix",
+  "editor.sim.params.buttonTitle":
+    "Define named parameters for values written as a formula ({2*Rbase})",
+  "editor.sim.params.panelLabel": "Schematic parameters",
+  "editor.sim.params.hint":
+    "Define named values (e.g. Rbase = 1k), then write {2*Rbase} in a component.",
+  "editor.sim.params.empty": "No parameters yet.",
+  "editor.sim.params.nameLabel": "Parameter {index} name",
+  "editor.sim.params.valueLabel": "Parameter {index} value",
+  "editor.sim.params.removeLabel": "Remove parameter {name}",
+  "editor.sim.params.add": "+ Add parameter",
   "editor.sim.action.emptySchematic": "The schematic is empty: place components before simulating.",
+  "editor.sim.action.unnamedParameter":
+    'A schematic parameter has no name: name it or remove it in "Parameters (.param)".',
   "editor.sim.action.unexpectedError": "Simulation failed unexpectedly.",
   "editor.sim.action.changedDuringSim": "The schematic changed during simulation: run it again.",
   "editor.sim.action.netlistFailed": "The netlist cannot be generated:",

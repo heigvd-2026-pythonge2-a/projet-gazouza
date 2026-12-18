@@ -146,5 +146,17 @@ describe("paramProblem", () => {
     expect(paramProblem("label", ic!, "")).toBeNull();
     expect(paramProblem("label", ic!, "1u")).toBeNull();
     expect(paramProblem("label", ic!, "cinq")?.level).toBe("error");
+    expect(paramProblem("label", ic!, "{Rbase}", [{ name: "Rbase", value: "5" }])?.level).toBe(
+      "error",
+    );
+  });
+
+  it("accepts braced formulas of schematic parameters on components (#612)", () => {
+    const [resistance] = getDef("resistor").params;
+    const params = [{ name: "Rbase", value: "1k" }];
+    expect(paramProblem("resistor", resistance!, "{2*Rbase}", params)).toBeNull();
+    expect(paramProblem("resistor", resistance!, "{2*rbase}", params)).toBeNull();
+    expect(paramProblem("resistor", resistance!, "{2*Rbase}")?.level).toBe("error");
+    expect(paramProblem("resistor", resistance!, "{2*v(out)}", params)?.level).toBe("error");
   });
 });

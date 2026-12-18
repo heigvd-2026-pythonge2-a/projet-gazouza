@@ -29,6 +29,7 @@ export function toSchematic(doc: EditorDoc): Schematic {
     components: copy.components,
     junctions: copy.junctions,
     wires: copy.wires.map((w) => ({ id: w.id, from: w.from, to: w.to, points: w.points })),
+    ...(copy.parameters.length > 0 ? { parameters: copy.parameters } : {}),
   };
 }
 

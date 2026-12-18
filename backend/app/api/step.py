@@ -18,6 +18,7 @@ from app.engines import (
     generate_octave_sweep,
     run_parameter_sweep,
 )
+from app.engines.runner import ProgressCallback
 from app.models import (
     Analysis,
     ComponentTarget,
@@ -56,8 +57,12 @@ def run_step(
     netlist: NetlistResult,
     cancel: threading.Event,
     runner: SweepRunner = run_parameter_sweep,
+    on_progress: ProgressCallback | None = None,
 ) -> SimulationResult:
-    """Simulate `analysis` once per value of `step`. Always a result, never an exception."""
+    """Simulate `analysis` once per value of `step`. Always a result, never an exception.
+
+    `on_progress` gets the engine's progress, with `step` (the value being simulated, from 1)
+    and `step_count` filled in: POST /api/simulate/stream sends it to the editor (#608)."""
     if netlist.errors:  # the circuit itself is wrong: same answer as without a step
         return SimulationResult(
             analysis=analysis.kind, errors=list(netlist.errors), warnings=list(netlist.warnings)
@@ -76,7 +81,7 @@ def run_step(
         values=values,
         unit=info.unit,
     )
-    sweep = runner(netlist, analysis, config, cancel_event=cancel)
+    sweep = runner(netlist, analysis, config, cancel_event=cancel, on_progress=on_progress)
     return gather(analysis, info, sweep)
 
 

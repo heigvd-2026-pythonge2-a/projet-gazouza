@@ -114,6 +114,14 @@ describe("captionTexts", () => {
     ]);
   });
 
+  it("shows a braced formula without appending the unit (#612)", () => {
+    const c = r1(resistorDoc());
+    expect(captionTexts({ ...c, params: { ...c.params, resistance: " {2*Rbase} " } })).toEqual([
+      { kind: "name", text: "R1" },
+      { kind: "value", text: "{2*Rbase}" },
+    ]);
+  });
+
   it("gives the formula of a B source as SPICE writes it (#614)", () => {
     const doc = addComponent(emptyDoc(), {
       type: "behavioral_current",

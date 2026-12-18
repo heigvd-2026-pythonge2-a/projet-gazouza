@@ -38,6 +38,15 @@ describe("toSchematic", () => {
     expect(s.wires?.map((w) => [w.id, w.from, w.to])).toEqual(
       schematic.wires.map((w) => [w.id, w.from, w.to]),
     );
+    expect(s.parameters).toBeUndefined();
+  });
+
+  it("includes schematic parameters when defined (#612)", () => {
+    const doc = {
+      ...fixtureDoc("divider_op"),
+      parameters: [{ name: "Rbase", value: "1k" }],
+    };
+    expect(toSchematic(doc).parameters).toEqual([{ name: "Rbase", value: "1k" }]);
   });
 });
 
@@ -246,6 +255,7 @@ describe("AC and DC analyses (#222)", () => {
         { id: "w2", from: { comp: "r1", pin: "2" }, to: { comp: "r2", pin: "2" }, points: [] },
       ],
       texts: [],
+      parameters: [],
     };
     const dupNodes = analysisNodes(dupDoc);
     expect(dupNodes.map((n) => n.name)).toEqual(["Entre R1 et R2 (R1.1)", "Entre R1 et R2 (R1.2)"]);

@@ -39,6 +39,7 @@ const doc = (components: PlacedComponent[], wires: EditorWire[]): EditorDoc => (
   wires,
   junctions: [],
   texts: [],
+  parameters: [],
 });
 
 /**

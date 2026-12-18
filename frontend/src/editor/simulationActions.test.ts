@@ -103,6 +103,20 @@ describe("runSimulation (#100)", () => {
     expect(editorState().simulation).toBeNull();
   });
 
+  it("refuses a schematic parameter without a name, instead of the backend's message on it", async () => {
+    const fetch = stubBackend();
+    editorState().openDocument(fixtureDoc("divider_op"));
+    editorState().addSchematicParameter({ name: "  ", value: "1k" });
+    await runSimulation();
+    expect(editorState().simulationError).toMatch(/paramètre du schéma n'a pas de nom/);
+    expect(fetch).not.toHaveBeenCalled();
+
+    editorState().updateSchematicParameter(0, { name: "Rbase" });
+    await runSimulation();
+    expect(editorState().simulationError).toBeNull();
+    expect(fetch).toHaveBeenCalled();
+  });
+
   it("stops when run again while it runs", async () => {
     stubBackend();
     vi.stubGlobal(

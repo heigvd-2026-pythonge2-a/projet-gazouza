@@ -468,6 +468,7 @@ describe("powerProbeFor and powerExpression (#535)", () => {
       ],
       junctions: [],
       texts: [],
+      parameters: [],
       wires: [
         { id: "wc", from: { comp: "q1", pin: "C" }, to: { x: 4, y: -4 }, points: [] },
         { id: "wb", from: { comp: "q1", pin: "B" }, to: { x: 0, y: 0 }, points: [] },

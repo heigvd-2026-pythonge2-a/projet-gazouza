@@ -238,7 +238,7 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
               problem={
                 c.type === "label" && p.name === "net"
                   ? netNameProblem(value)
-                  : paramProblem(c.type, p, value)
+                  : paramProblem(c.type, p, value, doc.parameters)
               }
               onChange={(v) => setParam(c.id, p.name, v)}
             />
@@ -253,6 +253,8 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
           {t("editor.inspector.suffixes")}
           <br />
           {t("editor.inspector.milliNote")}
+          <br />
+          {t("editor.inspector.formulaNote")}
         </p>
       )}
     </>

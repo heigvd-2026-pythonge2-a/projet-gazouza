@@ -27,6 +27,10 @@ function request(): { request: SimulationRequest } | { error: string } {
   if (s.doc.components.length === 0) {
     return { error: t("editor.sim.action.emptySchematic") };
   }
+  // The backend would only say that "" is not a valid name: say which mistake it is instead.
+  if (s.doc.parameters.some((p) => p.name.trim() === "")) {
+    return { error: t("editor.sim.action.unnamedParameter") };
+  }
   const analysis = toAnalysis(s.analysis, analysisSources(s.doc), analysisNodes(s.doc));
   if ("error" in analysis) return analysis;
   const step = toParameterStep(s.parameterStep, s.doc, s.analysis);
