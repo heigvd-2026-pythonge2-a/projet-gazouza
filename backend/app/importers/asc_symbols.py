@@ -83,9 +83,9 @@ SYMBOLS: dict[str, SymbolDef] = {
     "f": SymbolDef("cccs", (("+", 0, 0), ("-", 0, 80)), "gain"),
     "h": SymbolDef("ccvs", (("+", 0, 16), ("-", 0, 96)), "transresistance"),
     # Comparator of the library (#740), pins read in Comparators\LT1018.asy: the op-amp
-    # layout of REAL_OPAMP, moved up, and the same pin order as its Psice subcircuit. The
-    # model is the symbol's name (asc._values). Not LT1011: its symbol has GND, BAL and
-    # STROBE pins that the Psice model does not have.
+    # layout of REAL_OPAMP, moved up (same five pins as Psice's opamp_real). The model is
+    # the symbol's name (asc._values). Not LT1011: its symbol has GND, BAL and STROBE pins
+    # that the Psice model does not have.
     "lt1018": SymbolDef(
         "opamp_real",
         (("+", -32, 16), ("-", -32, -16), ("out", 32, 0), ("V+", 0, -32), ("V-", 0, 32)),
