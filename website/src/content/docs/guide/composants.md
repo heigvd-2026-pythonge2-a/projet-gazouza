@@ -210,6 +210,10 @@ Ce qu'une formule peut lire :
 | `+ - * / ^`, `( )`                                                          | les opérations ; les nombres s'écrivent comme les valeurs (`1k`, `10u`)                            |
 | `sin`, `cos`, `exp`, `ln`, `log10`, `sqrt`, `abs`, `min`, `max`, `pow`, `u` | les fonctions (`u(x)` : 1 si x > 0, sinon 0)                                                       |
 | `a > b ? x : y`                                                             | une condition : `x` si `a > b`, sinon `y`                                                          |
+| `temper`                                                                    | la température de la simulation (en °C), utile avec un balayage en température                     |
+
+Les autres fonctions de ngspice sont acceptées aussi (`tan`, `atan`, `sinh`, `floor`, `ceil`,
+`sgn`…).
 
 Psice vérifie la formule avant la simulation : une formule vide, un caractère interdit, des
 parenthèses qui ne vont pas par paires, un nom inconnu, un nœud sans étiquette, deux termes sans

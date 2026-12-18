@@ -15,23 +15,32 @@ pnpm install     # installe les dépendances
 pnpm dev         # lance le serveur de développement local (http://localhost:4321/projet-gazouza/)
 pnpm build       # compile le site statique dans ./dist/
 pnpm preview     # prévisualise le build localement
+pnpm format      # formate les pages (Prettier, sauf les .mdx)
 ```
+
+La démo en ligne (`public/demo/`) est construite depuis le frontend : `pnpm build:demo` dans
+`frontend/`. Après un changement visible de l'application, `.\scripts\capture-app.ps1` (ici,
+après `pnpm build:demo`) reprend les captures de la page d'accueil dans `src/assets/`.
 
 ## Structure du site
 
 ```
 website/
 ├── public/
-│   └── favicon.svg        icône du site (copie de assets/brand/psice-icon-small.svg)
+│   ├── favicon.svg        icône du site (copie de assets/brand/psice-icon-small.svg)
+│   └── demo/              démo en ligne (générée par `pnpm build:demo` dans frontend/, non commitée)
+├── scripts/
+│   └── capture-app.ps1    reprend les captures de l'application de la page d'accueil
 ├── src/
-│   ├── assets/            logo (clair et sombre)
-│   ├── components/        composants Astro de la page d'accueil (aperçu, feuille de route, équipe)
+│   ├── assets/            logo et captures de l'application (clair et sombre)
+│   ├── components/        composants Astro (aperçu, démo, captures, feuille de route, équipe)
 │   ├── styles/custom.css  thème aux couleurs du logo
 │   └── content/docs/      pages (Markdown / MDX)
 │       ├── index.mdx      page d'accueil
-│       ├── demarrer/      présentation, installation, premier circuit
+│       ├── demarrer/      présentation, installation, premier circuit, essai en ligne
 │       ├── guide/         guide d'utilisation
-│       ├── developpeurs/  architecture, environnement, contribuer, format, API
+│       ├── developpeurs/  architecture, environnement, contribuer, format, API, circuits de
+│       │                  référence, serveur MCP
 │       └── projet/        équipe, feuille de route, logo, licences
 ├── astro.config.mjs       configuration Starlight : menu, logo, langue, chemin de base
 ├── package.json

@@ -6,7 +6,9 @@ Complète le fichier [`AGENTS.md`](../AGENTS.md) à la racine.
 
 - `app/main.py` : application FastAPI, routes de simulation (`/api/simulate`,
   `/api/simulate/stream`, `/api/netlist`, `/api/health`).
-- `app/api/` : les autres routes (`/api/library`, `/api/import/asc`, `/api/models`).
+- `app/api/` : les autres routes (`/api/library`, `/api/import/asc`, `/api/models`), et
+  les modules qui exécutent pour `main.py` le balayage `.step` (`step.py`), la fonction de
+  transfert `.tf` (`transfer.py`) et le bruit `.noise` (`noise.py`).
 - `app/models/` : **contrat d'API** (Pydantic). Voir la règle n°1 du fichier racine.
 - `app/netlist/` : `Schematic` → `NetlistResult` (fonctions pures, sans I/O).
 - `app/importers/` : `.asc` LTspice → `Schematic`.
@@ -14,7 +16,10 @@ Complète le fichier [`AGENTS.md`](../AGENTS.md) à la racine.
   `launcher.py` démarre le serveur et ouvre la fenêtre pywebview.
 - `app/mcp/` : serveur MCP pour les assistants IA (`uv run python -m app.mcp`).
 - `scripts/` : `export_openapi.py` (régénère `shared/openapi.json`), `export_library.py`
-  (régénère `shared/fixtures/library.json`).
+  (régénère `shared/fixtures/library.json`), `export_step_fixture.py` (régénère l'exemple
+  `.step` de `shared/fixtures/lowpass_ac/`), `opamp_models.py` (écrit les modèles d'amplis-op
+  et de comparateurs réels), `check_models.py` (vérifie un fichier de modèles avant de
+  l'installer).
 - `tests/` : pytest. `tests/test_fixtures.py` vérifie que `shared/fixtures/` respecte le contrat.
 
 ## Conventions

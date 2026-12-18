@@ -155,7 +155,8 @@ Après une simulation, appuie sur <kbd>P</kbd> ou clique sur le bouton **Sonder*
 d'outils : le curseur prend la forme d'une sonde. Clique ensuite :
 
 - sur un **fil** pour la tension de son nœud par rapport à la masse ;
-- sur un **composant** pour le courant qui le traverse.
+- sur un **composant** pour le courant qui le traverse ;
+- sur un composant avec <kbd>Alt</kbd> enfoncé pour sa puissance (en `.tran` et en `.dc`).
 
 Un nouveau clic sur le même nœud (n'importe lequel de ses fils) ou le même composant retire la
 sonde. <kbd>Échap</kbd> revient à l'outil de sélection, sans retirer les sondes posées. Si le
@@ -225,10 +226,11 @@ nœud qui se modifie ainsi.
 
 Pour voir tous les paramètres, clic droit puis **Propriétés…** (ou **Plus de paramètres…** dans
 le petit champ d'une source) : l'**inspecteur** les affiche. Pour une source, l'inspecteur n'affiche que les champs utiles à la forme d'onde
-choisie (continue, impulsion ou sinusoïde).
+choisie (continue, impulsion, sinusoïde ou point par point).
 
-Les valeurs se tapent avec les suffixes SPICE (`4.7k`, `100n`) : voir
-[Valeurs et unités](/projet-gazouza/guide/valeurs-et-unites/).
+Les valeurs se tapent avec les suffixes SPICE (`4.7k`, `100n`), ou en formule entre accolades
+(`{2*Rbase}`) avec les paramètres du schéma, définis par **Paramètres (.param)…** dans la barre
+d'analyse : voir [Valeurs et unités](/projet-gazouza/guide/valeurs-et-unites/).
 
 ## Naviguer dans le schéma
 

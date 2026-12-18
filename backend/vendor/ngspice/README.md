@@ -31,6 +31,7 @@ Seuls les fichiers nécessaires à l'exécution console en mode batch (`-b`) ont
 | `COPYING` | 45 714 | Texte complet des licences et mentions de copyright amont |
 
 Les éléments volumineux inutiles en mode embarqué (`ngspice.exe` GUI, modèles `.osdi` non activés par défaut dans `spinit`, documentation PDF et exemples) ont été omis.
+Les six code-models que `spinit` ne charge pas (`analog.cm`, `digital.cm`, `table.cm`, `tlines.cm`, `xtradev.cm`, `xtraevt.cm`) restent dans ce dossier mais ne sont pas copiés dans `Psice.zip` : [`build.ps1`](../../../build.ps1) les retire, et seul `spice2poly.cm` est livré.
 Les trois DLL embarquées ne dépendent que de `KERNEL32.dll` (aucun redistribuable MSVC supplémentaire requis sur Windows 10/11).
 
 ## Licence

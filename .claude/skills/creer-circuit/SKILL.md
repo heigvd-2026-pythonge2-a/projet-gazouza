@@ -78,7 +78,7 @@ c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice")
 - **Nom de composant** : laisser `name` vide, `circuit.py` prend le suivant libre (`R1`, `R2`…).
   Si on le donne, il commence par le préfixe SPICE du type : `R` résistance, `C`, `L`, `V`, `I`,
   `D` pour **diode, zener et led** (pas `LED1`), `Q` npn/pnp, `M` nmos/pmos, `S` interrupteur et
-  bouton, `E` `G` `F` `H` sources commandées. Un **ampli-op** a un nom libre, **`U1`** comme
+  bouton, `E` `G` `F` `H` sources commandées, `B` sources à formule. Un **ampli-op** a un nom libre, **`U1`** comme
   dans LTspice (nom par défaut) : la netlist écrit `XU1`, donc `U1` et `XU1` ne peuvent pas
   exister ensemble. Pareil pour un **transformateur** : **`T1`** par défaut, `XT1` dans la
   netlist.
@@ -106,10 +106,11 @@ Broches à rotation 0, en unités de grille par rapport à `position` ; y vers l
 | `resistor` | `1` (0,−2), `2` (0,2) | `resistance` (1k) |
 | `capacitor` | `1` (0,−2), `2` (0,2) | `capacitance` (1u) |
 | `inductor` | `1` (0,−2), `2` (0,2) | `inductance` (1m) |
-| `voltage_source` | `+` (0,−2), `-` (0,2) | `waveform` : `dc` (`dc`), `pulse` (`v1`, `v2`, `delay`, `rise`, `fall`, `width`, `period`), `sin` (`offset`, `amplitude`, `frequency`, `sin_delay`, `damping`, `phase`) |
+| `voltage_source` | `+` (0,−2), `-` (0,2) | `waveform` : `dc` (`dc`), `pulse` (`v1`, `v2`, `delay`, `rise`, `fall`, `width`, `period`), `sin` (`offset`, `amplitude`, `frequency`, `sin_delay`, `damping`, `phase`), `pwl` (`points` : paires « temps valeur », `0 0 1m 5`) |
 | `current_source` | `+` (0,−2), `-` (0,2) | comme `voltage_source`, avec `dc`, `i1`, `i2` en ampères |
 | `diode` | `A` (0,−2), `K` (0,2) | `model` (D_SIGNAL) |
 | `zener` | `A` (0,−2), `K` (0,2) | `model` (D_Z5V1) |
+| `zener_ideal` | `A` (0,−2), `K` (0,2) | `vz` (5.1, tension Zener en V) |
 | `led` | `A` (0,−2), `K` (0,2) | `model` (D_LED_RED) |
 | `npn` | `C` (1,−2), `B` (−2,0), `E` (1,2) | `model` (Q_NPN_GP) |
 | `pnp` | `C` (1,2), `B` (−2,0), `E` (1,−2) | `model` (Q_PNP_GP) |
@@ -123,7 +124,7 @@ Broches à rotation 0, en unités de grille par rapport à `position` ; y vers l
 | `transformer` | `P1` (−2,−2), `P2` (−2,2), `S1` (2,−2), `S2` (2,2) | `ratio` (10, primaire/secondaire), `inductance` (10, primaire, en H) |
 | `switch`, `push_button` | `1` (0,−2), `2` (0,2) | `state` (SW_OPEN ou SW_CLOSED) |
 | `ground` | `1` (0,0) | — |
-| `label` | `1` (0,0) | `net` (nom du nœud), `direction` (auto) |
+| `label` | `1` (0,0) | `net` (nom du nœud), `direction` (auto), `ic` (tension initiale en `.tran`, vide par défaut) |
 
 Les noms de broches s'écrivent avec un tiret simple (`-`). La liste fait foi dans
 `backend/app/netlist/library/` ; `circuit.py` la lit directement, il est donc toujours à jour.
