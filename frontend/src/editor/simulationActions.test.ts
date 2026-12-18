@@ -501,6 +501,62 @@ describe("simulation lifecycle and race guards", () => {
     await checkStale(() => editorState().setParameterStep({ enabled: true, componentId: "c2" }));
   });
 
+  it("sends .tf and .noise requests without step even when parameterStep is enabled, and clears pins on document change", async () => {
+    const fetch = stubBackend();
+    editorState().openDocument(fixtureDoc("divider_op"));
+    editorState().setParameterStep({ enabled: true, componentId: "c3", list: "1k 2k" });
+    editorState().setAnalysis({
+      kind: "tf",
+      tfSource: "c1",
+      tfOutputKind: "voltage",
+      tfOutputPin: { comp: "c3", pin: "1" },
+      tfRefPin: { comp: "c2", pin: "1" },
+    });
+    await runSimulation();
+    const tfBody = JSON.parse(fetch.mock.calls[0]![1]!.body as string);
+    expect(tfBody.analysis).toEqual({
+      kind: "tf",
+      input_source_id: "c1",
+      output_pin: { comp: "c3", pin: "1" },
+      output_ref_pin: { comp: "c2", pin: "1" },
+    });
+    expect(tfBody).not.toHaveProperty("step");
+
+    fetch.mockClear();
+    editorState().setAnalysis({
+      kind: "noise",
+      noiseSource: "c1",
+      noiseOutputPin: { comp: "c3", pin: "1" },
+      noiseRefPin: null,
+      noiseStart: "10",
+      noiseStop: "100k",
+      noisePoints: "20",
+    });
+    await runSimulation();
+    const noiseBody = JSON.parse(fetch.mock.calls[0]![1]!.body as string);
+    expect(noiseBody.analysis).toEqual({
+      kind: "noise",
+      input_source_id: "c1",
+      output_pin: { comp: "c3", pin: "1" },
+      start_frequency: 10,
+      stop_frequency: 1e5,
+      points_per_decade: 20,
+    });
+    expect(noiseBody).not.toHaveProperty("step");
+
+    editorState().newDocument();
+    expect(editorState().analysis).toMatchObject({
+      tfSource: "",
+      tfOutputKind: "voltage",
+      tfOutputPin: null,
+      tfRefPin: null,
+      tfOutputSource: "",
+      noiseSource: "",
+      noiseOutputPin: null,
+      noiseRefPin: null,
+    });
+  });
+
   it("does not touch the store when a stopped or document-reset run settles late", async () => {
     let rejectFetch!: (err: unknown) => void;
     vi.stubGlobal(

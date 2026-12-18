@@ -220,6 +220,17 @@ describe("Editor panels in English (#521)", () => {
     await user.selectOptions(screen.getByLabelText("Analysis"), "ac");
     expect(screen.getByLabelText("Input source")).toHaveTextContent("no source");
 
+    await user.selectOptions(screen.getByLabelText("Analysis"), "tf");
+    expect(screen.getByLabelText("Analysis")).toHaveTextContent(
+      "Analysis: Transfer function (.tf)",
+    );
+    expect(screen.getByLabelText("Output quantity")).toHaveTextContent("no node");
+
+    await user.selectOptions(screen.getByLabelText("Analysis"), "noise");
+    expect(screen.getByLabelText("Analysis")).toHaveTextContent("Analysis: Noise (.noise)");
+    expect(screen.getByLabelText("Output node")).toHaveTextContent("no node");
+    expect(screen.getByLabelText("Reference node")).toHaveTextContent("Ground (0 V)");
+
     act(() => {
       editorState().openDocument(fixtureDoc("divider_op"));
       editorState().setSimulation({

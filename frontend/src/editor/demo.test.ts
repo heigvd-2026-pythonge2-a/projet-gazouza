@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { demoAnswer } from "../api/demoBackend";
 import {
+  analysisNodes,
   analysisSources,
   parseSpiceNumber,
   toAnalysis,
@@ -66,6 +67,68 @@ describe("analysisSettings", () => {
     expect(analysisSettings({ kind: "dc", source_id: "c1", start: 0, stop: 1, step: 0.1 })).toEqual(
       { kind: "dc", dcSource: "c1", dcStart: "0", dcStop: "1", dcStep: "100m" },
     );
+    expect(
+      analysisSettings({
+        kind: "tf",
+        input_source_id: "c1",
+        output_pin: { comp: "c3", pin: "1" },
+      }),
+    ).toEqual({
+      kind: "tf",
+      tfSource: "c1",
+      tfOutputKind: "voltage",
+      tfOutputPin: { comp: "c3", pin: "1" },
+      tfRefPin: null,
+      tfOutputSource: "",
+    });
+    expect(
+      analysisSettings({
+        kind: "tf",
+        input_source_id: "c1",
+        output_pin: { comp: "c3", pin: "1" },
+        output_ref_pin: { comp: "c2", pin: "1" },
+      }),
+    ).toEqual({
+      kind: "tf",
+      tfSource: "c1",
+      tfOutputKind: "voltage",
+      tfOutputPin: { comp: "c3", pin: "1" },
+      tfRefPin: { comp: "c2", pin: "1" },
+      tfOutputSource: "",
+    });
+    expect(
+      analysisSettings({
+        kind: "tf",
+        input_source_id: "c1",
+        output_source_id: "c4",
+      }),
+    ).toEqual({
+      kind: "tf",
+      tfSource: "c1",
+      tfOutputKind: "current",
+      tfOutputPin: null,
+      tfRefPin: null,
+      tfOutputSource: "c4",
+    });
+    expect(
+      analysisSettings({
+        kind: "noise",
+        input_source_id: "c1",
+        output_pin: { comp: "c3", pin: "1" },
+        output_ref_pin: { comp: "c2", pin: "1" },
+        start_frequency: 10,
+        stop_frequency: 1e5,
+        points_per_decade: 20,
+      }),
+    ).toEqual({
+      kind: "noise",
+      noiseSource: "c1",
+      noiseOutputPin: { comp: "c3", pin: "1" },
+      noiseRefPin: { comp: "c2", pin: "1" },
+      noiseStart: "10",
+      noiseStop: "100k",
+      noisePoints: "20",
+    });
   });
 });
 
@@ -76,7 +139,7 @@ describe("loadDemo", () => {
       loadDemo(name);
       const s = useEditorStore.getState();
       expect(s.simulation).not.toBeNull();
-      const analysis = toAnalysis(s.analysis, analysisSources(s.doc));
+      const analysis = toAnalysis(s.analysis, analysisSources(s.doc), analysisNodes(s.doc));
       if ("error" in analysis) throw new Error(analysis.error);
       const request = { schematic: toSchematic(s.doc), analysis: analysis.analysis };
       expect(demoAnswer("POST", "/api/simulate", request)).toEqual(s.simulation?.result);

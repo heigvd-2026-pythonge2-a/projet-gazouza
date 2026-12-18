@@ -21,21 +21,35 @@ export interface CircuitNode {
 export type NodeIndex = (item: NodeItem) => CircuitNode | null;
 
 /** Indexes already built, by document (documents are immutable, see the store). */
-const cache = new WeakMap<EditorDoc, NodeIndex>();
+interface NodeGraph {
+  index: NodeIndex;
+  list: readonly CircuitNode[];
+}
+
+const cache = new WeakMap<EditorDoc, NodeGraph>();
+
+function getGraph(doc: EditorDoc): NodeGraph {
+  const cached = cache.get(doc);
+  if (cached) return cached;
+  const graph = buildIndex(doc);
+  cache.set(doc, graph);
+  return graph;
+}
 
 /**
  * The nodes of `doc`, computed once per document: hovering over a large schematic only looks the
  * answer up.
  */
 export function nodeIndex(doc: EditorDoc): NodeIndex {
-  const cached = cache.get(doc);
-  if (cached) return cached;
-  const index = buildIndex(doc);
-  cache.set(doc, index);
-  return index;
+  return getGraph(doc).index;
 }
 
-function buildIndex(doc: EditorDoc): NodeIndex {
+/** All electrical nodes of `doc` (cached per document). */
+export function circuitNodes(doc: EditorDoc): readonly CircuitNode[] {
+  return getGraph(doc).list;
+}
+
+function buildIndex(doc: EditorDoc): NodeGraph {
   const normalized = normalizeContacts(doc);
   const groups = wireGroups(normalized.wires);
 
@@ -87,7 +101,7 @@ function buildIndex(doc: EditorDoc): NodeIndex {
       (c) => c.id === comp && getDef(c.type).pins.some((p) => p.name === pin),
     );
 
-  return (item) => {
+  const index: NodeIndex = (item) => {
     const root =
       "wire" in item
         ? wireRoot.get(item.wire)
@@ -96,4 +110,5 @@ function buildIndex(doc: EditorDoc): NodeIndex {
           : undefined;
     return root === undefined ? null : (nodes.get(root) ?? null);
   };
+  return { index, list: [...nodes.values()] };
 }

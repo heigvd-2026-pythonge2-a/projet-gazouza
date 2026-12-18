@@ -675,6 +675,16 @@ export const fr = {
   "store.sim.dcStepInvalid": "Pas du balayage invalide : un nombre positif, par exemple 100m.",
   "store.sim.dcStepTooLarge":
     "Le pas du balayage doit être plus petit que l'écart entre début et fin.",
+  "store.sim.tfNeedSource":
+    "La fonction de transfert a besoin d'une source de tension ou de courant.",
+  "store.sim.tfNeedOutputNode":
+    "La fonction de transfert a besoin d'un nœud de sortie (autre que la masse) ou d'une source de tension.",
+  "store.sim.noiseNeedSource": "L'analyse de bruit a besoin d'une source de tension ou de courant.",
+  "store.sim.noiseNeedOutputNode":
+    "L'analyse de bruit a besoin d'un nœud de sortie (autre que la masse).",
+  "store.sim.outputRefSame": "Le nœud de référence doit être différent du nœud de sortie.",
+  "store.sim.refNodeGone":
+    "Le nœud de référence choisi n'existe plus (composant supprimé ou nœud relié à la masse) : choisis à nouveau la référence, la masse ou un autre nœud.",
   "store.step.noComponent":
     "Aucun composant à balayer : pose une résistance, un condensateur, une bobine ou une source continue.",
   "store.step.componentGone":
@@ -1011,6 +1021,8 @@ export const fr = {
   "editor.sim.analysis.tran": "Transitoire (.tran)",
   "editor.sim.analysis.ac": "Fréquentielle (.ac)",
   "editor.sim.analysis.dc": "Balayage DC (.dc)",
+  "editor.sim.analysis.tf": "Fonction de transfert (.tf)",
+  "editor.sim.analysis.noise": "Bruit (.noise)",
   "editor.sim.analysis.aria": "Analyse",
   "editor.sim.analysis.title": "Analyse à lancer",
   "editor.sim.analysis.option": "Analyse : {label}",
@@ -1071,6 +1083,28 @@ export const fr = {
   "editor.sim.dc.stepCaption": "Pas",
   "editor.sim.dc.stepLabel": "Pas du balayage ({unit})",
   "editor.sim.dc.stepTitle": "Écart entre deux valeurs calculées (100m = 0,1)",
+  "editor.sim.node.none": "aucun nœud",
+  "editor.sim.node.noNodesTitle": "Posez d'abord des composants sur le schéma",
+  "editor.sim.node.ground": "Masse (0 V)",
+  "editor.sim.node.refCaption": "Réf.",
+  "editor.sim.node.refLabel": "Nœud de référence",
+  "editor.sim.node.refTitle": "Nœud de référence pour la tension de sortie (masse par défaut)",
+  "editor.sim.node.refAgain": "⚠ à choisir à nouveau",
+  "editor.sim.tf.sourceCaption": "Entrée",
+  "editor.sim.tf.sourceLabel": "Source d'entrée",
+  "editor.sim.tf.sourceTitle":
+    "Source d'entrée (tension ou courant) pour le calcul du gain et de la résistance d'entrée",
+  "editor.sim.tf.outputCaption": "Sortie",
+  "editor.sim.tf.outputLabel": "Grandeur de sortie",
+  "editor.sim.tf.outputTitle": "Tension d'un nœud ou courant dans une source de tension",
+  "editor.sim.tf.outputVoltageGroup": "Tension d'un nœud",
+  "editor.sim.tf.outputCurrentGroup": "Courant d'une source",
+  "editor.sim.noise.sourceCaption": "Entrée",
+  "editor.sim.noise.sourceLabel": "Source d'entrée",
+  "editor.sim.noise.sourceTitle": "Source à laquelle le bruit est ramené en entrée",
+  "editor.sim.noise.outputCaption": "Sortie",
+  "editor.sim.noise.outputLabel": "Nœud de sortie",
+  "editor.sim.noise.outputTitle": "Nœud où le bruit de sortie est mesuré",
   "editor.sim.diagnostic.showOnSchematic": "Montrer sur le schéma",
   "editor.sim.op.hoverHint": "Survolez pour le voir sur le schéma",
   "editor.sim.report.running": "Simulation en cours…",

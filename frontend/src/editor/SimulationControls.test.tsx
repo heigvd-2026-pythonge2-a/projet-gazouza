@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SimulationResult } from "../api/client";
-import { analysisSources, toAnalysis } from "../store";
+import { analysisNodes, analysisSources, toAnalysis } from "../store";
 import { fixtureDoc, fixtureResult } from "../store/testFixtures";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import netlist from "../../../shared/fixtures/divider_op/netlist.json";
@@ -12,7 +12,12 @@ import { registerViewCommands } from "./viewCommands";
 
 beforeEach(resetEditorStore);
 
-const analysisOf = () => toAnalysis(editorState().analysis, analysisSources(editorState().doc));
+const analysisOf = () =>
+  toAnalysis(
+    editorState().analysis,
+    analysisSources(editorState().doc),
+    analysisNodes(editorState().doc),
+  );
 
 describe("SimulationControls (#222)", () => {
   it("sets an .ac analysis on the chosen input source", async () => {
@@ -174,6 +179,8 @@ describe("the line of the analysis settings (#339)", () => {
       ["tran", "Durée de la simulation (s)"],
       ["ac", "Fréquence de début (Hz)"],
       ["dc", "Valeur de début (V)"],
+      ["tf", "Grandeur de sortie"],
+      ["noise", "Nœud de sortie"],
     ] as const) {
       await user.selectOptions(screen.getByLabelText("Analyse"), kind);
       expect(screen.getByRole("group", { name: "Réglages de l'analyse" })).toBe(row);
@@ -514,5 +521,142 @@ describe("report of a sweep (#608)", () => {
     expect(
       screen.getByText(/Balayage de R2 : 2 valeurs \(1 kΩ, 2,2 kΩ\)\. .*R2 = 1 kΩ\./),
     ).toBeInTheDocument();
+  });
+});
+
+describe(".tf and .noise settings (#609, #610)", () => {
+  it("configures a .tf analysis for node voltage, differential reference, and source current", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tf");
+    expect(screen.queryByRole("button", { name: /Balayage/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Source d'entrée")).toHaveValue("c1");
+    expect(screen.getByLabelText("Grandeur de sortie")).toHaveValue("node:c2:2");
+    expect(screen.getByLabelText("Nœud de référence")).toHaveValue("");
+    expect(analysisOf()).toEqual({
+      analysis: {
+        kind: "tf",
+        input_source_id: "c1",
+        output_pin: { comp: "c2", pin: "2" },
+      },
+    });
+
+    await user.selectOptions(screen.getByLabelText("Nœud de référence"), "c1:+");
+    expect(analysisOf()).toEqual({
+      analysis: {
+        kind: "tf",
+        input_source_id: "c1",
+        output_pin: { comp: "c2", pin: "2" },
+        output_ref_pin: { comp: "c1", pin: "+" },
+      },
+    });
+
+    // Picking the reference node as output resets the reference back to ground.
+    await user.selectOptions(screen.getByLabelText("Grandeur de sortie"), "node:c1:+");
+    expect(screen.getByLabelText("Nœud de référence")).toHaveValue("");
+    expect(analysisOf()).toEqual({
+      analysis: {
+        kind: "tf",
+        input_source_id: "c1",
+        output_pin: { comp: "c1", pin: "+" },
+      },
+    });
+
+    // Switching to voltage source current hides the reference node select.
+    await user.selectOptions(screen.getByLabelText("Grandeur de sortie"), "src:c1");
+    expect(screen.queryByLabelText("Nœud de référence")).not.toBeInTheDocument();
+    expect(analysisOf()).toEqual({
+      analysis: {
+        kind: "tf",
+        input_source_id: "c1",
+        output_source_id: "c1",
+      },
+    });
+  });
+
+  it("shows a reference node that is gone instead of the ground, until one is chosen", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tf");
+    // The reference chosen was on a component deleted since.
+    act(() => editorState().setAnalysis({ tfRefPin: { comp: "deleted", pin: "1" } }));
+
+    const ref = screen.getByLabelText("Nœud de référence");
+    expect(ref).toHaveValue("stale");
+    expect(ref).toHaveAttribute("aria-invalid", "true");
+    expect(ref).toHaveAttribute("title", expect.stringMatching(/n'existe plus/));
+    expect(analysisOf()).toEqual({ error: expect.stringMatching(/n'existe plus/) });
+
+    await user.selectOptions(ref, "");
+    expect(editorState().analysis.tfRefPin).toBeNull();
+    expect(ref).toHaveValue("");
+    expect(ref).not.toHaveAttribute("aria-invalid");
+    expect(analysisOf()).toHaveProperty("analysis");
+  });
+
+  it("shows a reference node that is now the output node as one to choose again", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "noise");
+    // No output pin set: the output falls back on the "out" node, where the reference is.
+    act(() =>
+      editorState().setAnalysis({ noiseOutputPin: null, noiseRefPin: { comp: "c7", pin: "1" } }),
+    );
+
+    const ref = screen.getByLabelText("Nœud de référence");
+    expect(ref).toHaveValue("stale");
+    expect(ref).toHaveAttribute("title", expect.stringMatching(/différent du nœud de sortie/));
+    await user.selectOptions(ref, "c1:+");
+    expect(analysisOf()).toMatchObject({ analysis: { output_ref_pin: { comp: "c1", pin: "+" } } });
+  });
+
+  it("disables .tf selects when no sources or non-ground nodes exist", async () => {
+    const user = userEvent.setup();
+    render(<SimulationControls />);
+    act(() => void dropComponent("ground"));
+
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tf");
+    expect(screen.getByLabelText("Source d'entrée")).toBeDisabled();
+    expect(screen.getByLabelText("Grandeur de sortie")).toBeDisabled();
+  });
+
+  it("configures a .noise analysis and warns when points exceed 200 000", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+
+    await user.selectOptions(screen.getByLabelText("Analyse"), "noise");
+    expect(screen.queryByRole("button", { name: /Balayage/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Source d'entrée")).toHaveValue("c1");
+    expect(screen.getByLabelText("Nœud de sortie")).toHaveValue("c2:2");
+    expect(screen.getByLabelText("Nœud de référence")).toHaveValue("");
+
+    await user.selectOptions(screen.getByLabelText("Nœud de référence"), "c1:+");
+    const stop = screen.getByLabelText("Fréquence de fin (Hz)");
+    await user.clear(stop);
+    await user.type(stop, "1Meg");
+    const points = screen.getByLabelText("Points par décade");
+    await user.clear(points);
+    await user.type(points, "50");
+
+    expect(analysisOf()).toEqual({
+      analysis: {
+        kind: "noise",
+        input_source_id: "c1",
+        output_pin: { comp: "c2", pin: "2" },
+        output_ref_pin: { comp: "c1", pin: "+" },
+        start_frequency: 10,
+        stop_frequency: 1e6,
+        points_per_decade: 50,
+      },
+    });
+
+    await user.clear(points);
+    await user.type(points, "100000");
+    expect(screen.getByRole("status")).toHaveTextContent(/réduis les points par décade/);
   });
 });

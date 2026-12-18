@@ -4,6 +4,7 @@
 import { ApiError, generateNetlist, simulateStream, type SimulationRequest } from "../api/client";
 import { t, translateDiagnostic } from "../i18n";
 import {
+  analysisNodes,
   analysisSources,
   namesNets,
   registerStopSimulation,
@@ -30,7 +31,7 @@ function request(): { request: SimulationRequest } | { error: string } {
   if (s.doc.parameters.some((p) => p.name.trim() === "")) {
     return { error: t("editor.sim.action.unnamedParameter") };
   }
-  const analysis = toAnalysis(s.analysis, analysisSources(s.doc));
+  const analysis = toAnalysis(s.analysis, analysisSources(s.doc), analysisNodes(s.doc));
   if ("error" in analysis) return analysis;
   const step = toParameterStep(s.parameterStep, s.doc, s.analysis);
   if ("error" in step) return step;

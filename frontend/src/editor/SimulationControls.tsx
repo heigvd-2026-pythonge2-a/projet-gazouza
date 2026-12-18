@@ -15,20 +15,27 @@ import {
 import type { SimulationResult } from "../api/client";
 import { tPlural, translateDiagnostic, useLocale, useT } from "../i18n";
 import {
+  analysisNodes,
   analysisSources,
+  chosenOutputNode,
+  chosenRefNode,
   chosenSource,
+  chosenTfOutput,
   dcRangeFor,
   DEFAULT_TRAN_POINTS,
   diagnosticMarks,
+  findNodeForPin,
   formatSI,
   formatSimulationProgress,
   freshSimulation,
   operatingPointTable,
   slowSimulationWarning,
+  supportsParameterStep,
   terminalVoltageRows,
   tranStep,
   useEditorStore,
   type AnalysisKind,
+  type AnalysisNode,
   type AnalysisSettings,
   type AnalysisSource,
   type DiagnosticMark,
@@ -55,6 +62,8 @@ const ANALYSES: { kind: AnalysisKind; labelKey: `editor.sim.analysis.${AnalysisK
   { kind: "tran", labelKey: "editor.sim.analysis.tran" },
   { kind: "ac", labelKey: "editor.sim.analysis.ac" },
   { kind: "dc", labelKey: "editor.sim.analysis.dc" },
+  { kind: "tf", labelKey: "editor.sim.analysis.tf" },
+  { kind: "noise", labelKey: "editor.sim.analysis.noise" },
 ];
 
 const LABEL: CSSProperties = { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12 };
@@ -78,13 +87,17 @@ const SETTINGS_ROW: CSSProperties = {
   overflowY: "hidden",
 };
 
+type TextSetting = {
+  [K in keyof AnalysisSettings]: AnalysisSettings[K] extends string ? K : never;
+}[keyof AnalysisSettings];
+
 /** A setting of the analysis typed as text, with its caption and unit. */
 function Field(props: {
   caption: string;
   label: string;
   title: string;
   unit?: string;
-  setting: keyof Omit<AnalysisSettings, "kind">;
+  setting: Exclude<TextSetting, "kind" | "tfOutputKind">;
   placeholder?: string;
   width?: number;
 }) {
@@ -127,7 +140,9 @@ function TranStepHint() {
 /** Says, as soon as the settings give many points, that the simulation may take a while (#409). */
 function SlowWarning() {
   const t = useT();
-  const message = useEditorStore((s) => slowSimulationWarning(s.analysis, analysisSources(s.doc)));
+  const message = useEditorStore((s) =>
+    slowSimulationWarning(s.analysis, analysisSources(s.doc), analysisNodes(s.doc)),
+  );
   if (message === null) return null;
   return (
     <span
@@ -140,13 +155,13 @@ function SlowWarning() {
   );
 }
 
-/** Choice of the source that `.ac` excites or `.dc` sweeps. */
+/** Choice of the source that `.ac` excites, `.dc` sweeps, or `.tf`/`.noise` uses as input. */
 function SourceSelect(props: {
   caption: string;
   label: string;
   title: string;
   sources: AnalysisSource[];
-  setting: "acSource" | "dcSource";
+  setting: "acSource" | "dcSource" | "tfSource" | "noiseSource";
 }) {
   const t = useT();
   const value = useEditorStore((s) => s.analysis[props.setting]);
@@ -177,6 +192,177 @@ function SourceSelect(props: {
         {props.sources.map((s) => (
           <option key={s.id} value={s.id}>
             {s.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Option shown while the reference node set must be chosen again (never a node key `comp:pin`). */
+const STALE_REF = "stale";
+
+/** Optional reference node for differential output in `.tf` and `.noise` (ground by default). */
+function RefNodeSelect(props: {
+  nodes: AnalysisNode[];
+  outputNode: AnalysisNode | undefined;
+  setting: "tfRefPin" | "noiseRefPin";
+}) {
+  const t = useT();
+  const value = useEditorStore((s) => s.analysis[props.setting]);
+  const simulating = useEditorStore((s) => s.simulating);
+  const setAnalysis = useEditorStore((s) => s.setAnalysis);
+  const chosen = chosenRefNode(props.nodes, value);
+  // A reference that is gone, or now on the output node, is shown as such rather than as the
+  // ground: the simulation refuses it until another one (or the ground) is chosen.
+  let selected = "";
+  let problem: string | null = null;
+  if (chosen === "gone") problem = t("store.sim.refNodeGone");
+  else if (chosen && chosen === props.outputNode) problem = t("store.sim.outputRefSame");
+  else if (chosen) selected = chosen.key;
+  return (
+    <label style={LABEL}>
+      {t("editor.sim.node.refCaption")}
+      <select
+        aria-label={t("editor.sim.node.refLabel")}
+        title={problem ?? t("editor.sim.node.refTitle")}
+        aria-invalid={problem ? true : undefined}
+        value={problem ? STALE_REF : selected}
+        disabled={simulating || !props.outputNode}
+        onChange={(e) => {
+          const key = e.target.value;
+          if (key === STALE_REF) return;
+          const node = key ? props.nodes.find((n) => n.key === key) : undefined;
+          setAnalysis({ [props.setting]: node ? node.pin : null });
+        }}
+        style={problem ? { ...CONTROL, borderColor: UI.error } : CONTROL}
+      >
+        {problem && (
+          <option value={STALE_REF} disabled>
+            {t("editor.sim.node.refAgain")}
+          </option>
+        )}
+        <option value="">{t("editor.sim.node.ground")}</option>
+        {props.nodes
+          .filter((n) => n !== props.outputNode)
+          .map((n) => (
+            <option key={n.key} value={n.key}>
+              {n.name}
+            </option>
+          ))}
+      </select>
+    </label>
+  );
+}
+
+/** Output quantity of a `.tf` analysis: node voltage `v(node)` or voltage source current `i(V)`. */
+function TfOutputSelect(props: {
+  nodes: AnalysisNode[];
+  sources: AnalysisSource[];
+  inputSourceId: string | undefined;
+}) {
+  const t = useT();
+  const analysis = useEditorStore((s) => s.analysis);
+  const simulating = useEditorStore((s) => s.simulating);
+  const setAnalysis = useEditorStore((s) => s.setAnalysis);
+  const voltageSources = props.sources.filter((s) => s.unit === "V");
+  const chosen = chosenTfOutput(analysis, props.sources, props.nodes, props.inputSourceId);
+  const selectValue =
+    chosen?.kind === "current"
+      ? `src:${chosen.source.id}`
+      : chosen
+        ? `node:${chosen.node.key}`
+        : "";
+  return (
+    <label style={LABEL}>
+      {t("editor.sim.tf.outputCaption")}
+      <select
+        aria-label={t("editor.sim.tf.outputLabel")}
+        title={chosen ? t("editor.sim.tf.outputTitle") : t("editor.sim.node.noNodesTitle")}
+        value={selectValue}
+        disabled={simulating || !chosen}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v.startsWith("src:")) {
+            setAnalysis({
+              tfOutputKind: "current",
+              tfOutputSource: v.slice(4),
+              tfRefPin: null,
+            });
+            return;
+          }
+          if (v.startsWith("node:")) {
+            const key = v.slice(5);
+            const node = props.nodes.find((n) => n.key === key);
+            if (!node) return;
+            const sameRef = findNodeForPin(props.nodes, analysis.tfRefPin) === node;
+            setAnalysis({
+              tfOutputKind: "voltage",
+              tfOutputPin: node.pin,
+              ...(sameRef ? { tfRefPin: null } : {}),
+            });
+          }
+        }}
+        style={CONTROL}
+      >
+        {!chosen && <option value="">{t("editor.sim.node.none")}</option>}
+        {props.nodes.length > 0 && (
+          <optgroup label={t("editor.sim.tf.outputVoltageGroup")}>
+            {props.nodes.map((n) => (
+              <option key={n.key} value={`node:${n.key}`}>
+                {`v(${n.name})`}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {voltageSources.length > 0 && (
+          <optgroup label={t("editor.sim.tf.outputCurrentGroup")}>
+            {voltageSources.map((s) => (
+              <option key={s.id} value={`src:${s.id}`}>
+                {`i(${s.name})`}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+    </label>
+  );
+}
+
+/** Output node of a `.noise` analysis. */
+function NoiseOutputSelect(props: { nodes: AnalysisNode[]; inputSourceId: string | undefined }) {
+  const t = useT();
+  const analysis = useEditorStore((s) => s.analysis);
+  const simulating = useEditorStore((s) => s.simulating);
+  const setAnalysis = useEditorStore((s) => s.setAnalysis);
+  const chosen = chosenOutputNode(props.nodes, analysis.noiseOutputPin, props.inputSourceId);
+  return (
+    <label style={LABEL}>
+      {t("editor.sim.noise.outputCaption")}
+      <select
+        aria-label={t("editor.sim.noise.outputLabel")}
+        title={
+          props.nodes.length > 0
+            ? t("editor.sim.noise.outputTitle")
+            : t("editor.sim.node.noNodesTitle")
+        }
+        value={chosen?.key ?? ""}
+        disabled={simulating || props.nodes.length === 0}
+        onChange={(e) => {
+          const node = props.nodes.find((n) => n.key === e.target.value);
+          if (!node) return;
+          const sameRef = findNodeForPin(props.nodes, analysis.noiseRefPin) === node;
+          setAnalysis({
+            noiseOutputPin: node.pin,
+            ...(sameRef ? { noiseRefPin: null } : {}),
+          });
+        }}
+        style={CONTROL}
+      >
+        {props.nodes.length === 0 && <option value="">{t("editor.sim.node.none")}</option>}
+        {props.nodes.map((n) => (
+          <option key={n.key} value={n.key}>
+            {n.name}
           </option>
         ))}
       </select>
@@ -296,13 +482,19 @@ function useLateStopClick(simulating: boolean): (event: MouseEvent) => boolean {
  */
 export function SimulationControls() {
   const t = useT();
+  const locale = useLocale();
   const analysis = useEditorStore((s) => s.analysis);
   const simulating = useEditorStore((s) => s.simulating);
   const lateStopClick = useLateStopClick(simulating);
   const setAnalysis = useEditorStore((s) => s.setAnalysis);
   const doc = useEditorStore((s) => s.doc);
   const sources = useMemo(() => analysisSources(doc), [doc]);
+  const nodes = useMemo(() => (locale ? analysisNodes(doc) : []), [doc, locale]);
   const dcUnit = chosenSource(sources, analysis.dcSource)?.unit ?? "V";
+  const tfInput = chosenSource(sources, analysis.tfSource)?.id;
+  const tfOutput = chosenTfOutput(analysis, sources, nodes, tfInput);
+  const noiseInput = chosenSource(sources, analysis.noiseSource)?.id;
+  const noiseOutput = chosenOutputNode(nodes, analysis.noiseOutputPin, noiseInput);
 
   return (
     <>
@@ -455,7 +647,57 @@ export function SimulationControls() {
             />
           </>
         )}
-        <ParameterStepControls />
+        {analysis.kind === "tf" && (
+          <>
+            <SourceSelect
+              caption={t("editor.sim.tf.sourceCaption")}
+              label={t("editor.sim.tf.sourceLabel")}
+              title={t("editor.sim.tf.sourceTitle")}
+              sources={sources}
+              setting="tfSource"
+            />
+            <TfOutputSelect nodes={nodes} sources={sources} inputSourceId={tfInput} />
+            {tfOutput?.kind === "voltage" && (
+              <RefNodeSelect nodes={nodes} outputNode={tfOutput.node} setting="tfRefPin" />
+            )}
+          </>
+        )}
+        {analysis.kind === "noise" && (
+          <>
+            <SourceSelect
+              caption={t("editor.sim.noise.sourceCaption")}
+              label={t("editor.sim.noise.sourceLabel")}
+              title={t("editor.sim.noise.sourceTitle")}
+              sources={sources}
+              setting="noiseSource"
+            />
+            <NoiseOutputSelect nodes={nodes} inputSourceId={noiseInput} />
+            <RefNodeSelect nodes={nodes} outputNode={noiseOutput} setting="noiseRefPin" />
+            <Field
+              caption={t("editor.sim.ac.startCaption")}
+              label={t("editor.sim.ac.startLabel")}
+              title={t("editor.sim.ac.startTitle")}
+              unit="Hz"
+              setting="noiseStart"
+            />
+            <Field
+              caption={t("editor.sim.ac.stopCaption")}
+              label={t("editor.sim.ac.stopLabel")}
+              title={t("editor.sim.ac.stopTitle")}
+              unit="Hz"
+              setting="noiseStop"
+            />
+            <Field
+              caption={t("editor.sim.ac.pointsCaption")}
+              label={t("editor.sim.ac.pointsLabel")}
+              title={t("editor.sim.ac.pointsTitle")}
+              unit={t("editor.sim.ac.pointsUnit")}
+              setting="noisePoints"
+              width={36}
+            />
+          </>
+        )}
+        {supportsParameterStep(analysis.kind) && <ParameterStepControls />}
         <SchematicParametersControls />
         <SlowWarning />
       </div>
