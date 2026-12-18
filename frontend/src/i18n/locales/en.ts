@@ -1097,6 +1097,8 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.params.removeLabel": "Remove parameter {name}",
   "editor.sim.params.add": "+ Add parameter",
   "editor.sim.action.emptySchematic": "The schematic is empty: place components before simulating.",
+  "editor.sim.action.unnamedParameter":
+    'A schematic parameter has no name: name it or remove it in "Parameters (.param)".',
   "editor.sim.action.unexpectedError": "Simulation failed unexpectedly.",
   "editor.sim.action.changedDuringSim": "The schematic changed during simulation: run it again.",
   "editor.sim.action.netlistFailed": "The netlist cannot be generated:",

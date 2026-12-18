@@ -77,7 +77,8 @@ paramètre mal écrit l'erreur `BAD_PARAMETER` (voir
 Dans l'éditeur, clique sur **Paramètres (.param)…** dans la barre d'analyse pour ajouter ou
 modifier les paramètres du schéma (**+ Ajouter un paramètre**), puis écris une formule entre
 accolades (par ex. `{2*Rbase}`) dans le champ de valeur d'un composant : Psice vérifie le nom,
-les parenthèses, les paramètres utilisés et les dépendances en boucle dès la saisie.
+les parenthèses, les paramètres utilisés et les dépendances en boucle dès la saisie. Tant qu'un
+paramètre n'a pas de nom, la simulation est refusée : donne-lui un nom ou supprime-le.
 
 ## Dans les fichiers
 

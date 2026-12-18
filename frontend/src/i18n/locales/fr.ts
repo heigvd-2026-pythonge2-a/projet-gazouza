@@ -1131,6 +1131,8 @@ export const fr = {
   "editor.sim.params.removeLabel": "Supprimer le paramètre {name}",
   "editor.sim.params.add": "+ Ajouter un paramètre",
   "editor.sim.action.emptySchematic": "Le schéma est vide : pose des composants avant de simuler.",
+  "editor.sim.action.unnamedParameter":
+    "Un paramètre du schéma n'a pas de nom : donne-lui un nom ou supprime-le dans « Paramètres (.param) ».",
   "editor.sim.action.unexpectedError": "La simulation a échoué de façon inattendue.",
   "editor.sim.action.changedDuringSim": "Le schéma a changé pendant la simulation : relance-la.",
   "editor.sim.action.netlistFailed": "La netlist ne peut pas être générée :",
