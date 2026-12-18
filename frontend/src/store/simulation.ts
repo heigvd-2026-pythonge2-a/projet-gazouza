@@ -180,11 +180,15 @@ export interface AnalysisNode {
   pins: readonly PinRef[];
   /** True if this node has a named `label` component. */
   labelled: boolean;
-  /** True if a label on this node has `direction === "output"` or an output-like name (`out`, `vout`, `sortie`). */
+  /**
+   * True if a label on this node has `direction === "output"` or an output-like name (`out`,
+   * `Vout`, `v_out2`, `output`, `sortie`, but not `outil` or `outer`).
+   */
   outputHint: boolean;
 }
 
-const OUTPUT_LABEL_NAME = /^(v?_?out|sortie)/i;
+/** An output-like node name: `out`, `vout` or `sortie`, not followed by a letter. */
+const OUTPUT_LABEL_NAME = /^(v?_?out(put)?|sortie)(?!\p{L})/iu;
 
 /**
  * Non-ground electrical nodes of `doc` with readable names, labelled nodes first and sorted
@@ -252,6 +256,20 @@ export function findNodeForPin(
 ): AnalysisNode | undefined {
   if (!pin) return undefined;
   return nodes.find((n) => n.pins.some((p) => p.comp === pin.comp && p.pin === pin.pin));
+}
+
+/**
+ * The reference node of a `.tf` or `.noise` analysis: null for the ground, the node holding `pin`,
+ * or "gone" when `pin` is on none of `nodes` (its component was deleted, or its node joined the
+ * ground). A reference that is gone is not replaced by the ground without a word: the voltage
+ * measured would no longer be the one the user chose.
+ */
+export function chosenRefNode(
+  nodes: readonly AnalysisNode[],
+  pin: PinRef | null,
+): AnalysisNode | null | "gone" {
+  if (!pin) return null;
+  return findNodeForPin(nodes, pin) ?? "gone";
 }
 
 /**
@@ -535,10 +553,9 @@ function toTf(
       },
     };
   }
-  const refNode = findNodeForPin(nodes, s.tfRefPin);
-  if (refNode && refNode === output.node) {
-    return { error: t("store.sim.outputRefSame") };
-  }
+  const refNode = chosenRefNode(nodes, s.tfRefPin);
+  if (refNode === "gone") return { error: t("store.sim.refNodeGone") };
+  if (refNode === output.node) return { error: t("store.sim.outputRefSame") };
   return {
     analysis: {
       kind: "tf",
@@ -558,10 +575,9 @@ function toNoise(
   if (!source) return { error: t("store.sim.noiseNeedSource") };
   const outNode = chosenOutputNode(nodes, s.noiseOutputPin, source.id);
   if (!outNode) return { error: t("store.sim.noiseNeedOutputNode") };
-  const refNode = findNodeForPin(nodes, s.noiseRefPin);
-  if (refNode && refNode === outNode) {
-    return { error: t("store.sim.outputRefSame") };
-  }
+  const refNode = chosenRefNode(nodes, s.noiseRefPin);
+  if (refNode === "gone") return { error: t("store.sim.refNodeGone") };
+  if (refNode === outNode) return { error: t("store.sim.outputRefSame") };
   const sweep = parseFrequencySweep(s.noiseStart, s.noiseStop, s.noisePoints);
   if ("error" in sweep) return sweep;
   return {

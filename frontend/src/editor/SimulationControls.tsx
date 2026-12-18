@@ -18,6 +18,7 @@ import {
   analysisNodes,
   analysisSources,
   chosenOutputNode,
+  chosenRefNode,
   chosenSource,
   chosenTfOutput,
   dcRangeFor,
@@ -197,6 +198,9 @@ function SourceSelect(props: {
   );
 }
 
+/** Option shown while the reference node set must be chosen again (never a node key `comp:pin`). */
+const STALE_REF = "stale";
+
 /** Optional reference node for differential output in `.tf` and `.noise` (ground by default). */
 function RefNodeSelect(props: {
   nodes: AnalysisNode[];
@@ -207,23 +211,36 @@ function RefNodeSelect(props: {
   const value = useEditorStore((s) => s.analysis[props.setting]);
   const simulating = useEditorStore((s) => s.simulating);
   const setAnalysis = useEditorStore((s) => s.setAnalysis);
-  const chosen = findNodeForPin(props.nodes, value);
-  const refNode = chosen && chosen !== props.outputNode ? chosen : undefined;
+  const chosen = chosenRefNode(props.nodes, value);
+  // A reference that is gone, or now on the output node, is shown as such rather than as the
+  // ground: the simulation refuses it until another one (or the ground) is chosen.
+  let selected = "";
+  let problem: string | null = null;
+  if (chosen === "gone") problem = t("store.sim.refNodeGone");
+  else if (chosen && chosen === props.outputNode) problem = t("store.sim.outputRefSame");
+  else if (chosen) selected = chosen.key;
   return (
     <label style={LABEL}>
       {t("editor.sim.node.refCaption")}
       <select
         aria-label={t("editor.sim.node.refLabel")}
-        title={t("editor.sim.node.refTitle")}
-        value={refNode?.key ?? ""}
+        title={problem ?? t("editor.sim.node.refTitle")}
+        aria-invalid={problem ? true : undefined}
+        value={problem ? STALE_REF : selected}
         disabled={simulating || !props.outputNode}
         onChange={(e) => {
           const key = e.target.value;
+          if (key === STALE_REF) return;
           const node = key ? props.nodes.find((n) => n.key === key) : undefined;
           setAnalysis({ [props.setting]: node ? node.pin : null });
         }}
-        style={CONTROL}
+        style={problem ? { ...CONTROL, borderColor: UI.error } : CONTROL}
       >
+        {problem && (
+          <option value={STALE_REF} disabled>
+            {t("editor.sim.node.refAgain")}
+          </option>
+        )}
         <option value="">{t("editor.sim.node.ground")}</option>
         {props.nodes
           .filter((n) => n !== props.outputNode)

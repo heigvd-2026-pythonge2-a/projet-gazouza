@@ -576,6 +576,44 @@ describe(".tf and .noise settings (#609, #610)", () => {
     });
   });
 
+  it("shows a reference node that is gone instead of the ground, until one is chosen", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tf");
+    // The reference chosen was on a component deleted since.
+    act(() => editorState().setAnalysis({ tfRefPin: { comp: "deleted", pin: "1" } }));
+
+    const ref = screen.getByLabelText("Nœud de référence");
+    expect(ref).toHaveValue("stale");
+    expect(ref).toHaveAttribute("aria-invalid", "true");
+    expect(ref).toHaveAttribute("title", expect.stringMatching(/n'existe plus/));
+    expect(analysisOf()).toEqual({ error: expect.stringMatching(/n'existe plus/) });
+
+    await user.selectOptions(ref, "");
+    expect(editorState().analysis.tfRefPin).toBeNull();
+    expect(ref).toHaveValue("");
+    expect(ref).not.toHaveAttribute("aria-invalid");
+    expect(analysisOf()).toHaveProperty("analysis");
+  });
+
+  it("shows a reference node that is now the output node as one to choose again", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "noise");
+    // No output pin set: the output falls back on the "out" node, where the reference is.
+    act(() =>
+      editorState().setAnalysis({ noiseOutputPin: null, noiseRefPin: { comp: "c7", pin: "1" } }),
+    );
+
+    const ref = screen.getByLabelText("Nœud de référence");
+    expect(ref).toHaveValue("stale");
+    expect(ref).toHaveAttribute("title", expect.stringMatching(/différent du nœud de sortie/));
+    await user.selectOptions(ref, "c1:+");
+    expect(analysisOf()).toMatchObject({ analysis: { output_ref_pin: { comp: "c1", pin: "+" } } });
+  });
+
   it("disables .tf selects when no sources or non-ground nodes exist", async () => {
     const user = userEvent.setup();
     render(<SimulationControls />);

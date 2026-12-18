@@ -7,6 +7,7 @@ import {
   analysisNodes,
   analysisSources,
   chosenOutputNode,
+  chosenRefNode,
   DC_DEFAULTS,
   dcRangeFor,
   formatSI,
@@ -250,6 +251,36 @@ describe("AC and DC analyses (#222)", () => {
     expect(dupNodes.map((n) => n.name)).toEqual(["Entre R1 et R2 (R1.1)", "Entre R1 et R2 (R1.2)"]);
   });
 
+  it("hints at an output by the label's name, not by any name starting with out", () => {
+    const doc = fixtureDoc("divider_op");
+    const hint = (net: string) => {
+      // The "out" label of divider_op, renamed and without its "output" direction.
+      const renamed = {
+        ...doc,
+        components: doc.components.map((c) =>
+          c.id === "c7" ? { ...c, params: { net, direction: "none" } } : c,
+        ),
+      };
+      return analysisNodes(renamed).find((n) => n.name === net)?.outputHint;
+    };
+    for (const net of ["out", "OUT", "Vout", "v_out", "out_1", "vout2", "out-a", "output"]) {
+      expect(hint(net), net).toBe(true);
+    }
+    for (const net of ["sortie", "Sortie2"]) expect(hint(net), net).toBe(true);
+    for (const net of ["outil", "outer", "outé", "sorties", "in_out", "a"]) {
+      expect(hint(net), net).toBe(false);
+    }
+  });
+
+  it("finds the reference node, the ground, or a reference that is gone", () => {
+    const nodes = analysisNodes(fixtureDoc("divider_op"));
+    expect(chosenRefNode(nodes, null)).toBeNull();
+    expect(chosenRefNode(nodes, { comp: "c7", pin: "1" })).toMatchObject({ name: "out" });
+    expect(chosenRefNode(nodes, { comp: "gone", pin: "1" })).toBe("gone");
+    // A pin on the ground is on none of the nodes offered: the reference chosen is gone too.
+    expect(chosenRefNode(nodes, { comp: "c4", pin: "1" })).toBe("gone");
+  });
+
   it("picks the output node by pin, output hint, non-source node, or first node", () => {
     const doc = fixtureDoc("divider_op");
     const nodes = analysisNodes(doc);
@@ -326,7 +357,24 @@ describe("AC and DC analyses (#222)", () => {
         divSources,
         divNodes,
       ),
-    ).toEqual({ error: expect.stringMatching(/référence/) });
+    ).toEqual({ error: expect.stringMatching(/différent du nœud de sortie/) });
+    // A reference whose component was deleted is refused, not replaced by the ground.
+    expect(
+      toAnalysis({ ...tf, tfRefPin: { comp: "gone", pin: "1" } }, divSources, divNodes),
+    ).toEqual({ error: expect.stringMatching(/référence choisi n'existe plus/) });
+    // It does not matter for a current output, which has no reference.
+    expect(
+      toAnalysis(
+        {
+          ...tf,
+          tfOutputKind: "current",
+          tfOutputSource: "c1",
+          tfRefPin: { comp: "gone", pin: "1" },
+        },
+        divSources,
+        divNodes,
+      ),
+    ).toHaveProperty("analysis");
   });
 
   it("builds a .noise analysis or says what is wrong", () => {
@@ -377,7 +425,10 @@ describe("AC and DC analyses (#222)", () => {
     });
     expect(
       error({ noiseOutputPin: { comp: "c3", pin: "1" }, noiseRefPin: { comp: "c7", pin: "1" } }),
-    ).toEqual({ error: expect.stringMatching(/référence/) });
+    ).toEqual({ error: expect.stringMatching(/différent du nœud de sortie/) });
+    expect(error({ noiseRefPin: { comp: "gone", pin: "1" } })).toEqual({
+      error: expect.stringMatching(/référence choisi n'existe plus/),
+    });
     expect(error({ noiseStart: "0" })).toEqual({ error: expect.stringMatching(/début/) });
     expect(error({ noiseStop: "x" })).toEqual({ error: expect.stringMatching(/fin/) });
     expect(error({ noiseStart: "1k", noiseStop: "100" })).toEqual({

@@ -262,7 +262,11 @@ prend la première qui reste.
 
 En `.tf` et `.noise`, le nœud de sortie et le nœud de référence sont repérés par une **broche**
 reliée à ce nœud : renommer une étiquette ou déplacer un fil ne perd pas le nœud tant que cette
-broche reste présente.
+broche reste présente. Si la broche de sortie disparaît (composant supprimé), Psice prend un autre
+nœud de sortie. La référence, elle, n'est jamais remplacée en silence par la masse : si son
+composant est supprimé, ou si son nœud est relié à la masse ou au nœud de sortie, le menu **Réf.**
+affiche « à choisir à nouveau » et la simulation est refusée tant que tu n'as pas choisi la masse
+ou un autre nœud.
 
 ## Pendant la simulation
 

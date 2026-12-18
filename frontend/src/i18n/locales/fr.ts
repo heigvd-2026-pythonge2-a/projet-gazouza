@@ -659,6 +659,8 @@ export const fr = {
   "store.sim.noiseNeedOutputNode":
     "L'analyse de bruit a besoin d'un nœud de sortie (autre que la masse).",
   "store.sim.outputRefSame": "Le nœud de référence doit être différent du nœud de sortie.",
+  "store.sim.refNodeGone":
+    "Le nœud de référence choisi n'existe plus (composant supprimé ou nœud relié à la masse) : choisis à nouveau la référence, la masse ou un autre nœud.",
   "store.step.noComponent":
     "Aucun composant à balayer : pose une résistance, un condensateur, une bobine ou une source continue.",
   "store.step.componentGone":
@@ -1062,6 +1064,7 @@ export const fr = {
   "editor.sim.node.refCaption": "Réf.",
   "editor.sim.node.refLabel": "Nœud de référence",
   "editor.sim.node.refTitle": "Nœud de référence pour la tension de sortie (masse par défaut)",
+  "editor.sim.node.refAgain": "⚠ à choisir à nouveau",
   "editor.sim.tf.sourceCaption": "Entrée",
   "editor.sim.tf.sourceLabel": "Source d'entrée",
   "editor.sim.tf.sourceTitle":

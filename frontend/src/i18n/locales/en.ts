@@ -634,6 +634,8 @@ export const en: Record<MessageKey, string> = {
   "store.sim.noiseNeedSource": "Noise analysis requires a voltage or current source.",
   "store.sim.noiseNeedOutputNode": "Noise analysis requires an output node (other than ground).",
   "store.sim.outputRefSame": "The reference node must be different from the output node.",
+  "store.sim.refNodeGone":
+    "The chosen reference node no longer exists (component deleted or node connected to ground): choose the reference again, ground or another node.",
   "store.step.noComponent":
     "Nothing to sweep: place a resistor, a capacitor, an inductor or a DC source.",
   "store.step.componentGone":
@@ -1028,6 +1030,7 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.node.refCaption": "Ref.",
   "editor.sim.node.refLabel": "Reference node",
   "editor.sim.node.refTitle": "Reference node for the output voltage (ground by default)",
+  "editor.sim.node.refAgain": "⚠ choose again",
   "editor.sim.tf.sourceCaption": "Input",
   "editor.sim.tf.sourceLabel": "Input source",
   "editor.sim.tf.sourceTitle": "Input source (voltage or current) for gain and input resistance",
