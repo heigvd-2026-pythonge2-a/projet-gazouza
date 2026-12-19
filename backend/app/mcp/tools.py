@@ -2,21 +2,23 @@
 
 Each tool calls the same function as its HTTP route, so an AI gets exactly what the editor
 gets: `list_components` (GET /api/library), `build_netlist` (POST /api/netlist), `simulate`
-(POST /api/simulate, with a short summary of the curves instead of every point) and
+(POST /api/simulate, with a short summary of the curves instead of every point: also `.tf`,
+`.noise` and a `.step` sweep) and
 `import_asc` (POST /api/import/asc).
 """
 
 import cmath
 import json
 import math
+import threading
 from pathlib import Path
 from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
+from app import main
 from app.api.imports import import_ltspice
 from app.api.library import library_json_ready
-from app.engines import run_simulation
 from app.importers.asc_reader import MAX_FILE_BYTES as MAX_ASC_BYTES
 from app.importers.asc_reader import AscFormatError, decode
 from app.mcp.protocol import Resource, Server, Tool, ToolError
@@ -24,13 +26,14 @@ from app.models import (
     Analysis,
     AscImportRequest,
     Diagnostic,
+    ParameterStep,
     Schematic,
     SimulationRequest,
     SimulationResult,
+    StepResult,
     Trace,
 )
-from app.netlist.generate import generate_netlist, netlist_and_nodes
-from app.netlist.leds import led_warnings
+from app.netlist.generate import generate_netlist
 
 REPO_DIR = Path(__file__).resolve().parents[3]
 FORMAT_SPEC = REPO_DIR / "docs" / "format-schema.md"
@@ -62,6 +65,13 @@ components, check a schematic, simulate it and import an LTspice .asc file.
   {"kind": "ac", "input_source_id": "<component id>", "start_frequency": 10,
   "stop_frequency": 100000, "points_per_decade": 20} or {"kind": "dc", "source_id": "<id>",
   "start": 0, "stop": 5, "step": 0.1}. Values are SI numbers.
+- simulate also does {"kind": "tf", "input_source_id": "<id>", "output_pin": {"comp": "<id>",
+  "pin": "1"}} (gain, input and output resistance) and {"kind": "noise", "input_source_id":
+  "<id>", "output_pin": {...}, "start_frequency": 10, "stop_frequency": 100000} (noise density
+  in V/sqrt(Hz) and total noise). Its optional `step` runs the analysis once per value of a
+  component ({"target": "component", "component_id": "<id>", "values": {"kind": "list",
+  "values": [1000, 2200]}}) or of the temperature ({"target": "temperature", "values": {"kind":
+  "linear", "start": -20, "stop": 80, "step": 50}}, in degrees C).
 - Mistakes in the circuit come back as `errors` / `warnings` (code, message in French,
   targets): fix the schematic and try again. Show the messages to the student as they are.
 """
@@ -84,8 +94,8 @@ SCHEMATIC_ARGS: dict[str, Any] = {
 ANALYSIS_ARG: dict[str, Any] = {
     "type": "object",
     "description": 'The analysis, e.g. {"kind": "tran", "stop_time": 0.005}. See the server '
-    "instructions for the four kinds.",
-    "properties": {"kind": {"type": "string", "enum": ["op", "tran", "ac", "dc"]}},
+    "instructions for the kinds.",
+    "properties": {"kind": {"type": "string", "enum": ["op", "tran", "ac", "dc", "tf", "noise"]}},
     "required": ["kind"],
 }
 
@@ -144,6 +154,15 @@ def load_analysis(arguments: dict[str, Any]) -> Analysis:
         raise ToolError(f"The analysis is not valid:\n{readable(exc)}") from exc
 
 
+def load_step(arguments: dict[str, Any]) -> ParameterStep | None:
+    if arguments.get("step") is None:
+        return None
+    try:
+        return ParameterStep.model_validate(arguments["step"])
+    except ValidationError as exc:
+        raise ToolError(f"The step is not valid:\n{readable(exc)}") from exc
+
+
 def dump(diagnostics: list[Diagnostic]) -> list[dict[str, Any]]:
     return [d.model_dump(mode="json", exclude_none=True) for d in diagnostics]
 
@@ -169,7 +188,9 @@ def build_netlist(arguments: dict[str, Any]) -> dict[str, Any]:
 
 def simulate(arguments: dict[str, Any]) -> dict[str, Any]:
     request = SimulationRequest(
-        schematic=load_schematic(arguments), analysis=load_analysis(arguments)
+        schematic=load_schematic(arguments),
+        analysis=load_analysis(arguments),
+        step=load_step(arguments),
     )
     samples = arguments.get("samples", DEFAULT_SAMPLES)
     if not isinstance(samples, int) or isinstance(samples, bool) or not 0 <= samples <= MAX_SAMPLES:
@@ -180,11 +201,25 @@ def simulate(arguments: dict[str, Any]) -> dict[str, Any]:
     ):
         raise ToolError('`signals` must be a list of names, e.g. ["v(out)", "i(R1)"].')
 
-    # Same steps as POST /api/simulate (app/main.py).
-    netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
-    result = run_simulation(netlist, request.analysis, timeout=SIMULATION_TIMEOUT_SECONDS)
-    result.warnings += led_warnings(request.schematic, result, nodes=nodes)
-    return summarize(result, signals, samples)
+    # Same steps as POST /api/simulate (app/main.py), stopped like the editor's Stop button
+    # when it takes too long.
+    cancel = threading.Event()
+    timer = threading.Timer(SIMULATION_TIMEOUT_SECONDS, cancel.set)
+    timer.daemon = True
+    timer.start()
+    try:
+        result = main.simulate_request(request, cancel)
+    finally:
+        timer.cancel()
+    summary = summarize(result, signals, samples)
+    # Only when the engine was really stopped: the timer can also go off just as a simulation
+    # ends, and its result is then complete.
+    if cancel.is_set() and any(
+        e.code == "SIMULATION_FAILED" and e.params.get("variant") == "cancelled"
+        for e in result.errors
+    ):
+        summary["stopped_after_seconds"] = SIMULATION_TIMEOUT_SECONDS
+    return summary
 
 
 def import_asc(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -217,12 +252,17 @@ def import_asc(arguments: dict[str, Any]) -> dict[str, Any]:
 # --- Summary of a simulation -------------------------------------------------------------------
 
 
+def chosen(traces: list[Trace], signals: list[str] | None) -> list[Trace]:
+    if signals is None:
+        return traces
+    wanted = {s.lower() for s in signals}
+    return [t for t in traces if t.name.lower() in wanted or (t.net or "").lower() in wanted]
+
+
 def summarize(result: SimulationResult, signals: list[str] | None, samples: int) -> dict[str, Any]:
-    traces = result.traces
+    traces = chosen(result.traces, signals)
     unknown: list[str] = []
     if signals is not None:
-        wanted = {s.lower() for s in signals}
-        traces = [t for t in traces if t.name.lower() in wanted or (t.net or "").lower() in wanted]
         found = {t.name.lower() for t in traces} | {(t.net or "").lower() for t in traces}
         unknown = [s for s in signals if s.lower() not in found]
     axis = result.axis.values if result.axis else []
@@ -240,11 +280,50 @@ def summarize(result: SimulationResult, signals: list[str] | None, samples: int)
             "stop": axis[-1] if axis else None,
             "points": len(axis),
         }
-    summary["traces"] = [summarize_trace(t, result.analysis, axis, samples) for t in traces]
+    if result.sweep is not None:
+        # One summary per value; the top-level traces are only the first value's again.
+        summary["sweep"] = result.sweep.model_dump(mode="json", exclude_none=True)
+        summary["steps"] = [summarize_step(step, result.analysis, signals, samples)
+                            for step in result.steps]  # fmt: skip
+        summary["traces"] = []
+    else:
+        summary["traces"] = [summarize_trace(t, result.analysis, axis, samples) for t in traces]
+    if result.transfer is not None:
+        summary["transfer"] = finite(result.transfer.model_dump(mode="json"))
+    if result.noise is not None:
+        summary["noise"] = noise_summary(result, samples)
     if unknown:
         summary["unknown_signals"] = unknown
         summary["available_signals"] = [t.name for t in result.traces]
     return summary
+
+
+def summarize_step(
+    step: StepResult, analysis: str, signals: list[str] | None, samples: int
+) -> dict[str, Any]:
+    axis = step.axis.values if step.axis else []
+    traces = chosen(step.traces, signals)
+    return {
+        "value": step.value,
+        "traces": [summarize_trace(t, analysis, axis, samples) for t in traces],
+    }
+
+
+def noise_summary(result: SimulationResult, samples: int) -> dict[str, Any]:
+    """The totals and a few points of both spectra: [frequency, output, input]."""
+    assert result.noise is not None
+    noise = result.noise
+    freqs = result.axis.values if result.axis else []
+    count = min(len(freqs), len(noise.output_spectrum), len(noise.input_spectrum))
+    summary = noise.model_dump(mode="json", exclude={"output_spectrum", "input_spectrum"})
+    summary["output_unit"] = "V/√Hz"  # beside `input_unit` and `input_total_unit`
+    summary["output_total_unit"] = "V"
+    summary["samples"] = [
+        [freqs[i], noise.output_spectrum[i], noise.input_spectrum[i]]
+        for i in indices(count, samples)
+    ]
+    summary["samples_columns"] = ["frequency", "output", "input"]
+    return finite(summary)
 
 
 def where(trace: Trace) -> dict[str, Any]:
@@ -336,6 +415,8 @@ def finite(value: Any) -> Any:
         return None
     if isinstance(value, list):
         return [finite(v) for v in value]
+    if isinstance(value, dict):
+        return {k: finite(v) for k, v in value.items()}
     return value
 
 
@@ -420,12 +501,19 @@ def create_server() -> Server:
             description="Simulate a schematic with ngspice. Returns, for each voltage and "
             "current, a short summary: the value (.op); min, max, first, last and a few "
             "samples [x, value] (.tran, .dc); gain in dB, phase, peak and -3 dB frequency "
-            "(.ac). Errors in the circuit come back in `errors`.",
+            "(.ac); gain and resistances (.tf); total noise and a few points of the spectra "
+            "(.noise). With `step`, one summary per value. Errors in the circuit come back in "
+            "`errors`.",
             input_schema={
                 "type": "object",
                 "properties": {
                     **SCHEMATIC_ARGS,
                     "analysis": ANALYSIS_ARG,
+                    "step": {
+                        "type": "object",
+                        "description": "Optional: run the analysis once per value of a "
+                        "component or of the temperature (see the server instructions).",
+                    },
                     "signals": {
                         "type": "array",
                         "items": {"type": "string"},

@@ -194,6 +194,9 @@ def test_the_mcp_simulation_has_a_short_timeout(monkeypatch: pytest.MonkeyPatch)
         seen.update(options)
         return result_of("divider_op")
 
-    monkeypatch.setattr(tools, "run_simulation", engine)
+    # Since .tf/.noise/.step reach the MCP server (app.main.simulate_request), the short
+    # timeout is a timer that stops the engine like the Stop button: see test_mcp.py.
+    monkeypatch.setattr(main_module, "run_simulation", engine)
     call("simulate", schematic=fixture("divider_op", "schematic.json"), analysis={"kind": "op"})
-    assert seen == {"timeout": tools.SIMULATION_TIMEOUT_SECONDS}
+    assert seen["cancel_event"] is not None and not seen["cancel_event"].is_set()
+    assert tools.SIMULATION_TIMEOUT_SECONDS == 60

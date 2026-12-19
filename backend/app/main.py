@@ -302,6 +302,16 @@ def _simulate(
         _simulations.release()
 
 
+def simulate_request(
+    request: SimulationRequest,
+    cancel: threading.Event,
+    on_progress: ProgressCallback | None = None,
+) -> SimulationResult:
+    """The steps of POST /api/simulate for one request, without waiting for a free slot: also
+    used by the MCP server (`app/mcp/tools.py`), which runs one request at a time."""
+    return _simulate_now(request, cancel, on_progress)
+
+
 def _simulate_now(
     request: SimulationRequest,
     cancel: threading.Event,

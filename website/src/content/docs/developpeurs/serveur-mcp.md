@@ -31,7 +31,8 @@ sans l'enveloppe de l'éditeur), soit par son chemin (`path`). Un `.asc` se donn
 ### Résumé d'une simulation
 
 Le serveur MCP traite une demande à la fois et n'a pas de bouton Arrêter : une simulation y est
-arrêtée au bout d'**une minute** (une heure dans l'éditeur).
+arrêtée au bout d'**une minute** (une heure dans l'éditeur), comme par ce bouton. La réponse a
+alors `stopped_after_seconds: 60` et l'erreur `SIMULATION_FAILED` (variante `cancelled`).
 
 Une simulation peut produire des dizaines de milliers de points : `simulate` ne les renvoie pas
 tous. Pour chaque tension et chaque courant :
@@ -42,6 +43,15 @@ tous. Pour chaque tension et chaque courant :
 - `.ac` : gain en dB au début, à la fin et au maximum (avec sa fréquence), la fréquence à −3 dB
   après le maximum (interpolée entre deux points), et quelques points
   `[fréquence, gain en dB, phase en degrés]`.
+- `.tf` : pas de courbe, l'objet `transfer` (gain et son unité, résistances d'entrée et de
+  sortie) ;
+- `.noise` : pas de courbe, l'objet `noise` sans les spectres complets (bruits totaux, unités) et
+  quelques points `[fréquence, sortie en V/√Hz, entrée]`.
+
+Avec l'argument facultatif `step` (le même champ que dans
+[`POST /api/simulate`](/projet-gazouza/developpeurs/api/) : un composant ou la température),
+l'analyse est relancée pour chaque valeur : `sweep` dit ce qui est balayé et `steps` donne, pour
+chaque valeur (`value`), le résumé de ses courbes ; `traces` est alors vide.
 
 Deux arguments facultatifs : `signals` (seulement ces courbes, par exemple `["v(out)"]` ou un nom
 de nœud) et `samples` (nombre de points par courbe, de 0 à 200, 10 par défaut). Un nom de courbe

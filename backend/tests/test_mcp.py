@@ -11,13 +11,19 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app import main as main_module
 from app.main import app
 from app.mcp import protocol, tools
 from app.mcp.__main__ import main
 from app.mcp.protocol import Server, Tool, ToolError
 from app.mcp.tools import create_server, indices, summarize
-from app.models import SimulationResult
+from app.models import Diagnostic, SimulationResult
 from tests.test_opamps import has_ngspice
+
+# What the engine answers when it is stopped (app/engines/runner.py).
+CANCELLED = Diagnostic(
+    code="SIMULATION_FAILED", message="Simulation arrêtée.", params={"variant": "cancelled"}
+)
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 FIXTURES = BACKEND_DIR.parent / "shared" / "fixtures"
@@ -367,8 +373,8 @@ def test_import_asc_decoding_error(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 # --- Summary of a simulation (no ngspice: the fixture results) ----------------------------------
 
 
-def result_of(name: str) -> SimulationResult:
-    return SimulationResult.model_validate(fixture(name, "result.json"))
+def result_of(name: str, file: str = "result.json") -> SimulationResult:
+    return SimulationResult.model_validate(fixture(name, file))
 
 
 def test_op_summary() -> None:
@@ -473,11 +479,80 @@ def test_simulate_returns_the_netlist_errors() -> None:
 
 def test_simulate_calls_the_engine_like_the_route(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = result_of("divider_op")
-    monkeypatch.setattr(tools, "run_simulation", lambda netlist, analysis, **_: fake)
+    monkeypatch.setattr(main_module, "run_simulation", lambda netlist, analysis, **_: fake)
     result = ok(
         "simulate", schematic=fixture("divider_op", "schematic.json"), analysis={"kind": "op"}
     )
     assert {t["name"]: t["value"] for t in result["traces"]}["v(out)"] == 5.0
+    assert "stopped_after_seconds" not in result
+
+
+def test_simulate_stops_a_simulation_that_takes_too_long(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The MCP server has no Stop button: after SIMULATION_TIMEOUT_SECONDS it stops the engine
+    # the same way, and says so.
+    def slow(netlist, analysis, *, cancel_event, **_):  # type: ignore[no-untyped-def]
+        assert cancel_event.wait(5), "the simulation was never stopped"
+        return SimulationResult(analysis="op", errors=[CANCELLED])  # what the engine answers
+
+    monkeypatch.setattr(main_module, "run_simulation", slow)
+    monkeypatch.setattr(tools, "SIMULATION_TIMEOUT_SECONDS", 0.05)
+    result = ok(
+        "simulate", schematic=fixture("divider_op", "schematic.json"), analysis={"kind": "op"}
+    )
+    assert result["ok"] is False and result["stopped_after_seconds"] == 0.05
+
+
+def test_simulate_keeps_a_result_that_ends_as_the_timer_goes_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The timer goes off, but the engine had finished: the result is complete, not stopped.
+    fake = result_of("divider_op")
+
+    def just_in_time(netlist, analysis, *, cancel_event, **_):  # type: ignore[no-untyped-def]
+        assert cancel_event.wait(5), "the timer never went off"
+        return fake
+
+    monkeypatch.setattr(main_module, "run_simulation", just_in_time)
+    monkeypatch.setattr(tools, "SIMULATION_TIMEOUT_SECONDS", 0.05)
+    result = ok(
+        "simulate", schematic=fixture("divider_op", "schematic.json"), analysis={"kind": "op"}
+    )
+    assert result["ok"] is True and "stopped_after_seconds" not in result
+
+
+def test_simulate_refuses_a_wrong_step() -> None:
+    schematic = fixture("divider_op", "schematic.json")
+    message = refused("simulate", schematic=schematic, analysis={"kind": "op"}, step={"x": 1})
+    assert message.startswith("The step is not valid")
+
+
+def test_a_transfer_function_is_summarized() -> None:
+    result = summarize(result_of("divider_op", "result_tf.json"), None, 3)
+    assert result["analysis"] == "tf" and result["traces"] == []
+    assert result["transfer"]["gain"] == pytest.approx(0.5)
+    assert result["transfer"]["gain_unit"] == "V/V"
+    assert result["transfer"]["input_resistance"] == pytest.approx(2000)
+
+
+def test_a_noise_analysis_is_summarized() -> None:
+    result = summarize(result_of("divider_op", "result_noise.json"), None, 3)
+    noise = result["noise"]
+    assert noise["output_total"] == pytest.approx(9.1e-7, rel=1e-2)
+    assert (noise["output_unit"], noise["output_total_unit"]) == ("V/√Hz", "V")
+    assert noise["samples_columns"] == ["frequency", "output", "input"]
+    assert [round(f) for f, _, _ in noise["samples"]] == [10, 1000, 100000]
+    assert noise["samples"][0][1] == pytest.approx(2.88e-9, rel=1e-2)  # sqrt(4kT x 500 ohms)
+    assert "output_spectrum" not in noise  # only the samples
+
+
+def test_a_sweep_gives_one_summary_per_value() -> None:
+    result = summarize(result_of("lowpass_ac", "result_step.json"), ["v(out)"], 2)
+    assert result["sweep"]["component_id"] == "c3" and result["traces"] == []
+    assert [s["value"] for s in result["steps"]] == [100e-9, 159.15e-9, 330e-9]
+    assert all([t["name"] for t in s["traces"]] == ["v(out)"] for s in result["steps"])
+    # A larger capacitor: a lower cutoff frequency.
+    cutoffs = [s["traces"][0]["cutoff_3db_after_max"] for s in result["steps"]]
+    assert cutoffs == sorted(cutoffs, reverse=True)
 
 
 # --- With the real ngspice ---------------------------------------------------------------------
@@ -582,3 +657,38 @@ def test_a_tool_result_is_written_once_and_as_before(request_id: Any, result: di
     assert protocol.encode(answer) == expected.encode("utf-8")
     decoded = json.loads(protocol.encode(answer))
     assert json.loads(decoded["result"]["content"][0]["text"]) == protocol.json_safe(result)
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+@pytest.mark.parametrize(("analysis", "key"), [("analysis_tf.json", "transfer"),
+                                               ("analysis_noise.json", "noise")])  # fmt: skip
+def test_tf_and_noise_simulate_end_to_end(analysis: str, key: str) -> None:
+    # Before #609/#610 reached the MCP server, these went to run_simulation and failed.
+    result = ok(
+        "simulate",
+        path=str(FIXTURES / "divider_op" / "schematic.json"),
+        analysis=fixture("divider_op", analysis),
+    )
+    assert result["ok"] is True and result["errors"] == []
+    expected = fixture("divider_op", analysis.replace("analysis", "result"))[key]
+    if key == "transfer":
+        assert result[key]["gain"] == pytest.approx(expected["gain"])
+    else:
+        assert result[key]["output_total"] == pytest.approx(expected["output_total"])
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_a_temperature_sweep_simulates_end_to_end() -> None:
+    result = ok(
+        "simulate",
+        path=str(FIXTURES / "half_wave_rectifier" / "schematic.json"),
+        analysis={"kind": "dc", "source_id": "c1", "start": 0, "stop": 5, "step": 0.5},
+        step={"target": "temperature", "values": {"kind": "list", "values": [-20, 80]}},
+        signals=["v(out)"],
+        samples=1,
+    )
+    assert result["ok"] is True and result["sweep"]["unit"] == "°C"
+    cold, hot = (s["traces"][0]["last"] for s in result["steps"])
+    assert hot > cold  # the diode drops less when it is hot: more voltage on the load
