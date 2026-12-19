@@ -51,9 +51,8 @@ from app.models import (
 )
 from app.models.schematic import TextAlign, TextSize
 from app.netlist.checks import RESERVED_NODE_NAMES
-from app.netlist.connectivity import Nodes, UnionFind
+from app.netlist.connectivity import Nodes, UnionFind, build_nodes
 from app.netlist.expression import ExpressionError, check_expression
-from app.netlist.generate import netlist_and_nodes
 from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, get_library, spice_name
 from app.netlist.pwl import PointsError, format_points, parse_points
 from app.netlist.values import InvalidValueError, format_value, parse_value
@@ -1548,13 +1547,21 @@ def _small_signal(
         if match["kind"].lower() != "tf" or output is None or output.type != "voltage_source":
             return None
         return TfAnalysis(input_source_id=source.id, output_source_id=output.id)
-    _, nodes = netlist_and_nodes(result.schematic, OpAnalysis())
-    if nodes is None:  # the circuit itself has errors: its nodes are unknown
+    # The importer draws existing ends and valid labels: the nodes can be named without the
+    # checks and the netlist of generate_netlist(), once every type is in the library
+    # (build_nodes reads their pins there).
+    library = get_library()
+    if any(c.type not in library for c in result.schematic.components):
         return None
-    out = _pin_on_node(match["out"], nodes, result.schematic)
-    ref = _pin_on_node(match["ref"], nodes, result.schematic) if match["ref"] else None
-    if out is None or (match["ref"] and ref is None):
+    nodes = build_nodes(result.schematic, library)
+    out_node = _node_named(match["out"], nodes, result)
+    ref_node = _node_named(match["ref"], nodes, result) if match["ref"] else "0"
+    # Not the ground as output, nor the output as its own reference (TF_INVALID / NOISE_INVALID
+    # at the simulation): 'V(out,0)' and 'V(out,gnd)' are 'V(out)'.
+    if out_node is None or out_node == "0" or ref_node is None or ref_node == out_node:
         return None
+    out = _pin_on_node(out_node, nodes, result.schematic)
+    ref = None if ref_node == "0" else _pin_on_node(ref_node, nodes, result.schematic)
     if match["kind"].lower() == "tf":
         if match["sweep"]:
             return None
@@ -1575,19 +1582,28 @@ def _small_signal(
     )
 
 
-def _pin_on_node(name: str, nodes: Nodes, schematic: Schematic) -> PinTarget | None:
-    """A pin on the node LTspice calls `name` ('out', 'N001' is not kept: only a named node
-    can be found), a component's pin before a label's. Never the ground."""
-    wanted = name.lower()
-    if wanted in ("0", "gnd"):
+def _node_named(name: str, nodes: Nodes, result: AscImport) -> str | None:
+    """The Psice node of the node LTspice calls `name`: '0' for the ground, None when no label
+    of the file carries that name ('N001', a node LTspice named itself, is not kept).
+
+    Found through the labels, as `.ic` does, never by the node's name in Psice: a label renamed
+    on import ('+out' -> 'Pout', 'n1' -> 'N_n1') or merged into another one keeps its LTspice
+    name there, and the nodes Psice numbers itself ('n1', 'n2'...) are never found."""
+    if name.lower() in GROUND_NAMES:
+        return "0"
+    label_ids = result.labels_by_name.get(name.lower())
+    if not label_ids:
         return None
+    return nodes.pin_node.get((label_ids[0], "1"))  # '0' for a label that became a ground
+
+
+def _pin_on_node(node: str, nodes: Nodes, schematic: Schematic) -> PinTarget:
+    """A pin on the Psice node `node`, one of `nodes`: a component's pin before a label's."""
     labels = {c.id for c in schematic.components if c.type == "label"}
-    pins = sorted(
-        (comp in labels, comp, pin)
-        for (comp, pin), node in nodes.pin_node.items()
-        if node.lower() == wanted
+    _, comp, pin = min(
+        (comp in labels, comp, pin) for (comp, pin), name in nodes.pin_node.items() if name == node
     )
-    return PinTarget(comp=pins[0][1], pin=pins[0][2]) if pins else None
+    return PinTarget(comp=comp, pin=pin)
 
 
 def _per_decade(sweep: str, points: float, start: float, stop: float) -> int:

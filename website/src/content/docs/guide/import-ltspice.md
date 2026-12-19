@@ -68,14 +68,16 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   « Tension initiale » des étiquettes de ce nœud. Un nœud sans étiquette (`V(N001)`), un
   courant (`I(L1)`) ou une tension entre deux nœuds (`V(a,b)`) ne sont pas repris, avec un
   avertissement.
-- La **première analyse** du fichier (`.op`, `.tran`, `.ac`, `.dc`, `.tf` ou `.noise`). Un balayage `.ac` par
-  octave (`oct`) ou linéaire (`lin`) devient un nombre de points par décade, avec un
-  avertissement. Pour `.dc`, seul le premier balayage d'une source est gardé (pas de balayage
-  en température ni logarithmique). Le début de l'enregistrement d'une `.tran` (`Tstart`, son
-  3e nombre) est repris dans le réglage **Début**. Une `.tf` (`.tf V(out) V1`, `V(a,b)` ou
-  `I(V2)`) et une `.noise` (`.noise V(out) V1 dec 20 10 100k`) sont reprises quand leur nœud
-  de sortie porte un nom (étiquette) ; un `.noise` par octave ou linéaire devient un nombre de
-  points par décade.
+- La **première analyse** du fichier (`.op`, `.tran`, `.ac`, `.dc`, `.tf` ou `.noise`). Un
+  balayage `.ac` par octave (`oct`) ou linéaire (`lin`) devient un nombre de points par décade,
+  avec un avertissement. Pour `.dc`, seul le premier balayage d'une source est gardé (pas de
+  balayage en température ni logarithmique). Le début de l'enregistrement d'une `.tran`
+  (`Tstart`, son 3e nombre) est repris dans le réglage **Début**. Une `.tf` (`.tf V(out) V1`,
+  `.tf V(a,b) V1` ou `.tf I(V2) V1`) et une `.noise` (`.noise V(out) V1 dec 20 10 100k`) sont
+  reprises. Pour une tension de sortie, le nœud doit porter une étiquette, les deux nœuds pour
+  `V(a,b)` (la masse, `0` ou `gnd`, compte comme nommée) ; un nœud sans étiquette (`V(N001)`)
+  n'est pas repris, avec un avertissement. Comme pour `.ac`, un balayage `.noise` par octave ou
+  linéaire devient un nombre de points par décade.
 
 Les positions sont ramenées sur la grille de Psice, et les noms de nœuds sont rendus sûrs pour
 SPICE. Les noms des composants sont gardés, y compris `U1`, `U2` pour les amplis-op ; un nom qui
