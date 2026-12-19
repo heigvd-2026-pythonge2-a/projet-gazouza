@@ -9,8 +9,10 @@ from pydantic import TypeAdapter
 from app.engines import NgspiceNotFoundError, locate_ngspice, run_simulation
 from app.importers.asc import (
     AscFormatError,
+    AscImport,
     _library_model,
     _Match,
+    _small_signal,
     _touching,
     _zener_voltage,
     import_asc,
@@ -20,15 +22,21 @@ from app.importers.asc_symbols import parse_orientation, place, symbol_key
 from app.models import (
     AcAnalysis,
     Analysis,
+    Component,
     DcAnalysis,
     JunctionEnd,
+    NoiseAnalysis,
     OpAnalysis,
     PinEnd,
+    PinTarget,
     Point,
     Schematic,
+    TfAnalysis,
     TranAnalysis,
 )
+from app.netlist.connectivity import build_nodes
 from app.netlist.generate import generate_netlist
+from app.netlist.library import get_library
 
 FIXTURES_DIR = Path(__file__).resolve().parents[2] / "shared" / "fixtures"
 ASC_CIRCUITS = sorted(p.parent.name for p in FIXTURES_DIR.glob("*/circuit.asc"))
@@ -1206,3 +1214,155 @@ def test_spice_line_of_other_components_is_still_reported() -> None:
     result = import_asc(asc("SYMBOL cap 0 0 R0", "SYMATTR InstName C1", "SYMATTR Value 1u",
                             "SYMATTR SpiceLine Rser=1m"))  # fmt: skip
     assert any("« Rser=1m » sont ignorés" in w for w in result.warnings)
+
+
+# --- .tf and .noise (#609, #610) ----------------------------------------------------------------
+
+# A divider: V1 on 'in', R1 from 'in' to 'out', R2 from 'out' to the ground, flags on each node.
+TF_DIVIDER = (
+    "SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value 10",
+    "SYMBOL res 96 -16 R0", "SYMATTR InstName R1", "SYMATTR Value 1k",
+    "SYMBOL res 96 96 R0", "SYMATTR InstName R2", "SYMATTR Value 1k",
+    "WIRE 0 16 112 0", "WIRE 112 80 112 112",
+    "FLAG 0 96 0", "FLAG 112 192 0", "FLAG 112 0 in", "FLAG 112 96 out",
+)  # fmt: skip
+
+
+def divider(directive: str, *extra: str, out: str | None = "out") -> AscImport:
+    """TF_DIVIDER with `directive`, `extra` lines, and its middle flag called `out` (None: no
+    flag, the node gets no name)."""
+    lines = [
+        line if line != "FLAG 112 96 out" else f"FLAG 112 96 {out}"
+        for line in TF_DIVIDER
+        if out is not None or line != "FLAG 112 96 out"
+    ]
+    return import_asc(asc(*lines, *extra, f"TEXT 0 0 Left 2 !{directive}"))
+
+
+def node_of(result: AscImport, pin: PinTarget | None) -> str:
+    assert pin is not None
+    nodes = build_nodes(result.schematic, get_library())
+    return nodes.pin_node[(pin.comp, pin.pin)]
+
+
+def test_tf_gives_a_pin_on_the_output_node() -> None:
+    result = divider(".tf V(out) V1")
+    analysis = result.analysis
+    assert isinstance(analysis, TfAnalysis)
+    assert analysis.input_source_id == "c1" and analysis.output_ref_pin is None
+    assert node_of(result, analysis.output_pin) == "out"
+    assert not any(w.startswith("La directive") for w in result.warnings)
+
+
+def test_tf_with_a_reference_and_a_current_output() -> None:
+    result = divider(".tf v( out , in ) V1")
+    assert isinstance(result.analysis, TfAnalysis)
+    assert node_of(result, result.analysis.output_ref_pin) == "in"
+    current = divider(".tf I(V1) V1").analysis
+    assert current == TfAnalysis(input_source_id="c1", output_source_id="c1")
+
+
+@pytest.mark.parametrize("directive", [".tf V(out,0) V1", ".tf V( out , GND ) V1"])
+def test_ground_as_reference_is_no_reference(directive: str) -> None:
+    result = divider(directive)
+    assert isinstance(result.analysis, TfAnalysis)
+    assert result.analysis.output_ref_pin is None
+    assert node_of(result, result.analysis.output_pin) == "out"
+
+
+@pytest.mark.parametrize(("name", "node"), [("+out", "Pout"), ("V-out", "VMout"), ("n1", "N_n1")])
+def test_tf_finds_a_label_renamed_on_import(name: str, node: str) -> None:
+    """The directive keeps the LTspice name: found through the label, not the Psice node name
+    (and a real label 'n1' is never confused with a node Psice numbered itself)."""
+    result = divider(f".tf V({name}) V1", out=name)
+    assert isinstance(result.analysis, TfAnalysis)
+    assert node_of(result, result.analysis.output_pin) == node
+
+
+def test_tf_finds_a_label_merged_into_another() -> None:
+    result = divider(".tf V(b) V1", "FLAG 112 112 b")  # on the wire of 'out': Psice keeps 'out'
+    assert any("Psice garde le nom « out »" in w for w in result.warnings)
+    assert isinstance(result.analysis, TfAnalysis)
+    assert node_of(result, result.analysis.output_pin) == "out"
+    same = divider(".tf V(out,b) V1", "FLAG 112 112 b")  # one node: its own reference
+    assert same.analysis is None
+
+
+def test_tf_never_finds_a_node_psice_numbered() -> None:
+    """Without its flag, the middle node is 'n1' for Psice: LTspice's 'n1' is another node."""
+    result = divider(".tf V(n1) V1", out=None)
+    assert result.analysis is None
+    assert "La directive « .tf V(n1) V1 » n'a pas pu être lue." in result.warnings
+
+
+@pytest.mark.parametrize(
+    ("directive", "per_decade"),
+    [(".noise V(out) V1 dec 20 10 100k", 20), (".NOISE v(OUT) v1 oct 10 1k 100k", 33)],
+)
+def test_noise_is_imported(directive: str, per_decade: int) -> None:
+    result = divider(directive)
+    analysis = result.analysis
+    assert isinstance(analysis, NoiseAnalysis)
+    assert analysis.points_per_decade == per_decade
+    assert node_of(result, analysis.output_pin) == "out"
+
+
+def test_noise_with_a_linear_sweep_and_a_reference() -> None:
+    result = divider(".noise V(out,in) V1 lin 100 10 100k")
+    analysis = result.analysis
+    assert isinstance(analysis, NoiseAnalysis)
+    assert (analysis.start_frequency, analysis.stop_frequency) == (10, 100e3)
+    assert analysis.points_per_decade == 25  # 100 points on 4 decades
+    assert node_of(result, analysis.output_pin) == "out"
+    assert node_of(result, analysis.output_ref_pin) == "in"
+
+
+@pytest.mark.parametrize(
+    "directive",
+    [
+        ".tf V(nowhere) V1",  # no node of that name
+        ".tf V(0) V1",  # the ground
+        ".tf V(gnd,out) V1",
+        ".tf V(out,out) V1",  # the output as its own reference
+        ".tf V(out,nowhere) V1",
+        ".tf V(out) R1",  # not a source
+        ".tf I(R1) V1",  # a current is measured in a voltage source only
+        ".noise I(V1) V1 dec 10 1 1k",  # .noise measures a voltage
+        ".noise V(out) V1 list 10k",
+        ".noise V(out) V1 dec 10 1k 10",  # start after stop
+        ".tf V(out) V1 dec 10 1 1k",
+        ".tf V(out)",
+    ],
+)
+def test_unreadable_tf_and_noise(directive: str) -> None:
+    result = divider(directive)
+    assert result.analysis is None
+    assert f"La directive « {directive} » n'a pas pu être lue." in result.warnings
+
+
+def test_tf_with_a_type_missing_from_the_library_is_not_read() -> None:
+    # build_nodes reads the pins in the library: a type it lacks stops the directive, not the
+    # import with a KeyError.
+    result = divider(".op")
+    result.schematic.components.append(
+        Component(id="c99", type="not_in_library", position=Point(x=0, y=0))
+    )
+    by_name = {(c.name or "").lower(): c for c in result.schematic.components}
+    assert _small_signal(".tf V(out) V1", by_name, result) is None
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_imported_tf_simulates() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    imported = divider(".tf V(out) V1")
+    request = {
+        "schematic": imported.schematic.model_dump(mode="json", by_alias=True),
+        "analysis": imported.analysis.model_dump(mode="json"),
+    }
+    result = TestClient(app).post("/api/simulate", json=request).json()
+    assert result["errors"] == []
+    assert result["transfer"]["gain"] == pytest.approx(0.5)
