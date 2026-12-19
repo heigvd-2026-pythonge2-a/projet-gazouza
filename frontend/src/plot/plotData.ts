@@ -50,6 +50,8 @@ export type PlotUnit =
   | "dB"
   | "V/V"
   | "°"
+  | "V/√Hz"
+  | "A/√Hz"
   | "";
 
 export type BodeGainUnit = "db" | "linear";
@@ -451,6 +453,10 @@ export function axisLabelForUnit(unit: PlotUnit): string {
       return t("plot.axis.gainLinear");
     case "°":
       return t("plot.axis.phase");
+    case "V/√Hz":
+      return t("plot.axis.noiseVoltage");
+    case "A/√Hz":
+      return t("plot.axis.noiseCurrent");
     case "":
       return t("plot.axis.none");
     default:
@@ -3764,6 +3770,165 @@ export function buildOpCsv(result: SimulationResult): string | null {
   return [header, ...rows].join("\n");
 }
 
+/**
+ * Build RFC 4180 CSV content for a DC transfer function (`.tf`) result table.
+ * Returns `null` when the result is not a `.tf` analysis or has no transfer data.
+ */
+export function buildTfCsv(result: SimulationResult): string | null {
+  if (result.analysis !== "tf" || !result.transfer) return null;
+  const tf = result.transfer;
+  const header = t("plot.csv.opHeader");
+  const rows = [
+    [
+      csvCell(t("plot.tf.gainRow", { output: tf.output, input: tf.input_source })),
+      formatCsvNumber(tf.gain),
+      csvCell(tf.gain_unit),
+    ].join(","),
+    [
+      csvCell(t("plot.tf.inputResistanceRow", { input: tf.input_source })),
+      formatCsvNumber(tf.input_resistance),
+      csvCell("Ω"),
+    ].join(","),
+    [
+      csvCell(t("plot.tf.outputResistanceRow", { output: tf.output })),
+      formatCsvNumber(tf.output_resistance),
+      csvCell("Ω"),
+    ].join(","),
+  ];
+  return [header, ...rows].join("\n");
+}
+
+export interface NoisePlotData {
+  plot: TranPlotData;
+  output: string;
+  inputSource: string;
+  outputTotal: number | null;
+  inputTotal: number | null;
+  inputTotalUnit: "V" | "A";
+  inputUnit: "V/√Hz" | "A/√Hz";
+  fStart: number;
+  fStop: number;
+}
+
+/**
+ * Transform a `.noise` `SimulationResult` into a logarithmic-frequency `NoisePlotData` object
+ * containing output (`onoise`) and input-referred (`inoise`) spectral densities plus RMS totals.
+ * Returns `null` when missing noise data, frequency axis, or valid positive frequencies.
+ */
+export function buildNoisePlotData(result: SimulationResult): NoisePlotData | null {
+  if (result.analysis !== "noise" || !result.noise || !result.axis) return null;
+  const { noise, axis } = result;
+  const count = axis.values.length;
+  if (count === 0) return null;
+
+  const validIndices: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const f = axis.values[i];
+    if (typeof f === "number" && Number.isFinite(f) && f > 0) {
+      validIndices.push(i);
+    }
+  }
+  if (validIndices.length === 0) return null;
+
+  validIndices.sort((a, b) => (axis.values[a] ?? 0) - (axis.values[b] ?? 0));
+
+  const xValues = validIndices.map((i) => axis.values[i]!);
+  const outputValues: (number | null)[] = validIndices.map((i) => {
+    const v = noise.output_spectrum[i];
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  });
+  const inputValues: (number | null)[] = validIndices.map((i) => {
+    const v = noise.input_spectrum[i];
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  });
+
+  const series: PlotSeriesMeta[] = [
+    {
+      seriesIndex: 1,
+      name: "onoise",
+      kind: "computed",
+      unit: "V/√Hz",
+      color: TRACE_COLORS[0],
+    },
+    {
+      seriesIndex: 2,
+      name: "inoise",
+      kind: "computed",
+      unit: noise.input_unit,
+      color: TRACE_COLORS[1],
+    },
+  ];
+
+  const { leftAxis, rightAxis, hasVoltage, hasCurrent } = buildAxesForSeries(series);
+  const fStart = xValues[0]!;
+  const fStop = xValues[xValues.length - 1]!;
+
+  const plot: TranPlotData = {
+    xLabel: t("plot.axis.frequencyHz"),
+    xUnit: "Hz",
+    xLog: true,
+    xValues,
+    xMin: fStart,
+    xMax: fStop,
+    leftAxis,
+    rightAxis,
+    hasVoltage,
+    hasCurrent,
+    series,
+    data: [xValues, outputValues, inputValues],
+  };
+
+  return {
+    plot,
+    output: noise.output,
+    inputSource: noise.input_source,
+    outputTotal:
+      typeof noise.output_total === "number" && Number.isFinite(noise.output_total)
+        ? noise.output_total
+        : null,
+    inputTotal:
+      typeof noise.input_total === "number" && Number.isFinite(noise.input_total)
+        ? noise.input_total
+        : null,
+    inputTotalUnit: noise.input_total_unit,
+    inputUnit: noise.input_unit,
+    fStart,
+    fStop,
+  };
+}
+
+/**
+ * Build RFC 4180 CSV content for a `.noise` analysis result containing raw output and
+ * input-referred spectral densities across the simulated frequency band.
+ * Returns `null` when missing noise data or frequency samples.
+ */
+export function buildNoiseCsv(result: SimulationResult): string | null {
+  if (result.analysis !== "noise" || !result.noise || !result.axis) return null;
+  const { noise, axis } = result;
+  const count = axis.values.length;
+  if (count === 0) return null;
+
+  const indices = Array.from({ length: count }, (_, i) => i);
+  if (count >= 2 && (axis.values[count - 1] ?? 0) < (axis.values[0] ?? 0)) {
+    indices.reverse();
+  }
+
+  const header = [
+    csvCell(t("plot.axis.frequencyHz")),
+    csvCell(`${t("plot.noise.outputSeries", { output: noise.output })} (V/√Hz)`),
+    csvCell(`${t("plot.noise.inputSeries", { input: noise.input_source })} (${noise.input_unit})`),
+  ].join(",");
+
+  const rows = indices.map((i) =>
+    [
+      formatCsvNumber(axis.values[i]),
+      formatCsvNumber(noise.output_spectrum[i]),
+      formatCsvNumber(noise.input_spectrum[i]),
+    ].join(","),
+  );
+  return [header, ...rows].join("\n");
+}
+
 function buildSteppedRawCsv(result: SimulationResult): string | null {
   interface RawAcNorm {
     step: NonNullable<SimulationResult["steps"]>[number];
@@ -3875,6 +4040,12 @@ function buildSteppedRawCsv(result: SimulationResult): string | null {
 export function buildRawCsv(result: SimulationResult): string | null {
   if (result.analysis === "op") {
     return buildOpCsv(result);
+  }
+  if (result.analysis === "tf") {
+    return buildTfCsv(result);
+  }
+  if (result.analysis === "noise") {
+    return buildNoiseCsv(result);
   }
   if (isSteppedResult(result)) {
     const stepped = buildSteppedRawCsv(result);

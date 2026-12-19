@@ -14,7 +14,7 @@ const PREFIXES: readonly [number, string][] = [
 ];
 
 /** Units that are never scaled with SI metric prefixes (decibels, degrees, Celsius, linear gain). */
-const NO_PREFIX_UNITS = new Set(["dB", "°", "°C", "V/V"]);
+const NO_PREFIX_UNITS = new Set(["dB", "°", "°C", "V/V", "A/A"]);
 
 /** Pick the SI prefix and scale factor for `value` (returns `1, ""` for zero). */
 function pickPrefix(value: number): [number, string] {
@@ -35,7 +35,7 @@ export function formatSI(value: number, unit: string, maxFractionDigits = 3): st
     const clean = Object.is(value, -0) ? 0 : value;
     const abs = Math.abs(clean);
     const options: Intl.NumberFormatOptions =
-      unit === "V/V" && abs > 0 && abs < 0.01
+      (unit === "V/V" || unit === "A/A") && abs > 0 && abs < 0.01
         ? { maximumSignificantDigits: maxFractionDigits }
         : { maximumFractionDigits: maxFractionDigits };
     const formatted = clean.toLocaleString(locale, options);

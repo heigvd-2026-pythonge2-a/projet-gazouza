@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
+import dividerNoiseResultJson from "../../../shared/fixtures/divider_op/result_noise.json";
+import dividerTfResultJson from "../../../shared/fixtures/divider_op/result_tf.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import acStepResultJson from "../../../shared/fixtures/lowpass_ac/result_step.json";
@@ -3746,5 +3748,68 @@ describe("PlotPanel", () => {
       editorState().setSimulation(acResult);
     });
     expect(screen.queryByRole("button", { name: "Écouter" })).not.toBeInTheDocument();
+  });
+
+  it("renders .tf transfer function results table, CSV export, and empty state", () => {
+    render(<PlotPanel />);
+    const tfResult = dividerTfResultJson as SimulationResult;
+    act(() => {
+      editorState().setSimulation(tfResult);
+    });
+
+    const table = screen.getByRole("table", { name: "Résultats de la fonction de transfert" });
+    expect(within(table).getByText("Gain (v(out) / V1)")).toBeInTheDocument();
+    expect(within(table).getByText(/0[.,]5 V\/V/)).toBeInTheDocument();
+    expect(within(table).getByText("Résistance d'entrée (V1)")).toBeInTheDocument();
+    expect(within(table).getByText("2 kΩ")).toBeInTheDocument();
+    expect(within(table).getByText("Résistance de sortie (v(out))")).toBeInTheDocument();
+    expect(within(table).getByText("500 Ω")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeInTheDocument();
+
+    act(() => {
+      editorState().setSimulation({ ...tfResult, transfer: null });
+    });
+    expect(screen.getByText("Aucun résultat de fonction de transfert.")).toBeInTheDocument();
+  });
+
+  it("renders .noise spectral density legend, integrated totals table, and nullable totals", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+    const noiseResult = dividerNoiseResultJson as SimulationResult;
+    act(() => {
+      editorState().setSimulation(noiseResult);
+    });
+
+    const legend = await screen.findByRole("group", { name: "Traces affichées" });
+    const outBox = within(legend).getByLabelText(/onoise/);
+    const inBox = within(legend).getByLabelText(/inoise/);
+    expect(outBox).toBeChecked();
+    expect(inBox).toBeChecked();
+
+    await user.click(outBox);
+    expect(outBox).not.toBeChecked();
+
+    const totals = screen.getByRole("table", { name: "Bruit total intégré" });
+    expect(within(totals).getByText("Bruit total en sortie (v(out))")).toBeInTheDocument();
+    expect(within(totals).getByText(/910[.,]341 nV/)).toBeInTheDocument();
+    expect(within(totals).getByText("Bruit total ramené à l'entrée (V1)")).toBeInTheDocument();
+    expect(within(totals).getByText(/1[.,]821 µV/)).toBeInTheDocument();
+
+    // Nullable totals display dash placeholder.
+    act(() => {
+      editorState().setSimulation({
+        ...noiseResult,
+        noise: {
+          ...noiseResult.noise!,
+          output_total: null,
+          input_total: null,
+          input_unit: "A/√Hz",
+          input_total_unit: "A",
+        },
+      });
+    });
+    const updatedTotals = screen.getByRole("table", { name: "Bruit total intégré" });
+    expect(within(updatedTotals).getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    expect(within(updatedTotals).getByText("A eff.")).toBeInTheDocument();
   });
 });

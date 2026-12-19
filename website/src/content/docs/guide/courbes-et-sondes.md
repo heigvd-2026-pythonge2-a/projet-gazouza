@@ -7,8 +7,8 @@ Après une simulation, le panneau **Résultats** affiche les courbes. Il se plac
 (par défaut) ou à droite, et peut passer en plein écran.
 
 À la fin de chaque simulation, le panneau prend la hauteur qu'il faut pour tout montrer : les
-deux graphes du Bode avec le tableau des curseurs, tous les graphes d'un `.tran`, ou les
-quelques lignes d'un `.op`. Il ne dépasse jamais la place que le schéma doit garder : si tout ne
+deux graphes du Bode avec le tableau des curseurs, tous les graphes d'un `.tran`, les densités de
+bruit d'un `.noise`, ou les quelques lignes d'un `.op` ou d'un `.tf`. Il ne dépasse jamais la place que le schéma doit garder : si tout ne
 tient pas, il défile. Tu peux toujours le redimensionner à la main avec le séparateur ; ta
 hauteur reste jusqu'à la simulation suivante. Le panneau garde aussi sa taille s'il est caché à
 la fin de la simulation (schéma en plein écran), ou si tu le fermes ou le déplaces avant qu'il
@@ -122,8 +122,17 @@ Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 
 ## Lire une courbe
 
-Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`** et **`.dc`**, ainsi que
-ceux d'un **`.op` balayé** (paramètre ou température sur plusieurs valeurs) :
+Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`**, **`.dc`**, **`.tf`**
+et **`.noise`**, ainsi que ceux d'un **`.op` balayé** (paramètre ou température sur plusieurs
+valeurs) :
+
+- **Fonction de transfert continue (`.tf`)** : affiche un tableau avec le **gain** (en `V/V`,
+  `A/A`, `Ω` ou `S` selon le couple entrée/sortie), la **résistance d'entrée** vue par la source
+  d'entrée et la **résistance de sortie** vue depuis le nœud de sortie (en `Ω`).
+- **Analyse de bruit (`.noise`)** : trace la densité spectrale de **bruit en sortie** (`V/√Hz`)
+  et de **bruit ramené à l'entrée** (`V/√Hz` ou `A/√Hz` selon la source d'entrée) sur une échelle
+  de fréquence logarithmique, avec curseurs verticaux `C1`/`C2`. Lorsque les deux unités diffèrent,
+  le bruit de sortie utilise l'axe gauche et le bruit ramené à l'entrée l'axe droit.
 
 - **Légende interactive** : pour rester lisible même sur un grand circuit, la barre de légende
   n'affiche au départ que les signaux par défaut (les nœuds nommés par une étiquette, comme
@@ -257,10 +266,14 @@ grandeurs pour chaque trace affichée (en interpolant sur l'échelle logarithmiq
 | Coupure (−3 dB) | Fréquence(s) où le gain passe à `Gain max − 3 dB` (marquées directement sur la courbe de gain) ; la référence est toujours le **gain maximal** (et non le gain continu : sur un filtre passe-bas avec pic de résonance `Q > 0,7`, la coupure est mesurée par rapport au pic). Affiche `—` si la courbe ne descend jamais de 3 dB |
 | Bande passante  | Écart `f_haute − f_basse` lorsqu'il existe au moins deux fréquences de coupure à −3 dB (filtre passe-bande), sinon `—`                                                                                                                                                                                                           |
 
+En analyse de bruit (**`.noise`**), un tableau **Bruit total intégré** affiche sous la courbe les
+valeurs efficaces intégrées sur toute la bande simulée : le bruit total en sortie (en `V eff.`) et
+le bruit total ramené à l'entrée (en `V eff.` ou `A eff.` selon la source d'entrée).
+
 ## Export
 
 - Les **courbes en image** (bouton **Exporter image** dans la barre d'outils des analyses
-  `.tran`, `.ac` et `.dc`) :
+  `.tran`, `.ac`, `.dc` et `.noise`) :
   - Format **PNG** ou **SVG** (vectoriel, net à toutes les tailles) et **Fond blanc** ou
     **Transparent** ; tes deux derniers choix sont conservés pour les exports suivants (tu peux
     aussi les régler ou les réinitialiser dans **Paramètres**, <kbd>Ctrl+,</kbd>).
@@ -274,9 +287,10 @@ grandeurs pour chaque trace affichée (en interpolant sur l'échelle logarithmiq
     l'autre, avec leurs axes X alignés.
 - Les **courbes** en CSV (bouton **Exporter CSV** et son menu **▾** dans le panneau Résultats) :
   - **Courbes affichées** (clic direct sur **Exporter CSV**) : exporte l'axe des abscisses et les
-    traces cochées dans la légende (avec leurs unités ; Gain et Phase en `.ac`, ou chaque courbe
-    active dans un `.step`). En `.op`, le bouton **Exporter CSV** du tableau exporte une colonne par
-    valeur balayée.
+    traces cochées dans la légende (avec leurs unités ; Gain et Phase en `.ac`, densités de bruit
+    en `.noise`, ou chaque courbe active dans un `.step`). En `.op` et `.tf`, le bouton
+    **Exporter CSV** du tableau exporte directement les lignes du tableau (en `.op` balayé, une
+    colonne par valeur balayée).
   - **Toutes les valeurs brutes** (via le menu **▾** à droite de **Exporter CSV**) : exporte
     **toutes** les traces calculées par la simulation et toutes les étapes d'un balayage `.step`,
     même celles masquées dans la légende ou dans la barre d'étapes (sans inclure les sondes

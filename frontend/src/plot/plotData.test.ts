@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
+import dividerNoiseResultJson from "../../../shared/fixtures/divider_op/result_noise.json";
+import dividerTfResultJson from "../../../shared/fixtures/divider_op/result_tf.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import acStepResultJson from "../../../shared/fixtures/lowpass_ac/result_step.json";
@@ -17,6 +19,8 @@ import {
   buildBodePlotData,
   buildFftTraceOptions,
   buildGroupDelayPlotData,
+  buildNoiseCsv,
+  buildNoisePlotData,
   buildNyquistCsv,
   buildNyquistData,
   buildOpCsv,
@@ -25,6 +29,7 @@ import {
   buildRawCsv,
   buildStepLabels,
   buildSteppedOpPlotData,
+  buildTfCsv,
   colorForTrace,
   computeAxisDataBounds,
   computeBodeMeasurements,
@@ -3007,5 +3012,68 @@ describe("group delay and Nyquist for .ac (#617)", () => {
 
     const steppedNyq = buildNyquistData(acStepResult)!;
     expect(steppedNyq.series.filter((s) => s.baseName === "v(out)")).toHaveLength(3);
+  });
+
+  it("builds .tf CSV and delegates from buildRawCsv", () => {
+    const tfResult = dividerTfResultJson as SimulationResult;
+    const csv = buildTfCsv(tfResult)!;
+    expect(csv).not.toBeNull();
+    expect(csv.split("\n")).toEqual([
+      "Grandeur,Valeur,Unité",
+      "Gain (v(out) / V1),0.5,V/V",
+      "Résistance d'entrée (V1),2000,Ω",
+      "Résistance de sortie (v(out)),500,Ω",
+    ]);
+    expect(buildRawCsv(tfResult)).toBe(csv);
+
+    const emptyTf: SimulationResult = { ...tfResult, transfer: null };
+    expect(buildTfCsv(emptyTf)).toBeNull();
+    expect(buildRawCsv(emptyTf)).toBeNull();
+  });
+
+  it("builds .noise plot data and CSV from fixture and handles A/√Hz dual axis", () => {
+    const noiseResult = dividerNoiseResultJson as SimulationResult;
+    const data = buildNoisePlotData(noiseResult)!;
+    expect(data).not.toBeNull();
+    expect(data.plot.xLog).toBe(true);
+    expect(data.plot.xUnit).toBe("Hz");
+    expect(data.plot.leftAxis?.scale).toBe("V/√Hz");
+    expect(data.plot.rightAxis).toBeNull();
+    expect(data.plot.series.map((s) => s.name)).toEqual(["onoise", "inoise"]);
+    expect(data.outputTotal).toBeCloseTo(9.103408297e-7, 12);
+    expect(data.inputTotal).toBeCloseTo(1.820681659e-6, 12);
+    expect(data.inputTotalUnit).toBe("V");
+
+    const csv = buildNoiseCsv(noiseResult)!;
+    expect(csv).not.toBeNull();
+    expect(csv.split("\n")[0]).toBe(
+      "Fréquence (Hz),Bruit en sortie (v(out)) (V/√Hz),Bruit ramené à l'entrée (V1) (V/√Hz)",
+    );
+    expect(buildRawCsv(noiseResult)).toBe(csv);
+
+    // Current-source input produces dual axes (V/√Hz left, A/√Hz right).
+    const currentNoise: SimulationResult = {
+      ...noiseResult,
+      noise: {
+        ...noiseResult.noise!,
+        input_unit: "A/√Hz",
+        input_total_unit: "A",
+      },
+    };
+    const dual = buildNoisePlotData(currentNoise)!;
+    expect(dual.plot.leftAxis?.scale).toBe("V/√Hz");
+    expect(dual.plot.rightAxis?.scale).toBe("A/√Hz");
+    expect(dual.inputTotalUnit).toBe("A");
+
+    // Empty / missing noise guards.
+    expect(buildNoisePlotData({ ...noiseResult, noise: null })).toBeNull();
+    expect(buildNoiseCsv({ ...noiseResult, noise: null })).toBeNull();
+    expect(buildNoisePlotData({ ...noiseResult, axis: null })).toBeNull();
+    expect(
+      buildNoisePlotData({
+        ...noiseResult,
+        axis: { name: "frequency", unit: "Hz", values: [0, -10] },
+      }),
+    ).toBeNull();
   });
 });
