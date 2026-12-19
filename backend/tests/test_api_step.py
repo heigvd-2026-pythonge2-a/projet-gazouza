@@ -305,6 +305,7 @@ def test_step_fixture_is_the_route_answer() -> None:
     for got, want in zip(result.steps, expected.steps, strict=True):
         assert got.axis.values == pytest.approx(want.axis.values)
         for a, b in zip(got.traces, want.traces, strict=True):
+            assert a.name == b.name
             assert a.values == pytest.approx(b.values, rel=1e-6, abs=1e-12)
 
 
@@ -332,6 +333,7 @@ def test_temperature_fixture_is_the_route_answer() -> None:
     for got, want in zip(result.steps, expected.steps, strict=True):
         assert got.axis.values == pytest.approx(want.axis.values)
         for a, b in zip(got.traces, want.traces, strict=True):
+            assert a.name == b.name
             assert a.values == pytest.approx(b.values, rel=1e-6, abs=1e-12)
 
 

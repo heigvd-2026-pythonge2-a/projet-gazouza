@@ -67,7 +67,10 @@ def main() -> None:
             "analysis": analysis,
             "step": step,
         }
-        result = client.post("/api/simulate", json=request).json()
+        response = client.post("/api/simulate", json=request)
+        result = response.json()
+        if response.status_code != 200:  # a request the contract refuses (422): no `errors`
+            raise SystemExit(f"{circuit}: the request was refused: {result}")
         if result["errors"]:
             raise SystemExit(f"{circuit}: the simulation failed: {result['errors']}")
         written = [step_name, result_name]
