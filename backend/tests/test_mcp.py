@@ -17,8 +17,13 @@ from app.mcp import protocol, tools
 from app.mcp.__main__ import main
 from app.mcp.protocol import Server, Tool, ToolError
 from app.mcp.tools import create_server, indices, summarize
-from app.models import SimulationResult
+from app.models import Diagnostic, SimulationResult
 from tests.test_opamps import has_ngspice
+
+# What the engine answers when it is stopped (app/engines/runner.py).
+CANCELLED = Diagnostic(
+    code="SIMULATION_FAILED", message="Simulation arrêtée.", params={"variant": "cancelled"}
+)
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 FIXTURES = BACKEND_DIR.parent / "shared" / "fixtures"
@@ -487,14 +492,32 @@ def test_simulate_stops_a_simulation_that_takes_too_long(monkeypatch: pytest.Mon
     # the same way, and says so.
     def slow(netlist, analysis, *, cancel_event, **_):  # type: ignore[no-untyped-def]
         assert cancel_event.wait(5), "the simulation was never stopped"
-        return SimulationResult(analysis="op")
+        return SimulationResult(analysis="op", errors=[CANCELLED])  # what the engine answers
 
     monkeypatch.setattr(main_module, "run_simulation", slow)
     monkeypatch.setattr(tools, "SIMULATION_TIMEOUT_SECONDS", 0.05)
     result = ok(
         "simulate", schematic=fixture("divider_op", "schematic.json"), analysis={"kind": "op"}
     )
-    assert result["stopped_after_seconds"] == 0.05
+    assert result["ok"] is False and result["stopped_after_seconds"] == 0.05
+
+
+def test_simulate_keeps_a_result_that_ends_as_the_timer_goes_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The timer goes off, but the engine had finished: the result is complete, not stopped.
+    fake = result_of("divider_op")
+
+    def just_in_time(netlist, analysis, *, cancel_event, **_):  # type: ignore[no-untyped-def]
+        assert cancel_event.wait(5), "the timer never went off"
+        return fake
+
+    monkeypatch.setattr(main_module, "run_simulation", just_in_time)
+    monkeypatch.setattr(tools, "SIMULATION_TIMEOUT_SECONDS", 0.05)
+    result = ok(
+        "simulate", schematic=fixture("divider_op", "schematic.json"), analysis={"kind": "op"}
+    )
+    assert result["ok"] is True and "stopped_after_seconds" not in result
 
 
 def test_simulate_refuses_a_wrong_step() -> None:
@@ -515,6 +538,7 @@ def test_a_noise_analysis_is_summarized() -> None:
     result = summarize(result_of("divider_op", "result_noise.json"), None, 3)
     noise = result["noise"]
     assert noise["output_total"] == pytest.approx(9.1e-7, rel=1e-2)
+    assert (noise["output_unit"], noise["output_total_unit"]) == ("V/√Hz", "V")
     assert noise["samples_columns"] == ["frequency", "output", "input"]
     assert [round(f) for f, _, _ in noise["samples"]] == [10, 1000, 100000]
     assert noise["samples"][0][1] == pytest.approx(2.88e-9, rel=1e-2)  # sqrt(4kT x 500 ohms)

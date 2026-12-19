@@ -212,7 +212,12 @@ def simulate(arguments: dict[str, Any]) -> dict[str, Any]:
     finally:
         timer.cancel()
     summary = summarize(result, signals, samples)
-    if cancel.is_set():
+    # Only when the engine was really stopped: the timer can also go off just as a simulation
+    # ends, and its result is then complete.
+    if cancel.is_set() and any(
+        e.code == "SIMULATION_FAILED" and e.params.get("variant") == "cancelled"
+        for e in result.errors
+    ):
         summary["stopped_after_seconds"] = SIMULATION_TIMEOUT_SECONDS
     return summary
 
@@ -311,7 +316,8 @@ def noise_summary(result: SimulationResult, samples: int) -> dict[str, Any]:
     freqs = result.axis.values if result.axis else []
     count = min(len(freqs), len(noise.output_spectrum), len(noise.input_spectrum))
     summary = noise.model_dump(mode="json", exclude={"output_spectrum", "input_spectrum"})
-    summary["output_unit"] = "V/√Hz"
+    summary["output_unit"] = "V/√Hz"  # beside `input_unit` and `input_total_unit`
+    summary["output_total_unit"] = "V"
     summary["samples"] = [
         [freqs[i], noise.output_spectrum[i], noise.input_spectrum[i]]
         for i in indices(count, samples)
