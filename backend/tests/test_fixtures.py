@@ -123,3 +123,21 @@ def test_step_fixture_matches_contract() -> None:
     for one in result.steps:
         for trace in one.traces:
             assert len(trace.values) == len(one.axis.values)
+
+
+def test_temperature_fixture_matches_contract() -> None:
+    # half_wave_rectifier/*_temperature.json: the temperature sweep example (#611).
+    analysis = TypeAdapter(Analysis).validate_json(
+        read("half_wave_rectifier", "analysis_temperature.json")
+    )
+    step = ParameterStep.model_validate_json(read("half_wave_rectifier", "step_temperature.json"))
+    result = SimulationResult.model_validate_json(
+        read("half_wave_rectifier", "result_temperature.json")
+    )
+    assert step.target == "temperature" and step.component_id is None
+    assert result.analysis == analysis.kind
+    assert result.sweep is not None and result.sweep.unit == "°C"
+    assert [s.value for s in result.steps] == step.values.values
+    for one in result.steps:
+        for trace in one.traces:
+            assert len(trace.values) == len(one.axis.values)
