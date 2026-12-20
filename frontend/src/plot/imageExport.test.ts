@@ -30,6 +30,16 @@ const rcResult = rcTranResult as SimulationResult;
 const noiseResult = dividerNoiseResultJson as SimulationResult;
 const acResult = acResultJson as SimulationResult;
 const dcResult = dcResultJson as SimulationResult;
+/** `.noise` result with 1/f-like densities over four decades (10 Hz … 100 kHz). */
+const oneOverFNoise: SimulationResult = {
+  ...noiseResult,
+  axis: { name: "frequency", unit: "Hz", values: [10, 100, 1000, 10_000, 100_000] },
+  noise: {
+    ...noiseResult.noise!,
+    output_spectrum: [1e-6, 1e-7, 2e-8, 5e-9, 4e-9],
+    input_spectrum: [2e-6, 2e-7, 4e-8, 1e-8, 8e-9],
+  },
+};
 
 const parseSvg = (svg: string) => new DOMParser().parseFromString(svg, "image/svg+xml");
 
@@ -396,6 +406,103 @@ describe("buildPlotSvg", () => {
     expect(bothChart.rightTicks.length).toBeGreaterThan(1);
     expect(both.width - (bothChart.plotLeft + bothChart.plotWidth)).toBe(bothChart.plotLeft);
   });
+
+  it("draws .noise densities on a logarithmic Y axis with decade ticks and minor grid lines (#746)", () => {
+    // 1/f-like noise falling from 2 µV/√Hz to a 4 nV/√Hz floor: four decades on one axis.
+    const noise = buildNoisePlotData(oneOverFNoise)!;
+    const logPlot = { ...noise.plot, yLog: true };
+    const layout = buildPlotExportLayout([{ id: "noise", plotData: logPlot }]);
+    const chart = layout.charts[0]!;
+
+    expect(chart.leftTicks.map((tk) => tk.label)).toEqual([
+      "1 nV/√Hz",
+      "10 nV/√Hz",
+      "100 nV/√Hz",
+      "1 µV/√Hz",
+      "10 µV/√Hz",
+    ]);
+    // Decades are evenly spaced, from the bottom of the plot to its top.
+    const positions = chart.leftTicks.map((tk) => tk.pos);
+    expect(positions[0]).toBeCloseTo(chart.plotTop + chart.plotHeight, 6);
+    expect(positions[4]).toBeCloseTo(chart.plotTop, 6);
+    for (let i = 1; i < positions.length; i++) {
+      expect(positions[i - 1]! - positions[i]!).toBeCloseTo(chart.plotHeight / 4, 6);
+    }
+    // 2…9 × 10^k between the four decades are unlabelled grid lines.
+    expect(chart.minorYPositions).toHaveLength(32);
+
+    // The 100 nV/√Hz sample (100 Hz) sits on the 100 nV/√Hz grid line.
+    const outputPoints = chart.traces[0]!.segments.flat();
+    expect(outputPoints[1]!.y).toBeCloseTo(positions[2]!, 1);
+
+    // The SVG draws those grid lines across the plot, and the linear export has none.
+    const svg = parseSvg(buildPlotSvg([{ id: "noise", plotData: logPlot }]));
+    const plotRight = chart.plotLeft + chart.plotWidth;
+    const minorLines = Array.from(svg.querySelectorAll("line")).filter(
+      (line) =>
+        Number(line.getAttribute("x1")) === chart.plotLeft &&
+        Number(line.getAttribute("x2")) === plotRight &&
+        line.getAttribute("stroke") === PALETTES.light.handle,
+    );
+    expect(minorLines).toHaveLength(32);
+    const linearChart = buildPlotExportLayout([{ id: "noise", plotData: noise.plot }]).charts[0]!;
+    expect(linearChart.minorYPositions).toEqual([]);
+    expect(linearChart.leftTicks.map((tk) => tk.label)).not.toEqual(
+      chart.leftTicks.map((tk) => tk.label),
+    );
+  });
+
+  it("labels 2× and 5× on a log axis spanning one decade (#746)", () => {
+    // The flat divider densities (2.88 and 5.76 nV/√Hz) span the 1–10 nV/√Hz decade.
+    const noise = buildNoisePlotData(noiseResult)!;
+    const chart = buildPlotExportLayout([{ id: "noise", plotData: { ...noise.plot, yLog: true } }])
+      .charts[0]!;
+    expect(chart.leftTicks.map((tk) => tk.label)).toEqual([
+      "1 nV/√Hz",
+      "2 nV/√Hz",
+      "5 nV/√Hz",
+      "10 nV/√Hz",
+    ]);
+    expect(chart.minorYPositions).toHaveLength(6);
+  });
+
+  it("leaves a gap at non-positive densities on a log axis instead of breaking the export (#746)", () => {
+    const withZero = buildNoisePlotData({
+      ...oneOverFNoise,
+      noise: {
+        ...oneOverFNoise.noise!,
+        output_spectrum: [1e-6, 1e-7, 0, 5e-9, -1e-9],
+      },
+    })!;
+    const logPlot = { ...withZero.plot, yLog: true };
+    const outputName = logPlot.series[0]!.name;
+    const chart = buildPlotExportLayout([
+      {
+        id: "noise",
+        plotData: logPlot,
+        visibleNames: new Set([outputName]),
+        showCursors: true,
+        c1X: 1000,
+        c2X: 10_000,
+      },
+    ]).charts[0]!;
+
+    // Zero and negative values are skipped: two segments, none outside the plot box.
+    const segments = chart.traces[0]!.segments;
+    expect(segments).toHaveLength(2);
+    for (const pt of segments.flat()) {
+      expect(Number.isFinite(pt.y)).toBe(true);
+      expect(pt.y).toBeGreaterThanOrEqual(chart.plotTop - 0.01);
+      expect(pt.y).toBeLessThanOrEqual(chart.plotTop + chart.plotHeight + 0.01);
+    }
+    // The axis comes from the positive values only (5 nV/√Hz … 1 µV/√Hz).
+    expect(chart.leftTicks[0]!.label).toBe("1 nV/√Hz");
+    expect(chart.leftTicks[chart.leftTicks.length - 1]!.label).toBe("1 µV/√Hz");
+    // No dot at C1 (0 V/√Hz has no place on the axis), a dot at C2; the readout keeps the value.
+    expect(chart.cursors[0]!.dots).toHaveLength(0);
+    expect(chart.cursors[1]!.dots).toHaveLength(1);
+    expect(chart.readoutLines[0]!.text).toContain("0 V/√Hz");
+  });
 });
 
 describe("renderPlotPng & exportPlotImage", () => {
@@ -432,6 +539,37 @@ describe("renderPlotPng & exportPlotImage", () => {
     );
     expect(transparentBlob).toBeInstanceOf(Blob);
     expect(fillRectCalls.some((c) => c.fillStyle === PALETTES.light.background)).toBe(false);
+  });
+
+  it("draws the minor grid lines of a logarithmic Y axis in the PNG too (#746)", async () => {
+    installFakeCanvas();
+    const horizontalLines: Array<{ y: number; x1: number; x2: number }> = [];
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+      this: HTMLCanvasElement,
+      type: string,
+    ) {
+      const ctx = origGetContext.call(this, type as "2d") as CanvasRenderingContext2D;
+      let start: { x: number; y: number } | null = null;
+      ctx.moveTo = (x: number, y: number) => {
+        start = { x, y };
+      };
+      ctx.lineTo = (x: number, y: number) => {
+        if (start && start.y === y) horizontalLines.push({ y, x1: start.x, x2: x });
+      };
+      return ctx;
+    });
+
+    const noise = buildNoisePlotData(oneOverFNoise)!;
+    const specs: ExportChartSpec[] = [{ id: "noise", plotData: { ...noise.plot, yLog: true } }];
+    const chart = buildPlotExportLayout(specs).charts[0]!;
+    const blob = await renderPlotPng(specs);
+    expect(blob).toBeInstanceOf(Blob);
+
+    const plotRight = chart.plotLeft + chart.plotWidth;
+    for (const my of chart.minorYPositions) {
+      expect(horizontalLines).toContainEqual({ y: my, x1: chart.plotLeft, x2: plotRight });
+    }
   });
 
   it("downloads SVG via anchor fallback and uses showSaveFilePicker when available", async () => {

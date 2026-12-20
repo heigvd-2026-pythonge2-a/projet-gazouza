@@ -13,8 +13,15 @@ import {
   type CursorTargetSeries,
   type NoisePlotData,
   type PlotUnit,
+  type TranPlotData,
 } from "./plotData";
-import { PLOT_TABLE, PLOT_TABLE_CELL, PLOT_TABLE_LABEL_CELL } from "./plotStyles";
+import {
+  PLOT_ACTIVE_BTN,
+  PLOT_BTN,
+  PLOT_TABLE,
+  PLOT_TABLE_CELL,
+  PLOT_TABLE_LABEL_CELL,
+} from "./plotStyles";
 import { formatSI, formatSignedSI } from "./siFormat";
 import { useCursorNavigation } from "./useCursorNavigation";
 
@@ -31,6 +38,8 @@ export interface NoiseChartProps {
 /**
  * Spectral density chart for `.noise` analysis on a logarithmic frequency axis,
  * paired with dual vertical cursors and an integrated total RMS noise summary table.
+ * The densities start on a logarithmic Y axis, so 1/f noise and the white-noise floor are both
+ * readable; a toolbar toggle switches to a linear axis.
  */
 export function NoiseChart({
   noise,
@@ -39,7 +48,9 @@ export function NoiseChart({
   rawExportHint,
 }: NoiseChartProps) {
   const t = useT();
-  const { plot } = noise;
+  const [yLog, setYLog] = useState(true);
+  // Memoized: a new object on every render would re-sync the uPlot data each time.
+  const plot = useMemo<TranPlotData>(() => ({ ...noise.plot, yLog }), [noise.plot, yLog]);
   const pointCount = plot.xValues.length;
   const defaultC1Idx = Math.floor(pointCount * 0.2);
   const defaultC2Idx = Math.max(defaultC1Idx, Math.floor(pointCount * 0.75));
@@ -200,6 +211,32 @@ export function NoiseChart({
         rawExportHint={rawExportHint}
         resetTitle={t("plot.toolbar.resetZoomFreqTitle")}
         cursorJump={cursorNav.controls}
+        extraControls={
+          <div
+            role="group"
+            aria-label={t("plot.noise.yScaleAria")}
+            style={{ display: "inline-flex", gap: 4 }}
+          >
+            <button
+              type="button"
+              style={yLog ? PLOT_ACTIVE_BTN : PLOT_BTN}
+              aria-pressed={yLog}
+              onClick={() => setYLog(true)}
+              title={t("plot.noise.yLogTitle")}
+            >
+              {t("plot.noise.yLog")}
+            </button>
+            <button
+              type="button"
+              style={yLog ? PLOT_BTN : PLOT_ACTIVE_BTN}
+              aria-pressed={!yLog}
+              onClick={() => setYLog(false)}
+              title={t("plot.noise.yLinearTitle")}
+            >
+              {t("plot.noise.yLinear")}
+            </button>
+          </div>
+        }
         exportControls={<PlotExportButton getCharts={getExportCharts} filenameBase="noise" />}
       />
 

@@ -126,6 +126,11 @@ export interface TranPlotData {
   xMax: number;
   hasVoltage: boolean;
   hasCurrent: boolean;
+  /**
+   * Base-10 logarithmic Y scales (`.noise` spectral densities). A value `<= 0` has no place on
+   * such an axis: the chart and the image export leave a gap there.
+   */
+  yLog?: boolean;
 }
 
 export interface BodePlotData {
@@ -1738,6 +1743,8 @@ function finiteNumber(value: unknown): number | null {
 /**
  * Linearly interpolate `yValues` at continuous `x` over sorted ascending `xValues`.
  * When `log` is true and endpoints are strictly positive, interpolates linearly in `log10(x)`.
+ * When `yLog` is true and both enclosing values are strictly positive, interpolates `log10(y)`,
+ * so the value lies on the straight segment drawn on a logarithmic Y axis.
  * Returns `null` when `x` is out of bounds or enclosing samples are missing/non-finite.
  */
 export function interpolateAt(
@@ -1745,6 +1752,7 @@ export function interpolateAt(
   yValues: ArrayLike<number | null | undefined>,
   x: number,
   log = false,
+  yLog = false,
 ): number | null {
   if (!Number.isFinite(x)) return null;
   const n = Math.min(xValues.length, yValues.length);
@@ -1791,6 +1799,9 @@ export function interpolateAt(
     log && x > 0 && x0 > 0 && x1 > 0
       ? (Math.log10(x) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0))
       : (x - x0) / (x1 - x0);
+  if (yLog && y0 > 0 && y1 > 0) {
+    return 10 ** (Math.log10(y0) + t * (Math.log10(y1) - Math.log10(y0)));
+  }
   return y0 + t * (y1 - y0);
 }
 
@@ -2171,8 +2182,9 @@ export function computeCursorReadout(
     .filter((s) => visibleNames.has(s.name))
     .map((s) => {
       const yArr = plotData.data[s.seriesIndex];
-      const v1 = yArr ? interpolateAt(plotData.xValues, yArr, x1, plotData.xLog) : null;
-      const v2 = yArr ? interpolateAt(plotData.xValues, yArr, x2, plotData.xLog) : null;
+      const yLog = plotData.yLog ?? false;
+      const v1 = yArr ? interpolateAt(plotData.xValues, yArr, x1, plotData.xLog, yLog) : null;
+      const v2 = yArr ? interpolateAt(plotData.xValues, yArr, x2, plotData.xLog, yLog) : null;
       const delta = v1 !== null && v2 !== null ? v2 - v1 : null;
       return {
         name: s.name,
@@ -2727,6 +2739,52 @@ export function computeLogAxisSplits(scaleMin: number, scaleMax: number): number
   }
 
   return splits.length > 0 ? splits : [scaleMin, scaleMax];
+}
+
+/** Most decades a logarithmic Y axis shows below its top decade. */
+const MAX_LOG_Y_DECADES = 12;
+
+/**
+ * Compute `[min, max]` bounds for a base-10 logarithmic Y scale from the smallest and largest
+ * positive values shown. Both bounds snap outward to whole decades so each end carries a labelled
+ * tick (`1 nV/√Hz`, `10 nV/√Hz`); a flat trace therefore still spans one decade, and a trace sitting
+ * exactly on a decade gets one decade on each side. The bottom stays within `MAX_LOG_Y_DECADES` of
+ * the top so one near-zero sample does not squash the rest of the curve. Without any positive
+ * value (`null`, `<= 0`, non-finite), falls back to `[1, 10]`.
+ */
+export function computeLogYRange(min: number | null, max: number | null): [number, number] {
+  const positive = [min, max].filter(
+    (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0,
+  );
+  if (positive.length === 0) return [1, 10];
+  const lo = Math.min(...positive);
+  const hi = Math.max(...positive);
+  // The tolerance keeps `1e-9` (whose log10 may come out as -8.999…) on its own decade.
+  const eps = 1e-9;
+  let minExp = Math.floor(Math.log10(lo) + eps);
+  let maxExp = Math.ceil(Math.log10(hi) - eps);
+  if (maxExp <= minExp) {
+    minExp -= 1;
+    maxExp += 1;
+  }
+  minExp = Math.max(minExp, maxExp - MAX_LOG_Y_DECADES);
+  // `Number("1e-9")` is exact, unlike `10 ** -9`, so the bounds match `computeLogAxisSplits`.
+  return [Number(`1e${minExp}`), Number(`1e${maxExp}`)];
+}
+
+/**
+ * Copy of uPlot data for a logarithmic Y axis: Y values that such an axis cannot show (`<= 0`,
+ * non-finite) become `null`, so the line breaks there instead of diving off the bottom of the
+ * chart. The X column is kept as is.
+ */
+export function maskNonPositiveY(data: uPlot.AlignedData): uPlot.AlignedData {
+  const [xValues, ...yArrays] = data;
+  return [
+    xValues,
+    ...yArrays.map((arr) =>
+      Array.from(arr, (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null)),
+    ),
+  ];
 }
 
 /**

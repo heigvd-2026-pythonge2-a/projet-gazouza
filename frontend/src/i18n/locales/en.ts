@@ -1394,6 +1394,12 @@ export const en: Record<MessageKey, string> = {
   "plot.noise.outputTotalRow": "Total output noise ({output})",
   "plot.noise.inputTotalRow": "Total input-referred noise ({input})",
   "plot.noise.rmsValue": "{value} rms",
+  "plot.noise.yScaleAria": "Vertical axis scale",
+  "plot.noise.yLog": "Log Y",
+  "plot.noise.yLogTitle":
+    "Logarithmic vertical axis: read noise over several decades (1/f noise and white noise)",
+  "plot.noise.yLinear": "Linear Y",
+  "plot.noise.yLinearTitle": "Linear vertical axis",
   "plot.axis.power": "Power (W)",
   "plot.axis.resistance": "Resistance (Ω)",
   "plot.axis.capacitance": "Capacitance (F)",

@@ -174,8 +174,15 @@ valeurs) :
 - **Analyse de bruit (`.noise`)** : trace la densité spectrale du **bruit en sortie** (`V/√Hz`) et
   du **bruit ramené à l'entrée** (`V/√Hz` ou `A/√Hz` selon la source d'entrée) sur une échelle de
   fréquence logarithmique, avec les curseurs verticaux `C1`/`C2`. Lorsque les deux unités
-  diffèrent, le bruit en sortie utilise l'axe gauche et le bruit ramené à l'entrée l'axe droit. Le
-  tableau **Bruit total intégré** est décrit dans la section [Mesures](#mesures).
+  diffèrent, le bruit en sortie utilise l'axe gauche et le bruit ramené à l'entrée l'axe droit.
+  L'axe vertical est lui aussi **logarithmique** au départ (graduations `1 nV/√Hz`, `10 nV/√Hz`,
+  `100 nV/√Hz`…) : avec un vrai ampli-op ou un transistor, le bruit en 1/f aux basses fréquences
+  et le plancher de bruit blanc se lisent alors sur le même graphique, au lieu d'un pic qui écrase
+  le reste de la courbe contre zéro. Les boutons `Y log` / `Y linéaire` de la barre d'outils
+  changent d'échelle, et l'image exportée suit l'échelle choisie. Une densité nulle n'a pas de
+  place sur un axe logarithmique : la courbe s'y interrompt, mais le tableau des curseurs affiche
+  toujours la vraie valeur. Le tableau **Bruit total intégré** est décrit dans la section
+  [Mesures](#mesures).
 - **Balayage DC (`.dc`)** : trace les tensions et courants en fonction de la valeur de la source
   balayée (`V` ou `A`) en abscisse.
 - **Balayage de paramètre ou de température (`.step`)** :

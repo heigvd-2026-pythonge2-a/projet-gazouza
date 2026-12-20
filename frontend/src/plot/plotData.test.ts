@@ -1,3 +1,4 @@
+import type uPlot from "uplot";
 import { describe, expect, it } from "vitest";
 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
@@ -41,6 +42,7 @@ import {
   computeHorizontalCursorReadout,
   computeLogAxisSplits,
   computeLogXRange,
+  computeLogYRange,
   computeNyquistBounds,
   computeTraceMeasurements,
   computeVisibleTraceNames,
@@ -60,6 +62,7 @@ import {
   isSteppedResult,
   layoutTopCursorBadges,
   linearToDb,
+  maskNonPositiveY,
   moveTraceToChart,
   nearestIndex,
   parseCursorInput,
@@ -3135,5 +3138,92 @@ describe("group delay and Nyquist for .ac (#617)", () => {
     expect(isNoiseDensityUnit("V/√Hz")).toBe(true);
     expect(isNoiseDensityUnit("A/√Hz")).toBe(true);
     expect(isNoiseDensityUnit("V")).toBe(false);
+  });
+});
+
+describe("logarithmic Y scale for .noise densities (#746)", () => {
+  it("snaps the log Y range outward to whole decades", () => {
+    // Flat densities of the divider fixture (2.88 and 5.76 nV/√Hz) still span one decade.
+    expect(computeLogYRange(2.8788944e-9, 5.7577888e-9)).toEqual([1e-9, 1e-8]);
+    // 1/f noise from 3 µV/√Hz down to a 4 nV/√Hz floor: four decades.
+    expect(computeLogYRange(4e-9, 3e-6)).toEqual([1e-9, 1e-5]);
+    // Bounds on an exact decade stay on it, despite log10 rounding (1e-9 → -8.999…).
+    expect(computeLogYRange(1e-9, 1e-7)).toEqual([1e-9, 1e-7]);
+    // A trace exactly on a decade is not drawn on the frame: one decade on each side.
+    expect(computeLogYRange(1e-9, 1e-9)).toEqual([1e-10, 1e-8]);
+    // Swapped bounds are accepted.
+    expect(computeLogYRange(3e-6, 4e-9)).toEqual([1e-9, 1e-5]);
+  });
+
+  it("keeps the log Y range usable without positive values or with a stray tiny one", () => {
+    expect(computeLogYRange(null, null)).toEqual([1, 10]);
+    expect(computeLogYRange(0, 0)).toEqual([1, 10]);
+    expect(computeLogYRange(-1, Number.NaN)).toEqual([1, 10]);
+    // Only one usable bound: the range is built around it.
+    expect(computeLogYRange(null, 5e-9)).toEqual([1e-9, 1e-8]);
+    expect(computeLogYRange(-2, 5e-9)).toEqual([1e-9, 1e-8]);
+    // One near-zero sample does not push the bottom more than 12 decades below the top.
+    expect(computeLogYRange(1e-30, 3e-6)).toEqual([1e-17, 1e-5]);
+  });
+
+  it("gives decade-aligned splits whose ends match the log Y range", () => {
+    const [lo, hi] = computeLogYRange(4e-9, 3e-6);
+    const splits = computeLogAxisSplits(lo, hi);
+    expect(splits[0]).toBe(1e-9);
+    expect(splits[splits.length - 1]).toBe(1e-5);
+    expect(splits).toContain(1e-8);
+    expect(splits).toContain(5e-7);
+    expect(splits).toHaveLength(37);
+  });
+
+  it("masks Y values a log axis cannot show and keeps the X column", () => {
+    const xs = [10, 100, 1000, 10_000, 100_000];
+    const data: uPlot.AlignedData = [
+      xs,
+      [1e-9, 0, -2e-9, Number.NaN, 3e-9],
+      [null, 5e-9, undefined, 6e-9, Number.POSITIVE_INFINITY],
+    ];
+    const masked = maskNonPositiveY(data);
+    expect(masked[0]).toBe(xs);
+    expect(masked[1]).toEqual([1e-9, null, null, null, 3e-9]);
+    expect(masked[2]).toEqual([null, 5e-9, null, 6e-9, null]);
+    // The source data is left untouched (cursor readouts still see the real values).
+    expect(data[1]).toEqual([1e-9, 0, -2e-9, Number.NaN, 3e-9]);
+  });
+
+  it("interpolates in log10(y) between positive samples when yLog is set", () => {
+    // 1/f-like density: 100 nV/√Hz at 10 Hz, 10 nV/√Hz at 1 kHz.
+    const freqs = [10, 1000];
+    const density = [100e-9, 10e-9];
+    // Halfway in log(f): the straight segment of a log-log chart passes through √(100·10) nV.
+    expect(interpolateAt(freqs, density, 100, true, true)).toBeCloseTo(Math.sqrt(1000) * 1e-9, 18);
+    // Linear Y interpolation is unchanged by default.
+    expect(interpolateAt(freqs, density, 100, true)).toBeCloseTo(55e-9, 18);
+    // A non-positive neighbour falls back to linear interpolation instead of NaN.
+    expect(interpolateAt(freqs, [0, 10e-9], 100, true, true)).toBeCloseTo(5e-9, 18);
+  });
+
+  it("reads cursor values on the drawn log-log segment when the plot has yLog", () => {
+    const noiseResult = dividerNoiseResultJson as SimulationResult;
+    const oneOverF: SimulationResult = {
+      ...noiseResult,
+      axis: { name: "frequency", unit: "Hz", values: [10, 1000] },
+      noise: {
+        ...noiseResult.noise!,
+        output_spectrum: [100e-9, 10e-9],
+        input_spectrum: [200e-9, 20e-9],
+      },
+    };
+    const linear = buildNoisePlotData(oneOverF)!.plot;
+    const logY: TranPlotData = { ...linear, yLog: true };
+    const names = new Set(linear.series.map((s) => s.name));
+
+    const linReadout = computeCursorReadout(linear, 100, 1000, names);
+    const logReadout = computeCursorReadout(logY, 100, 1000, names);
+    expect(linReadout.traces[0]!.v1).toBeCloseTo(55e-9, 18);
+    expect(logReadout.traces[0]!.v1).toBeCloseTo(Math.sqrt(1000) * 1e-9, 18);
+    // Samples themselves read the same in both scales.
+    expect(logReadout.traces[0]!.v2).toBeCloseTo(10e-9, 18);
+    expect(logReadout.traces[1]!.v2).toBeCloseTo(20e-9, 18);
   });
 });
