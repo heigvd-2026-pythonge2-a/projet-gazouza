@@ -6,6 +6,7 @@ import { COLORS, UI, probeName, useEditorStore } from "../store";
 import { BodeChart } from "./BodeChart";
 import { FftChart } from "./FftChart";
 import { MultiTranChart } from "./MultiTranChart";
+import { NoiseChart } from "./NoiseChart";
 import { NyquistChart } from "./NyquistChart";
 import { TraceEquationBar, type BrokenEquation, type EquationWarning } from "./TraceEquationBar";
 import { TranChart } from "./TranChart";
@@ -17,12 +18,14 @@ import {
   buildBodePlotData,
   buildFftTraceOptions,
   buildGroupDelayPlotData,
+  buildNoisePlotData,
   buildNyquistData,
   buildOpCsv,
   buildPlotData,
   buildRawCsv,
   buildStepLabels,
   buildSteppedOpPlotData,
+  buildTfCsv,
   computeVisibleTraceNames,
   createInitialChartGroups,
   defaultVisibleTraceNames,
@@ -42,11 +45,19 @@ import {
   type BodeGainUnit,
   type BodePlotData,
   type ComputedTraceInput,
+  type NoisePlotData,
   type PlotChartGroup,
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
-import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT } from "./plotStyles";
+import {
+  PLOT_ACTIVE_BTN,
+  PLOT_BTN,
+  PLOT_INPUT,
+  PLOT_TABLE,
+  PLOT_TABLE_CELL,
+  PLOT_TABLE_LABEL_CELL,
+} from "./plotStyles";
 import { formatSI } from "./siFormat";
 import {
   evaluateTraceExpression,
@@ -346,6 +357,68 @@ function OperatingPointSection({
   );
 }
 
+function TransferFunctionSection({ result }: { result: SimulationResult }) {
+  const t = useT();
+  const tf = result.transfer;
+  if (!tf) {
+    return <p style={{ color: UI.muted }}>{t("plot.panel.noTf")}</p>;
+  }
+  // Each value carries its unit with its SI prefix (`2 kΩ`), as in the `.op` table: a separate
+  // unit column would only repeat it. The CSV export keeps raw numbers and a unit column.
+  const rows = [
+    {
+      label: t("plot.tf.gainRow", { output: tf.output, input: tf.input_source }),
+      value: formatSI(tf.gain, tf.gain_unit),
+    },
+    {
+      label: t("plot.tf.inputResistanceRow", { input: tf.input_source }),
+      value: formatSI(tf.input_resistance, "Ω"),
+    },
+    {
+      label: t("plot.tf.outputResistanceRow", { output: tf.output }),
+      value: formatSI(tf.output_resistance, "Ω"),
+    },
+  ];
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <button
+          type="button"
+          onClick={() => void saveCsvFile(buildTfCsv(result), "psice-tf.csv")}
+          title={t("plot.panel.exportTfCsvTitle")}
+          style={PLOT_BTN}
+        >
+          {t("plot.toolbar.exportCsv")}
+        </button>
+      </div>
+      <div style={{ overflowX: "auto" }}>
+        <table aria-label={t("plot.panel.tfTableAria")} style={{ ...PLOT_TABLE, minWidth: 360 }}>
+          <colgroup>
+            <col style={{ width: "60%" }} />
+            <col style={{ width: "40%" }} />
+          </colgroup>
+          <thead>
+            <tr style={{ color: UI.muted }}>
+              <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.quantity")}</th>
+              <th style={PLOT_TABLE_CELL}>{t("plot.panel.opValue")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.label}>
+                <td style={PLOT_TABLE_LABEL_CELL} title={row.label}>
+                  {row.label}
+                </td>
+                <td style={PLOT_TABLE_CELL}>{row.value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function TraceLegend({
   series,
   visibleNames,
@@ -596,6 +669,7 @@ function CurveSection({
   series,
   plotData,
   bodeData,
+  noiseData,
   exprContext,
   equations,
   brokenEquations,
@@ -619,6 +693,7 @@ function CurveSection({
   series: readonly PlotSeriesMeta[];
   plotData: TranPlotData | null;
   bodeData: BodePlotData | null;
+  noiseData: NoisePlotData | null;
   exprContext: ExpressionContext | null;
   equations: readonly TraceEquationEntry[];
   brokenEquations: readonly BrokenEquation[];
@@ -1196,6 +1271,13 @@ function CurveSection({
             rawExportHint={rawExportHint}
           />
         )
+      ) : noiseData ? (
+        <NoiseChart
+          noise={noiseData}
+          visibleNames={visibleNames}
+          onExportRawCsv={handleExportRawCsv}
+          rawExportHint={rawExportHint}
+        />
       ) : plotData ? (
         <MultiTranChart
           plotData={plotData}
@@ -1222,8 +1304,9 @@ function CurveSection({
 }
 
 /**
- * Main Results panel content: displays `.tran`, `.ac` (Bode), `.dc` waveforms,
- * `.op` tables, interactive trace legends, custom trace equations, cursors and diagnostics.
+ * Main Results panel content: displays `.tran`, `.ac` (Bode), `.dc` and `.noise` waveforms,
+ * `.op` and `.tf` tables, interactive trace legends, custom trace equations, cursors and
+ * diagnostics.
  */
 export function PlotPanel() {
   const t = useT();
@@ -1609,6 +1692,10 @@ export function PlotPanel() {
     () => (locale && result?.analysis === "ac" ? buildBodePlotData(result, bodeGainUnit) : null),
     [result, bodeGainUnit, locale],
   );
+  const noiseData = useMemo(
+    () => (locale && result?.analysis === "noise" ? buildNoisePlotData(result) : null),
+    [result, locale],
+  );
   const plotData = useMemo(() => {
     if (!locale || !augmentedResult) return null;
     if (augmentedResult.analysis === "op") {
@@ -1626,7 +1713,11 @@ export function PlotPanel() {
     return <p style={{ color: UI.muted }}>{t("plot.panel.empty")}</p>;
   }
 
-  const series = bodeData ? bodeData.gain.series : (plotData?.series ?? []);
+  const series = bodeData
+    ? bodeData.gain.series
+    : noiseData
+      ? noiseData.plot.series
+      : (plotData?.series ?? []);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
@@ -1647,12 +1738,13 @@ export function PlotPanel() {
 
       <DiagnosticsList result={result} />
 
-      {(plotData || bodeData) && (
+      {(plotData || bodeData || noiseData) && (
         <CurveSection
           result={result}
           series={series}
           plotData={plotData}
           bodeData={bodeData}
+          noiseData={noiseData}
           exprContext={exprContext}
           equations={equations}
           brokenEquations={brokenEquations}
@@ -1678,9 +1770,16 @@ export function PlotPanel() {
         <OperatingPointSection result={result} probedNames={probedSet} />
       )}
 
-      {result.analysis !== "op" && !plotData && !bodeData && (result.errors ?? []).length === 0 && (
-        <p style={{ color: UI.muted }}>{t("plot.panel.noCurves")}</p>
-      )}
+      {result.analysis === "tf" && <TransferFunctionSection result={result} />}
+
+      {result.analysis !== "op" &&
+        result.analysis !== "tf" &&
+        !plotData &&
+        !bodeData &&
+        !noiseData &&
+        (result.errors ?? []).length === 0 && (
+          <p style={{ color: UI.muted }}>{t("plot.panel.noCurves")}</p>
+        )}
     </div>
   );
 }

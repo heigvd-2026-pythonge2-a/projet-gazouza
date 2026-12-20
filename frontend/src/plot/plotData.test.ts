@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
+import dividerNoiseResultJson from "../../../shared/fixtures/divider_op/result_noise.json";
+import dividerTfResultJson from "../../../shared/fixtures/divider_op/result_tf.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import acStepResultJson from "../../../shared/fixtures/lowpass_ac/result_step.json";
@@ -17,6 +19,8 @@ import {
   buildBodePlotData,
   buildFftTraceOptions,
   buildGroupDelayPlotData,
+  buildNoiseCsv,
+  buildNoisePlotData,
   buildNyquistCsv,
   buildNyquistData,
   buildOpCsv,
@@ -25,6 +29,7 @@ import {
   buildRawCsv,
   buildStepLabels,
   buildSteppedOpPlotData,
+  buildTfCsv,
   colorForTrace,
   computeAxisDataBounds,
   computeBodeMeasurements,
@@ -51,6 +56,7 @@ import {
   hitTestCursors,
   hoverCursorForHit,
   interpolateAt,
+  isNoiseDensityUnit,
   isSteppedResult,
   layoutTopCursorBadges,
   linearToDb,
@@ -75,6 +81,7 @@ import {
   visibleYAxes,
   wheelZoomFactor,
   withDerivedProbes,
+  type CursorInputContext,
   type TranPlotData,
 } from "./plotData";
 
@@ -3007,5 +3014,126 @@ describe("group delay and Nyquist for .ac (#617)", () => {
 
     const steppedNyq = buildNyquistData(acStepResult)!;
     expect(steppedNyq.series.filter((s) => s.baseName === "v(out)")).toHaveLength(3);
+  });
+
+  it("builds .tf CSV and delegates from buildRawCsv", () => {
+    const tfResult = dividerTfResultJson as SimulationResult;
+    const csv = buildTfCsv(tfResult);
+    expect(csv?.split("\n")).toEqual([
+      "Grandeur,Valeur,Unité",
+      "Gain (v(out) / V1),0.5,V/V",
+      "Résistance d'entrée (V1),2000,Ω",
+      "Résistance de sortie (v(out)),500,Ω",
+    ]);
+    expect(buildRawCsv(tfResult)).toBe(csv);
+
+    const emptyTf: SimulationResult = { ...tfResult, transfer: null };
+    expect(buildTfCsv(emptyTf)).toBeNull();
+    expect(buildRawCsv(emptyTf)).toBeNull();
+  });
+
+  it("builds .noise plot data and CSV from fixture and handles A/√Hz dual axis", () => {
+    const noiseResult = dividerNoiseResultJson as SimulationResult;
+    const data = buildNoisePlotData(noiseResult);
+    expect(data).not.toBeNull();
+    expect(data!.plot.xLog).toBe(true);
+    expect(data!.plot.xUnit).toBe("Hz");
+    expect(data!.plot.leftAxis?.scale).toBe("V/√Hz");
+    expect(data!.plot.rightAxis).toBeNull();
+    expect(data!.plot.series.map((s) => s.name)).toEqual([
+      "Bruit en sortie (v(out))",
+      "Bruit ramené à l'entrée (V1)",
+    ]);
+    expect(data!.outputTotal).toBeCloseTo(9.103408297e-7, 12);
+    expect(data!.inputTotal).toBeCloseTo(1.820681659e-6, 12);
+    expect(data!.inputTotalUnit).toBe("V");
+
+    const csv = buildNoiseCsv(noiseResult);
+    const header =
+      "Fréquence (Hz),Bruit en sortie (v(out)) (V/√Hz),Bruit ramené à l'entrée (V1) (V/√Hz)";
+    expect(csv?.split("\n")[0]).toBe(header);
+    expect(buildRawCsv(noiseResult)).toBe(csv);
+    // The "displayed curves" export names the traces as the raw export does.
+    const allNames = new Set(data!.plot.series.map((s) => s.name));
+    expect(buildPlotCsv(data!.plot, allNames)?.split("\n")[0]).toBe(header);
+
+    // Current-source input produces dual axes (V/√Hz left, A/√Hz right).
+    const currentNoise: SimulationResult = {
+      ...noiseResult,
+      noise: {
+        ...noiseResult.noise!,
+        input_unit: "A/√Hz",
+        input_total_unit: "A",
+      },
+    };
+    const dual = buildNoisePlotData(currentNoise)!;
+    expect(dual.plot.leftAxis?.scale).toBe("V/√Hz");
+    expect(dual.plot.rightAxis?.scale).toBe("A/√Hz");
+    expect(dual.inputTotalUnit).toBe("A");
+
+    // Empty / missing noise guards.
+    expect(buildNoisePlotData({ ...noiseResult, noise: null })).toBeNull();
+    expect(buildNoiseCsv({ ...noiseResult, noise: null })).toBeNull();
+    expect(buildNoisePlotData({ ...noiseResult, axis: null })).toBeNull();
+    expect(
+      buildNoisePlotData({
+        ...noiseResult,
+        axis: { name: "frequency", unit: "Hz", values: [0, -10] },
+      }),
+    ).toBeNull();
+  });
+
+  it("sorts .noise frequencies, drops non-positive ones, and exports a descending axis in order", () => {
+    const noiseResult = dividerNoiseResultJson as SimulationResult;
+    const unsorted: SimulationResult = {
+      ...noiseResult,
+      axis: { name: "frequency", unit: "Hz", values: [1000, 0, 10, -5, 100] },
+      noise: {
+        ...noiseResult.noise!,
+        output_spectrum: [3, 99, 1, 98, 2],
+        input_spectrum: [30, 99, 10, 98, 20],
+      },
+    };
+    const data = buildNoisePlotData(unsorted)!;
+    expect(data.plot.xValues).toEqual([10, 100, 1000]);
+    expect(data.plot.data[1]).toEqual([1, 2, 3]);
+    expect(data.plot.data[2]).toEqual([10, 20, 30]);
+    expect(data.fStart).toBe(10);
+    expect(data.fStop).toBe(1000);
+
+    const descending: SimulationResult = {
+      ...noiseResult,
+      axis: { name: "frequency", unit: "Hz", values: [1000, 100, 10] },
+      noise: {
+        ...noiseResult.noise!,
+        output_spectrum: [3, 2, 1],
+        input_spectrum: [30, 20, 10],
+      },
+    };
+    expect(buildNoiseCsv(descending)?.split("\n").slice(1)).toEqual([
+      "10,1,10",
+      "100,2,20",
+      "1000,3,30",
+    ]);
+  });
+
+  it("parses noise density levels for cursor jumps (#745)", () => {
+    const ctx: CursorInputContext = { xUnit: "Hz", yUnits: ["V/√Hz", "A/√Hz"] };
+    const v = parseCursorInput("5nV/√Hz", ctx);
+    expect(v).toMatchObject({ kind: "y", unit: "V/√Hz" });
+    expect((v as { value: number }).value).toBeCloseTo(5e-9, 18);
+    const ascii = parseCursorInput("2,5 nV/sqrt(Hz)", ctx);
+    expect(ascii).toMatchObject({ kind: "y", unit: "V/√Hz" });
+    expect((ascii as { value: number }).value).toBeCloseTo(2.5e-9, 18);
+    const current = parseCursorInput("12pA/√Hz", ctx);
+    expect(current).toMatchObject({ kind: "y", unit: "A/√Hz" });
+    expect((current as { value: number }).value).toBeCloseTo(12e-12, 20);
+    expect(parseCursorInput("1kHz", ctx)).toEqual({ kind: "x", value: 1000 });
+    // A noise unit absent from the chart is refused, as any other unit.
+    expect(parseCursorInput("5nV/√Hz", { xUnit: "Hz", yUnits: ["dB"] })).toHaveProperty("error");
+
+    expect(isNoiseDensityUnit("V/√Hz")).toBe(true);
+    expect(isNoiseDensityUnit("A/√Hz")).toBe(true);
+    expect(isNoiseDensityUnit("V")).toBe(false);
   });
 });

@@ -31,6 +31,7 @@ import {
   hitTestCursors,
   hoverCursorForHit,
   interpolateAt,
+  isNoiseDensityUnit,
   layoutTopCursorBadges,
   nearestIndex,
   pixelToValue,
@@ -1341,6 +1342,9 @@ interface ChartViewState {
 }
 
 const RESIZE_DECIMATE_THRESHOLD_PX = 32;
+/** Width of a Y axis (ticks and their labels, without the axis title), in CSS pixels. */
+const Y_AXIS_SIZE = 62;
+const WIDE_Y_AXIS_SIZE = 90;
 
 function decimateForChart(
   pd: TranPlotData,
@@ -1665,7 +1669,8 @@ export function TranChart({
         show,
         label: meta.label,
         labelSize: 18,
-        size: 62,
+        // Wider for noise densities, whose ticks (`2,88 nV/√Hz`) would overlap the axis title.
+        size: isNoiseDensityUnit(meta.scale) ? WIDE_Y_AXIS_SIZE : Y_AXIS_SIZE,
         font: "11px system-ui, sans-serif",
         labelFont: "600 11px system-ui, sans-serif",
         stroke: palette.text,

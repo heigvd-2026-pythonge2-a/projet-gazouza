@@ -25,6 +25,15 @@ describe("formatSI", () => {
     expect(formatSI(0.7071, "V/V")).toMatch(/^0[.,]707 V\/V$/);
     expect(formatSI(10, "V/V")).toBe("10 V/V");
     expect(formatSI(0.00125, "V/V")).toMatch(/^0[.,]00125 V\/V$/);
+    expect(formatSI(0.5, "A/A")).toMatch(/^0[.,]5 A\/A$/);
+    expect(formatSI(0.00125, "A/A")).toMatch(/^0[.,]00125 A\/A$/);
+    expect(formatSI(2.8789e-9, "V/√Hz")).toMatch(/^2[.,]879 nV\/√Hz$/);
+    expect(formatSI(1.5e-12, "A/√Hz")).toMatch(/^1[.,]5 pA\/√Hz$/);
+    expect(formatSI(0.002, "S")).toBe("2 mS");
+    expect(formatSI(2000, "Ω")).toBe("2 kΩ");
+    // Very large input resistances of a `.tf` (real op-amp models) use the tera prefix.
+    expect(formatSI(1e12, "Ω")).toBe("1 TΩ");
+    expect(formatSI(2.5e9, "Ω")).toMatch(/^2[.,]5 GΩ$/);
     expect(formatSI(-45, "°")).toBe("-45°");
     expect(formatSI(1200, "°")).toMatch(/^1.?200°$/);
     expect(formatSI(25, "°C")).toBe("25 °C");

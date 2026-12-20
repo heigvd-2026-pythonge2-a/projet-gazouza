@@ -3,6 +3,7 @@
 export { BodeChart } from "./BodeChart";
 export { FftChart, type FftChartProps, type FftScale } from "./FftChart";
 export { MultiTranChart } from "./MultiTranChart";
+export { NoiseChart, type NoiseChartProps } from "./NoiseChart";
 export { NyquistChart, type NyquistChartProps } from "./NyquistChart";
 export { PlotPanel } from "./PlotPanel";
 export { computeFft, type FftOptions, type FftResult, type FftWindow } from "./fft";
@@ -42,6 +43,8 @@ export {
   buildBodePlotData,
   buildFftTraceOptions,
   buildGroupDelayPlotData,
+  buildNoiseCsv,
+  buildNoisePlotData,
   buildNyquistCsv,
   buildNyquistData,
   buildOpCsv,
@@ -50,6 +53,7 @@ export {
   buildRawCsv,
   buildStepLabels,
   buildSteppedOpPlotData,
+  buildTfCsv,
   colorForTrace,
   computeAxisDataBounds,
   computeBodeMeasurements,
@@ -122,6 +126,7 @@ export {
   type FftTraceOption,
   type HorizontalCursorReadout,
   type MeasurementRange,
+  type NoisePlotData,
   type NyquistBounds,
   type NyquistPlotData,
   type NyquistPoint,

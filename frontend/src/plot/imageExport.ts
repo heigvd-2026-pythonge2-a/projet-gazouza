@@ -10,6 +10,7 @@ import {
   computeCursorReadout,
   computeLogXRange,
   interpolateAt,
+  isNoiseDensityUnit,
   type PlotUnit,
   type TranPlotData,
 } from "./plotData";
@@ -50,6 +51,8 @@ const OUTER_PAD_BOTTOM = 16;
 const LEFT_AXIS_MARGIN = 84;
 const RIGHT_NO_AXIS_MARGIN = 24;
 const RIGHT_AXIS_MARGIN = 84;
+/** Margin of a noise density axis, whose tick labels (`2,88 nV/√Hz`) are much longer. */
+const WIDE_AXIS_MARGIN = 112;
 const CHART_GAP = 24;
 const HEADER_TITLE_HEIGHT = 20;
 const LEGEND_ROW_HEIGHT = 20;
@@ -282,7 +285,8 @@ function computeAxisBounds(
   let rawMax = hasInRange ? inRangeMax : allMax;
 
   if (rawMin === rawMax) {
-    const pad = rawMin === 0 ? 1 : Math.max(0.5, Math.abs(rawMin) * 0.1);
+    // Relative padding only: a fixed floor (0.5) would flatten a constant nV/√Hz or µA trace.
+    const pad = rawMin === 0 ? 1 : Math.abs(rawMin) * 0.1;
     rawMin -= pad;
     rawMax += pad;
   }
@@ -431,8 +435,18 @@ export function buildPlotExportLayout(
   });
 
   const anyRightAxis = prepared.some((p) => p.hasVisibleRight);
-  const plotLeft = LEFT_AXIS_MARGIN;
-  const plotRightMargin = anyRightAxis ? RIGHT_AXIS_MARGIN : RIGHT_NO_AXIS_MARGIN;
+  const wideLeft = prepared.some(
+    (p) => p.hasVisibleLeft && isNoiseDensityUnit(p.spec.plotData.leftAxis!.scale),
+  );
+  const wideRight = prepared.some(
+    (p) => p.hasVisibleRight && isNoiseDensityUnit(p.spec.plotData.rightAxis!.scale),
+  );
+  const plotLeft = wideLeft ? WIDE_AXIS_MARGIN : LEFT_AXIS_MARGIN;
+  const plotRightMargin = anyRightAxis
+    ? wideRight
+      ? WIDE_AXIS_MARGIN
+      : RIGHT_AXIS_MARGIN
+    : RIGHT_NO_AXIS_MARGIN;
   const plotWidth = Math.max(200, width - plotLeft - plotRightMargin);
 
   const shareLegend = sameVisibleLegend(prepared);

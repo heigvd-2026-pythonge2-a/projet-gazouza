@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import dividerOpResult from "../../../shared/fixtures/divider_op/result.json";
+import dividerNoiseResultJson from "../../../shared/fixtures/divider_op/result_noise.json";
+import dividerTfResultJson from "../../../shared/fixtures/divider_op/result_tf.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import acStepResultJson from "../../../shared/fixtures/lowpass_ac/result_step.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
@@ -326,6 +328,29 @@ describe("Plot module in English (#521)", () => {
       editorState().setSimulation(opResult);
     });
     expect(await screen.findByRole("table", { name: "Operating point" })).toBeInTheDocument();
+    for (const pat of frenchLeakPatterns) {
+      expect(document.body.textContent ?? "").not.toMatch(pat);
+    }
+
+    // Check .tf and .noise in English contain no French strings either.
+    act(() => {
+      editorState().setSimulation(dividerTfResultJson as SimulationResult);
+    });
+    expect(
+      await screen.findByRole("table", { name: "Transfer function results" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Input resistance (V1)")).toBeInTheDocument();
+    for (const pat of frenchLeakPatterns) {
+      expect(document.body.textContent ?? "").not.toMatch(pat);
+    }
+
+    act(() => {
+      editorState().setSimulation(dividerNoiseResultJson as SimulationResult);
+    });
+    expect(
+      await screen.findByRole("table", { name: "Integrated total noise" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Total output noise (v(out))")).toBeInTheDocument();
     for (const pat of frenchLeakPatterns) {
       expect(document.body.textContent ?? "").not.toMatch(pat);
     }
