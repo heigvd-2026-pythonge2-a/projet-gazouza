@@ -3,6 +3,7 @@
 import { numberLocale, useLocaleStore } from "../i18n";
 
 const PREFIXES: readonly [number, string][] = [
+  [1e12, "T"],
   [1e9, "G"],
   [1e6, "M"],
   [1e3, "k"],
@@ -24,9 +25,11 @@ function pickPrefix(value: number): [number, string] {
 }
 
 /**
- * Format a numeric value with an appropriate SI prefix (unless the unit is `dB`, `°`, `°C`, or `V/V`),
- * e.g. `1,25 ms`, `-5 mA`, `-3,01 dB`, `0,707 V/V`, `25 °C`, or `-45°`.
- * Uses the active language's number formatting to match the rest of the application.
+ * Format a numeric value with an appropriate SI prefix (unless the unit is `dB`, `°`, `°C`, `V/V`
+ * or `A/A`), e.g. `1,25 ms`, `-5 mA`, `-3,01 dB`, `0,707 V/V`, `25 °C`, `-45°` or `1 TΩ`.
+ * Linear gains (`V/V`, `A/A`) below 0.01 keep significant digits (`0,00125 V/V`) instead of
+ * rounding to `0 V/V`. Uses the active language's number formatting to match the rest of the
+ * application.
  */
 export function formatSI(value: number, unit: string, maxFractionDigits = 3): string {
   if (!Number.isFinite(value)) return "—";

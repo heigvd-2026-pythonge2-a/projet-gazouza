@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import dividerNoiseResultJson from "../../../shared/fixtures/divider_op/result_noise.json";
 import dcResultJson from "../../../shared/fixtures/loaded_divider_dc/result.json";
 import acResultJson from "../../../shared/fixtures/lowpass_ac/result.json";
 import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
@@ -23,9 +24,10 @@ import {
   renderPlotPng,
   type ExportChartSpec,
 } from "./imageExport";
-import { buildBodePlotData, buildPlotData } from "./plotData";
+import { buildBodePlotData, buildNoisePlotData, buildPlotData } from "./plotData";
 
 const rcResult = rcTranResult as SimulationResult;
+const noiseResult = dividerNoiseResultJson as SimulationResult;
 const acResult = acResultJson as SimulationResult;
 const dcResult = dcResultJson as SimulationResult;
 
@@ -360,6 +362,39 @@ describe("buildPlotSvg", () => {
     expect(lines[2]).toContain("v(a): +10 V");
     const [c1, c2] = layout.charts[0]!.cursors;
     expect(c2!.xPos - c1!.xPos).toBeGreaterThan(0);
+  });
+
+  it("keeps a flat nV/√Hz noise density readable and widens noise density axes (#745)", () => {
+    const tranLeft = buildPlotExportLayout([{ id: "tran", plotData: buildPlotData(rcResult)! }])
+      .charts[0]!.plotLeft;
+
+    // Output noise of a 1k/1k divider is flat at 2.879 nV/√Hz: alone on its axis, the axis must
+    // stay around it instead of spanning ±0.5 V/√Hz (which drew the trace flat on 0).
+    const noise = buildNoisePlotData(noiseResult)!;
+    const outputName = noise.plot.series[0]!.name;
+    const chart = buildPlotExportLayout([
+      { id: "noise", plotData: noise.plot, visibleNames: new Set([outputName]) },
+    ]).charts[0]!;
+    const labels = chart.leftTicks.map((tk) => tk.label);
+    expect(labels.length).toBeGreaterThan(1);
+    for (const label of labels) expect(label).toMatch(/nV\/√Hz$/);
+    const ys = chart.traces[0]!.segments.flat().map((p) => p.y);
+    for (const y of ys) {
+      expect(y).toBeGreaterThan(chart.plotTop + chart.plotHeight * 0.1);
+      expect(y).toBeLessThan(chart.plotTop + chart.plotHeight * 0.9);
+    }
+    // Longer tick labels (`2,88 nV/√Hz`) get a wider left margin than volts.
+    expect(chart.plotLeft).toBeGreaterThan(tranLeft);
+
+    // Current-source input: A/√Hz on the right axis, alone, also gets a wider right margin.
+    const currentNoise = buildNoisePlotData({
+      ...noiseResult,
+      noise: { ...noiseResult.noise!, input_unit: "A/√Hz", input_total_unit: "A" },
+    })!;
+    const both = buildPlotExportLayout([{ id: "noise", plotData: currentNoise.plot }]);
+    const bothChart = both.charts[0]!;
+    expect(bothChart.rightTicks.length).toBeGreaterThan(1);
+    expect(both.width - (bothChart.plotLeft + bothChart.plotWidth)).toBe(bothChart.plotLeft);
   });
 });
 

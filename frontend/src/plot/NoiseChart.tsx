@@ -19,7 +19,7 @@ import { formatSI, formatSignedSI } from "./siFormat";
 import { useCursorNavigation } from "./useCursorNavigation";
 
 const NOISE_CURSOR_COL_WIDTHS = ["34%", "22%", "22%", "22%"] as const;
-const NOISE_TOTAL_COL_WIDTHS = ["52%", "24%", "24%"] as const;
+const NOISE_TOTAL_COL_WIDTHS = ["60%", "40%"] as const;
 
 export interface NoiseChartProps {
   noise: NoisePlotData;
@@ -129,7 +129,7 @@ export function NoiseChart({
     onMoveCursor: handleMoveCursor,
     targetSeries,
     availableYUnits,
-    placeholder: "1kHz",
+    placeholder: t("plot.cursor.placeholder.noise"),
   });
 
   const handleCursorDrag = useCallback(
@@ -160,11 +160,12 @@ export function NoiseChart({
     handleXRangeChange({ min: plot.xMin, max: plot.xMax });
   };
 
+  // No title, as for a single `.tran` chart: each Y axis already carries its own label and
+  // unit, which stays right whichever densities (V/√Hz, A/√Hz) are visible.
   const getExportCharts = useCallback(
     (): readonly ExportChartSpec[] => [
       {
         id: "noise",
-        title: plot.leftAxis?.label ?? t("plot.axis.noiseVoltage"),
         plotData: plot,
         visibleNames,
         xRange,
@@ -173,7 +174,7 @@ export function NoiseChart({
         c2X,
       },
     ],
-    [plot, visibleNames, xRange, showCursors, c1X, c2X, t],
+    [plot, visibleNames, xRange, showCursors, c1X, c2X],
   );
 
   return (
@@ -242,41 +243,29 @@ export function NoiseChart({
                 <td style={PLOT_TABLE_CELL}>{formatSI(readout.x2, "Hz")}</td>
                 <td style={PLOT_TABLE_CELL}>{formatSignedSI(readout.dx, "Hz")}</td>
               </tr>
-              {readout.traces.map((tr) => {
-                const label =
-                  tr.name === "onoise"
-                    ? t("plot.noise.outputSeries", { output: noise.output })
-                    : tr.name === "inoise"
-                      ? t("plot.noise.inputSeries", { input: noise.inputSource })
-                      : tr.name;
-                return (
-                  <tr key={tr.name}>
-                    <td style={PLOT_TABLE_LABEL_CELL} title={label}>
-                      <span
-                        style={{
-                          display: "inline-block",
-                          width: 8,
-                          height: 8,
-                          borderRadius: 2,
-                          background: tr.color,
-                          marginRight: 6,
-                          verticalAlign: "middle",
-                        }}
-                      />
-                      {label}
-                    </td>
-                    <td style={PLOT_TABLE_CELL}>
-                      {tr.v1 !== null ? formatSI(tr.v1, tr.unit) : "—"}
-                    </td>
-                    <td style={PLOT_TABLE_CELL}>
-                      {tr.v2 !== null ? formatSI(tr.v2, tr.unit) : "—"}
-                    </td>
-                    <td style={PLOT_TABLE_CELL}>
-                      {tr.delta !== null ? formatSignedSI(tr.delta, tr.unit) : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
+              {readout.traces.map((tr) => (
+                <tr key={tr.name}>
+                  <td style={PLOT_TABLE_LABEL_CELL} title={tr.name}>
+                    <span
+                      style={{
+                        display: "inline-block",
+                        width: 8,
+                        height: 8,
+                        borderRadius: 2,
+                        background: tr.color,
+                        marginRight: 6,
+                        verticalAlign: "middle",
+                      }}
+                    />
+                    {tr.name}
+                  </td>
+                  <td style={PLOT_TABLE_CELL}>{tr.v1 !== null ? formatSI(tr.v1, tr.unit) : "—"}</td>
+                  <td style={PLOT_TABLE_CELL}>{tr.v2 !== null ? formatSI(tr.v2, tr.unit) : "—"}</td>
+                  <td style={PLOT_TABLE_CELL}>
+                    {tr.delta !== null ? formatSignedSI(tr.delta, tr.unit) : "—"}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
@@ -293,11 +282,25 @@ function NoiseTotalTable({ noise }: { noise: NoisePlotData }) {
     start: formatSI(noise.fStart, "Hz", 2),
     stop: formatSI(noise.fStop, "Hz", 2),
   });
+  // Value and unit share one cell (`910,341 nV eff.`), as in the `.op` table: a separate unit
+  // column would repeat the unit without the SI prefix of the value.
+  const rows = [
+    {
+      label: t("plot.noise.outputTotalRow", { output: noise.output }),
+      value: noise.outputTotal,
+      unit: "V",
+    },
+    {
+      label: t("plot.noise.inputTotalRow", { input: noise.inputSource }),
+      value: noise.inputTotal,
+      unit: noise.inputTotalUnit,
+    },
+  ];
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ fontSize: 12, color: UI.muted }}>{heading}</div>
       <div style={{ overflowX: "auto" }}>
-        <table aria-label={t("plot.noise.totalTableAria")} style={{ ...PLOT_TABLE, minWidth: 420 }}>
+        <table aria-label={t("plot.noise.totalTableAria")} style={{ ...PLOT_TABLE, minWidth: 360 }}>
           <colgroup>
             {NOISE_TOTAL_COL_WIDTHS.map((width, idx) => (
               <col key={idx} style={{ width }} />
@@ -307,30 +310,21 @@ function NoiseTotalTable({ noise }: { noise: NoisePlotData }) {
             <tr style={{ color: UI.muted }}>
               <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.quantity")}</th>
               <th style={PLOT_TABLE_CELL}>{t("plot.panel.opValue")}</th>
-              <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.panel.opUnit")}</th>
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td style={PLOT_TABLE_LABEL_CELL}>
-                {t("plot.noise.outputTotalRow", { output: noise.output })}
-              </td>
-              <td style={PLOT_TABLE_CELL}>
-                {noise.outputTotal !== null ? formatSI(noise.outputTotal, "V") : "—"}
-              </td>
-              <td style={PLOT_TABLE_LABEL_CELL}>{t("plot.noise.rmsUnit", { unit: "V" })}</td>
-            </tr>
-            <tr>
-              <td style={PLOT_TABLE_LABEL_CELL}>
-                {t("plot.noise.inputTotalRow", { input: noise.inputSource })}
-              </td>
-              <td style={PLOT_TABLE_CELL}>
-                {noise.inputTotal !== null ? formatSI(noise.inputTotal, noise.inputTotalUnit) : "—"}
-              </td>
-              <td style={PLOT_TABLE_LABEL_CELL}>
-                {t("plot.noise.rmsUnit", { unit: noise.inputTotalUnit })}
-              </td>
-            </tr>
+            {rows.map((row) => (
+              <tr key={row.label}>
+                <td style={PLOT_TABLE_LABEL_CELL} title={row.label}>
+                  {row.label}
+                </td>
+                <td style={PLOT_TABLE_CELL}>
+                  {row.value !== null
+                    ? t("plot.noise.rmsValue", { value: formatSI(row.value, row.unit) })
+                    : "—"}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

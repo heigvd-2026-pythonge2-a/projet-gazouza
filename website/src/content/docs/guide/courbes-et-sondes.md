@@ -8,11 +8,11 @@ Après une simulation, le panneau **Résultats** affiche les courbes. Il se plac
 
 À la fin de chaque simulation, le panneau prend la hauteur qu'il faut pour tout montrer : les
 deux graphes du Bode avec le tableau des curseurs, tous les graphes d'un `.tran`, les densités de
-bruit d'un `.noise`, ou les quelques lignes d'un `.op` ou d'un `.tf`. Il ne dépasse jamais la place que le schéma doit garder : si tout ne
-tient pas, il défile. Tu peux toujours le redimensionner à la main avec le séparateur ; ta
-hauteur reste jusqu'à la simulation suivante. Le panneau garde aussi sa taille s'il est caché à
-la fin de la simulation (schéma en plein écran), ou si tu le fermes ou le déplaces avant qu'il
-ait fini de s'ajuster.
+bruit d'un `.noise`, ou les quelques lignes d'un `.op` ou d'un `.tf`. Il ne dépasse jamais la
+place que le schéma doit garder : si tout ne tient pas, il défile. Tu peux toujours le
+redimensionner à la main avec le séparateur ; ta hauteur reste jusqu'à la simulation suivante.
+Le panneau garde aussi sa taille s'il est caché à la fin de la simulation (schéma en plein
+écran), ou si tu le fermes ou le déplaces avant qu'il ait fini de s'ajuster.
 
 ## La sonde interactive
 
@@ -120,19 +120,25 @@ affichées.
 
 Les valeurs s'écrivent avec la virgule décimale : `4,27 mA`.
 
+## Le tableau du `.tf`
+
+Une fonction de transfert continue (`.tf`) ne trace pas de courbe : le panneau **Résultats**
+affiche un tableau de trois valeurs, chacune avec son préfixe (`0,5 V/V`, `2 kΩ` et `500 Ω` pour
+un diviseur 1k/1k) :
+
+- le **gain** de la sortie par rapport à la source d'entrée, en `V/V` (tension en entrée et en
+  sortie), `A/A` (courant en entrée et en sortie), `Ω` (courant en entrée, tension en sortie) ou
+  `S` (tension en entrée, courant en sortie) ;
+- la **résistance d'entrée** vue par la source d'entrée ;
+- la **résistance de sortie** vue depuis la sortie.
+
+Le bouton **Exporter CSV** au-dessus du tableau enregistre ces trois lignes.
+
 ## Lire une courbe
 
-Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`**, **`.dc`**, **`.tf`**
-et **`.noise`**, ainsi que ceux d'un **`.op` balayé** (paramètre ou température sur plusieurs
+Le visualiseur affiche les résultats des analyses **`.tran`**, **`.ac`**, **`.dc`** et
+**`.noise`**, ainsi que ceux d'un **`.op` balayé** (paramètre ou température sur plusieurs
 valeurs) :
-
-- **Fonction de transfert continue (`.tf`)** : affiche un tableau avec le **gain** (en `V/V`,
-  `A/A`, `Ω` ou `S` selon le couple entrée/sortie), la **résistance d'entrée** vue par la source
-  d'entrée et la **résistance de sortie** vue depuis le nœud de sortie (en `Ω`).
-- **Analyse de bruit (`.noise`)** : trace la densité spectrale de **bruit en sortie** (`V/√Hz`)
-  et de **bruit ramené à l'entrée** (`V/√Hz` ou `A/√Hz` selon la source d'entrée) sur une échelle
-  de fréquence logarithmique, avec curseurs verticaux `C1`/`C2`. Lorsque les deux unités diffèrent,
-  le bruit de sortie utilise l'axe gauche et le bruit ramené à l'entrée l'axe droit.
 
 - **Légende interactive** : pour rester lisible même sur un grand circuit, la barre de légende
   n'affiche au départ que les signaux par défaut (les nœuds nommés par une étiquette, comme
@@ -165,6 +171,11 @@ valeurs) :
   - **Nyquist** : trace la partie imaginaire en fonction de la partie réelle dans le plan complexe,
     indique le point critique `(−1, 0)` lorsqu'il est dans la fenêtre, et affiche au survol la
     fréquence, `Re`, `Im`, le module et la phase.
+- **Analyse de bruit (`.noise`)** : trace la densité spectrale du **bruit en sortie** (`V/√Hz`) et
+  du **bruit ramené à l'entrée** (`V/√Hz` ou `A/√Hz` selon la source d'entrée) sur une échelle de
+  fréquence logarithmique, avec les curseurs verticaux `C1`/`C2`. Lorsque les deux unités
+  diffèrent, le bruit en sortie utilise l'axe gauche et le bruit ramené à l'entrée l'axe droit. Le
+  tableau **Bruit total intégré** est décrit dans la section [Mesures](#mesures).
 - **Balayage DC (`.dc`)** : trace les tensions et courants en fonction de la valeur de la source
   balayée (`V` ou `A`) en abscisse.
 - **Balayage de paramètre ou de température (`.step`)** :
@@ -206,11 +217,11 @@ valeurs) :
     - une abscisse (`5ms`, `4,5ms`, `2.5u`, `1kHz`, `5MHz` ou un nombre sans unité) place le curseur
       exactement à cet instant ou à cette fréquence, en interpolant la valeur des courbes entre deux
       points de simulation ;
-    - un niveau (`5V`, `10mA`, `-3dB`, `0,707 V/V`, `-45°`) place le curseur au prochain passage par
-      ce niveau sur la trace choisie dans le menu **sur : …**. Appuie de nouveau sur **Entrée**
-      pour avancer au passage suivant, ou sur **Maj+Entrée** pour revenir au passage précédent.
-      Après le dernier passage, **Entrée** repart du premier (et **Maj+Entrée** du dernier) ; le
-      sélecteur **Tout / Montant / Descendant** filtre le sens des fronts cherchés.
+    - un niveau (`5V`, `10mA`, `-3dB`, `0,707 V/V`, `-45°`, `5nV/√Hz`) place le curseur au prochain
+      passage par ce niveau sur la trace choisie dans le menu **sur : …**. Appuie de nouveau sur
+      **Entrée** pour avancer au passage suivant, ou sur **Maj+Entrée** pour revenir au passage
+      précédent. Après le dernier passage, **Entrée** repart du premier (et **Maj+Entrée** du
+      dernier) ; le sélecteur **Tout / Montant / Descendant** filtre le sens des fronts cherchés.
 
 ## Équations de traces
 

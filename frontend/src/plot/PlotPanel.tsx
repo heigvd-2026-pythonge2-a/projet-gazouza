@@ -50,7 +50,14 @@ import {
   type PlotSeriesMeta,
   type TranPlotData,
 } from "./plotData";
-import { PLOT_ACTIVE_BTN, PLOT_BTN, PLOT_INPUT } from "./plotStyles";
+import {
+  PLOT_ACTIVE_BTN,
+  PLOT_BTN,
+  PLOT_INPUT,
+  PLOT_TABLE,
+  PLOT_TABLE_CELL,
+  PLOT_TABLE_LABEL_CELL,
+} from "./plotStyles";
 import { formatSI } from "./siFormat";
 import {
   evaluateTraceExpression,
@@ -356,21 +363,20 @@ function TransferFunctionSection({ result }: { result: SimulationResult }) {
   if (!tf) {
     return <p style={{ color: UI.muted }}>{t("plot.panel.noTf")}</p>;
   }
+  // Each value carries its unit with its SI prefix (`2 kΩ`), as in the `.op` table: a separate
+  // unit column would only repeat it. The CSV export keeps raw numbers and a unit column.
   const rows = [
     {
       label: t("plot.tf.gainRow", { output: tf.output, input: tf.input_source }),
       value: formatSI(tf.gain, tf.gain_unit),
-      unit: tf.gain_unit,
     },
     {
       label: t("plot.tf.inputResistanceRow", { input: tf.input_source }),
       value: formatSI(tf.input_resistance, "Ω"),
-      unit: "Ω",
     },
     {
       label: t("plot.tf.outputResistanceRow", { output: tf.output }),
       value: formatSI(tf.output_resistance, "Ω"),
-      unit: "Ω",
     },
   ];
   return (
@@ -385,27 +391,30 @@ function TransferFunctionSection({ result }: { result: SimulationResult }) {
           {t("plot.toolbar.exportCsv")}
         </button>
       </div>
-      <table
-        aria-label={t("plot.panel.tfTableAria")}
-        style={{ borderCollapse: "collapse", width: "100%", fontSize: 13 }}
-      >
-        <thead>
-          <tr style={{ borderBottom: `1px solid ${UI.border}`, color: UI.muted }}>
-            <th style={{ textAlign: "left", padding: "4px 6px" }}>{t("plot.table.quantity")}</th>
-            <th style={{ textAlign: "right", padding: "4px 6px" }}>{t("plot.panel.opValue")}</th>
-            <th style={{ textAlign: "left", padding: "4px 6px" }}>{t("plot.panel.opUnit")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.label} style={{ borderBottom: `1px solid ${UI.panel}` }}>
-              <td style={{ padding: "4px 6px" }}>{row.label}</td>
-              <td style={{ padding: "4px 6px", textAlign: "right" }}>{row.value}</td>
-              <td style={{ padding: "4px 6px", color: UI.muted }}>{row.unit}</td>
+      <div style={{ overflowX: "auto" }}>
+        <table aria-label={t("plot.panel.tfTableAria")} style={{ ...PLOT_TABLE, minWidth: 360 }}>
+          <colgroup>
+            <col style={{ width: "60%" }} />
+            <col style={{ width: "40%" }} />
+          </colgroup>
+          <thead>
+            <tr style={{ color: UI.muted }}>
+              <th style={PLOT_TABLE_LABEL_CELL}>{t("plot.table.quantity")}</th>
+              <th style={PLOT_TABLE_CELL}>{t("plot.panel.opValue")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.label}>
+                <td style={PLOT_TABLE_LABEL_CELL} title={row.label}>
+                  {row.label}
+                </td>
+                <td style={PLOT_TABLE_CELL}>{row.value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -989,11 +998,7 @@ function CurveSection({
   const handleExportRawCsv = () =>
     void saveCsvFile(buildRawCsv(result), t("plot.csv.filenameRaw", { analysis: result.analysis }));
   const rawExportHint =
-    result.analysis === "ac"
-      ? t("plot.csv.rawHintAc")
-      : result.analysis === "noise"
-        ? t("plot.noise.exportRawHint")
-        : t("plot.csv.rawHintAll");
+    result.analysis === "ac" ? t("plot.csv.rawHintAc") : t("plot.csv.rawHintAll");
 
   const handleAddChart = () => {
     setRawChartGroups((prev) => addChartGroup(reconcileChartGroups(prev, series)));
@@ -1299,8 +1304,9 @@ function CurveSection({
 }
 
 /**
- * Main Results panel content: displays `.tran`, `.ac` (Bode), `.dc` waveforms,
- * `.op` tables, interactive trace legends, custom trace equations, cursors and diagnostics.
+ * Main Results panel content: displays `.tran`, `.ac` (Bode), `.dc` and `.noise` waveforms,
+ * `.op` and `.tf` tables, interactive trace legends, custom trace equations, cursors and
+ * diagnostics.
  */
 export function PlotPanel() {
   const t = useT();

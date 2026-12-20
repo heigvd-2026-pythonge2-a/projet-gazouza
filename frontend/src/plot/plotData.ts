@@ -464,6 +464,14 @@ export function axisLabelForUnit(unit: PlotUnit): string {
   }
 }
 
+/**
+ * Noise densities (`V/√Hz`, `A/√Hz`) give much longer tick labels (`2,88 nV/√Hz`) than `5 V` or
+ * `10 mA`: their Y axes need a wider margin so the labels do not run into the axis title.
+ */
+export function isNoiseDensityUnit(unit: string): boolean {
+  return unit === "V/√Hz" || unit === "A/√Hz";
+}
+
 function buildAxesForSeries(series: readonly Pick<PlotSeriesMeta, "unit">[]): {
   leftAxis: PlotAxisMeta | null;
   rightAxis: PlotAxisMeta | null;
@@ -1796,10 +1804,16 @@ export interface CursorInputContext {
 
 const NO_SI_PREFIX_UNITS = new Set(["dB", "°", "°C", "V/V"]);
 const UNIT_INPUT_RE =
-  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])(v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h)|\s*(v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h))$/i;
+  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])([va]\/(?:√hz|sqrt\(hz\))|v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h)|\s*([va]\/(?:√hz|sqrt\(hz\))|v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h))$/i;
 
 function canonicalUnit(rawUnit: string): PlotUnit | null {
   switch (rawUnit.toLowerCase()) {
+    case "v/√hz":
+    case "v/sqrt(hz)":
+      return "V/√Hz";
+    case "a/√hz":
+    case "a/sqrt(hz)":
+      return "A/√Hz";
     case "v/v":
       return "V/V";
     case "v/s":
@@ -1848,7 +1862,8 @@ function canonicalUnit(rawUnit: string): PlotUnit | null {
 
 /**
  * Parse a numeric cursor input with optional SI suffix and unit (e.g. `5ms`, `4,5ms`, `5V`,
- * `10mA`, `1kHz`, `-3dB`, `0,707 V/V`, `25°C`, `100nF`, `-45°`). Bare numbers or numbers matching
+ * `10mA`, `1kHz`, `-3dB`, `0,707 V/V`, `25°C`, `100nF`, `-45°`, `5nV/√Hz` or `5nV/sqrt(Hz)`). Bare
+ * numbers or numbers matching
  * `xUnit` target an X position; values ending with a trace unit target a Y level crossing.
  */
 export function parseCursorInput(
@@ -3842,17 +3857,20 @@ export function buildNoisePlotData(result: SimulationResult): NoisePlotData | nu
     return typeof v === "number" && Number.isFinite(v) ? v : null;
   });
 
+  // The traces are named like the cursor table, the totals and the raw CSV ("Output noise
+  // (v(out))"), rather than ngspice's `onoise` / `inoise`, so the legend, both CSV exports and
+  // the image export all show the same name.
   const series: PlotSeriesMeta[] = [
     {
       seriesIndex: 1,
-      name: "onoise",
+      name: t("plot.noise.outputSeries", { output: noise.output }),
       kind: "computed",
       unit: "V/√Hz",
       color: TRACE_COLORS[0],
     },
     {
       seriesIndex: 2,
-      name: "inoise",
+      name: t("plot.noise.inputSeries", { input: noise.input_source }),
       kind: "computed",
       unit: noise.input_unit,
       color: TRACE_COLORS[1],

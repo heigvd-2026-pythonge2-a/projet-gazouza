@@ -3750,7 +3750,28 @@ describe("PlotPanel", () => {
     expect(screen.queryByRole("button", { name: "Écouter" })).not.toBeInTheDocument();
   });
 
-  it("renders .tf transfer function results table, CSV export, and empty state", () => {
+  /** Captures the CSV saved through the anchor download fallback (no File System Access API). */
+  const captureCsvDownloads = () => {
+    const saved: Blob[] = [];
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      saved.push(blob);
+      return "blob:csv";
+    });
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    onTestFinished(() => {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+      clickSpy.mockRestore();
+    });
+    return { saved, clickSpy };
+  };
+
+  it("renders the .tf table with one value column, exports it to CSV, and shows the empty state", async () => {
+    const user = userEvent.setup();
+    const { saved, clickSpy } = captureCsvDownloads();
     render(<PlotPanel />);
     const tfResult = dividerTfResultJson as SimulationResult;
     act(() => {
@@ -3758,13 +3779,30 @@ describe("PlotPanel", () => {
     });
 
     const table = screen.getByRole("table", { name: "Résultats de la fonction de transfert" });
-    expect(within(table).getByText("Gain (v(out) / V1)")).toBeInTheDocument();
-    expect(within(table).getByText(/0[.,]5 V\/V/)).toBeInTheDocument();
+    // Each value carries its unit (as in the .op table): no separate "Unité" column.
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent),
+    ).toEqual(["Grandeur", "Valeur"]);
+    expect(within(table).getByText("Gain (v(out) / V1)")).toHaveAttribute(
+      "title",
+      "Gain (v(out) / V1)",
+    );
+    expect(within(table).getByText(/^0[.,]5 V\/V$/)).toBeInTheDocument();
     expect(within(table).getByText("Résistance d'entrée (V1)")).toBeInTheDocument();
     expect(within(table).getByText("2 kΩ")).toBeInTheDocument();
     expect(within(table).getByText("Résistance de sortie (v(out))")).toBeInTheDocument();
     expect(within(table).getByText("500 Ω")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Exporter CSV" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Exporter CSV" }));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect((await saved[0]!.text()).replace(/^\uFEFF/, "").split("\n")).toEqual([
+      "Grandeur,Valeur,Unité",
+      "Gain (v(out) / V1),0.5,V/V",
+      "Résistance d'entrée (V1),2000,Ω",
+      "Résistance de sortie (v(out)),500,Ω",
+    ]);
 
     act(() => {
       editorState().setSimulation({ ...tfResult, transfer: null });
@@ -3772,44 +3810,74 @@ describe("PlotPanel", () => {
     expect(screen.getByText("Aucun résultat de fonction de transfert.")).toBeInTheDocument();
   });
 
-  it("renders .noise spectral density legend, integrated totals table, and nullable totals", async () => {
+  it("renders .noise spectral density legend, cursor table, integrated totals and CSV export", async () => {
     const user = userEvent.setup();
+    const { saved } = captureCsvDownloads();
     render(<PlotPanel />);
     const noiseResult = dividerNoiseResultJson as SimulationResult;
     act(() => {
       editorState().setSimulation(noiseResult);
     });
 
+    // Legend, cursor table and CSV exports all name the traces the same way.
     const legend = await screen.findByRole("group", { name: "Traces affichées" });
-    const outBox = within(legend).getByLabelText(/onoise/);
-    const inBox = within(legend).getByLabelText(/inoise/);
+    const outBox = within(legend).getByLabelText(/Bruit en sortie \(v\(out\)\)/);
+    const inBox = within(legend).getByLabelText(/Bruit ramené à l'entrée \(V1\)/);
     expect(outBox).toBeChecked();
     expect(inBox).toBeChecked();
 
+    const cursors = screen.getByRole("table", { name: "Mesures des curseurs" });
+    expect(within(cursors).getByText("Bruit en sortie (v(out))")).toBeInTheDocument();
+    expect(within(cursors).getByText("Bruit ramené à l'entrée (V1)")).toBeInTheDocument();
+    expect(within(cursors).getAllByText(/^2[.,]879 nV\/√Hz$/).length).toBe(2);
+    await user.click(screen.getByRole("button", { name: "Masquer les curseurs" }));
+    expect(screen.queryByRole("table", { name: "Mesures des curseurs" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Afficher les curseurs" }));
+    expect(screen.getByRole("table", { name: "Mesures des curseurs" })).toBeInTheDocument();
+
     await user.click(outBox);
     expect(outBox).not.toBeChecked();
+    expect(
+      within(screen.getByRole("table", { name: "Mesures des curseurs" })).queryByText(
+        "Bruit en sortie (v(out))",
+      ),
+    ).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "Exporter CSV" }));
+    const csvLines = (await saved[0]!.text()).replace(/^\uFEFF/, "").split("\n");
+    expect(csvLines[0]).toBe("Fréquence (Hz),Bruit ramené à l'entrée (V1) (V/√Hz)");
+    expect(csvLines).toHaveLength(10);
+
+    // Value and unit share one cell (`910,341 nV eff.`): no separate unit column.
     const totals = screen.getByRole("table", { name: "Bruit total intégré" });
-    expect(within(totals).getByText("Bruit total en sortie (v(out))")).toBeInTheDocument();
-    expect(within(totals).getByText(/910[.,]341 nV/)).toBeInTheDocument();
+    expect(
+      within(totals)
+        .getAllByRole("columnheader")
+        .map((th) => th.textContent),
+    ).toEqual(["Grandeur", "Valeur"]);
+    expect(within(totals).getByText("Bruit total en sortie (v(out))")).toHaveAttribute(
+      "title",
+      "Bruit total en sortie (v(out))",
+    );
+    expect(within(totals).getByText(/^910[.,]341 nV eff\.$/)).toBeInTheDocument();
     expect(within(totals).getByText("Bruit total ramené à l'entrée (V1)")).toBeInTheDocument();
-    expect(within(totals).getByText(/1[.,]821 µV/)).toBeInTheDocument();
+    expect(within(totals).getByText(/^1[.,]821 µV eff\.$/)).toBeInTheDocument();
 
-    // Nullable totals display dash placeholder.
+    // A missing total shows a dash; a current-source input gives its total in A.
     act(() => {
       editorState().setSimulation({
         ...noiseResult,
         noise: {
           ...noiseResult.noise!,
           output_total: null,
-          input_total: null,
+          input_total: 2e-12,
           input_unit: "A/√Hz",
           input_total_unit: "A",
         },
       });
     });
     const updatedTotals = screen.getByRole("table", { name: "Bruit total intégré" });
-    expect(within(updatedTotals).getAllByText("—").length).toBeGreaterThanOrEqual(2);
-    expect(within(updatedTotals).getByText("A eff.")).toBeInTheDocument();
+    expect(within(updatedTotals).getByText("—")).toBeInTheDocument();
+    expect(within(updatedTotals).getByText("2 pA eff.")).toBeInTheDocument();
   });
 });
