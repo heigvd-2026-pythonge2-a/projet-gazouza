@@ -24,15 +24,17 @@ import {
   computeAxisDataBounds,
   computeLogAxisSplits,
   computeLogXRange,
+  computeLogYRange,
   computeTraceMeasurements,
   computeZoomBounds,
   decimatePlotDataForView,
   formatSlope,
   hitTestCursors,
   hoverCursorForHit,
-  interpolateAt,
+  interpolateDrawnAt,
   isNoiseDensityUnit,
   layoutTopCursorBadges,
+  maskNonPositiveY,
   nearestIndex,
   pixelToValue,
   valueToPixel,
@@ -994,7 +996,10 @@ function yValToCanvasPos(
   const range = resolveYScaleRange(u, plotData, visibleNames, axis);
   if (!range) return null;
   if (range.fromUplot) return u.valToPos(yVal, axis, true);
-  return valueToPixel(yVal, range.min, range.max, u.bbox.top, u.bbox.height, { invert: true });
+  return valueToPixel(yVal, range.min, range.max, u.bbox.top, u.bbox.height, {
+    invert: true,
+    log: plotData.yLog,
+  });
 }
 
 function yValToCssPos(
@@ -1009,7 +1014,10 @@ function yValToCssPos(
   const range = resolveYScaleRange(u, plotData, visibleNames, axis);
   if (!range) return null;
   if (range.fromUplot) return u.valToPos(yVal, axis);
-  return valueToPixel(yVal, range.min, range.max, 0, heightCss, { invert: true });
+  return valueToPixel(yVal, range.min, range.max, 0, heightCss, {
+    invert: true,
+    log: plotData.yLog,
+  });
 }
 
 const TOP_BADGE_FONT_SIZE = 11;
@@ -1182,10 +1190,12 @@ function drawCursors({
     for (const s of plotData.series) {
       if (!visibleNames.has(s.name)) continue;
       const yArr = plotData.data[s.seriesIndex];
-      const yVal = yArr ? interpolateAt(plotData.xValues, yArr, xVal, plotData.xLog) : null;
+      const yVal = yArr
+        ? interpolateDrawnAt(plotData.xValues, yArr, xVal, plotData.xLog, plotData.yLog)
+        : null;
       if (yVal === null || !Number.isFinite(yVal)) continue;
       const yPos = u.valToPos(yVal, s.unit, true);
-      if (yPos < bbox.top || yPos > bbox.top + bbox.height) continue;
+      if (!Number.isFinite(yPos) || yPos < bbox.top || yPos > bbox.top + bbox.height) continue;
       ctx.beginPath();
       ctx.arc(xPos, yPos, 3.5 * pxRatio, 0, Math.PI * 2);
       ctx.fillStyle = "#ffffff";
@@ -1360,15 +1370,19 @@ function decimateForChart(
     const series = pd.series[i - 1];
     visibleMask.push(series ? visibleNames.has(series.name) : true);
   }
-  return decimatePlotDataForView({
+  const view = decimatePlotDataForView({
     xValues: pd.xValues,
     yArrays,
     xMin: min,
     xMax: max,
     widthPx,
     xLog: pd.xLog,
+    yLog: pd.yLog,
     visibleMask,
   });
+  // Masked after decimation, on the few points sent to uPlot: `pd.data` keeps the real values
+  // for the cursor readouts.
+  return pd.yLog ? { ...view, data: maskNonPositiveY(view.data) } : view;
 }
 
 function viewCoversRange(
@@ -1560,7 +1574,7 @@ export function TranChart({
   )
     .sort()
     .join(",");
-  const structureKey = `${plotData.xLog ? 1 : 0}|${plotData.xUnit}|${plotData.xLabel}|${plotData.leftAxis?.scale ?? ""}:${plotData.leftAxis?.label ?? ""}|${plotData.rightAxis?.scale ?? ""}:${plotData.rightAxis?.label ?? ""}|${scaleKeys}`;
+  const structureKey = `${plotData.xLog ? 1 : 0}|${plotData.yLog ? 1 : 0}|${plotData.xUnit}|${plotData.xLabel}|${plotData.leftAxis?.scale ?? ""}:${plotData.leftAxis?.label ?? ""}|${plotData.rightAxis?.scale ?? ""}:${plotData.rightAxis?.label ?? ""}|${scaleKeys}`;
 
   const applyViewToInstance = useCallback(
     (
@@ -1652,10 +1666,21 @@ export function TranChart({
             }
           : { time: false },
       };
-      if (pd.leftAxis) scales[pd.leftAxis.scale] = { auto: true };
-      if (pd.rightAxis) scales[pd.rightAxis.scale] = { auto: true };
+      // Every Y scale is logarithmic when `yLog` is set (`.noise` densities), with whole-decade
+      // bounds taken from the positive values in view.
+      const makeYScale = (): uPlot.Scale =>
+        pd.yLog
+          ? {
+              auto: true,
+              distr: 3,
+              log: 10,
+              range: (_u, min, max) => computeLogYRange(min, max),
+            }
+          : { auto: true };
+      if (pd.leftAxis) scales[pd.leftAxis.scale] = makeYScale();
+      if (pd.rightAxis) scales[pd.rightAxis.scale] = makeYScale();
       for (const s of pd.series) {
-        if (!scales[s.unit]) scales[s.unit] = { auto: true };
+        if (!scales[s.unit]) scales[s.unit] = makeYScale();
       }
 
       const makeYAxis = (
@@ -1676,6 +1701,14 @@ export function TranChart({
         stroke: palette.text,
         grid: { show: showGrid, stroke: palette.border, width: 1 },
         ticks: { stroke: palette.inputBorder, width: 1 },
+        // Same decade-aligned splits as the logarithmic frequency axis; uPlot's log filter then
+        // keeps only the labels (1, 2, 5…) that fit the chart height.
+        ...(pd.yLog
+          ? {
+              splits: (_u: uPlot, _axisIdx: number, scaleMin: number, scaleMax: number) =>
+                computeLogAxisSplits(scaleMin, scaleMax),
+            }
+          : {}),
         values: (_u, splits) => splits.map((v) => formatAxisTick(v, meta.scale)),
       });
 
@@ -1877,7 +1910,10 @@ export function TranChart({
         }
         if (range) {
           return (
-            pixelToValue(top, range.min, range.max, 0, rect.height, { invert: true }) ?? range.min
+            pixelToValue(top, range.min, range.max, 0, rect.height, {
+              invert: true,
+              log: st.plotData.yLog,
+            }) ?? range.min
           );
         }
         return 0;

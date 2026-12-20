@@ -1437,6 +1437,12 @@ export const fr = {
   "plot.noise.outputTotalRow": "Bruit total en sortie ({output})",
   "plot.noise.inputTotalRow": "Bruit total ramené à l'entrée ({input})",
   "plot.noise.rmsValue": "{value} eff.",
+  "plot.noise.yScaleAria": "Échelle de l'axe vertical",
+  "plot.noise.yLog": "Y log",
+  "plot.noise.yLogTitle":
+    "Axe vertical logarithmique : lire le bruit sur plusieurs décades (bruit en 1/f et bruit blanc)",
+  "plot.noise.yLinear": "Y linéaire",
+  "plot.noise.yLinearTitle": "Axe vertical linéaire",
   "plot.axis.power": "Puissance (W)",
   "plot.axis.resistance": "Résistance (Ω)",
   "plot.axis.capacitance": "Capacité (F)",

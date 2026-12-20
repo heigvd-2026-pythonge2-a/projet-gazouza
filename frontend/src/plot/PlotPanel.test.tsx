@@ -3880,4 +3880,58 @@ describe("PlotPanel", () => {
     expect(within(updatedTotals).getByText("—")).toBeInTheDocument();
     expect(within(updatedTotals).getByText("2 pA eff.")).toBeInTheDocument();
   });
+
+  it("starts .noise densities on a logarithmic Y axis and switches to linear (#746)", async () => {
+    const user = userEvent.setup();
+    render(<PlotPanel />);
+    const noiseResult = dividerNoiseResultJson as SimulationResult;
+    // A zero density at C1's default sample (index 1 of 9) cannot be placed on a log axis.
+    const outputSpectrum = [...noiseResult.noise!.output_spectrum];
+    outputSpectrum[1] = 0;
+    act(() => {
+      editorState().setSimulation({
+        ...noiseResult,
+        noise: { ...noiseResult.noise!, output_spectrum: outputSpectrum },
+      });
+    });
+
+    const scaleGroup = await screen.findByRole("group", { name: "Échelle de l'axe vertical" });
+    const logButton = within(scaleGroup).getByRole("button", { name: "Y log" });
+    const linearButton = within(scaleGroup).getByRole("button", { name: "Y linéaire" });
+    expect(logButton).toHaveAttribute("aria-pressed", "true");
+    expect(linearButton).toHaveAttribute("aria-pressed", "false");
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const logChart = mockInstances[0]!;
+    const densityScale = logChart.opts.scales?.["V/√Hz"];
+    expect(densityScale?.distr).toBe(3);
+    expect(densityScale?.log).toBe(10);
+    // Whole decades around the flat 2.88 and 5.76 nV/√Hz densities.
+    expect(densityScale?.range?.(logChart, 2.8788944e-9, 5.7577888e-9, "V/√Hz")).toEqual([
+      1e-9, 1e-8,
+    ]);
+    const densityAxis = logChart.opts.axes?.find((axis) => axis.scale === "V/√Hz");
+    const splits = densityAxis?.splits?.(logChart, 1, 1e-9, 1e-8);
+    expect(splits?.[0]).toBe(1e-9);
+    expect(splits?.[splits.length - 1]).toBe(1e-8);
+    expect(splits).toHaveLength(10);
+
+    // uPlot gets a gap at the zero density; the cursor table keeps the real value.
+    expect(logChart.data[1]?.[1]).toBeNull();
+    expect(logChart.data[1]?.[0]).toBeCloseTo(2.8788944e-9, 15);
+    const cursors = screen.getByRole("table", { name: "Mesures des curseurs" });
+    const outputRow = within(cursors).getByText("Bruit en sortie (v(out))").closest("tr")!;
+    expect(within(outputRow).getByText("0 V/√Hz")).toBeInTheDocument();
+
+    // Back to a linear axis: uPlot is rebuilt without the log scale and keeps the zero.
+    await user.click(linearButton);
+    expect(linearButton).toHaveAttribute("aria-pressed", "true");
+    expect(logButton).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(mockInstances).toHaveLength(2));
+    expect(logChart.destroy).toHaveBeenCalled();
+    const linearChart = mockInstances[1]!;
+    expect(linearChart.opts.scales?.["V/√Hz"]?.distr).toBeUndefined();
+    expect(linearChart.opts.axes?.find((axis) => axis.scale === "V/√Hz")?.splits).toBeUndefined();
+    expect(linearChart.data[1]?.[1]).toBe(0);
+  });
 });

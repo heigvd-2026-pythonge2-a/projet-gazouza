@@ -126,6 +126,11 @@ export interface TranPlotData {
   xMax: number;
   hasVoltage: boolean;
   hasCurrent: boolean;
+  /**
+   * Base-10 logarithmic Y scales (`.noise` spectral densities). A value `<= 0` has no place on
+   * such an axis: the chart and the image export leave a gap there.
+   */
+  yLog?: boolean;
 }
 
 export interface BodePlotData {
@@ -1735,20 +1740,22 @@ function finiteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/**
- * Linearly interpolate `yValues` at continuous `x` over sorted ascending `xValues`.
- * When `log` is true and endpoints are strictly positive, interpolates linearly in `log10(x)`.
- * Returns `null` when `x` is out of bounds or enclosing samples are missing/non-finite.
- */
-export function interpolateAt(
+function interpolateSeriesValue(
   xValues: readonly number[],
   yValues: ArrayLike<number | null | undefined>,
   x: number,
-  log = false,
+  log: boolean,
+  yLog: boolean,
+  skipNonPositiveY: boolean,
 ): number | null {
   if (!Number.isFinite(x)) return null;
   const n = Math.min(xValues.length, yValues.length);
   if (n === 0) return null;
+
+  const usableY = (v: unknown): number | null => {
+    const num = finiteNumber(v);
+    return num === null || (skipNonPositiveY && num <= 0) ? null : num;
+  };
 
   const firstX = xValues[0];
   const lastX = xValues[n - 1];
@@ -1761,7 +1768,7 @@ export function interpolateAt(
     return null;
   }
   if (x < firstX || x > lastX) return null;
-  if (n === 1) return x === firstX ? finiteNumber(yValues[0]) : null;
+  if (n === 1) return x === firstX ? usableY(yValues[0]) : null;
 
   let lo = 0;
   let hi = n - 1;
@@ -1779,11 +1786,11 @@ export function interpolateAt(
   if (x0 === undefined || x1 === undefined || !Number.isFinite(x0) || !Number.isFinite(x1)) {
     return null;
   }
-  if (x === x0) return finiteNumber(yValues[lo]);
-  if (x === x1) return finiteNumber(yValues[hi]);
+  if (x === x0) return usableY(yValues[lo]);
+  if (x === x1) return usableY(yValues[hi]);
 
-  const y0 = finiteNumber(yValues[lo]);
-  const y1 = finiteNumber(yValues[hi]);
+  const y0 = usableY(yValues[lo]);
+  const y1 = usableY(yValues[hi]);
   if (y0 === null || y1 === null) return null;
   if (x1 === x0) return y0;
 
@@ -1791,7 +1798,41 @@ export function interpolateAt(
     log && x > 0 && x0 > 0 && x1 > 0
       ? (Math.log10(x) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0))
       : (x - x0) / (x1 - x0);
+  if (yLog && y0 > 0 && y1 > 0) {
+    return 10 ** (Math.log10(y0) + t * (Math.log10(y1) - Math.log10(y0)));
+  }
   return y0 + t * (y1 - y0);
+}
+
+/**
+ * Linearly interpolate `yValues` at continuous `x` over sorted ascending `xValues`.
+ * When `log` is true and endpoints are strictly positive, interpolates linearly in `log10(x)`.
+ * When `yLog` is true and both enclosing values are strictly positive, interpolates `log10(y)`,
+ * so the value lies on the straight segment drawn on a logarithmic Y axis.
+ * Returns `null` when `x` is out of bounds or enclosing samples are missing/non-finite.
+ */
+export function interpolateAt(
+  xValues: readonly number[],
+  yValues: ArrayLike<number | null | undefined>,
+  x: number,
+  log = false,
+  yLog = false,
+): number | null {
+  return interpolateSeriesValue(xValues, yValues, x, log, yLog, false);
+}
+
+/**
+ * Same as `interpolateAt`, except that on a logarithmic Y axis (`yLog === true`) any `<= 0` sample
+ * is treated as a gap so cursor dots are not drawn in mid-air where the trace is broken.
+ */
+export function interpolateDrawnAt(
+  xValues: readonly number[],
+  yValues: ArrayLike<number | null | undefined>,
+  x: number,
+  log = false,
+  yLog = false,
+): number | null {
+  return interpolateSeriesValue(xValues, yValues, x, log, yLog, yLog);
 }
 
 export type CursorInputResult =
@@ -1933,6 +1974,8 @@ export type CrossingResult = { status: "found"; x: number; wrapped?: true } | { 
 /**
  * Find the next or previous exact X crossing where `yValues` crosses `targetY` relative to `fromX`,
  * using linear interpolation between enclosing samples (or log10 interpolation when `log` is true).
+ * When `yLog` is true and the level and both samples are positive, the level is placed in
+ * `log10(y)`, matching the segments drawn on a logarithmic Y axis (and `interpolateAt`).
  */
 export function findCrossing(
   xValues: readonly number[],
@@ -1942,6 +1985,7 @@ export function findCrossing(
   direction: CrossingDirection = "next",
   edge: CrossingEdge = "both",
   log = false,
+  yLog = false,
 ): CrossingResult {
   if (!Number.isFinite(targetY) || !Number.isFinite(fromX)) return { status: "never" };
   const n = Math.min(xValues.length, yValues.length);
@@ -2015,7 +2059,10 @@ export function findCrossing(
         if ((d0 < 0 && d1 > 0) || (d0 > 0 && d1 < 0)) {
           const segEdge: "rising" | "falling" = d1 > d0 ? "rising" : "falling";
           if (edge === "both" || edge === segEdge) {
-            const t = (targetY - y0) / (y1 - y0);
+            const t =
+              yLog && targetY > 0 && y0 > 0 && y1 > 0
+                ? (Math.log10(targetY) - Math.log10(y0)) / (Math.log10(y1) - Math.log10(y0))
+                : (targetY - y0) / (y1 - y0);
             let xCross: number;
             if (log && x0 > 0 && x1 > 0) {
               const l0 = Math.log10(x0);
@@ -2056,6 +2103,8 @@ export interface CursorTargetSeries {
   xValues: readonly number[];
   yValues: ArrayLike<number | null | undefined>;
   xLog: boolean;
+  /** Logarithmic Y axis: a level jump lands where the drawn log segment reaches the level. */
+  yLog?: boolean;
 }
 
 export type CursorJumpResult = { x: number; matchedTraceName?: string } | { error: string };
@@ -2128,6 +2177,7 @@ export function resolveCursorJump(params: {
     direction,
     edge,
     chosen.xLog,
+    chosen.yLog ?? false,
   );
   if (crossing.status === "found") {
     return { x: crossing.x, matchedTraceName: chosen.name };
@@ -2171,8 +2221,9 @@ export function computeCursorReadout(
     .filter((s) => visibleNames.has(s.name))
     .map((s) => {
       const yArr = plotData.data[s.seriesIndex];
-      const v1 = yArr ? interpolateAt(plotData.xValues, yArr, x1, plotData.xLog) : null;
-      const v2 = yArr ? interpolateAt(plotData.xValues, yArr, x2, plotData.xLog) : null;
+      const yLog = plotData.yLog ?? false;
+      const v1 = yArr ? interpolateAt(plotData.xValues, yArr, x1, plotData.xLog, yLog) : null;
+      const v2 = yArr ? interpolateAt(plotData.xValues, yArr, x2, plotData.xLog, yLog) : null;
       const delta = v1 !== null && v2 !== null ? v2 - v1 : null;
       return {
         name: s.name,
@@ -2727,6 +2778,52 @@ export function computeLogAxisSplits(scaleMin: number, scaleMax: number): number
   }
 
   return splits.length > 0 ? splits : [scaleMin, scaleMax];
+}
+
+/** Most decades a logarithmic Y axis shows below its top decade. */
+const MAX_LOG_Y_DECADES = 12;
+
+/**
+ * Compute `[min, max]` bounds for a base-10 logarithmic Y scale from the smallest and largest
+ * positive values shown. Both bounds snap outward to whole decades so each end carries a labelled
+ * tick (`1 nV/√Hz`, `10 nV/√Hz`); a flat trace therefore still spans one decade, and a trace sitting
+ * exactly on a decade gets one decade on each side. The bottom stays within `MAX_LOG_Y_DECADES` of
+ * the top so one near-zero sample does not squash the rest of the curve. Without any positive
+ * value (`null`, `<= 0`, non-finite), falls back to `[1, 10]`.
+ */
+export function computeLogYRange(min: number | null, max: number | null): [number, number] {
+  const positive = [min, max].filter(
+    (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0,
+  );
+  if (positive.length === 0) return [1, 10];
+  const lo = Math.min(...positive);
+  const hi = Math.max(...positive);
+  // The tolerance keeps `1e-9` (whose log10 may come out as -8.999…) on its own decade.
+  const eps = 1e-9;
+  let minExp = Math.floor(Math.log10(lo) + eps);
+  let maxExp = Math.ceil(Math.log10(hi) - eps);
+  if (maxExp <= minExp) {
+    minExp -= 1;
+    maxExp += 1;
+  }
+  minExp = Math.max(minExp, maxExp - MAX_LOG_Y_DECADES);
+  // `Number("1e-9")` is exact, unlike `10 ** -9`, so the bounds match `computeLogAxisSplits`.
+  return [Number(`1e${minExp}`), Number(`1e${maxExp}`)];
+}
+
+/**
+ * Copy of uPlot data for a logarithmic Y axis: Y values that such an axis cannot show (`<= 0`,
+ * non-finite) become `null`, so the line breaks there instead of diving off the bottom of the
+ * chart. The X column is kept as is.
+ */
+export function maskNonPositiveY(data: uPlot.AlignedData): uPlot.AlignedData {
+  const [xValues, ...yArrays] = data;
+  return [
+    xValues,
+    ...yArrays.map((arr) =>
+      Array.from(arr, (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null)),
+    ),
+  ];
 }
 
 /**

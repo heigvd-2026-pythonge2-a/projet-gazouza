@@ -14,6 +14,8 @@ export interface DecimateViewOptions {
   widthPx: number;
   /** Whether the X axis is logarithmic (`log10`). */
   xLog?: boolean;
+  /** Whether the Y axis is logarithmic (`<= 0` samples are treated as gaps). */
+  yLog?: boolean;
   /** Optional per-series visibility mask; hidden series are skipped during decimation/slicing. */
   visibleMask?: readonly boolean[];
 }
@@ -95,10 +97,21 @@ function emptyAlignedData(seriesCount: number): uPlot.AlignedData {
  *   buffers (falling back to `(number | null)[]` only for series that contain non-finite gaps).
  */
 export function decimatePlotDataForView(options: DecimateViewOptions): DecimatedPlotView {
-  const { xValues, yArrays, xMin, xMax, widthPx, xLog = false, visibleMask } = options;
+  const {
+    xValues,
+    yArrays,
+    xMin,
+    xMax,
+    widthPx,
+    xLog = false,
+    yLog = false,
+    visibleMask,
+  } = options;
   const n = xValues.length;
   const seriesCount = yArrays.length;
   const isSeriesVisible = (s: number) => !visibleMask || Boolean(visibleMask[s]);
+  const isUsableY = (v: unknown): v is number =>
+    typeof v === "number" && Number.isFinite(v) && (!yLog || v > 0);
 
   if (n === 0) {
     return {
@@ -187,7 +200,7 @@ export function decimatePlotDataForView(options: DecimateViewOptions): Decimated
   const writeSample = (s: number, slot: number, raw: number | null | undefined) => {
     const buf = yBufs[s];
     if (!buf) return;
-    const val = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+    const val = isUsableY(raw) ? raw : null;
     if (val === null) {
       const nullable = ensureNullableBuffer(s);
       nullable[slot] = null;
@@ -259,7 +272,7 @@ export function decimatePlotDataForView(options: DecimateViewOptions): Decimated
 
           for (let k = idx; k <= limit; k++) {
             const v = yArr[k];
-            if (typeof v === "number" && Number.isFinite(v)) {
+            if (isUsableY(v)) {
               if (v < minVal) {
                 minVal = v;
                 minIdx = k;

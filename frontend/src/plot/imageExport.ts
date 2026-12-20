@@ -9,7 +9,9 @@ import {
   CURSOR_COLORS,
   computeCursorReadout,
   computeLogXRange,
+  computeLogYRange,
   interpolateAt,
+  interpolateDrawnAt,
   isNoiseDensityUnit,
   type PlotUnit,
   type TranPlotData,
@@ -126,6 +128,8 @@ interface ChartLayout {
   rightAxisLabel: string | null;
   xTicks: AxisTick[];
   minorXPositions: number[];
+  /** Unlabelled grid lines of a logarithmic left axis (2…9 × 10^k between the decades). */
+  minorYPositions: number[];
   leftTicks: AxisTick[];
   rightTicks: AxisTick[];
   traces: TracePath[];
@@ -173,23 +177,28 @@ function computeLinearTickValues(min: number, max: number, targetCount: number):
   return values;
 }
 
+/** Lower clamp for logarithmic tick generation (supports femto/atto noise densities). */
+const MIN_LOG_TICK_BOUND = 1e-300;
+
 function computeLogTicks(xMin: number, xMax: number): { major: number[]; minor: number[] } {
-  const safeMin = Math.max(xMin, 1e-15);
-  const safeMax = Math.max(xMax, safeMin * 1.01);
-  const minExp = Math.floor(Math.log10(safeMin));
-  const maxExp = Math.ceil(Math.log10(safeMax));
+  const safeMin = Number.isFinite(xMin) && xMin > 0 ? Math.max(xMin, MIN_LOG_TICK_BOUND) : 1;
+  const safeMax = Number.isFinite(xMax) && xMax > safeMin ? xMax : safeMin * 1.01;
   const eps = 1e-9;
+  const minExp = Math.floor(Math.log10(safeMin) + eps);
+  const maxExp = Math.ceil(Math.log10(safeMax) - eps);
+  const loBound = safeMin * (1 - eps);
+  const hiBound = safeMax * (1 + eps);
   const major: number[] = [];
   const minor: number[] = [];
 
   for (let exp = minExp; exp <= maxExp; exp++) {
-    const base = 10 ** exp;
-    if (base >= safeMin * (1 - eps) && base <= safeMax * (1 + eps)) {
+    const base = Number(`1e${exp}`);
+    if (base >= loBound && base <= hiBound) {
       major.push(base);
     }
     for (let m = 2; m <= 9; m++) {
-      const val = m * base;
-      if (val >= safeMin * (1 - eps) && val <= safeMax * (1 + eps)) {
+      const val = Number(`${m}e${exp}`);
+      if (val >= loBound && val <= hiBound) {
         minor.push(val);
       }
     }
@@ -200,8 +209,7 @@ function computeLogTicks(xMin: number, xMax: number): { major: number[]; minor: 
     const promoted = new Set(major);
     const remainingMinor: number[] = [];
     for (const val of minor) {
-      const exp = Math.floor(Math.log10(val));
-      const digit = Math.round(val / 10 ** exp);
+      const digit = Math.round(val / Number(`1e${Math.floor(Math.log10(val))}`));
       if (digit === 2 || digit === 5) {
         promoted.add(val);
       } else {
@@ -243,13 +251,84 @@ function resolveXRange(
   return { min, max };
 }
 
+interface AxisBounds {
+  min: number;
+  max: number;
+  ticks: number[];
+  /** Set on a logarithmic axis: positions are mapped in `log10`, `minorTicks` are unlabelled. */
+  log?: boolean;
+  minorTicks?: number[];
+}
+
+/**
+ * Logarithmic Y bounds from the positive values of `unit` (those in `[xMin, xMax]` first, as on
+ * the live chart), with the same whole-decade range as `TranChart`.
+ */
+function computeLogAxisBounds(
+  plotData: TranPlotData,
+  visibleNames: ReadonlySet<string>,
+  unit: PlotUnit,
+  xMin: number,
+  xMax: number,
+): AxisBounds {
+  let inRangeMin: number | null = null;
+  let inRangeMax: number | null = null;
+  let allMin: number | null = null;
+  let allMax: number | null = null;
+
+  for (const s of plotData.series) {
+    if (s.unit !== unit || !visibleNames.has(s.name)) continue;
+    const yArr = plotData.data[s.seriesIndex];
+    if (!yArr) continue;
+    const len = Math.min(plotData.xValues.length, yArr.length);
+    for (let i = 0; i < len; i++) {
+      const x = plotData.xValues[i];
+      const y = yArr[i];
+      if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(y) || y <= 0) {
+        continue;
+      }
+      allMin = allMin === null ? y : Math.min(allMin, y);
+      allMax = allMax === null ? y : Math.max(allMax, y);
+      if (x >= xMin && x <= xMax) {
+        inRangeMin = inRangeMin === null ? y : Math.min(inRangeMin, y);
+        inRangeMax = inRangeMax === null ? y : Math.max(inRangeMax, y);
+      }
+    }
+  }
+
+  const [min, max] =
+    inRangeMin !== null
+      ? computeLogYRange(inRangeMin, inRangeMax)
+      : computeLogYRange(allMin, allMax);
+  const { major, minor } = computeLogTicks(min, max);
+  // Over one or two decades, also label 2× and 5× (as the live chart does when there is room),
+  // so the reader is not left with labels on the frame edges only.
+  if (major.length <= 3) {
+    const promoted = minor.filter((v) => {
+      const digit = Math.round(v / Number(`1e${Math.floor(Math.log10(v))}`));
+      return digit === 2 || digit === 5;
+    });
+    return {
+      min,
+      max,
+      ticks: [...major, ...promoted].sort((a, b) => a - b),
+      log: true,
+      minorTicks: minor.filter((v) => !promoted.includes(v)),
+    };
+  }
+  return { min, max, ticks: major, log: true, minorTicks: minor };
+}
+
 function computeAxisBounds(
   plotData: TranPlotData,
   visibleNames: ReadonlySet<string>,
   unit: PlotUnit,
   xMin: number,
   xMax: number,
-): { min: number; max: number; ticks: number[] } {
+): AxisBounds {
+  if (plotData.yLog) {
+    return computeLogAxisBounds(plotData, visibleNames, unit, xMin, xMax);
+  }
   let hasInRange = false;
   let inRangeMin = Infinity;
   let inRangeMax = -Infinity;
@@ -371,7 +450,7 @@ function resolveCursorX(
 function seriesValueAt(plotData: TranPlotData, seriesIndex: number, x: number): number | null {
   const yArr = plotData.data[seriesIndex];
   if (!yArr) return null;
-  const yVal = interpolateAt(plotData.xValues, yArr, x, plotData.xLog);
+  const yVal = interpolateAt(plotData.xValues, yArr, x, plotData.xLog, plotData.yLog);
   return yVal !== null && Number.isFinite(yVal) ? yVal : null;
 }
 
@@ -524,6 +603,13 @@ export function buildPlotExportLayout(
             ? rightBounds
             : null;
       if (!bounds) return null;
+      if (bounds.log) {
+        if (val <= 0) return null;
+        const lMin = Math.log10(bounds.min);
+        const lSpan = Math.log10(bounds.max) - lMin;
+        if (lSpan <= 0) return plotTop + chartHeight / 2;
+        return plotBottom - ((Math.log10(val) - lMin) / lSpan) * chartHeight;
+      }
       const span = bounds.max - bounds.min;
       if (span <= 0) return plotTop + chartHeight / 2;
       return plotBottom - ((val - bounds.min) / span) * chartHeight;
@@ -558,6 +644,10 @@ export function buildPlotExportLayout(
           label: formatAxisTick(v, rightMeta!.scale),
         }))
       : [];
+
+    // Grid lines follow the left axis only, as for the labelled ticks.
+    const minorYPositions: number[] =
+      leftBounds?.minorTicks?.map((v) => mapYForUnit(v, leftMeta!.scale) ?? plotBottom) ?? [];
 
     const nPts = plotData.xValues.length;
     let firstIdx = 0;
@@ -620,7 +710,8 @@ export function buildPlotExportLayout(
             !Number.isFinite(xVal) ||
             (plotData.xLog && xVal <= 0) ||
             typeof yVal !== "number" ||
-            !Number.isFinite(yVal)
+            !Number.isFinite(yVal) ||
+            (plotData.yLog && yVal <= 0)
           ) {
             closeSegment();
             continue;
@@ -690,7 +781,10 @@ export function buildPlotExportLayout(
         );
         const dots: CursorDot[] = [];
         for (const s of visibleSeries) {
-          const yVal = seriesValueAt(plotData, s.seriesIndex, xVal);
+          const yArr = plotData.data[s.seriesIndex];
+          const yVal = yArr
+            ? interpolateDrawnAt(plotData.xValues, yArr, xVal, plotData.xLog, plotData.yLog)
+            : null;
           if (yVal === null) continue;
           const yPos = mapYForUnit(yVal, s.unit);
           if (yPos === null || yPos < plotTop || yPos > plotBottom) continue;
@@ -786,6 +880,7 @@ export function buildPlotExportLayout(
       rightAxisLabel: rightMeta?.label ?? null,
       xTicks,
       minorXPositions,
+      minorYPositions,
       leftTicks,
       rightTicks,
       traces,
@@ -866,6 +961,11 @@ export function buildPlotSvg(
       for (const mx of c.minorXPositions) {
         lines.push(
           `<line x1="${fmt(mx)}" y1="${fmt(c.plotTop)}" x2="${fmt(mx)}" y2="${fmt(plotBottom)}" stroke="${LIGHT.handle}" stroke-width="1"/>`,
+        );
+      }
+      for (const my of c.minorYPositions) {
+        lines.push(
+          `<line x1="${fmt(c.plotLeft)}" y1="${fmt(my)}" x2="${fmt(plotRight)}" y2="${fmt(my)}" stroke="${LIGHT.handle}" stroke-width="1"/>`,
         );
       }
       for (const xt of c.xTicks) {
@@ -1044,6 +1144,12 @@ export function renderPlotPng(
       ctx.beginPath();
       ctx.moveTo(mx, c.plotTop);
       ctx.lineTo(mx, plotBottom);
+      ctx.stroke();
+    }
+    for (const my of c.minorYPositions) {
+      ctx.beginPath();
+      ctx.moveTo(c.plotLeft, my);
+      ctx.lineTo(plotRight, my);
       ctx.stroke();
     }
     ctx.strokeStyle = LIGHT.border;
