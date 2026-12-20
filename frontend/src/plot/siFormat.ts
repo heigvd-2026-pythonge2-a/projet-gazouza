@@ -12,6 +12,8 @@ const PREFIXES: readonly [number, string][] = [
   [1e-6, "µ"],
   [1e-9, "n"],
   [1e-12, "p"],
+  [1e-15, "f"],
+  [1e-18, "a"],
 ];
 
 /** Units that are never scaled with SI metric prefixes (decibels, degrees, Celsius, linear gain). */
@@ -21,7 +23,7 @@ const NO_PREFIX_UNITS = new Set(["dB", "°", "°C", "V/V", "A/A"]);
 function pickPrefix(value: number): [number, string] {
   const abs = Math.abs(value);
   if (abs === 0 || !Number.isFinite(abs)) return [1, ""];
-  return PREFIXES.find(([scale]) => abs >= scale * 0.999999) ?? [1e-12, "p"];
+  return PREFIXES.find(([scale]) => abs >= scale * 0.999999) ?? [1e-18, "a"];
 }
 
 /**

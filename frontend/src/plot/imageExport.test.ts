@@ -503,6 +503,81 @@ describe("buildPlotSvg", () => {
     expect(chart.cursors[1]!.dots).toHaveLength(1);
     expect(chart.readoutLines[0]!.text).toContain("0 V/√Hz");
   });
+
+  it("keeps sub-1e-15 log Y ticks inside the plot frame with femto/atto labels (#746)", () => {
+    const cases: Array<{ values: number[]; expectedLabels: string[] }> = [
+      {
+        values: [6e-16, 6e-16, 6e-16, 6e-16, 6e-16],
+        expectedLabels: ["100 aV/√Hz", "200 aV/√Hz", "500 aV/√Hz", "1 fV/√Hz"],
+      },
+      {
+        values: [3e-17, 3e-17, 3e-17, 3e-17, 3e-17],
+        expectedLabels: ["10 aV/√Hz", "20 aV/√Hz", "50 aV/√Hz", "100 aV/√Hz"],
+      },
+    ];
+    for (const { values, expectedLabels } of cases) {
+      const noise = buildNoisePlotData({
+        ...oneOverFNoise,
+        noise: { ...oneOverFNoise.noise!, output_spectrum: values },
+      })!;
+      const logPlot = { ...noise.plot, yLog: true };
+      const chart = buildPlotExportLayout([
+        { id: "noise", plotData: logPlot, visibleNames: new Set([logPlot.series[0]!.name]) },
+      ]).charts[0]!;
+      expect(chart.leftTicks.map((tk) => tk.label)).toEqual(expectedLabels);
+      for (const tk of chart.leftTicks) {
+        expect(tk.pos).toBeGreaterThanOrEqual(chart.plotTop - 0.01);
+        expect(tk.pos).toBeLessThanOrEqual(chart.plotTop + chart.plotHeight + 0.01);
+      }
+    }
+
+    // 12-decade clamped range ([1e-30, 3e-6] -> [1e-17, 1e-5]) includes ticks down to 10 aV/√Hz.
+    const clamped = buildNoisePlotData({
+      ...oneOverFNoise,
+      noise: { ...oneOverFNoise.noise!, output_spectrum: [1e-30, 1e-12, 1e-9, 1e-7, 3e-6] },
+    })!;
+    const clampedPlot = { ...clamped.plot, yLog: true };
+    const clampedChart = buildPlotExportLayout([
+      {
+        id: "noise",
+        plotData: clampedPlot,
+        visibleNames: new Set([clampedPlot.series[0]!.name]),
+      },
+    ]).charts[0]!;
+    expect(clampedChart.leftTicks[0]!.label).toBe("10 aV/√Hz");
+    expect(clampedChart.leftTicks[clampedChart.leftTicks.length - 1]!.label).toBe("10 µV/√Hz");
+    for (const tk of clampedChart.leftTicks) {
+      expect(tk.label).not.toMatch(/^0 /);
+      expect(tk.pos).toBeGreaterThanOrEqual(clampedChart.plotTop - 0.01);
+      expect(tk.pos).toBeLessThanOrEqual(clampedChart.plotTop + clampedChart.plotHeight + 0.01);
+    }
+  });
+
+  it("omits cursor dots inside a log Y gap while keeping the interpolated readout (#746)", () => {
+    const withZero = buildNoisePlotData({
+      ...oneOverFNoise,
+      noise: {
+        ...oneOverFNoise.noise!,
+        output_spectrum: [1e-6, 1e-7, 0, 5e-9, 4e-9],
+      },
+    })!;
+    const logPlot = { ...withZero.plot, yLog: true };
+    const outputName = logPlot.series[0]!.name;
+    // Halfway in log10(f) between 100 Hz (100 nV/√Hz) and 1 kHz (0 V/√Hz), where the curve has a gap.
+    const chart = buildPlotExportLayout([
+      {
+        id: "noise",
+        plotData: logPlot,
+        visibleNames: new Set([outputName]),
+        showCursors: true,
+        c1X: Math.sqrt(100 * 1000),
+        c2X: 10_000,
+      },
+    ]).charts[0]!;
+    expect(chart.cursors[0]!.dots).toHaveLength(0);
+    expect(chart.cursors[1]!.dots).toHaveLength(1);
+    expect(chart.readoutLines[0]!.text).toContain("50 nV/√Hz");
+  });
 });
 
 describe("renderPlotPng & exportPlotImage", () => {

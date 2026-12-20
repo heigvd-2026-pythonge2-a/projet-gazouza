@@ -262,4 +262,45 @@ describe("decimatePlotDataForView", () => {
     expect(sliced.isDecimated).toBe(false);
     expect((sliced.data[2] as (number | null)[]).every((v) => v === null)).toBe(true);
   });
+
+  it("ignores non-positive Y values inside mixed buckets and emits gaps when yLog is set", () => {
+    // 1000 points over widthPx=200 (200 buckets -> 5 points per bucket).
+    const n = 1000;
+    const xValues = Array.from({ length: n }, (_, i) => i);
+    // Samples 100..109 (two full buckets) are <= 0; sample 502 has a stray 0 inside a positive bucket.
+    const yValues = Array.from({ length: n }, (_, i) => {
+      if (i >= 100 && i < 105) return 0;
+      if (i >= 105 && i < 110) return -1e-9;
+      if (i === 502) return 0;
+      if (i === 503) return -2e-9;
+      return 1e-9 + (i % 5) * 1e-10;
+    });
+
+    const res = decimatePlotDataForView({
+      xValues,
+      yArrays: [yValues],
+      xMin: 0,
+      xMax: n - 1,
+      widthPx: 200,
+      yLog: true,
+    });
+
+    expect(res.isDecimated).toBe(true);
+    expect(Array.isArray(res.data[1])).toBe(true);
+    const outX = Array.from(res.data[0]);
+    const outY = res.data[1] as (number | null)[];
+
+    // No <= 0 values leak through; all-non-positive buckets become null gaps.
+    expect(outY.every((v) => v === null || v > 0)).toBe(true);
+    const gapPoints = outX.filter((x, i) => x >= 100 && x < 110 && outY[i] === null);
+    expect(gapPoints.length).toBeGreaterThan(0);
+
+    // The mixed bucket around x = 500 keeps its positive minimum (1e-9), not 0 or -2e-9.
+    const mixedIdxs = outX.map((x, i) => (x >= 498 && x <= 506 ? i : -1)).filter((i) => i >= 0);
+    expect(mixedIdxs.length).toBeGreaterThan(0);
+    for (const i of mixedIdxs) {
+      expect(outY[i]).not.toBeNull();
+      expect(outY[i]!).toBeGreaterThanOrEqual(1e-9);
+    }
+  });
 });

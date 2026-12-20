@@ -1740,23 +1740,22 @@ function finiteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/**
- * Linearly interpolate `yValues` at continuous `x` over sorted ascending `xValues`.
- * When `log` is true and endpoints are strictly positive, interpolates linearly in `log10(x)`.
- * When `yLog` is true and both enclosing values are strictly positive, interpolates `log10(y)`,
- * so the value lies on the straight segment drawn on a logarithmic Y axis.
- * Returns `null` when `x` is out of bounds or enclosing samples are missing/non-finite.
- */
-export function interpolateAt(
+function interpolateSeriesValue(
   xValues: readonly number[],
   yValues: ArrayLike<number | null | undefined>,
   x: number,
-  log = false,
-  yLog = false,
+  log: boolean,
+  yLog: boolean,
+  skipNonPositiveY: boolean,
 ): number | null {
   if (!Number.isFinite(x)) return null;
   const n = Math.min(xValues.length, yValues.length);
   if (n === 0) return null;
+
+  const usableY = (v: unknown): number | null => {
+    const num = finiteNumber(v);
+    return num === null || (skipNonPositiveY && num <= 0) ? null : num;
+  };
 
   const firstX = xValues[0];
   const lastX = xValues[n - 1];
@@ -1769,7 +1768,7 @@ export function interpolateAt(
     return null;
   }
   if (x < firstX || x > lastX) return null;
-  if (n === 1) return x === firstX ? finiteNumber(yValues[0]) : null;
+  if (n === 1) return x === firstX ? usableY(yValues[0]) : null;
 
   let lo = 0;
   let hi = n - 1;
@@ -1787,11 +1786,11 @@ export function interpolateAt(
   if (x0 === undefined || x1 === undefined || !Number.isFinite(x0) || !Number.isFinite(x1)) {
     return null;
   }
-  if (x === x0) return finiteNumber(yValues[lo]);
-  if (x === x1) return finiteNumber(yValues[hi]);
+  if (x === x0) return usableY(yValues[lo]);
+  if (x === x1) return usableY(yValues[hi]);
 
-  const y0 = finiteNumber(yValues[lo]);
-  const y1 = finiteNumber(yValues[hi]);
+  const y0 = usableY(yValues[lo]);
+  const y1 = usableY(yValues[hi]);
   if (y0 === null || y1 === null) return null;
   if (x1 === x0) return y0;
 
@@ -1803,6 +1802,37 @@ export function interpolateAt(
     return 10 ** (Math.log10(y0) + t * (Math.log10(y1) - Math.log10(y0)));
   }
   return y0 + t * (y1 - y0);
+}
+
+/**
+ * Linearly interpolate `yValues` at continuous `x` over sorted ascending `xValues`.
+ * When `log` is true and endpoints are strictly positive, interpolates linearly in `log10(x)`.
+ * When `yLog` is true and both enclosing values are strictly positive, interpolates `log10(y)`,
+ * so the value lies on the straight segment drawn on a logarithmic Y axis.
+ * Returns `null` when `x` is out of bounds or enclosing samples are missing/non-finite.
+ */
+export function interpolateAt(
+  xValues: readonly number[],
+  yValues: ArrayLike<number | null | undefined>,
+  x: number,
+  log = false,
+  yLog = false,
+): number | null {
+  return interpolateSeriesValue(xValues, yValues, x, log, yLog, false);
+}
+
+/**
+ * Same as `interpolateAt`, except that on a logarithmic Y axis (`yLog === true`) any `<= 0` sample
+ * is treated as a gap so cursor dots are not drawn in mid-air where the trace is broken.
+ */
+export function interpolateDrawnAt(
+  xValues: readonly number[],
+  yValues: ArrayLike<number | null | undefined>,
+  x: number,
+  log = false,
+  yLog = false,
+): number | null {
+  return interpolateSeriesValue(xValues, yValues, x, log, yLog, yLog);
 }
 
 export type CursorInputResult =

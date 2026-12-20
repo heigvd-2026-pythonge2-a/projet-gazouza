@@ -31,7 +31,7 @@ import {
   formatSlope,
   hitTestCursors,
   hoverCursorForHit,
-  interpolateAt,
+  interpolateDrawnAt,
   isNoiseDensityUnit,
   layoutTopCursorBadges,
   maskNonPositiveY,
@@ -1191,11 +1191,9 @@ function drawCursors({
       if (!visibleNames.has(s.name)) continue;
       const yArr = plotData.data[s.seriesIndex];
       const yVal = yArr
-        ? interpolateAt(plotData.xValues, yArr, xVal, plotData.xLog, plotData.yLog)
+        ? interpolateDrawnAt(plotData.xValues, yArr, xVal, plotData.xLog, plotData.yLog)
         : null;
       if (yVal === null || !Number.isFinite(yVal)) continue;
-      // A logarithmic axis has no place for a value <= 0 (the trace has a gap there).
-      if (plotData.yLog && yVal <= 0) continue;
       const yPos = u.valToPos(yVal, s.unit, true);
       if (!Number.isFinite(yPos) || yPos < bbox.top || yPos > bbox.top + bbox.height) continue;
       ctx.beginPath();
@@ -1379,6 +1377,7 @@ function decimateForChart(
     xMax: max,
     widthPx,
     xLog: pd.xLog,
+    yLog: pd.yLog,
     visibleMask,
   });
   // Masked after decimation, on the few points sent to uPlot: `pd.data` keeps the real values
@@ -1911,7 +1910,10 @@ export function TranChart({
         }
         if (range) {
           return (
-            pixelToValue(top, range.min, range.max, 0, rect.height, { invert: true }) ?? range.min
+            pixelToValue(top, range.min, range.max, 0, rect.height, {
+              invert: true,
+              log: st.plotData.yLog,
+            }) ?? range.min
           );
         }
         return 0;

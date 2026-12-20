@@ -58,6 +58,7 @@ import {
   hitTestCursors,
   hoverCursorForHit,
   interpolateAt,
+  interpolateDrawnAt,
   isNoiseDensityUnit,
   isSteppedResult,
   layoutTopCursorBadges,
@@ -3202,6 +3203,25 @@ describe("logarithmic Y scale for .noise densities (#746)", () => {
     expect(interpolateAt(freqs, density, 100, true)).toBeCloseTo(55e-9, 18);
     // A non-positive neighbour falls back to linear interpolation instead of NaN.
     expect(interpolateAt(freqs, [0, 10e-9], 100, true, true)).toBeCloseTo(5e-9, 18);
+  });
+
+  it("treats non-positive samples as gaps in interpolateDrawnAt when yLog is set", () => {
+    const freqs = [10, 1000];
+    const density = [100e-9, 10e-9];
+    // Positive log-log segment and linear mode match interpolateAt.
+    expect(interpolateDrawnAt(freqs, density, 100, true, true)).toBeCloseTo(
+      Math.sqrt(1000) * 1e-9,
+      18,
+    );
+    expect(interpolateDrawnAt(freqs, [0, 10e-9], 100, true, false)).toBeCloseTo(5e-9, 18);
+    expect(interpolateDrawnAt(freqs, [0, 10e-9], 10, true, false)).toBe(0);
+    // On a log Y axis, zero and negative samples (and segments touching them) return null.
+    expect(interpolateDrawnAt(freqs, [0, 10e-9], 10, true, true)).toBeNull();
+    expect(interpolateDrawnAt(freqs, [-1e-9, 10e-9], 10, true, true)).toBeNull();
+    expect(interpolateDrawnAt(freqs, [0, 10e-9], 100, true, true)).toBeNull();
+    expect(interpolateDrawnAt(freqs, [10e-9, -1e-9], 100, true, true)).toBeNull();
+    // Single-point array at <= 0 also returns null when yLog is true.
+    expect(interpolateDrawnAt([10], [0], 10, true, true)).toBeNull();
   });
 
   it("reads cursor values on the drawn log-log segment when the plot has yLog", () => {

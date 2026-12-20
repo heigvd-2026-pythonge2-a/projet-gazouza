@@ -11,6 +11,7 @@ import {
   computeLogXRange,
   computeLogYRange,
   interpolateAt,
+  interpolateDrawnAt,
   isNoiseDensityUnit,
   type PlotUnit,
   type TranPlotData,
@@ -176,23 +177,28 @@ function computeLinearTickValues(min: number, max: number, targetCount: number):
   return values;
 }
 
+/** Lower clamp for logarithmic tick generation (supports femto/atto noise densities). */
+const MIN_LOG_TICK_BOUND = 1e-300;
+
 function computeLogTicks(xMin: number, xMax: number): { major: number[]; minor: number[] } {
-  const safeMin = Math.max(xMin, 1e-15);
-  const safeMax = Math.max(xMax, safeMin * 1.01);
-  const minExp = Math.floor(Math.log10(safeMin));
-  const maxExp = Math.ceil(Math.log10(safeMax));
+  const safeMin = Number.isFinite(xMin) && xMin > 0 ? Math.max(xMin, MIN_LOG_TICK_BOUND) : 1;
+  const safeMax = Number.isFinite(xMax) && xMax > safeMin ? xMax : safeMin * 1.01;
   const eps = 1e-9;
+  const minExp = Math.floor(Math.log10(safeMin) + eps);
+  const maxExp = Math.ceil(Math.log10(safeMax) - eps);
+  const loBound = safeMin * (1 - eps);
+  const hiBound = safeMax * (1 + eps);
   const major: number[] = [];
   const minor: number[] = [];
 
   for (let exp = minExp; exp <= maxExp; exp++) {
-    const base = 10 ** exp;
-    if (base >= safeMin * (1 - eps) && base <= safeMax * (1 + eps)) {
+    const base = Number(`1e${exp}`);
+    if (base >= loBound && base <= hiBound) {
       major.push(base);
     }
     for (let m = 2; m <= 9; m++) {
-      const val = m * base;
-      if (val >= safeMin * (1 - eps) && val <= safeMax * (1 + eps)) {
+      const val = Number(`${m}e${exp}`);
+      if (val >= loBound && val <= hiBound) {
         minor.push(val);
       }
     }
@@ -203,8 +209,7 @@ function computeLogTicks(xMin: number, xMax: number): { major: number[]; minor: 
     const promoted = new Set(major);
     const remainingMinor: number[] = [];
     for (const val of minor) {
-      const exp = Math.floor(Math.log10(val));
-      const digit = Math.round(val / 10 ** exp);
+      const digit = Math.round(val / Number(`1e${Math.floor(Math.log10(val))}`));
       if (digit === 2 || digit === 5) {
         promoted.add(val);
       } else {
@@ -300,7 +305,7 @@ function computeLogAxisBounds(
   // so the reader is not left with labels on the frame edges only.
   if (major.length <= 3) {
     const promoted = minor.filter((v) => {
-      const digit = Math.round(v / 10 ** Math.floor(Math.log10(v)));
+      const digit = Math.round(v / Number(`1e${Math.floor(Math.log10(v))}`));
       return digit === 2 || digit === 5;
     });
     return {
@@ -776,7 +781,10 @@ export function buildPlotExportLayout(
         );
         const dots: CursorDot[] = [];
         for (const s of visibleSeries) {
-          const yVal = seriesValueAt(plotData, s.seriesIndex, xVal);
+          const yArr = plotData.data[s.seriesIndex];
+          const yVal = yArr
+            ? interpolateDrawnAt(plotData.xValues, yArr, xVal, plotData.xLog, plotData.yLog)
+            : null;
           if (yVal === null) continue;
           const yPos = mapYForUnit(yVal, s.unit);
           if (yPos === null || yPos < plotTop || yPos > plotBottom) continue;
