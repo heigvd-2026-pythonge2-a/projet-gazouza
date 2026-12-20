@@ -1944,6 +1944,8 @@ export type CrossingResult = { status: "found"; x: number; wrapped?: true } | { 
 /**
  * Find the next or previous exact X crossing where `yValues` crosses `targetY` relative to `fromX`,
  * using linear interpolation between enclosing samples (or log10 interpolation when `log` is true).
+ * When `yLog` is true and the level and both samples are positive, the level is placed in
+ * `log10(y)`, matching the segments drawn on a logarithmic Y axis (and `interpolateAt`).
  */
 export function findCrossing(
   xValues: readonly number[],
@@ -1953,6 +1955,7 @@ export function findCrossing(
   direction: CrossingDirection = "next",
   edge: CrossingEdge = "both",
   log = false,
+  yLog = false,
 ): CrossingResult {
   if (!Number.isFinite(targetY) || !Number.isFinite(fromX)) return { status: "never" };
   const n = Math.min(xValues.length, yValues.length);
@@ -2026,7 +2029,10 @@ export function findCrossing(
         if ((d0 < 0 && d1 > 0) || (d0 > 0 && d1 < 0)) {
           const segEdge: "rising" | "falling" = d1 > d0 ? "rising" : "falling";
           if (edge === "both" || edge === segEdge) {
-            const t = (targetY - y0) / (y1 - y0);
+            const t =
+              yLog && targetY > 0 && y0 > 0 && y1 > 0
+                ? (Math.log10(targetY) - Math.log10(y0)) / (Math.log10(y1) - Math.log10(y0))
+                : (targetY - y0) / (y1 - y0);
             let xCross: number;
             if (log && x0 > 0 && x1 > 0) {
               const l0 = Math.log10(x0);
@@ -2067,6 +2073,8 @@ export interface CursorTargetSeries {
   xValues: readonly number[];
   yValues: ArrayLike<number | null | undefined>;
   xLog: boolean;
+  /** Logarithmic Y axis: a level jump lands where the drawn log segment reaches the level. */
+  yLog?: boolean;
 }
 
 export type CursorJumpResult = { x: number; matchedTraceName?: string } | { error: string };
@@ -2139,6 +2147,7 @@ export function resolveCursorJump(params: {
     direction,
     edge,
     chosen.xLog,
+    chosen.yLog ?? false,
   );
   if (crossing.status === "found") {
     return { x: crossing.x, matchedTraceName: chosen.name };

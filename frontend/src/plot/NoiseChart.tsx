@@ -109,6 +109,7 @@ export function NoiseChart({
         xValues: plot.xValues,
         yValues,
         xLog: plot.xLog,
+        yLog: plot.yLog,
       });
     }
     return list;

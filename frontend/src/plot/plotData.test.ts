@@ -85,6 +85,7 @@ import {
   wheelZoomFactor,
   withDerivedProbes,
   type CursorInputContext,
+  type CursorTargetSeries,
   type TranPlotData,
 } from "./plotData";
 
@@ -3225,5 +3226,49 @@ describe("logarithmic Y scale for .noise densities (#746)", () => {
     // Samples themselves read the same in both scales.
     expect(logReadout.traces[0]!.v2).toBeCloseTo(10e-9, 18);
     expect(logReadout.traces[1]!.v2).toBeCloseTo(20e-9, 18);
+  });
+
+  it("jumps to a typed level where the log readout shows that level", () => {
+    // 100 nV/√Hz at 10 Hz, 10 nV/√Hz at 1 kHz: on a log-log chart, 50 nV/√Hz is reached at
+    // 10^(1 + 2·log10(2)) = 40 Hz (a linear search in y would land near 129 Hz instead).
+    const xs = [10, 1000];
+    const ys = [100e-9, 10e-9];
+    const target = (yLog: boolean): CursorTargetSeries => ({
+      name: "onoise",
+      unit: "V/√Hz",
+      xValues: xs,
+      yValues: ys,
+      xLog: true,
+      yLog,
+    });
+    const jump = (yLog: boolean) =>
+      resolveCursorJump({
+        rawInput: "50nV/√Hz",
+        xUnit: "Hz",
+        xMin: 10,
+        xMax: 1000,
+        fromX: 10,
+        direction: "next",
+        edge: "both",
+        targetSeries: [target(yLog)],
+        availableYUnits: ["V/√Hz"],
+      });
+
+    const logJump = jump(true);
+    expect(logJump).toMatchObject({ matchedTraceName: "onoise" });
+    const logX = (logJump as { x: number }).x;
+    expect(logX).toBeCloseTo(40, 9);
+    expect(interpolateAt(xs, ys, logX, true, true)).toBeCloseTo(50e-9, 18);
+
+    // Without yLog, the jump and the linear readout agree as before.
+    const linX = (jump(false) as { x: number }).x;
+    expect(linX).toBeCloseTo(10 ** (1 + 2 * (50 / 90)), 6);
+    expect(interpolateAt(xs, ys, linX, true)).toBeCloseTo(50e-9, 18);
+
+    // A non-positive sample falls back to the linear placement instead of NaN.
+    expect(findCrossing([0, 1], [0, 10e-9], 5e-9, 0, "next", "both", false, true)).toEqual({
+      status: "found",
+      x: 0.5,
+    });
   });
 });
