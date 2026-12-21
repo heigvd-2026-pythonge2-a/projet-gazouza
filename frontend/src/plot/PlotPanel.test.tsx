@@ -3968,6 +3968,24 @@ describe("PlotPanel", () => {
           values: [5, 5, 5],
           imag: null,
         },
+        {
+          name: "v(+15)",
+          kind: "voltage",
+          unit: "V",
+          net: "+15",
+          component_id: null,
+          values: [15, 15, 15],
+          imag: null,
+        },
+        {
+          name: "v(-15)",
+          kind: "voltage",
+          unit: "V",
+          net: "-15",
+          component_id: null,
+          values: [-15, -15, -15],
+          imag: null,
+        },
       ],
     };
 
@@ -3979,6 +3997,8 @@ describe("PlotPanel", () => {
     expect(screen.getByRole("checkbox", { name: "v(v+)" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "v(v-)" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "v(v_p)" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "v(+15)" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "v(-15)" })).toBeChecked();
 
     const eqInput = screen.getByLabelText("Ajouter une équation de trace");
     await user.type(eqInput, "V(v+) - V(v-){enter}");

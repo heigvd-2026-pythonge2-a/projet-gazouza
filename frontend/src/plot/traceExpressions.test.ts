@@ -26,6 +26,14 @@ const TRAN_CTX: ExpressionContext = {
   traces: SAMPLE_TRACES,
 };
 
+const SIGNED_SUPPLY_TRACES: TraceSignal[] = [
+  { name: "v(v+)", kind: "voltage", unit: "V", values: [15, 15, 15] },
+  { name: "v(v-)", kind: "voltage", unit: "V", values: [-15, -15, -15] },
+  { name: "v(v_p)", kind: "voltage", unit: "V", values: [5, 5, 5] },
+  { name: "v(+15)", kind: "voltage", unit: "V", values: [15, 14.9, 14.8] },
+  { name: "v(-15)", kind: "voltage", unit: "V", values: [-15, -14.9, -14.8] },
+];
+
 describe("evaluateTraceExpression", () => {
   it("evaluates signal arithmetic and infers units", () => {
     const diff = evaluateTraceExpression("v(in) - v(out)", TRAN_CTX);
@@ -572,6 +580,59 @@ describe("evaluateTraceExpression", () => {
       error: "La condition initiale de idt() doit être un nombre fini.",
     });
   });
+
+  it("evaluates signed supply label names like v+, v-, +15, -15 (#741)", () => {
+    const ctx: ExpressionContext = {
+      axisName: "time",
+      axisUnit: "s",
+      axisValues: [0, 0.001, 0.002],
+      traces: SIGNED_SUPPLY_TRACES,
+    };
+
+    const single = evaluateTraceExpression("V(v+)", ctx);
+    expect(single.ok).toBe(true);
+    if (single.ok) {
+      expect(single.value.unit).toBe("V");
+      expect(single.value.values).toEqual([15, 15, 15]);
+    }
+
+    const railSpan = evaluateTraceExpression("v(v+) - v(v-)", ctx);
+    expect(railSpan.ok).toBe(true);
+    if (railSpan.ok) {
+      expect(railSpan.value.unit).toBe("V");
+      expect(railSpan.value.values).toEqual([30, 30, 30]);
+    }
+
+    const twoArgDiff = evaluateTraceExpression("v(v+, v-)", ctx);
+    expect(twoArgDiff.ok).toBe(true);
+    if (twoArgDiff.ok) {
+      expect(twoArgDiff.value.unit).toBe("V");
+      expect(twoArgDiff.value.values).toEqual([30, 30, 30]);
+    }
+
+    const numericSigned = evaluateTraceExpression("v(+15) - v(-15)", ctx);
+    expect(numericSigned.ok).toBe(true);
+    if (numericSigned.ok) {
+      expect(numericSigned.value.unit).toBe("V");
+      expect(numericSigned.value.values[0]).toBeCloseTo(30, 9);
+      expect(numericSigned.value.values[2]).toBeCloseTo(29.6, 9);
+    }
+
+    // Distinct nodes `v+` and `v_p` never collide.
+    const distinct = evaluateTraceExpression("v(v+) - v(v_p)", ctx);
+    expect(distinct.ok).toBe(true);
+    if (distinct.ok) {
+      expect(distinct.value.values).toEqual([10, 10, 10]);
+    }
+
+    // Calculus operator with signed net name.
+    const integral = evaluateTraceExpression("idt(v(v+))", ctx);
+    expect(integral.ok).toBe(true);
+    if (integral.ok) {
+      expect(integral.value.unit).toBe("V·s");
+      expect(integral.value.values[2]).toBeCloseTo(0.03, 9);
+    }
+  });
 });
 
 describe("suggestTraceCompletions", () => {
@@ -658,73 +719,33 @@ describe("suggestTraceCompletions", () => {
     expect(suggestTraceCompletions("10k", 3, SAMPLE_TRACES, "time")).toEqual([]);
   });
 
-  it("evaluates and autocompletes signed supply label names like v+, v-, +15, -15 (#741)", () => {
-    const signedTraces: TraceSignal[] = [
-      { name: "v(v+)", kind: "voltage", unit: "V", values: [15, 15, 15] },
-      { name: "v(v-)", kind: "voltage", unit: "V", values: [-15, -15, -15] },
-      { name: "v(v_p)", kind: "voltage", unit: "V", values: [5, 5, 5] },
-      { name: "v(+15)", kind: "voltage", unit: "V", values: [15, 14.9, 14.8] },
-      { name: "v(-15)", kind: "voltage", unit: "V", values: [-15, -14.9, -14.8] },
-    ];
-    const ctx: ExpressionContext = {
-      axisName: "time",
-      axisUnit: "s",
-      axisValues: [0, 0.001, 0.002],
-      traces: signedTraces,
-    };
-
-    const single = evaluateTraceExpression("V(v+)", ctx);
-    expect(single.ok).toBe(true);
-    if (single.ok) {
-      expect(single.value.unit).toBe("V");
-      expect(single.value.values).toEqual([15, 15, 15]);
-    }
-
-    const railSpan = evaluateTraceExpression("v(v+) - v(v-)", ctx);
-    expect(railSpan.ok).toBe(true);
-    if (railSpan.ok) {
-      expect(railSpan.value.unit).toBe("V");
-      expect(railSpan.value.values).toEqual([30, 30, 30]);
-    }
-
-    const twoArgDiff = evaluateTraceExpression("v(v+, v-)", ctx);
-    expect(twoArgDiff.ok).toBe(true);
-    if (twoArgDiff.ok) {
-      expect(twoArgDiff.value.unit).toBe("V");
-      expect(twoArgDiff.value.values).toEqual([30, 30, 30]);
-    }
-
-    const numericSigned = evaluateTraceExpression("v(+15) - v(-15)", ctx);
-    expect(numericSigned.ok).toBe(true);
-    if (numericSigned.ok) {
-      expect(numericSigned.value.unit).toBe("V");
-      expect(numericSigned.value.values[0]).toBeCloseTo(30, 9);
-      expect(numericSigned.value.values[2]).toBeCloseTo(29.6, 9);
-    }
-
-    // Distinct nodes `v+` and `v_p` never collide.
-    const distinct = evaluateTraceExpression("v(v+) - v(v_p)", ctx);
-    expect(distinct.ok).toBe(true);
-    if (distinct.ok) {
-      expect(distinct.value.values).toEqual([10, 10, 10]);
-    }
-
-    // Calculus operator with signed net name.
-    const integral = evaluateTraceExpression("idt(v(v+))", ctx);
-    expect(integral.ok).toBe(true);
-    if (integral.ok) {
-      expect(integral.value.unit).toBe("V·s");
-      expect(integral.value.values[2]).toBeCloseTo(0.03, 9);
-    }
-
-    // Autocomplete inside `v(v+` and `v(+1`.
-    const plusItems = suggestTraceCompletions("v(v+", 4, signedTraces, "time");
+  it("autocompletes signed supply label names like v+, v-, +15, -15 (#741)", () => {
+    const plusItems = suggestTraceCompletions("v(v+", 4, SIGNED_SUPPLY_TRACES, "time");
     expect(plusItems.map((item) => item.label)).toEqual(["v(v+)"]);
     expect(applyTraceCompletion("v(v+", plusItems[0]!).text).toBe("v(v+)");
 
+    const minusItems = suggestTraceCompletions("v(v-", 4, SIGNED_SUPPLY_TRACES, "time");
+    expect(minusItems.map((item) => item.label)).toEqual(["v(v-)"]);
+    expect(applyTraceCompletion("v(v-", minusItems[0]!).text).toBe("v(v-)");
+
     const railInput = "v(v+) - v(+1";
-    const railItems = suggestTraceCompletions(railInput, railInput.length, signedTraces, "time");
+    const railItems = suggestTraceCompletions(
+      railInput,
+      railInput.length,
+      SIGNED_SUPPLY_TRACES,
+      "time",
+    );
     expect(railItems.map((item) => item.label)).toEqual(["v(+15)"]);
     expect(applyTraceCompletion(railInput, railItems[0]!).text).toBe("v(v+) - v(+15)");
+
+    const negRailInput = "v(v+) - v(-1";
+    const negRailItems = suggestTraceCompletions(
+      negRailInput,
+      negRailInput.length,
+      SIGNED_SUPPLY_TRACES,
+      "time",
+    );
+    expect(negRailItems.map((item) => item.label)).toEqual(["v(-15)"]);
+    expect(applyTraceCompletion(negRailInput, negRailItems[0]!).text).toBe("v(v+) - v(-15)");
   });
 });

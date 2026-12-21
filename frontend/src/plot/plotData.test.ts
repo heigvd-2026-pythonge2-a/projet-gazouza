@@ -3291,60 +3291,62 @@ describe("logarithmic Y scale for .noise densities (#746)", () => {
       x: 0.5,
     });
   });
+});
 
-  it("handles signed supply label names (v+, v-, +15, -15) in plot data, measurements, cursors, and CSV exports (#741)", () => {
-    const tranResult: SimulationResult = {
-      analysis: "tran",
-      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
-      traces: [
-        {
-          name: "v(v+)",
-          kind: "voltage",
-          unit: "V",
-          net: "v+",
-          component_id: null,
-          values: [15, 15, 15],
-          imag: null,
-        },
-        {
-          name: "v(v-)",
-          kind: "voltage",
-          unit: "V",
-          net: "v-",
-          component_id: null,
-          values: [-15, -15, -15],
-          imag: null,
-        },
-        {
-          name: "v(v_p)",
-          kind: "voltage",
-          unit: "V",
-          net: "v_p",
-          component_id: null,
-          values: [5, 5, 5],
-          imag: null,
-        },
-        {
-          name: "v(+15)",
-          kind: "voltage",
-          unit: "V",
-          net: "+15",
-          component_id: null,
-          values: [15, 15, 15],
-          imag: null,
-        },
-        {
-          name: "v(-15)",
-          kind: "voltage",
-          unit: "V",
-          net: "-15",
-          component_id: null,
-          values: [-15, -15, -15],
-          imag: null,
-        },
-      ],
-    };
+describe("signed supply label names (#741)", () => {
+  const tranResult: SimulationResult = {
+    analysis: "tran",
+    axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+    traces: [
+      {
+        name: "v(v+)",
+        kind: "voltage",
+        unit: "V",
+        net: "v+",
+        component_id: null,
+        values: [15, 15, 15],
+        imag: null,
+      },
+      {
+        name: "v(v-)",
+        kind: "voltage",
+        unit: "V",
+        net: "v-",
+        component_id: null,
+        values: [-15, -15, -15],
+        imag: null,
+      },
+      {
+        name: "v(v_p)",
+        kind: "voltage",
+        unit: "V",
+        net: "v_p",
+        component_id: null,
+        values: [5, 5, 5],
+        imag: null,
+      },
+      {
+        name: "v(+15)",
+        kind: "voltage",
+        unit: "V",
+        net: "+15",
+        component_id: null,
+        values: [15, 15, 15],
+        imag: null,
+      },
+      {
+        name: "v(-15)",
+        kind: "voltage",
+        unit: "V",
+        net: "-15",
+        component_id: null,
+        values: [-15, -15, -15],
+        imag: null,
+      },
+    ],
+  };
 
+  it("handles signed supply label names (v+, v-, +15, -15) in plot data, measurements, cursors, and CSV exports", () => {
     const plot = buildPlotData(tranResult)!;
     expect(plot.series.map((s) => s.name)).toEqual([
       "v(v+)",
@@ -3400,5 +3402,23 @@ describe("logarithmic Y scale for .noise densities (#746)", () => {
     const opCsv = buildOpCsv(opResult)!;
     expect(opCsv).toContain("v(+15),15,V");
     expect(opCsv).toContain("v(-15),-15,V");
+  });
+
+  it("supports differential probes across signed supply rails (v(v+) - v(v-))", () => {
+    const diffProbe: Probe = {
+      trace: "v(v+)",
+      kind: "voltage",
+      at: { wire: "w1" },
+      minus: { trace: "v(v-)", at: { wire: "w2" } },
+    };
+
+    const augmented = withDerivedProbes(tranResult, [diffProbe]);
+    const diffTrace = augmented.traces?.find((tr) => tr.name === "v(v+) - v(v-)");
+    expect(diffTrace).toBeDefined();
+    expect(diffTrace?.values).toEqual([30, 30, 30]);
+
+    const diffPlot = buildPlotData(augmented)!;
+    expect(diffPlot.series.map((s) => s.name)).toContain("v(v+) - v(v-)");
+    expect([...activeProbeNames(diffPlot.series, ["v(v+) - v(v-)"])]).toEqual(["v(v+) - v(v-)"]);
   });
 });
