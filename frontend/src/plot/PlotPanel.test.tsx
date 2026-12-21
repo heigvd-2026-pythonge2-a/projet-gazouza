@@ -3934,4 +3934,78 @@ describe("PlotPanel", () => {
     expect(linearChart.opts.axes?.find((axis) => axis.scale === "V/√Hz")?.splits).toBeUndefined();
     expect(linearChart.data[1]?.[1]).toBe(0);
   });
+
+  it("displays signed supply labels (v+, v-, +15, -15) in the legend and evaluates V(v+) - V(v-) equations (#741)", async () => {
+    const user = userEvent.setup();
+    const signedTran: SimulationResult = {
+      analysis: "tran",
+      axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+      traces: [
+        {
+          name: "v(v+)",
+          kind: "voltage",
+          unit: "V",
+          net: "v+",
+          component_id: null,
+          values: [15, 15, 15],
+          imag: null,
+        },
+        {
+          name: "v(v-)",
+          kind: "voltage",
+          unit: "V",
+          net: "v-",
+          component_id: null,
+          values: [-15, -15, -15],
+          imag: null,
+        },
+        {
+          name: "v(v_p)",
+          kind: "voltage",
+          unit: "V",
+          net: "v_p",
+          component_id: null,
+          values: [5, 5, 5],
+          imag: null,
+        },
+        {
+          name: "v(+15)",
+          kind: "voltage",
+          unit: "V",
+          net: "+15",
+          component_id: null,
+          values: [15, 15, 15],
+          imag: null,
+        },
+        {
+          name: "v(-15)",
+          kind: "voltage",
+          unit: "V",
+          net: "-15",
+          component_id: null,
+          values: [-15, -15, -15],
+          imag: null,
+        },
+      ],
+    };
+
+    act(() => {
+      editorState().setSimulation(signedTran);
+    });
+    render(<PlotPanel />);
+
+    expect(screen.getByRole("checkbox", { name: "v(v+)" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "v(v-)" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "v(v_p)" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "v(+15)" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "v(-15)" })).toBeChecked();
+
+    const eqInput = screen.getByLabelText("Ajouter une équation de trace");
+    await user.type(eqInput, "V(v+) - V(v-){enter}");
+
+    expect(screen.getByRole("checkbox", { name: "V(v+) - V(v-)" })).toBeChecked();
+    const measurements = screen.getByRole("table", { name: "Mesures sur les courbes" });
+    const diffRow = within(measurements).getByText("V(v+) - V(v-)").closest("tr")!;
+    expect(within(diffRow).getAllByText("30 V").length).toBeGreaterThan(0);
+  });
 });

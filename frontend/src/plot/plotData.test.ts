@@ -3292,3 +3292,133 @@ describe("logarithmic Y scale for .noise densities (#746)", () => {
     });
   });
 });
+
+describe("signed supply label names (#741)", () => {
+  const tranResult: SimulationResult = {
+    analysis: "tran",
+    axis: { name: "time", unit: "s", values: [0, 0.001, 0.002] },
+    traces: [
+      {
+        name: "v(v+)",
+        kind: "voltage",
+        unit: "V",
+        net: "v+",
+        component_id: null,
+        values: [15, 15, 15],
+        imag: null,
+      },
+      {
+        name: "v(v-)",
+        kind: "voltage",
+        unit: "V",
+        net: "v-",
+        component_id: null,
+        values: [-15, -15, -15],
+        imag: null,
+      },
+      {
+        name: "v(v_p)",
+        kind: "voltage",
+        unit: "V",
+        net: "v_p",
+        component_id: null,
+        values: [5, 5, 5],
+        imag: null,
+      },
+      {
+        name: "v(+15)",
+        kind: "voltage",
+        unit: "V",
+        net: "+15",
+        component_id: null,
+        values: [15, 15, 15],
+        imag: null,
+      },
+      {
+        name: "v(-15)",
+        kind: "voltage",
+        unit: "V",
+        net: "-15",
+        component_id: null,
+        values: [-15, -15, -15],
+        imag: null,
+      },
+    ],
+  };
+
+  it("handles signed supply label names (v+, v-, +15, -15) in plot data, measurements, cursors, and CSV exports", () => {
+    const plot = buildPlotData(tranResult)!;
+    expect(plot.series.map((s) => s.name)).toEqual([
+      "v(v+)",
+      "v(v-)",
+      "v(v_p)",
+      "v(+15)",
+      "v(-15)",
+    ]);
+
+    const visible = new Set(["v(v+)", "v(v-)", "v(v_p)", "v(+15)", "v(-15)"]);
+    const readout = computeCursorReadout(plot, 0, 0.002, visible);
+    expect(readout.traces.find((r) => r.name === "v(v+)")?.v1).toBe(15);
+    expect(readout.traces.find((r) => r.name === "v(v-)")?.v1).toBe(-15);
+    expect(readout.traces.find((r) => r.name === "v(v_p)")?.v1).toBe(5);
+
+    const measurements = computeTraceMeasurements(plot, visible);
+    expect(measurements.find((m) => m.name === "v(v+)")?.mean).toBeCloseTo(15, 9);
+    expect(measurements.find((m) => m.name === "v(-15)")?.mean).toBeCloseTo(-15, 9);
+
+    const plotCsv = buildPlotCsv(plot, visible)!;
+    expect(plotCsv.split("\n")[0]).toContain("v(v+) (V)");
+    expect(plotCsv.split("\n")[0]).toContain("v(+15) (V)");
+    expect(plotCsv.split("\n")[0]).toContain("v(-15) (V)");
+
+    const rawCsv = buildRawCsv(tranResult)!;
+    expect(rawCsv.split("\n")[0]).toContain("v(v+) (V)");
+    expect(rawCsv.split("\n")[0]).toContain("v(v_p) (V)");
+
+    const opResult: SimulationResult = {
+      analysis: "op",
+      axis: null,
+      traces: [
+        {
+          name: "v(+15)",
+          kind: "voltage",
+          unit: "V",
+          net: "+15",
+          component_id: null,
+          values: [15],
+          imag: null,
+        },
+        {
+          name: "v(-15)",
+          kind: "voltage",
+          unit: "V",
+          net: "-15",
+          component_id: null,
+          values: [-15],
+          imag: null,
+        },
+      ],
+    };
+    const opCsv = buildOpCsv(opResult)!;
+    expect(opCsv).toContain("v(+15),15,V");
+    expect(opCsv).toContain("v(-15),-15,V");
+  });
+
+  it("supports differential probes across signed supply rails (v(v+) - v(v-))", () => {
+    const diffProbe: Probe = {
+      trace: "v(v+)",
+      kind: "voltage",
+      at: { wire: "w1" },
+      minus: { trace: "v(v-)", at: { wire: "w2" } },
+    };
+
+    const augmented = withDerivedProbes(tranResult, [diffProbe]);
+    const diffTrace = augmented.traces?.find((tr) => tr.name === "v(v+) - v(v-)");
+    expect(diffTrace).toBeDefined();
+    expect(diffTrace?.values).toEqual([30, 30, 30]);
+
+    const diffPlot = buildPlotData(augmented)!;
+    expect(diffPlot.series.map((s) => s.name)).toContain("v(v+) - v(v-)");
+    expect([...activeProbeNames(diffPlot.series, ["v(v+) - v(v-)"])]).toEqual(["v(v+) - v(v-)"]);
+  });
+});
