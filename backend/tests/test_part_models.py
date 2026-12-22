@@ -221,10 +221,8 @@ def test_lt1011_response_time() -> None:
 
 @ngspice
 def test_lt1018_schmitt_trigger() -> None:
-    # TP5: non-inverting trigger on +-4 V, R2 = 47k: thresholds near +-2.5 V. The 75 uA
-    # pull-up sags when the feedback loads the high output, as on the real part: just before
-    # the output falls, it carries about 75 uA through R1 + R2 and sits near 3.5 V, so the
-    # falling threshold (-out * R1 / R2) is closer to 0 than the rising one.
+    # TP5: non-inverting trigger on +-4 V, R2 = 47k: thresholds near +-2.5 V. The feedback
+    # takes about 85 uA from the high output, less than the 250 uA the part gives.
     netlist = (
         "* lt1018\nV1 vp 0 DC 4\nV2 vn 0 DC -4\nV3 in 0 PULSE(-4 4 0 0.5 0.5 0 1)\n"
         "R1 in n 29.4k\nR2 n out 47k\nX1 n 0 out vp vn LT1018\n"
@@ -237,7 +235,48 @@ def test_lt1018_schmitt_trigger() -> None:
     rising = next(vin[i] for i in range(1, len(out)) if out[i] > 0 >= out[i - 1])
     assert rising == pytest.approx(2.5, abs=0.1)
     falling = next(vin[i] for i in range(1, len(out)) if out[i] < 0 <= out[i - 1])
-    assert falling == pytest.approx(-2.2, abs=0.1)
+    assert falling == pytest.approx(-2.5, abs=0.1)
+
+
+@ngspice
+@pytest.mark.parametrize(("load", "current"), [("40k", None), ("4k", 250e-6)])
+def test_lt1018_output_source_current(load: str, current: float | None) -> None:
+    # Datasheet: 250 uA typical. A small load leaves the output close to V+, a bigger one
+    # takes the whole current and the output drops.
+    netlist = (
+        "* lt1018 source\nV1 vp 0 DC 5\nV2 vn 0 DC 0\nV3 in 0 DC 2\nVr ref 0 DC 1\n"
+        f"X1 in ref out vp vn LT1018\nRL out 0 {load}\n"
+        f"{model('opamp_real', 'LT1018')}\n.end\n"
+    )
+    out = trace(simulate(netlist, OpAnalysis(), "out"), "v(out)")[0]
+    assert out == pytest.approx(4.965 if current is None else current * 4e3, abs=0.02)
+
+
+@ngspice
+@pytest.mark.parametrize("step", [0.5e-6, 1e-6, 2e-6])
+def test_lt1018_astable(step: float) -> None:
+    # TP7 (#743): the high output holds, and changes state only once at each threshold.
+    # Expected values: the same circuit simulated in LTspice 26.2.1.
+    netlist = (
+        "* lt1018 astable\nX1 vf vc out vp vn LT1018\nR1 0 vf 47k\nR2 vf out 68k\n"
+        "R3a vc n1 56k\nR3b n1 out 8.2k\nC1 vc 0 18n\nV3 vp 0 DC 4\nV4 vn 0 DC -4\n"
+        f".ic v(vc)=0\n{model('opamp_real', 'LT1018')}\n.end\n"
+    )
+    result = simulate(netlist, TranAnalysis(stop_time=14e-3, max_step=step), "out", "vc")
+    assert result.axis is not None
+    points = list(
+        zip(result.axis.values, trace(result, "v(out)"), trace(result, "v(vc)"), strict=True)
+    )
+    points = [p for p in points if p[0] > 8e-3]
+    out = [p[1] for p in points]
+    assert max(out) == pytest.approx(3.93, abs=0.05)
+    assert min(out) == pytest.approx(-3.97, abs=0.05)
+    assert max(p[2] for p in points) == pytest.approx(1.62, abs=0.03)
+    assert min(p[2] for p in points) == pytest.approx(-1.63, abs=0.03)
+    changes = [b[0] for a, b in zip(points, points[1:], strict=False) if (a[1] > 0) != (b[1] > 0)]
+    lengths = [b - a for a, b in zip(changes, changes[1:], strict=False)]
+    assert len(changes) in (5, 6)
+    assert lengths == pytest.approx([1.014e-3] * len(lengths), rel=0.02)
 
 
 # --- Bipolar transistors --------------------------------------------------------------------
