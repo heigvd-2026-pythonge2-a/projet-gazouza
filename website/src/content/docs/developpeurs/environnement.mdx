@@ -198,8 +198,8 @@ en mode `demo` (`pnpm build:demo` dans `frontend/`) dans `website/public/demo/` 
 Dans ce mode, le client API ne contacte pas de backend : `src/api/demoBackend.ts` répond à
 `/api/health`, sert `/api/library` depuis `shared/fixtures/library.json`, et répond à
 `/api/simulate` et `/api/netlist` avec les fichiers de `shared/fixtures/` quand on simule un
-circuit de référence tel quel (mêmes composants, valeurs, connexions et analyse ; les positions
-ne comptent pas). Pour tout autre circuit, la démo explique qu'il faut l'application. Les
+circuit de référence tel quel (mêmes composants, valeurs, paramètres, connexions et analyse ;
+les positions ne comptent pas). Pour tout autre circuit, la démo explique qu'il faut l'application. Les
 circuits de référence s'ouvrent avec `?demo=<circuit>`, avec leur résultat et leur analyse.
 `pages.yml` reconstruit la démo à chaque fusion sur `main` qui touche `frontend/` ou
 `shared/fixtures/`, et la CI vérifie qu'elle se construit sur chaque PR. Pour la voir en local,
