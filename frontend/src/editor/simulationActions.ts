@@ -129,11 +129,13 @@ function abortInFlight() {
 
 /**
  * Runs the operating point again after a switch or a push button changed (#43), if the last
- * simulation was one: the values on the schematic follow the switch. A simulation still running
- * is stopped first.
+ * simulation was one: the values on the schematic follow the switch. Nothing runs if another
+ * analysis was chosen since: a click on a switch must not start it (#766). A simulation still
+ * running is stopped first.
  */
 export function resimulateOperatingPoint(): void {
-  if (useEditorStore.getState().simulation?.result.analysis !== "op") return;
+  const { simulation, analysis } = useEditorStore.getState();
+  if (simulation?.result.analysis !== "op" || analysis.kind !== "op") return;
   abortInFlight();
   void runSimulation();
 }

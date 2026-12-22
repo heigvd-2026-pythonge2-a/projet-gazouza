@@ -206,6 +206,8 @@ function useElementSize<T extends HTMLElement>() {
 /** Schematic canvas: zoomable, pannable; accepts components dragged from the palette. */
 export function SchematicCanvas() {
   const [containerRef, size] = useElementSize<HTMLDivElement>();
+  /** False while the panel is hidden (`display: none`, the results in full screen, #766). */
+  const canvasShown = size.width > 0 && size.height > 0;
   const stageRef = useRef<Konva.Stage>(null);
   /** Layer of the schematic itself (wires, components), the one exported as an image. */
   const contentRef = useRef<Konva.Layer>(null);
@@ -1185,7 +1187,7 @@ export function SchematicCanvas() {
                 doc={storeDoc}
                 result={simulation}
                 animated={simulation.analysis === "tran"}
-                playing={animation.playing && !exporting}
+                playing={animation.playing && !exporting && canvasShown}
               />
             )}
           <Layer ref={contentRef} name="content">
@@ -1286,7 +1288,12 @@ export function SchematicCanvas() {
             )}
           </Layer>
           {animation.on && simulation && animatable(simulation) && (
-            <CurrentLayer doc={storeDoc} result={simulation} settings={animation} />
+            <CurrentLayer
+              doc={storeDoc}
+              result={simulation}
+              settings={animation}
+              visible={canvasShown}
+            />
           )}
         </CanvasColorsContext>
       </Stage>

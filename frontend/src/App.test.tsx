@@ -249,6 +249,50 @@ describe("App", () => {
     expect(properties).toBeVisible();
   });
 
+  it("keeps the results under the schematic when the right column is folded (#766)", async () => {
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+    const user = userEvent.setup();
+    render(<App />);
+    const results = document.querySelector('section[aria-label="Résultats"]')!;
+    await user.click(button("Résultats"));
+    const fold = () => {
+      const bar = screen.getByRole("separator", { name: "Redimensionner le panneau de droite" });
+      fireEvent.pointerDown(bar, { button: 0, clientX: 500, pointerId: 1 });
+      fireEvent.pointerMove(bar, { clientX: 700, pointerId: 1 });
+      fireEvent.pointerUp(bar, { pointerId: 1 });
+    };
+    fold();
+    expect(screen.queryByRole("region", { name: "Propriétés" })).not.toBeInTheDocument();
+    expect(results).toBeVisible();
+
+    // On the right, they are in the column: they fold with it.
+    await user.click(button("Afficher le panneau Propriétés"));
+    await user.click(button(/^Résultats : en bas/));
+    const onTheRight = document.querySelector('section[aria-label="Résultats"]')!;
+    expect(onTheRight).toBeVisible();
+    fold();
+    expect(onTheRight).not.toBeVisible();
+  });
+
+  it.each(["newDocument", "openDocument"] as const)(
+    "shows the schematic again after %s while the results are in full screen (#766)",
+    async (action) => {
+      const user = userEvent.setup();
+      render(<App />);
+      act(() => {
+        editorState().openDocument(fixtureDoc("divider_op"));
+        editorState().setSimulation(fixtureResult("divider_op"));
+      });
+      await user.click(button("Afficher les résultats en plein écran"));
+      expect(screen.getByTestId("schematic")).not.toBeVisible();
+      act(() => {
+        if (action === "newDocument") editorState().newDocument();
+        else editorState().openDocument(fixtureDoc("rc_tran"));
+      });
+      expect(screen.getByTestId("schematic")).toBeVisible();
+    },
+  );
+
   it("goes back to full screen once the properties are done with (#95)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     onTestFinished(() => void vi.useRealTimers());

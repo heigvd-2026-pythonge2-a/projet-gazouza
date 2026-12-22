@@ -126,6 +126,30 @@ describe("CurrentLayer", () => {
     unmount();
   });
 
+  it.each(["divider_op", "rc_tran"] as const)(
+    "stops the animation of %s while the schematic is hidden (#766)",
+    (fixture) => {
+      const startSpy = vi.spyOn(Konva.Animation.prototype, "start");
+      const settings = { on: true, electrons: false, playing: true, speed: 1 };
+      const { doc, result, rerender } = renderCurrentLayer(fixture, settings);
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      const anim = startSpy.mock.instances[0] as Konva.Animation;
+      const show = (visible: boolean) =>
+        rerender(
+          <Stage width={400} height={400}>
+            <CanvasColorsContext value={PALETTES.light}>
+              <CurrentLayer doc={doc} result={result} settings={settings} visible={visible} />
+            </CanvasColorsContext>
+          </Stage>,
+        );
+      show(false);
+      expect(anim.isRunning()).toBe(false);
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      show(true);
+      expect(startSpy).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it("does not start Konva.Animation if mounted already paused in .tran", () => {
     const startSpy = vi.spyOn(Konva.Animation.prototype, "start");
     renderCurrentLayer("rc_tran", {

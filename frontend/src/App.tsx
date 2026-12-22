@@ -266,6 +266,8 @@ export default function App() {
           setLayout((l) => (l.resultsVisible === ended ? l : { ...l, resultsVisible: ended }));
         }
         if (ended) setFitRequest((n) => n + 1);
+        // Results in full screen would hide the new schematic behind an empty panel (#766).
+        if (fresh) setMaximized((m) => (m === "results" ? null : m));
       }),
     [],
   );
@@ -505,9 +507,14 @@ export default function App() {
             onReset={() => update({ sideWidth: DEFAULT_LAYOUT.sideWidth })}
             onRelease={(w, start) => {
               setFolding(null);
-              // Folded: the whole side column, back at its size from before the drag.
+              // Folded: the whole side column, back at its size from before the drag. The results
+              // under the schematic are not in it (#766).
               if (foldOnRelease(w, SIDE_WIDTH.min)) {
-                update({ sideWidth: start, inspectorVisible: false, resultsVisible: false });
+                update({
+                  sideWidth: start,
+                  inspectorVisible: false,
+                  ...(right ? { resultsVisible: false } : {}),
+                });
               }
             }}
             onDragChange={setDraggingSplitter}

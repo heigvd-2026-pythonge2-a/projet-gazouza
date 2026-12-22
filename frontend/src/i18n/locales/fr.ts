@@ -598,6 +598,8 @@ export const fr = {
   "store.file.invalidParameter": "paramètre du schéma invalide",
   "store.file.parameterTooLong": "paramètre du schéma trop long",
   "store.file.duplicateId": "identifiant en double : {id}",
+  "store.file.idTooLong": "identifiant trop long",
+  "store.file.nameTooLong": "{id} : nom trop long",
 
   "store.net.ground": "Masse",
   "store.net.pin.B": "Base",

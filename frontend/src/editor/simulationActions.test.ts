@@ -324,6 +324,19 @@ describe("switches and push buttons on an operating point (#43)", () => {
     expect(freshSimulation(editorState())?.analysis).toBe("op");
   });
 
+  it("does not start another analysis chosen since the operating point (#766)", async () => {
+    stubBackend();
+    const id = withButton();
+    await runSimulation();
+    expect(editorState().simulation?.result.analysis).toBe("op");
+    editorState().setAnalysis({ kind: "tran", stopTime: "5m" });
+    const later = stubBackend();
+    editorState().toggleSwitch(id);
+    resimulateOperatingPoint();
+    expect(later).not.toHaveBeenCalled();
+    expect(editorState().simulating).toBe(false);
+  });
+
   it("stops a run still going and keeps showing the new one as running", async () => {
     let answer: (r: Response) => void = () => {};
     stubBackend(() => ndjsonResponse([{ type: "result", result: fixtureResult("divider_op") }]));
