@@ -1157,6 +1157,7 @@ export const fr = {
   "editor.sim.params.button": "Paramètres (.param)…",
   "editor.sim.params.buttonCount": "Paramètres (.param) : {count}",
   "editor.sim.params.buttonInvalid": "Paramètres (.param) : à corriger",
+  "editor.sim.params.buttonWarning": "Paramètres (.param) : à vérifier",
   "editor.sim.params.buttonTitle":
     "Définir des paramètres nommés pour les valeurs écrites comme formule ({2*Rbase})",
   "editor.sim.params.panelLabel": "Paramètres du schéma",

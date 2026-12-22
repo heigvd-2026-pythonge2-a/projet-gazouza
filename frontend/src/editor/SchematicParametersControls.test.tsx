@@ -148,6 +148,39 @@ describe("SchematicParametersControls (#612)", () => {
   });
 });
 
+describe("M read as milli in a parameter (#766)", () => {
+  const MILLI = "« M » veut dire milli en SPICE. Pour méga, écris « 1Meg ».";
+
+  it("warns on the button while the panel is closed, then under the value", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().addSchematicParameter({ name: "P", value: "1M" }));
+    render(<SchematicParametersControls />);
+    const trigger = screen.getByRole("button", { name: "Paramètres (.param) : à vérifier" });
+    expect(trigger).toHaveAttribute("title", MILLI);
+
+    await user.click(trigger);
+    const value = screen.getByLabelText("Valeur du paramètre 1");
+    expect(value).toHaveAccessibleDescription(MILLI);
+    // A warning: the value can be simulated.
+    expect(value).not.toHaveAttribute("aria-invalid");
+
+    await user.type(value, "eg");
+    expect(screen.queryByText(MILLI)).toBeNull();
+    expect(trigger).toHaveAccessibleName("Paramètres (.param) : 1");
+  });
+
+  it("shows an error of another parameter first", () => {
+    act(() => {
+      editorState().addSchematicParameter({ name: "P", value: "1M" });
+      editorState().addSchematicParameter({ name: "2x", value: "1" });
+    });
+    render(<SchematicParametersControls />);
+    const trigger = screen.getByRole("button", { name: "Paramètres (.param) : à corriger" });
+    expect(trigger).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("title", expect.stringMatching(/commençant par une lettre/));
+  });
+});
+
 describe("as many parameters as a schematic file may hold (#766)", () => {
   it("stops adding, and says why", async () => {
     const user = userEvent.setup();

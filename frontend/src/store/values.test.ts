@@ -72,6 +72,7 @@ describe("invalidValues", () => {
     });
     expect(invalidValues(added.doc)).toEqual([]);
     expect(invalidValues(setParam(added.doc, added.id, "resistance", "1M"))).toEqual([]);
+    expect(invalidValues(setParam(added.doc, added.id, "resistance", "{1M}"))).toEqual([]);
     expect(invalidValues(setParam(added.doc, added.id, "resistance", "abc"))).toEqual([
       {
         comp: added.id,
@@ -160,6 +161,24 @@ describe("paramProblem", () => {
     expect(paramProblem("resistor", resistance!, "{2*rbase}", params)).toBeNull();
     expect(paramProblem("resistor", resistance!, "{2*Rbase}")?.level).toBe("error");
     expect(paramProblem("resistor", resistance!, "{2*v(out)}", params)?.level).toBe("error");
+  });
+
+  it("warns about M (milli) in a formula too, unless the formula is wrong (#766)", () => {
+    const [resistance] = getDef("resistor").params;
+    const params = [{ name: "R1M", value: "1k" }];
+    expect(paramProblem("resistor", resistance!, "{R1M + 1M}", params)).toEqual({
+      level: "warning",
+      message: "« M » veut dire milli en SPICE. Pour méga, écris « 1Meg ».",
+    });
+    expect(paramProblem("resistor", resistance!, "{2*R1M}", params)).toBeNull();
+    expect(paramProblem("resistor", resistance!, "{1M*zz}", params)?.level).toBe("error");
+    // The formula of a B source: only this warning, the backend checks the rest.
+    for (const type of ["behavioral_voltage", "behavioral_current"]) {
+      const expression = getDef(type).params.find((p) => p.kind === "expression")!;
+      expect(paramProblem(type, expression, "1M*v(in)")?.level, type).toBe("warning");
+      expect(paramProblem(type, expression, "1Meg*v(n1M)"), type).toBeNull();
+      expect(paramProblem(type, expression, "2*"), type).toBeNull();
+    }
   });
 });
 

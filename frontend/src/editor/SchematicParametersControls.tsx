@@ -76,8 +76,9 @@ function ParametersPanel() {
         >
           {parameters.map((param, index) => {
             const problem = problems[index] ?? null;
-            const nameError = problem?.field === "name";
-            const valueError = problem?.field === "value";
+            const problemColor = problem?.level === "warning" ? UI.warning : UI.error;
+            const nameProblem = problem?.field === "name";
+            const valueProblem = problem?.field === "value";
             const problemId = `${rowId}-problem-${index}`;
             const labelName = param.name.trim() || `#${index + 1}`;
             return (
@@ -94,12 +95,12 @@ function ParametersPanel() {
                     onFocus={() => useEditorStore.getState().sealHistory()}
                     onChange={(e) => updateSchematicParameter(index, { name: e.target.value })}
                     spellCheck={false}
-                    aria-invalid={nameError ? true : undefined}
-                    aria-describedby={nameError ? problemId : undefined}
+                    aria-invalid={nameProblem && problem.level === "error" ? true : undefined}
+                    aria-describedby={nameProblem ? problemId : undefined}
                     style={{
                       ...CONTROL,
                       width: 92,
-                      borderColor: nameError ? UI.error : UI.border,
+                      borderColor: nameProblem ? problemColor : UI.border,
                     }}
                   />
                   <span aria-hidden="true" style={{ fontSize: 12, color: UI.muted }}>
@@ -113,13 +114,13 @@ function ParametersPanel() {
                     onFocus={() => useEditorStore.getState().sealHistory()}
                     onChange={(e) => updateSchematicParameter(index, { value: e.target.value })}
                     spellCheck={false}
-                    aria-invalid={valueError ? true : undefined}
-                    aria-describedby={valueError ? problemId : undefined}
+                    aria-invalid={valueProblem && problem.level === "error" ? true : undefined}
+                    aria-describedby={valueProblem ? problemId : undefined}
                     style={{
                       ...CONTROL,
                       flex: 1,
                       minWidth: 110,
-                      borderColor: valueError ? UI.error : UI.border,
+                      borderColor: valueProblem ? problemColor : UI.border,
                     }}
                   />
                   <button
@@ -139,7 +140,7 @@ function ParametersPanel() {
                   </button>
                 </div>
                 {problem && (
-                  <p id={problemId} style={{ margin: 0, fontSize: 12, color: UI.error }}>
+                  <p id={problemId} style={{ margin: 0, fontSize: 12, color: problemColor }}>
                     {problem.message}
                   </p>
                 )}
@@ -175,7 +176,7 @@ function ParametersPanel() {
 
 /**
  * The "Parameters" button of the analysis settings (#612): shows how many parameters exist (or
- * whether one has an error) and opens the floating editor panel.
+ * whether one has an error or a warning) and opens the floating editor panel.
  */
 export function SchematicParametersControls() {
   const t = useT();
@@ -186,7 +187,11 @@ export function SchematicParametersControls() {
     [parameters, locale],
   );
   const count = parameters.length;
-  const invalid = problems.some(Boolean);
+  // Said on the button too: the panel is usually closed when a file is opened or simulated (#766).
+  const firstError = problems.find((p) => p?.level === "error");
+  const warning = firstError ? undefined : problems.find((p) => p?.level === "warning");
+  const invalid = Boolean(firstError);
+  const problemColor = invalid ? UI.error : warning ? UI.warning : undefined;
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -218,9 +223,11 @@ export function SchematicParametersControls() {
 
   const caption = invalid
     ? t("editor.sim.params.buttonInvalid")
-    : count > 0
-      ? t("editor.sim.params.buttonCount", { count })
-      : t("editor.sim.params.button");
+    : warning
+      ? t("editor.sim.params.buttonWarning")
+      : count > 0
+        ? t("editor.sim.params.buttonCount", { count })
+        : t("editor.sim.params.button");
 
   const onPanelKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     // Keep editor shortcuts (R, M, W, T, P, Delete…) from firing while typing inside the panel.
@@ -238,7 +245,7 @@ export function SchematicParametersControls() {
         type="button"
         aria-expanded={at !== null}
         aria-haspopup="dialog"
-        title={t("editor.sim.params.buttonTitle")}
+        title={(firstError ?? warning)?.message ?? t("editor.sim.params.buttonTitle")}
         onClick={() => {
           if (at) {
             setAt(null);
@@ -251,8 +258,8 @@ export function SchematicParametersControls() {
           ...CONTROL,
           whiteSpace: "nowrap",
           cursor: "pointer",
-          borderColor: invalid ? UI.error : count > 0 ? COLORS.selected : UI.border,
-          color: invalid ? UI.error : COLORS.text,
+          borderColor: problemColor ?? (count > 0 ? COLORS.selected : UI.border),
+          color: problemColor ?? COLORS.text,
           fontWeight: count > 0 ? 600 : undefined,
         }}
       >

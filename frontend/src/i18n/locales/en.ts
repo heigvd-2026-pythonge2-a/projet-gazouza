@@ -1119,6 +1119,7 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.params.button": "Parameters (.param)…",
   "editor.sim.params.buttonCount": "Parameters (.param): {count}",
   "editor.sim.params.buttonInvalid": "Parameters (.param): fix",
+  "editor.sim.params.buttonWarning": "Parameters (.param): check",
   "editor.sim.params.buttonTitle":
     "Define named parameters for values written as a formula ({2*Rbase})",
   "editor.sim.params.panelLabel": "Schematic parameters",

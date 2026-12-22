@@ -132,4 +132,25 @@ describe("diagnosticMarks", () => {
     // Not when the value is right.
     expect(diagnosticMarks(doc, result, {})).toHaveLength(2);
   });
+
+  it("hides only the same warning when a component has a warning next to it (#766)", () => {
+    const suspect = {
+      ...doc,
+      components: doc.components.map((c) =>
+        c.id === "c2" ? { ...c, params: { ...c.params, resistance: "1M" } } : c,
+      ),
+    };
+    const targets = [{ comp: "c2" }];
+    const result: SimulationResult = {
+      ...failed([{ code: "BAD_VALUE", message: "R1 : valeur", targets }]),
+      warnings: [
+        { code: "MILLI_SUFFIX", message: "R1 : milli", targets },
+        { code: "SHORTED_COMPONENT", message: "R1 : court-circuit", targets },
+      ],
+    };
+    expect(diagnosticMarks(suspect, result, {}).map((m) => m.message)).toEqual([
+      "R1 : valeur",
+      "R1 : court-circuit",
+    ]);
+  });
 });

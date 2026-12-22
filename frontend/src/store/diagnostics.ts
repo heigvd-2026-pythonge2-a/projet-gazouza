@@ -76,14 +76,19 @@ const POINT_GAP = 0.4;
  * The errors, then the warnings, of a simulation result that point at elements of `doc`, with
  * those elements (`nets`, from the netlist, gives the wires of each node). Diagnostics with no
  * element found are left out (their message is only in the results panel), and so are those
- * that only point at components whose values are already shown as wrong next to them.
+ * that only point at components whose values are already shown as wrong next to them. A warning
+ * shown there ("M" read as milli) hides only the same one of the simulation (#766).
  */
 export function diagnosticMarks(
   doc: EditorDoc,
   result: SimulationResult,
   nets: Record<string, string[]>,
 ): DiagnosticMark[] {
-  const shownProblems = new Set(componentProblems(doc).map((p) => p.comp));
+  const shownProblems = new Map(componentProblems(doc).map((p) => [p.comp, p.level]));
+  const alreadyShown = (comp: string, code: string) => {
+    const shown = shownProblems.get(comp);
+    return shown === "error" || (shown === "warning" && code === "MILLI_SUFFIX");
+  };
   const diagnostics = [
     ...(result.errors ?? []).map((d, index) => ({ d, index, level: "error" as const })),
     ...(result.warnings ?? []).map((d, index) => ({ d, index, level: "warning" as const })),
@@ -93,7 +98,7 @@ export function diagnosticMarks(
     const targets: Target[] = d.targets ?? [];
     if (
       targets.length > 0 &&
-      targets.every((t) => "comp" in t && !("pin" in t) && shownProblems.has(t.comp))
+      targets.every((t) => "comp" in t && !("pin" in t) && alreadyShown(t.comp, d.code))
     ) {
       return;
     }

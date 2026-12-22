@@ -10,6 +10,8 @@ import {
   SPICE_VALUE_RE,
   bracedFormula,
   definedParameterNames,
+  milliInFormula,
+  milliWarning,
   tooLongMessage,
   valueFormulaProblem,
 } from "./parameters";
@@ -39,12 +41,7 @@ export function valueProblem(text: string, unit = ""): ValueProblem | null {
   const match = SPICE_VALUE_RE.exec(value);
   if (!match?.groups) return { level: "error", message: t("store.value.unrecognized") };
   const { number = "", suffix, unit: typedUnit } = match.groups;
-  if (suffix === "M") {
-    return {
-      level: "warning",
-      message: t("store.value.milliWarning", { suggestion: `${number}Meg${typedUnit ?? ""}` }),
-    };
-  }
+  if (suffix === "M") return milliWarning(`${number}Meg${typedUnit ?? ""}`);
   if (unit === "F" && suffix?.toLowerCase() === "f" && !typedUnit) {
     return {
       level: "warning",
@@ -89,8 +86,9 @@ export function invalidValues(doc: EditorDoc): InvalidValue[] {
 /**
  * What is wrong with `value` typed for the parameter `p` of a component of type `type`, or null:
  * the node name of a label, a braced formula of `parameters` (`{2*Rbase}`), or a SPICE number.
- * Of the other parameters, only a text too long for a schematic file is wrong (the points of a PWL
- * source, #766).
+ * The formula of a B source gets the warning about "M" only: the backend checks the rest, which
+ * needs the whole schematic. Of the other parameters, only a text too long for a schematic file is
+ * wrong (the points of a PWL source, #766).
  */
 export function paramProblem(
   type: string,
@@ -103,13 +101,16 @@ export function paramProblem(
     const message = netNameProblem(value);
     return message ? { level: "error", message } : null;
   }
+  if (p.kind === "expression") return milliInFormula(value);
   if (p.kind !== "value") return null;
   // An optional value left empty means "none" (the initial voltage of a label, #653).
   if (p.optional && value.trim() === "") return null;
   if (type !== "label") {
     const formula = bracedFormula(value);
     if (formula !== null) {
-      return valueFormulaProblem(formula, definedParameterNames(parameters));
+      return (
+        valueFormulaProblem(formula, definedParameterNames(parameters)) ?? milliInFormula(formula)
+      );
     }
   }
   return valueProblem(value, p.unit);
