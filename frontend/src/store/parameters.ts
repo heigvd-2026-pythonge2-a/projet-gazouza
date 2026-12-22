@@ -127,7 +127,7 @@ export function formulaNames(text: string): Set<string> {
 }
 
 /** "M" is milli in SPICE: `suggestion` is what was probably meant (`1Meg`). */
-function milliWarning(suggestion: string): ValueProblem {
+export function milliWarning(suggestion: string): ValueProblem {
   return { level: "warning", message: t("store.value.milliWarning", { suggestion }) };
 }
 

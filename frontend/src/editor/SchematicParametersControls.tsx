@@ -95,7 +95,7 @@ function ParametersPanel() {
                     onFocus={() => useEditorStore.getState().sealHistory()}
                     onChange={(e) => updateSchematicParameter(index, { name: e.target.value })}
                     spellCheck={false}
-                    aria-invalid={nameProblem ? true : undefined}
+                    aria-invalid={nameProblem && problem.level === "error" ? true : undefined}
                     aria-describedby={nameProblem ? problemId : undefined}
                     style={{
                       ...CONTROL,
@@ -187,9 +187,10 @@ export function SchematicParametersControls() {
     [parameters, locale],
   );
   const count = parameters.length;
-  const invalid = problems.some((p) => p?.level === "error");
   // Said on the button too: the panel is usually closed when a file is opened or simulated (#766).
-  const warning = invalid ? undefined : problems.find((p) => p?.level === "warning");
+  const firstError = problems.find((p) => p?.level === "error");
+  const warning = firstError ? undefined : problems.find((p) => p?.level === "warning");
+  const invalid = Boolean(firstError);
   const problemColor = invalid ? UI.error : warning ? UI.warning : undefined;
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -244,7 +245,7 @@ export function SchematicParametersControls() {
         type="button"
         aria-expanded={at !== null}
         aria-haspopup="dialog"
-        title={warning?.message ?? t("editor.sim.params.buttonTitle")}
+        title={(firstError ?? warning)?.message ?? t("editor.sim.params.buttonTitle")}
         onClick={() => {
           if (at) {
             setAt(null);

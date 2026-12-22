@@ -175,9 +175,9 @@ describe("M read as milli in a parameter (#766)", () => {
       editorState().addSchematicParameter({ name: "2x", value: "1" });
     });
     render(<SchematicParametersControls />);
-    expect(
-      screen.getByRole("button", { name: "Paramètres (.param) : à corriger" }),
-    ).toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "Paramètres (.param) : à corriger" });
+    expect(trigger).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("title", expect.stringMatching(/commençant par une lettre/));
   });
 });
 

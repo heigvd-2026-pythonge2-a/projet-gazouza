@@ -11,7 +11,7 @@ import {
   bracedFormula,
   definedParameterNames,
   milliInFormula,
-  milliInNumber,
+  milliWarning,
   tooLongMessage,
   valueFormulaProblem,
 } from "./parameters";
@@ -41,8 +41,7 @@ export function valueProblem(text: string, unit = ""): ValueProblem | null {
   const match = SPICE_VALUE_RE.exec(value);
   if (!match?.groups) return { level: "error", message: t("store.value.unrecognized") };
   const { number = "", suffix, unit: typedUnit } = match.groups;
-  const milli = milliInNumber(value);
-  if (milli) return milli;
+  if (suffix === "M") return milliWarning(`${number}Meg${typedUnit ?? ""}`);
   if (unit === "F" && suffix?.toLowerCase() === "f" && !typedUnit) {
     return {
       level: "warning",
