@@ -1886,11 +1886,21 @@ export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string):
   });
 }
 
+/** Node names that mean something else for ngspice (`RESERVED_NODE_NAMES` in `checks.py`). */
+const SIMULATOR_NODES: ReadonlySet<string> = new Set([
+  "gnd",
+  "time",
+  "frequency",
+  "temper",
+  "alli",
+]);
+
 /** Problem with a label's node name, or null if it is fine (docs/format-schema.md). */
 export function netNameProblem(net: string): string | null {
   if (net === "") return t("store.netName.required");
   if (!IDENTIFIER.test(net)) return t("store.netName.identifier");
   if (/^n\d+$/i.test(net)) return t("store.netName.reserved");
+  if (SIMULATOR_NODES.has(net.toLowerCase())) return t("store.netName.simulator");
   return null;
 }
 

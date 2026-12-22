@@ -4,10 +4,10 @@
 import type { SimulationRequest } from "../api/client";
 import { t } from "../i18n";
 import type { EditorDoc } from "./document";
+import { parseSpiceNumber } from "./parameters";
 import {
   analysisSources,
   chosenSource,
-  parseSpiceNumber,
   type AnalysisKind,
   type AnalysisSettings,
 } from "./simulation";

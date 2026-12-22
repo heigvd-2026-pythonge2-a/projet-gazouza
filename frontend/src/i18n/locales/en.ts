@@ -517,12 +517,16 @@ export const en: Record<MessageKey, string> = {
   "store.netName.required": "Node name is required.",
   "store.netName.identifier": "Letters, digits and _ only, starting with a letter.",
   "store.netName.reserved": "This name is reserved for automatic nodes (n1, n2…).",
+  "store.netName.simulator":
+    "gnd, time, frequency, temper and alli are reserved by the simulator (for the ground, use the ground symbol).",
 
   "store.value.required": "Value is required.",
   "store.value.decimalComma": "Use a dot as the decimal separator, not a comma.",
   "store.value.decimalCommaSuggestion":
     'Use a dot as the decimal separator, not a comma: write "{fixed}".',
   "store.value.unrecognized": "Unrecognized value: use a number with a suffix (1k, 10u, 2.2Meg).",
+  "store.value.positive": "The value must be above zero.",
+  "store.value.positiveFormula": "The formula gives {value}: the value must be above zero.",
   "store.value.milliWarning": 'In SPICE, "M" means milli. For mega, write "{suggestion}".',
   "store.value.femtoWarning": '"{value}" means {number} femto (fF). For farads, write "{number}".',
 
@@ -532,7 +536,7 @@ export const en: Record<MessageKey, string> = {
   "store.param.nameInvalid":
     "A name is made of letters, digits and _, starting with a letter or _.",
   "store.param.nameReserved":
-    "This name is already that of a function or a constant of the formulas.",
+    "This name is reserved (function, constant of the formulas or word of the simulator).",
   "store.param.nameDuplicate": "Another parameter already has this name (case does not matter).",
   "store.param.cycle": "The parameters {cycle} depend on each other: none of them can be computed.",
   "store.param.formulaEmpty": "The formula is empty.",
@@ -545,6 +549,12 @@ export const en: Record<MessageKey, string> = {
     '"{number}": a number can only be followed by a prefix (k, m, u, meg…); to multiply, write * (2*pi).',
   "store.param.formulaSyntax":
     'The formula is badly built near "{near}": put an operator (+, -, *, /…) between two terms, and a term after each operator.',
+  "store.param.formulaTernary": 'A "?" goes with a ":", as in "condition ? value1 : value2".',
+  "store.param.formulaArgs":
+    "{name}() takes {expected} value(s) between its brackets, not {found}.",
+  "store.param.formulaDeep": "The formula has too many brackets or conditions inside one another.",
+  "store.param.formulaResult":
+    "The calculation has no result (division by zero, root or logarithm of a negative number, result too large…).",
 
   "store.file.invalid": "This file is not a valid Psice schematic ({detail}).",
   "store.file.position": "{what}: invalid position",

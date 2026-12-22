@@ -9,11 +9,13 @@ import { getDef, visibleParams, type ParamDef } from "./library";
 import {
   SPICE_VALUE_RE,
   bracedFormula,
-  definedParameterNames,
+  checkedValueFormula,
   milliInFormula,
   milliWarning,
+  parameterValues,
+  parseSpiceNumber,
+  sourceFormulaProblem,
   tooLongMessage,
-  valueFormulaProblem,
 } from "./parameters";
 
 export interface ValueProblem {
@@ -21,6 +23,21 @@ export interface ValueProblem {
   level: "error" | "warning";
   message: string;
 }
+
+/**
+ * Values that must be above zero (`<type>.<parameter>`), as `POSITIVE_PARAMS` in
+ * `backend/app/netlist/checks.py`: ngspice stops on zero, or gives a wrong result without a word.
+ */
+const POSITIVE_PARAMS: ReadonlySet<string> = new Set([
+  "resistor.resistance",
+  "capacitor.capacitance",
+  "inductor.inductance",
+  "voltage_source.frequency",
+  "current_source.frequency",
+  "zener_ideal.vz",
+  "transformer.ratio",
+  "transformer.inductance",
+]);
 
 /**
  * What is wrong with a value typed for a parameter whose unit is `unit` ("Ω", "F"...), or null if
@@ -86,9 +103,9 @@ export function invalidValues(doc: EditorDoc): InvalidValue[] {
 /**
  * What is wrong with `value` typed for the parameter `p` of a component of type `type`, or null:
  * the node name of a label, a braced formula of `parameters` (`{2*Rbase}`), or a SPICE number.
- * The formula of a B source gets the warning about "M" only: the backend checks the rest, which
- * needs the whole schematic. Of the other parameters, only a text too long for a schematic file is
- * wrong (the points of a PWL source, #766).
+ * The nodes and sources that the formula of a B source reads are left to the backend, which has the
+ * whole schematic. Of the other parameters, only a text too long for a schematic file is wrong (the
+ * points of a PWL source, #766).
  */
 export function paramProblem(
   type: string,
@@ -101,17 +118,27 @@ export function paramProblem(
     const message = netNameProblem(value);
     return message ? { level: "error", message } : null;
   }
-  if (p.kind === "expression") return milliInFormula(value);
+  if (p.kind === "expression") {
+    if (value.trim() === "") return null; // reported by the backend (MISSING_PARAM)
+    return sourceFormulaProblem(value, parameterValues(parameters)) ?? milliInFormula(value);
+  }
   if (p.kind !== "value") return null;
   // An optional value left empty means "none" (the initial voltage of a label, #653).
   if (p.optional && value.trim() === "") return null;
-  if (type !== "label") {
-    const formula = bracedFormula(value);
-    if (formula !== null) {
-      return (
-        valueFormulaProblem(formula, definedParameterNames(parameters)) ?? milliInFormula(formula)
-      );
+  const positive = POSITIVE_PARAMS.has(`${type}.${p.name}`);
+  const formula = type === "label" ? null : bracedFormula(value);
+  if (formula !== null) {
+    const { problem, value: result } = checkedValueFormula(formula, parameterValues(parameters));
+    if (problem) return problem;
+    if (positive && result !== null && result <= 0) {
+      const shown = String(Number(result.toPrecision(4)));
+      return { level: "error", message: t("store.value.positiveFormula", { value: shown }) };
     }
+    return milliInFormula(formula);
+  }
+  const number = positive ? parseSpiceNumber(value) : null;
+  if (number !== null && number <= 0) {
+    return { level: "error", message: t("store.value.positive") };
   }
   return valueProblem(value, p.unit);
 }

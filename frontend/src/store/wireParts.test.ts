@@ -405,5 +405,8 @@ describe("checks shown while editing", () => {
     expect(netNameProblem("")).toMatch(/obligatoire/);
     expect(netNameProblem("1out")).toMatch(/Lettres/);
     expect(netNameProblem("n12")).toMatch(/réservé/);
+    for (const name of ["gnd", "GND", "time", "frequency", "temper", "alli"]) {
+      expect(netNameProblem(name), name).toMatch(/réservés par le simulateur/);
+    }
   });
 });
