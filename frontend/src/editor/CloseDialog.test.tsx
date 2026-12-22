@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { CloseDialog } from "./CloseDialog";
 import { openLaunchedFile, saveFile } from "./fileActions";
-import { startRecovery } from "./recovery";
+import { endRecovery, startRecovery } from "./recovery";
 import { answerUnsavedQuestion, askBeforeDroppingChanges } from "./unsavedDialog";
 
 vi.mock("./fileActions", () => ({
@@ -162,7 +162,8 @@ describe("CloseDialog", () => {
     const user = userEvent.setup();
     render(<CloseDialog />);
     // The copies have started: no question about a copy found at startup is waiting (#766).
-    onTestFinished(startRecovery());
+    startRecovery();
+    onTestFinished(endRecovery);
     window.localStorage.setItem("psice.recovery", "{}");
     act(() => void dropComponent("resistor"));
     const cancelled = requestClose();

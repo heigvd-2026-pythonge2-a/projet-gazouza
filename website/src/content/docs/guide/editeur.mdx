@@ -320,17 +320,16 @@ fichier, puis Psice pose la question. Et si un panneau rencontre une erreur
 inattendue, il te propose d'enregistrer une **copie de secours** (`schema-recupere.psice`)
 pour ne rien perdre.
 
-Si Psice s'arrête sans se fermer normalement (plantage, coupure de courant), il te propose au
-démarrage suivant de **restaurer** le schéma non enregistré. S'il ne peut pas l'ouvrir, il te dit
-pourquoi et te propose d'**enregistrer la copie** dans un fichier : elle n'est jamais supprimée sans
-que tu le demandes.
-
 Si Psice se ferme mal (plantage, processus arrêté, ordinateur éteint), tes modifications non
 enregistrées ne sont pas perdues : tant que le schéma a des modifications, Psice en garde une copie
 quelques instants après chaque changement. Au lancement suivant, il te propose **Restaurer** le
 schéma retrouvé (il revient tel quel, marqué comme modifié : pense à l'enregistrer) ou
 **Ignorer**. Après une fermeture normale, ou quand le schéma est enregistré, cette copie est
-effacée et rien n'est proposé.
+effacée et rien n'est proposé. Si tu fermes Psice sans avoir répondu, il te repose la question au
+lancement suivant.
+
+Si Psice ne peut pas ouvrir la copie retrouvée, il te dit pourquoi et te propose de l'**enregistrer**
+dans un fichier : elle n'est jamais supprimée sans que tu le demandes.
 
 Chaque fenêtre garde sa propre copie. Si plusieurs fenêtres avaient des modifications non
 enregistrées, Psice te propose les schémas l'un après l'autre, en commençant par celui de la
