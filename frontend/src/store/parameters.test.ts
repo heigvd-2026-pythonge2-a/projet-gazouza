@@ -10,6 +10,12 @@ import {
   turnClip,
 } from "./document";
 import {
+  MAX_PARAM_LENGTH,
+  MAX_SCHEMATIC_PARAMETERS,
+  reopenProblem,
+  serializeDoc,
+} from "./fileFormat";
+import {
   addSchematicParameter,
   bracedFormula,
   definedParameterNames,
@@ -186,5 +192,30 @@ describe("EditorDoc parameter helpers", () => {
     expect(pasted.doc.parameters).toEqual([{ name: "Rbase", value: "1k" }]);
     const afterDelete = deleteItems(pasted.doc, new Set(pasted.ids));
     expect(afterDelete.parameters).toEqual([{ name: "Rbase", value: "1k" }]);
+  });
+});
+
+describe("limits of the schematic files (#766)", () => {
+  it("reports a name or a value too long", () => {
+    const long = "1".repeat(MAX_PARAM_LENGTH + 1);
+    expect(
+      parameterProblems([
+        { name: `a${long}`, value: "1" },
+        { name: "P2", value: long },
+        { name: "P3", value: "1k" },
+      ]),
+    ).toEqual([
+      { field: "name", message: expect.stringMatching(/trop long/) },
+      { field: "value", message: expect.stringMatching(/trop long/) },
+      null,
+    ]);
+  });
+
+  it("adds no more parameters than a file may hold", () => {
+    let doc = emptyDoc();
+    for (let i = 0; i < MAX_SCHEMATIC_PARAMETERS; i++) doc = addSchematicParameter(doc);
+    expect(doc.parameters).toHaveLength(MAX_SCHEMATIC_PARAMETERS);
+    expect(reopenProblem(serializeDoc(doc))).toBeNull();
+    expect(addSchematicParameter(doc)).toBe(doc);
   });
 });

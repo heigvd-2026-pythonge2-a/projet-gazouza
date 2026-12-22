@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyDoc, isUnsaved, serializeDoc } from "../store";
 import { fixtureDoc } from "../store/testFixtures";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
+import { pwlDoc, pwlPoints } from "../test/longPwl";
 import { adoptFileName } from "./fileActions";
 import {
   RECOVERY_DELAY_MS,
@@ -111,7 +112,13 @@ describe("readRecovery", () => {
     });
   });
 
-  it("ignores and removes a copy it cannot read", () => {
+  it("gives back a PWL source of 900 points (#766)", () => {
+    const doc = pwlDoc(pwlPoints(900));
+    window.localStorage.setItem(RECOVERY_KEY, copy(serializeDoc(doc)));
+    expect(readRecovery()?.doc).toEqual(doc);
+  });
+
+  it("keeps a copy it cannot read, and tells why (#766)", () => {
     const unknownPart = {
       ...emptyDoc(),
       components: [
@@ -125,20 +132,44 @@ describe("readRecovery", () => {
         },
       ],
     };
+    // Not even a copy as Psice writes them: all that was stored is given.
     for (const bad of [
       "{not json",
       "null",
       JSON.stringify({ format: "psice-recovery", version: 99, content: "" }),
-      copy(JSON.stringify({ format: "psice-schematic", version: 0 })),
-      copy(serializeDoc(unknownPart)),
     ]) {
       window.localStorage.setItem(RECOVERY_KEY, bad);
-      expect(readRecovery()).toBeNull();
-      expect(stored()).toBeNull();
+      expect(readRecovery()).toEqual({
+        key: RECOVERY_KEY,
+        doc: null,
+        fileName: null,
+        savedAt: null,
+        content: bad,
+        reason: "format de la copie inconnu",
+      });
+      expect(stored()).toBe(bad);
+    }
+    // A copy whose schematic cannot be opened: the content of its .psice file is given.
+    for (const [content, reason] of [
+      [JSON.stringify({ format: "psice-schematic", version: 0 }), "version 0 non prise en charge"],
+      [serializeDoc(unknownPart), "type de composant inconnu « warp_drive »"],
+    ] as const) {
+      window.localStorage.setItem(RECOVERY_KEY, copy(content));
+      expect(readRecovery()).toEqual({
+        key: RECOVERY_KEY,
+        doc: null,
+        fileName: "pont.psice.json",
+        savedAt: new Date("2026-11-26T13:05:00.000Z"),
+        content,
+        reason,
+      });
+      expect(stored()).toBe(copy(content));
     }
   });
 
-  it("finds nothing when there is no copy", () => {
+  it("finds nothing when there is no copy, or an empty one", () => {
+    expect(readRecovery()).toBeNull();
+    window.localStorage.setItem(RECOVERY_KEY, "");
     expect(readRecovery()).toBeNull();
   });
 });
@@ -177,6 +208,16 @@ describe("keepRecoveryCopy (#505)", () => {
     endRecovery();
     keepRecoveryCopy();
     expect(stored()).toBeNull();
+  });
+});
+
+describe("endRecovery", () => {
+  it("keeps a copy found at startup and not answered yet (#766)", () => {
+    const unanswered = copy(serializeDoc(fixtureDoc("divider_op")));
+    window.localStorage.setItem(RECOVERY_KEY, unanswered);
+    // The window is closed while the question is still shown.
+    endRecovery();
+    expect(stored()).toBe(unanswered);
   });
 });
 
@@ -223,10 +264,10 @@ describe("getRecoveryKey and secondary window isolation (#589)", () => {
     expect(readRecovery()).toBeNull();
     expect(window.localStorage.getItem(RECOVERY_KEY)).toBe(primaryPayload);
 
-    // Corrupt secondary data removes only the secondary key, never psice.recovery.
+    // Corrupt secondary data is kept until the user answers (#766), like psice.recovery.
     window.localStorage.setItem(`${RECOVERY_KEY}.abc123`, "{corrupt");
-    expect(readRecovery()).toBeNull();
-    expect(window.localStorage.getItem(`${RECOVERY_KEY}.abc123`)).toBeNull();
+    expect(readRecovery()?.doc).toBeNull();
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.abc123`)).toBe("{corrupt");
     expect(window.localStorage.getItem(RECOVERY_KEY)).toBe(primaryPayload);
   });
 });
@@ -256,11 +297,13 @@ describe("readRecoveries: copies left by secondary windows (#602)", () => {
       RECOVERY_KEY,
       `${RECOVERY_KEY}.new`,
       `${RECOVERY_KEY}.old`,
+      `${RECOVERY_KEY}.bad`,
     ]);
     expect(found[1]?.doc).toEqual(fixtureDoc("rc_tran"));
     expect(found[1]?.fileName).toBe("b");
-    // An unreadable copy is removed, other keys are left alone.
-    expect(window.localStorage.getItem(`${RECOVERY_KEY}.bad`)).toBeNull();
+    // An unreadable copy is offered too (#766), after those with a date; other keys are left alone.
+    expect(found[3]?.doc).toBeNull();
+    expect(window.localStorage.getItem(`${RECOVERY_KEY}.bad`)).toBe("{corrupt");
     expect(window.localStorage.getItem("psice.theme")).toBe("dark");
 
     discardCopy(found[2]!);

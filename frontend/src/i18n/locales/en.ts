@@ -526,6 +526,8 @@ export const en: Record<MessageKey, string> = {
   "store.value.milliWarning": 'In SPICE, "M" means milli. For mega, write "{suggestion}".',
   "store.value.femtoWarning": '"{value}" means {number} femto (fF). For farads, write "{number}".',
 
+  "store.value.tooLong": "Text too long for a schematic file: {count} characters, {max} at most.",
+
   "store.param.nameRequired": "Parameter name is required.",
   "store.param.nameInvalid":
     "A name is made of letters, digits and _, starting with a letter or _.",
@@ -1127,6 +1129,7 @@ export const en: Record<MessageKey, string> = {
   "editor.sim.params.valueLabel": "Parameter {index} value",
   "editor.sim.params.removeLabel": "Remove parameter {name}",
   "editor.sim.params.add": "+ Add parameter",
+  "editor.sim.params.full": "A schematic can have at most {max} parameters.",
   "editor.sim.action.emptySchematic": "The schematic is empty: place components before simulating.",
   "editor.sim.action.unnamedParameter":
     'A schematic parameter has no name: name it or remove it in "Parameters (.param)".',
@@ -1179,6 +1182,12 @@ export const en: Record<MessageKey, string> = {
     "Other schematics found: {count}. If you restore this one, the others will be offered at the next start.",
   "editor.recovery.ignore": "Discard",
   "editor.recovery.restore": "Restore",
+  "editor.recovery.unreadableTitle": "Schematic recovered, but unreadable",
+  "editor.recovery.unreadableMessage":
+    "Psice did not close normally. An unsaved schematic was found{file}{when}, but Psice cannot open it ({reason}). Save this copy to a file so it is not lost.",
+  "editor.recovery.unknownFormat": "unknown copy format",
+  "editor.recovery.deleteCopy": "Delete the copy",
+  "editor.recovery.saveCopy": "Save the copy…",
   "editor.team.role.noe": "Schematic editor, website, repository management",
   "editor.team.role.noemi": "Plots and measurements",
   "editor.team.role.damien": "Schematic format, library, netlist, and LTspice import",
@@ -1199,6 +1208,8 @@ export const en: Record<MessageKey, string> = {
   "editor.file.openError": "Unable to open this file.",
   "editor.file.saveHereError": "Unable to save the schematic to this file.",
   "editor.file.saveError": "Unable to save this file.",
+  "editor.file.saveUnreadable":
+    "Schematic not saved: Psice could not open it again ({detail}). Fix this, then save again.",
   "editor.file.exportEmpty": "The schematic is empty: there is nothing to export.",
   "editor.file.exportError": "Unable to create the schematic image.",
   "editor.file.dropUnsupported":

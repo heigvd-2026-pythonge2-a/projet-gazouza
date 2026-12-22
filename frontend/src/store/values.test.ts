@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { addComponent, emptyDoc, renameComponent, setParam, type EditorDoc } from "./document";
+import { pwlDoc } from "../test/longPwl";
+import { MAX_PARAM_LENGTH } from "./fileFormat";
 import { getDef, paletteGroups } from "./library";
 import { componentProblems, invalidValues, paramProblem, valueProblem } from "./values";
 
@@ -158,5 +160,30 @@ describe("paramProblem", () => {
     expect(paramProblem("resistor", resistance!, "{2*rbase}", params)).toBeNull();
     expect(paramProblem("resistor", resistance!, "{2*Rbase}")?.level).toBe("error");
     expect(paramProblem("resistor", resistance!, "{2*v(out)}", params)?.level).toBe("error");
+  });
+});
+
+describe("texts too long for a schematic file (#766)", () => {
+  const points = getDef("voltage_source").params.find((p) => p.kind === "points")!;
+
+  it("says it while typing, with the limit of the files", () => {
+    expect(paramProblem("voltage_source", points, "1".repeat(MAX_PARAM_LENGTH))).toBeNull();
+    const problem = paramProblem("voltage_source", points, "1".repeat(MAX_PARAM_LENGTH + 1));
+    expect(problem?.level).toBe("error");
+    expect(problem?.message).toMatch(/trop long.*100.001 caractères, 100.000 au plus/);
+  });
+
+  it("covers the values and the node names too", () => {
+    const long = "1".repeat(MAX_PARAM_LENGTH + 1);
+    const [resistance] = getDef("resistor").params;
+    const [net] = getDef("label").params;
+    expect(paramProblem("resistor", resistance!, long)?.message).toMatch(/trop long/);
+    expect(paramProblem("label", net!, `a${long}`)?.message).toMatch(/trop long/);
+  });
+
+  it("shows on the schematic", () => {
+    expect(componentProblems(pwlDoc("1".repeat(MAX_PARAM_LENGTH + 1)))).toEqual([
+      { comp: "c1", param: "points", level: "error", message: expect.stringMatching(/trop long/) },
+    ]);
   });
 });

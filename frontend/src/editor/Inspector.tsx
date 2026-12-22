@@ -13,7 +13,6 @@ import {
   choiceValue,
   getDef,
   nameProblem,
-  netNameProblem,
   useEditorStore,
   paramProblem,
   useLibraryRevision,
@@ -235,11 +234,7 @@ function ComponentProperties({ component: c }: { component: PlacedComponent }) {
               }
               wide={p.kind === "choice" || p.kind === "points" || p.kind === "expression"}
               multiline={p.kind === "points"}
-              problem={
-                c.type === "label" && p.name === "net"
-                  ? netNameProblem(value)
-                  : paramProblem(c.type, p, value, doc.parameters)
-              }
+              problem={paramProblem(c.type, p, value, doc.parameters)}
               onChange={(v) => setParam(c.id, p.name, v)}
             />
           );

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { pwlDoc, pwlPoints } from "../test/longPwl";
 import { addComponent, addWire, emptyDoc, pinPosition } from "./document";
 import {
   FileFormatError,
@@ -13,6 +14,7 @@ import {
   MAX_WIRES,
   MAX_WIRE_POINTS,
   parseDoc,
+  reopenProblem,
   serializeDoc,
 } from "./fileFormat";
 import { fixtureDoc, fixtureNames } from "./testFixtures";
@@ -323,5 +325,33 @@ describe("parseDoc bounds and prototype safety", () => {
       })),
       /paramètre du schéma trop long/,
     );
+  });
+});
+
+describe("a schematic that is saved can be opened again (#766)", () => {
+  it("opens a PWL source of 900 and of 1000 points, with all their digits", () => {
+    for (const count of [900, 1000]) {
+      const doc = pwlDoc(pwlPoints(count));
+      // The old limit: 10 000 characters.
+      expect(doc.components[0]!.params.points!.length).toBeGreaterThan(10_000);
+      const content = serializeDoc(doc);
+      expect(reopenProblem(content)).toBeNull();
+      expect(parseDoc(content)).toEqual(doc);
+    }
+  });
+
+  it("holds 1000 points written with the longest numbers", () => {
+    const longest = Array.from({ length: 2000 }, () => "-1.2345678901234567e-001").join(" ");
+    expect(longest.length).toBeLessThan(MAX_PARAM_LENGTH);
+  });
+
+  it("tells why a schematic could not be opened again, with the name of the component", () => {
+    expect(reopenProblem(serializeDoc(pwlDoc("1".repeat(MAX_PARAM_LENGTH))))).toBeNull();
+    expect(reopenProblem(serializeDoc(pwlDoc("1".repeat(MAX_PARAM_LENGTH + 1))))).toBe(
+      "V1 : paramètre points trop long",
+    );
+    const far = pwlDoc("0 0 1m 5");
+    far.components[0]!.position = { x: MAX_COORDINATE + 1, y: 0 };
+    expect(reopenProblem(serializeDoc(far))).toBe("V1 : position invalide");
   });
 });

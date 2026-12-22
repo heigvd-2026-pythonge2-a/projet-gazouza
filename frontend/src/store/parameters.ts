@@ -2,8 +2,9 @@
 // (`{2*Rbase}`). The validation mirrors `backend/app/netlist/expression.py` and `checks.py` so
 // errors show up immediately while typing, before running ngspice.
 
-import { t } from "../i18n";
+import { numberLocale, t } from "../i18n";
 import type { EditorDoc, SchematicParameter } from "./document";
+import { MAX_PARAM_LENGTH, MAX_SCHEMATIC_PARAMETERS } from "./fileFormat";
 
 /** Units allowed after a SPICE suffix, ignored like in SPICE ("1kOhm", "10uF"). */
 const UNITS = ["ohm", "Ω", "hz", "v", "a", "s", "h", "f"];
@@ -264,10 +265,16 @@ function findCycles(reads: ReadonlyMap<string, ReadonlySet<string>>): string[][]
   return cycles;
 }
 
+/** What to tell about a text longer than a schematic file may hold (`MAX_PARAM_LENGTH`, #766). */
+export function tooLongMessage(text: string): string {
+  const shown = (n: number) => n.toLocaleString(numberLocale());
+  return t("store.value.tooLong", { count: shown(text.length), max: shown(MAX_PARAM_LENGTH) });
+}
+
 /**
- * Validates every schematic parameter row (name, duplicate, formula syntax, dependency cycles),
- * returning one problem per row (or null when valid). Mirrors `_check_parameters` in
- * `backend/app/netlist/checks.py`.
+ * Validates every schematic parameter row (length, name, duplicate, formula syntax, dependency
+ * cycles), returning one problem per row (or null when valid). Mirrors `_check_parameters` in
+ * `backend/app/netlist/checks.py`, which has no limit on the length.
  */
 export function parameterProblems(
   parameters: readonly SchematicParameter[],
@@ -280,6 +287,10 @@ export function parameterProblems(
   const reads = new Map<string, Set<string>>();
 
   parameters.forEach((param, i) => {
+    if (param.name.length > MAX_PARAM_LENGTH) {
+      problems[i] = { field: "name", message: tooLongMessage(param.name) };
+      return;
+    }
     const name = param.name.trim();
     const key = name.toLowerCase();
     if (!name) {
@@ -302,6 +313,10 @@ export function parameterProblems(
     indexByKey.set(key, i);
     shownNames.set(key, name);
 
+    if (param.value.length > MAX_PARAM_LENGTH) {
+      problems[i] = { field: "value", message: tooLongMessage(param.value) };
+      return;
+    }
     const formula = parameterFormula(param.value);
     if (formula === null) return;
     const problem = valueFormulaProblem(formula, allRawNames);
@@ -334,8 +349,12 @@ export function nextParameterName(parameters: readonly SchematicParameter[]): st
   return `P${index}`;
 }
 
-/** Appends a parameter to the schematic (`P1 = 1k` by default). */
+/**
+ * Appends a parameter to the schematic (`P1 = 1k` by default); returns `doc` unchanged when it
+ * already has as many as a schematic file may hold (#766).
+ */
 export function addSchematicParameter(doc: EditorDoc, param?: SchematicParameter): EditorDoc {
+  if (doc.parameters.length >= MAX_SCHEMATIC_PARAMETERS) return doc;
   const next = param ?? { name: nextParameterName(doc.parameters), value: "1k" };
   return { ...doc, parameters: [...doc.parameters, next] };
 }

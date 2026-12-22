@@ -543,6 +543,9 @@ export const fr = {
   "store.value.femtoWarning":
     "« {value} » se lit {number} femto (fF). Pour des farads, écris « {number} ».",
 
+  "store.value.tooLong":
+    "Texte trop long pour un fichier de schéma : {count} caractères, {max} au plus.",
+
   "store.param.nameRequired": "Le nom du paramètre est obligatoire.",
   "store.param.nameInvalid":
     "Un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre ou _.",
@@ -1164,6 +1167,7 @@ export const fr = {
   "editor.sim.params.valueLabel": "Valeur du paramètre {index}",
   "editor.sim.params.removeLabel": "Supprimer le paramètre {name}",
   "editor.sim.params.add": "+ Ajouter un paramètre",
+  "editor.sim.params.full": "Un schéma peut avoir {max} paramètres au plus.",
   "editor.sim.action.emptySchematic": "Le schéma est vide : pose des composants avant de simuler.",
   "editor.sim.action.unnamedParameter":
     "Un paramètre du schéma n'a pas de nom : donne-lui un nom ou supprime-le dans « Paramètres (.param) ».",
@@ -1219,6 +1223,12 @@ export const fr = {
     "Autres schémas retrouvés : {count}. Si tu restaures celui-ci, les autres te seront proposés au prochain démarrage.",
   "editor.recovery.ignore": "Ignorer",
   "editor.recovery.restore": "Restaurer",
+  "editor.recovery.unreadableTitle": "Schéma retrouvé, mais illisible",
+  "editor.recovery.unreadableMessage":
+    "Psice ne s'est pas fermé normalement. Un schéma non enregistré a été retrouvé{file}{when}, mais Psice ne peut pas l'ouvrir ({reason}). Enregistre cette copie dans un fichier pour ne pas la perdre.",
+  "editor.recovery.unknownFormat": "format de la copie inconnu",
+  "editor.recovery.deleteCopy": "Supprimer la copie",
+  "editor.recovery.saveCopy": "Enregistrer la copie…",
   "editor.team.role.noe": "Éditeur de schéma, site web, gestion du dépôt",
   "editor.team.role.noemi": "Courbes et mesures",
   "editor.team.role.damien": "Format du schéma, bibliothèque, netlist et import LTspice",
@@ -1239,6 +1249,8 @@ export const fr = {
   "editor.file.openError": "Impossible d'ouvrir ce fichier.",
   "editor.file.saveHereError": "Impossible d'enregistrer le schéma dans ce fichier.",
   "editor.file.saveError": "Impossible d'enregistrer ce fichier.",
+  "editor.file.saveUnreadable":
+    "Schéma non enregistré : Psice ne pourrait pas le rouvrir ({detail}). Corrige ce point, puis enregistre de nouveau.",
   "editor.file.exportEmpty": "Le schéma est vide : il n'y a rien à exporter.",
   "editor.file.exportError": "Impossible de créer l'image du schéma.",
   "editor.file.dropUnsupported":
