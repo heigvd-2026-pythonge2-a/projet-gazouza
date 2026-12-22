@@ -49,6 +49,23 @@ export function circuitNodes(doc: EditorDoc): readonly CircuitNode[] {
   return getGraph(doc).list;
 }
 
+/**
+ * True if an edit from `before` to `after` joined nodes that were apart (#782): some node of
+ * `after` holds pins of several nodes of `before`. A pin that was connected to nothing does not
+ * count: connecting it changes no existing node.
+ */
+export function joinsNodes(before: EditorDoc, after: EditorDoc): boolean {
+  const old = new Map<string, CircuitNode>();
+  for (const node of circuitNodes(before)) {
+    if (node.pins.length < 2 && node.wires.size === 0) continue;
+    for (const { comp, pin } of node.pins) old.set(pinKey(comp, pin), node);
+  }
+  return circuitNodes(after).some((node) => {
+    const origins = new Set(node.pins.flatMap((p) => old.get(pinKey(p.comp, p.pin)) ?? []));
+    return origins.size > 1;
+  });
+}
+
 function buildIndex(doc: EditorDoc): NodeGraph {
   const normalized = normalizeContacts(doc);
   const groups = wireGroups(normalized.wires);

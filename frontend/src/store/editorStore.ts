@@ -54,6 +54,7 @@ import {
   setTextStyle,
   type TextStyle,
   turnClip,
+  turnItems,
   type Clip,
   type EditorDoc,
   type GridPoint,
@@ -69,6 +70,7 @@ import {
 } from "./parameters";
 import { moveCaption, releaseCoveredCaptions, resetCaptions, type CaptionKind } from "./captions";
 import { emptyHistory, record, redo, seal, undo, type History } from "./history";
+import { joinsNodes } from "./nodes";
 import { DEFAULT_STEP, type StepSettings } from "./parameterStep";
 import { routeAround } from "./routing";
 import {
@@ -299,7 +301,8 @@ interface EditorState {
   cancelDraft: () => void;
   /**
    * Rotates the selection, or the component or the copy about to be placed, by a quarter turn,
-   * or by 45 degrees (`step` 45, #161): only the components with two pins turn that way.
+   * or by 45 degrees (`step` 45, #161): only the components with two pins turn that way, each on
+   * itself. Several items turn a quarter turn as one block (`turnItems`, #782).
    */
   rotate: (step?: 45 | 90) => void;
   /** Mirrors the selection, or the component or the copy about to be placed. */
@@ -492,11 +495,17 @@ function change(s: EditorState, edited: EditorDoc, key: string | null = null) {
 }
 
 /**
- * After turning or mirroring components: their texts moved by hand turn with them, unless they
- * would then cover something (they go back to their automatic place).
+ * State update after turning or mirroring the selection: the texts of the components moved by hand
+ * turn with them, unless they would then cover something (they go back to their automatic place).
+ * If a wire drawn again now touches another node, the circuit is not the same any more: says so
+ * (#782).
  */
-function turned(doc: EditorDoc, selection: string[]): EditorDoc {
-  return releaseCoveredCaptions(doc, new Set(selection));
+function changeTurned(s: EditorState, edited: EditorDoc) {
+  if (edited === s.doc) return {};
+  const update = change(s, releaseCoveredCaptions(edited, new Set(s.selection)));
+  return update.doc && joinsNodes(s.doc, update.doc)
+    ? { ...update, notice: t("store.notice.nodesJoined") }
+    : update;
 }
 
 /**
@@ -769,6 +778,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       }
       if (s.selection.length === 0) return {};
       const ids = new Set(s.selection);
+      if (step === 90 && s.selection.length > 1)
+        return changeTurned(s, turnItems(s.doc, ids, "rotate"));
       // Shift+R: the components with two pins turn by 45 degrees (#161), the free texts a
       // quarter turn the other way (#517).
       const texts = rotateTexts(s.doc, ids, step === 45 ? "ccw" : "cw");
@@ -778,10 +789,7 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
           ? { notice: t("store.notice.diagonal") }
           : {};
       if (comps.length === 0) return { ...change(s, texts), ...notice };
-      return {
-        ...change(s, turned(rotateComponents(texts, ids, step), s.selection)),
-        ...notice,
-      };
+      return { ...changeTurned(s, rotateComponents(texts, ids, step)), ...notice };
     }),
 
   mirror: () =>
@@ -794,7 +802,12 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       }
       if (s.selection.length === 0) return {};
       const ids = new Set(s.selection);
-      return change(s, turned(mirrorComponents(mirrorTexts(s.doc, ids), ids), s.selection));
+      return changeTurned(
+        s,
+        s.selection.length > 1
+          ? turnItems(s.doc, ids, "mirror")
+          : mirrorComponents(mirrorTexts(s.doc, ids), ids),
+      );
     }),
 
   deleteSelection: () =>
