@@ -459,6 +459,8 @@ export const en: Record<MessageKey, string> = {
     '{name}: pin {pins} is not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
   "diag.IMPORT.opampPinout.many":
     '{name}: pins {pins} are not connected to anything. The LTspice symbol "{symbol}" may not have the usual op-amp pinout: check its connections in Psice.',
+  "diag.IMPORT.opampExtraPin":
+    "{name}: the Psice op-amp does not have the {pins} pin of LTspice. What is connected to it no longer affects the op-amp.",
   "diag.IMPORT.directiveIgnored": 'The directive "{directive}" is ignored.',
   "diag.IMPORT.coupledTransformer":
     "{primary} and {secondary}, coupled by {name}, become the transformer {name} (ratio {ratio}, primary inductance {inductance}).",

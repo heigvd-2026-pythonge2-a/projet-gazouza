@@ -18,7 +18,8 @@ Complète le fichier [`AGENTS.md`](../AGENTS.md) à la racine.
 - `scripts/` : `export_openapi.py` (régénère `shared/openapi.json`), `export_library.py`
   (régénère `shared/fixtures/library.json`), `export_step_fixture.py` (régénère l'exemple
   `.step` de `shared/fixtures/lowpass_ac/`), `opamp_models.py` (écrit les modèles d'amplis-op
-  et de comparateurs réels), `check_models.py` (vérifie un fichier de modèles avant de
+  et de comparateurs réels), `opamp_pinouts.py` (lit dans LTspice la position des broches de ses
+  amplis-op, pour l'import `.asc`), `check_models.py` (vérifie un fichier de modèles avant de
   l'installer).
 - `tests/` : pytest. `tests/test_fixtures.py` vérifie que `shared/fixtures/` respecte le contrat.
 

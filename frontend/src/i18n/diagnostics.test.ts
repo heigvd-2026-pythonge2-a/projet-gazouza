@@ -28,6 +28,7 @@ const IMPORT_VARIANTS = [
   "zener_ideal_name",
   "tran_start_ignored",
   "opamp_pinout",
+  "opamp_extra_pin",
   "directive_ignored",
   "directive_unreadable",
   "several_analyses",

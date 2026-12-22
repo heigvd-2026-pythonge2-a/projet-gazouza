@@ -127,9 +127,12 @@ d'être ignoré en silence. Par exemple :
   ordinaire ;
 - un modèle proche de celui de la bibliothèque, à une lettre de gamme près (`2N2222` pour
   `2N2222A`, `BC547` pour `BC547B`) : le modèle de Psice est pris, avec un avertissement ;
-- un ampli-op réel dont le symbole LTspice a son propre brochage (`LT1195`, `LT1784`…) : ses
-  broches ne tombent pas sur les fils, l'avertissement les nomme pour que tu refasses les
-  liaisons ;
+- un ampli-op qui a une broche de plus que celui de Psice (`SHDN` pour l'arrêt, `COMP`…) : cette
+  broche est laissée de côté. Les autres se branchent normalement, aussi pour les symboles au
+  brochage particulier (`UniversalOpamp2`, `LT1818`, `LT1784`…) ;
+- un composant du dossier `OpAmps\` de LTspice qui n'est pas un ampli-op ordinaire (ampli
+  d'instrumentation `LT1167`, ampli différentiel `LTC6363`…) : ses broches ne tombent pas sur les
+  fils, l'avertissement les nomme pour que tu refasses les liaisons ;
 - un symbole que Psice ne connaît pas (MOSFET à 4 broches `nmos4`/`pmos4`, interrupteur commandé `sw`…) : il est
   laissé de côté. C'est aussi le cas du comparateur `LT1011` : son symbole LTspice a des broches
   GND, BAL et STROBE que le modèle de Psice n'a pas. Place-le à la main (ampli-op réel, modèle

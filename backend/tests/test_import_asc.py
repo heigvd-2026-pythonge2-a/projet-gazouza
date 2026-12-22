@@ -898,23 +898,50 @@ def test_opamp_name_only_clashes_with_netlist_names() -> None:
     assert not any("renommé" in w for w in result.warnings)
 
 
-def test_real_opamp_with_another_pinout_is_explained() -> None:
-    # LT1195 has its own outline: In+ at (-32, 16), In- at (-32, -16), OUT at (32, 0)... Its
-    # wires end beside the pins of the common outline, which then touch nothing.
-    lines = [r"SYMBOL OpAmps\LT1195 0 0 R0", "SYMATTR InstName U1",
-             "FLAG -32 16 in", "FLAG -32 -16 fb", "FLAG 32 0 out"]  # fmt: skip
+def _opamp_nets(symbol: str, pins: dict[str, tuple[int, int]]) -> tuple[dict[str, str], AscImport]:
+    """Import one op-amp with a label on each pin: the net each Psice pin gets."""
+    lines = [rf"SYMBOL OpAmps\{symbol} 0 0 R0", "SYMATTR InstName U1"]
+    lines += [f"FLAG {x} {y} {net}" for net, (x, y) in pins.items()]
     result = import_asc(asc(*lines))
+    (part,) = [c for c in result.schematic.components if c.type == "opamp_real"]
+    nodes = build_nodes(result.schematic, get_library())
+    return {p: nodes.pin_node[part.id, p] for p in ("+", "-", "out", "V+", "V-")}, result
+
+
+@pytest.mark.parametrize(
+    ("symbol", "pins"),
+    [
+        ("UniversalOpamp2", [(-32, 16), (-32, -16), (32, 0), (0, -32), (0, 32)]),
+        ("LT1195", [(-32, 16), (-32, -16), (32, 0), (-16, -32), (-16, 32)]),
+        ("LT1784", [(-32, 32), (-32, -32), (112, 0), (0, -80), (0, 80)]),
+        ("LT1207", [(-32, 80), (-32, 48), (32, 64), (0, 32), (-16, 96)]),
+    ],
+)
+def test_opamps_drawn_otherwise_are_connected(symbol: str, pins: list[tuple[int, int]]) -> None:
+    names = ("inp", "inn", "res", "vcc", "vee")
+    nets, result = _opamp_nets(symbol, dict(zip(names, pins, strict=True)))
+    assert tuple(nets.values()) == names
+    assert not any("brochage" in w or "n'a pas la broche" in w for w in result.warnings)
+
+
+def test_extra_pin_of_an_opamp_is_said_when_it_is_used() -> None:
+    _, result = _opamp_nets("LT1195", {"stop": (16, 32)})
+    (warning,) = [w for w in result.warning_params if w["variant"] == "opamp_extra_pin"]
+    assert warning == {"variant": "opamp_extra_pin", "name": "U1", "pins": "SHDN"}
+
+
+def test_component_that_is_not_an_opamp_is_explained() -> None:
+    # LT1167 is an instrumentation amplifier: its pins are elsewhere, and it has more of them.
+    _, result = _opamp_nets("LT1167", {"a": (-128, 32), "b": (-128, -32), "c": (128, 32)})
     (warning,) = [w for w in result.warnings if "brochage" in w]
     assert warning.startswith("U1 : les broches +, -, out, V+, V- ne sont reliées à rien.")
-    assert r"« OpAmps\LT1195 »" in warning
+    assert r"« OpAmps\LT1167 »" in warning
 
 
 def test_real_opamp_with_one_pin_beside_its_wire() -> None:
-    # LT1207: V- at (-16, 96) instead of (0, 96); only that pin is left alone.
-    pins = [(-32, 80), (-32, 48), (32, 64), (0, 32)]
-    lines = [r"SYMBOL OpAmps\LT1207 0 0 R0", "SYMATTR InstName U1"]
-    lines += [f"FLAG {x} {y} n{i}" for i, (x, y) in enumerate(pins)] + ["FLAG -16 96 vee"]
-    (warning,) = [w for w in import_asc(asc(*lines)).warnings if "brochage" in w]
+    pins = {"a": (-32, 80), "b": (-32, 48), "c": (32, 64), "d": (0, 32), "e": (-16, 96)}
+    _, result = _opamp_nets("LT1055", pins)
+    (warning,) = [w for w in result.warnings if "brochage" in w]
     assert warning.startswith("U1 : la broche V- n'est reliée à rien.")
 
 
