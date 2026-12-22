@@ -11,6 +11,7 @@ import {
   type AnalysisKind,
   type AnalysisSettings,
 } from "./simulation";
+import { valueProblem } from "./values";
 
 /** The `step` of a `SimulationRequest` (docs/format-schema.md, section 6). */
 export type ParameterStep = NonNullable<SimulationRequest["step"]>;
@@ -141,12 +142,15 @@ const SPICE_SUFFIXES: [number, string][] = [
   [-12, "p"],
 ];
 
-/** 2200 -> "2.2k", 5e-7 -> "500n": a value as the user would type it. */
+/**
+ * 2200 -> "2.2k", 5e-7 -> "500n": a value as the user would type it. 12 digits, as `format_value`
+ * of the backend: enough to give back any typed value, without the noise of the division.
+ */
 export function spiceText(value: number): string {
   if (value === 0) return "0";
   const magnitude = Math.abs(value);
   const [exponent, suffix] = SPICE_SUFFIXES.find(([e]) => magnitude >= 10 ** e) ?? [-12, "p"];
-  return `${Number((value / 10 ** exponent).toPrecision(3))}${suffix}`;
+  return `${Number((value / 10 ** exponent).toPrecision(12))}${suffix}`;
 }
 
 /** Usual value of each unit, when the value of a component cannot be read. */
@@ -236,6 +240,26 @@ export function toParameterStep(
   return { step: { target: "component", component_id: component.id, values: values.values } };
 }
 
+/** The values typed as a list, separated by spaces or ";". */
+const listItems = (list: string) => list.split(/[\s;]+/).filter((item) => item !== "");
+
+/**
+ * The first value of the sweep that is probably not what the user meant ("M" read as milli, "f"
+ * read as femto for a capacitor), or null (#766). `unit`: the one of the swept component. The
+ * backend gets numbers, so nothing else can warn about it; errors come from `toParameterStep`.
+ */
+export function stepWarning(s: StepSettings, unit: string): string | null {
+  const texts =
+    s.mode === "list"
+      ? listItems(s.list)
+      : [s.start, s.stop, ...(s.mode === "linear" ? [s.step] : [])];
+  for (const text of texts) {
+    const problem = valueProblem(text, unit);
+    if (problem?.level === "warning") return problem.message;
+  }
+  return null;
+}
+
 type ValuesOrError = { values: ParameterStep["values"] } | { error: string };
 
 /** The values of the sweep, checked; `positive`: a resistance, capacitance or inductance. */
@@ -252,7 +276,7 @@ function stepValues(s: StepSettings, positive: boolean): ValuesOrError {
 function typedValues(s: StepSettings, positive: boolean): ValuesOrError {
   const notPositive = (n: number) => positive && n <= 0;
   if (s.mode === "list") {
-    const items = s.list.split(/[\s;]+/).filter((item) => item !== "");
+    const items = listItems(s.list);
     if (items.length === 0) return { error: t("store.step.listEmpty") };
     const values: number[] = [];
     for (const item of items) {

@@ -4,7 +4,9 @@ description: Comment taper une valeur dans Psice — suffixes SPICE, unités, et
 ---
 
 Dans l'inspecteur, les valeurs se tapent **comme sur papier**, avec un suffixe qui remplace la
-puissance de dix. Psice reprend les suffixes de SPICE.
+puissance de dix. Psice reprend les suffixes de SPICE. Les réglages des
+[analyses](/projet-gazouza/guide/analyses/) et les valeurs d'un balayage se lisent de la même
+façon : `100kHz` ou `10ms` y sont acceptés aussi.
 
 ## Les suffixes
 
@@ -26,7 +28,8 @@ pour méga.
 :::danger[Le piège du M]
 En SPICE, **`M` veut dire milli**, pas méga : `1M` vaut 1 mΩ, un milliardième de `1Meg`. Pour un
 mégohm, écris **`1Meg`**. Psice affiche un avertissement (`MILLI_SUFFIX`) quand il voit un `M`
-majuscule, pour que tu vérifies.
+majuscule, pour que tu vérifies. Dans les réglages d'une analyse ou d'un balayage, l'avertissement
+s'affiche à côté du champ, pendant la saisie.
 :::
 
 ## Ce qui est accepté

@@ -16,6 +16,7 @@ import {
   operatingPointTable,
   estimatedPoints,
   parseSpiceNumber,
+  settingProblems,
   slowSimulationWarning,
   toAnalysis,
   tranStep,
@@ -58,6 +59,42 @@ describe("analysis settings", () => {
     expect(parseSpiceNumber("1Meg")).toBe(1e6);
     expect(parseSpiceNumber("abc")).toBeNull();
     expect(parseSpiceNumber("")).toBeNull();
+  });
+
+  it("reads a value as the components do, unit included (#766)", () => {
+    const read = (texts: string[]) => texts.map(parseSpiceNumber);
+    expect(read(["100kHz", "10kOhm", "4.7kΩ", "5V", "10mA", "10mH", "10uF"])).toEqual([
+      1e5, 1e4, 4700, 5, 0.01, 0.01, 1e-5,
+    ]);
+    // "a" is the ampere and never atto; "f" alone stays femto; "M" is milli.
+    expect(read(["5A", "10f", "10M"])).toEqual([5, 1e-14, 0.01]);
+    expect(read(["1kk", "1 k", "4,7k", "10kX", "k"])).toEqual([null, null, null, null, null]);
+  });
+
+  it("reads very small and very large numbers, with or without an exponent (#766)", () => {
+    const read = (texts: string[]) => texts.map(parseSpiceNumber);
+    expect(read(["1e-7", "0.0000001", "2E-9", "-1e-7", "1e21"])).toEqual([
+      1e-7, 1e-7, 2e-9, -1e-7, 1e21,
+    ]);
+    expect(read(["1e-3k", "1e3m", "5.", ".5u"])).toEqual([1, 1, 5, 5e-7]);
+    expect(read(["1e999", "1e300T"])).toEqual([null, null]);
+  });
+
+  it("says which typed values are wrong or suspect, for the chosen analysis only (#766)", () => {
+    const ac = { ...DEFAULT_ANALYSIS, kind: "ac", acStart: "10", acStop: "100kHz" } as const;
+    expect(settingProblems(ac)).toEqual({});
+    expect(settingProblems({ ...ac, acStop: "10M" })).toEqual({
+      acStop: { level: "warning", message: expect.stringMatching(/milli.*10Meg/) },
+    });
+    expect(settingProblems({ ...ac, acStart: "", acStop: "10kk" })).toEqual({
+      acStart: { level: "error", message: expect.stringMatching(/obligatoire/) },
+      acStop: { level: "error", message: expect.stringMatching(/non reconnue/) },
+    });
+    expect(settingProblems({ ...ac, kind: "op", acStop: "x" })).toEqual({});
+    // The start and the maximum step of a .tran may be empty, its duration may not.
+    const tran = { ...DEFAULT_ANALYSIS, kind: "tran", startTime: "", maxStep: "" } as const;
+    expect(settingProblems({ ...tran, stopTime: "10ms" })).toEqual({});
+    expect(Object.keys(settingProblems({ ...tran, stopTime: " " }))).toEqual(["stopTime"]);
   });
 
   it("builds the analysis of the request, or says what is wrong", () => {
@@ -512,6 +549,9 @@ describe("warning about many points while typing (#409)", () => {
     expect(estimatedPoints({ ...tran, tranPoints: "10", maxStep: "1u" })).toBeCloseTo(10_000);
     expect(estimatedPoints(ac, sources)).toBeCloseTo(81); // 4 decades x 20 + 1
     expect(estimatedPoints(noise, sources, nodes)).toBeCloseTo(81);
+    // The ratio of the two frequencies overflows, not the number of points (#766).
+    const wide = { ...ac, acStart: "1e-300", acStop: "1e300" };
+    expect(estimatedPoints(wide, sources)).toBeCloseTo(600 * 20 + 1);
     expect(estimatedPoints(tf, sources, nodes)).toBe(1);
     expect(estimatedPoints({ ...dc, dcStop: "5", dcStep: "1" }, sources)).toBe(6);
     expect(estimatedPoints({ ...DEFAULT_ANALYSIS, kind: "op" })).toBe(1);

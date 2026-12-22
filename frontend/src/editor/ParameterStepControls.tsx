@@ -11,6 +11,7 @@ import {
   retarget,
   stepValueCount,
   steppableComponents,
+  stepWarning,
   TEMPERATURE_MODES,
   toParameterStep,
   useEditorStore,
@@ -100,6 +101,7 @@ function StepPanel({ unit }: { unit: string }) {
     : settings.target === "temperature"
       ? TEMPERATURE
       : (chosen?.id ?? MISSING);
+  const warning = settings.enabled ? stepWarning(settings, unit) : null;
   const modes = settings.target === "temperature" ? TEMPERATURE_MODES : MODES.map((m) => m.mode);
 
   return (
@@ -211,6 +213,12 @@ function StepPanel({ unit }: { unit: string }) {
             {"error" in built
               ? built.error
               : built.step && valueCount(stepValueCount(built.step.values))}
+            {warning && (
+              <span style={{ display: "block", color: UI.warning }}>
+                {"⚠ "}
+                {warning}
+              </span>
+            )}
           </span>
         </>
       )}

@@ -29,6 +29,7 @@ import {
   formatSimulationProgress,
   freshSimulation,
   operatingPointTable,
+  settingProblems,
   slowSimulationWarning,
   supportsParameterStep,
   terminalVoltageRows,
@@ -91,7 +92,10 @@ type TextSetting = {
   [K in keyof AnalysisSettings]: AnalysisSettings[K] extends string ? K : never;
 }[keyof AnalysisSettings];
 
-/** A setting of the analysis typed as text, with its caption and unit. */
+/**
+ * A setting of the analysis typed as text, with its caption and unit. A value that cannot be read,
+ * or is probably not what was meant, marks the field while it is typed (#766).
+ */
 function Field(props: {
   caption: string;
   label: string;
@@ -101,21 +105,28 @@ function Field(props: {
   placeholder?: string;
   width?: number;
 }) {
-  const value = useEditorStore((s) => s.analysis[props.setting]);
+  const analysis = useEditorStore((s) => s.analysis);
   const simulating = useEditorStore((s) => s.simulating);
   const setAnalysis = useEditorStore((s) => s.setAnalysis);
+  const problem = settingProblems(analysis)[props.setting];
   return (
     <label style={LABEL}>
       {props.caption}
       <input
         aria-label={props.label}
-        title={props.title}
+        aria-invalid={problem?.level === "error" ? true : undefined}
+        title={problem?.message ?? props.title}
         placeholder={props.placeholder}
-        value={value}
+        value={analysis[props.setting]}
         disabled={simulating}
         onChange={(e) => setAnalysis({ [props.setting]: e.target.value })}
         spellCheck={false}
-        style={{ ...CONTROL, width: props.width ?? 56 }}
+        style={{
+          ...CONTROL,
+          width: props.width ?? 56,
+          // Always set: removing it would also take the colour of `border` away.
+          borderColor: !problem ? UI.border : problem.level === "error" ? UI.error : UI.warning,
+        }}
       />
       {props.unit}
     </label>
@@ -133,6 +144,37 @@ function TranStepHint() {
       title={t("editor.sim.tran.stepHintTitle")}
     >
       {t("editor.sim.tran.stepHint", { step: formatSI(step, "s") })}
+    </span>
+  );
+}
+
+/**
+ * Why a value of the settings cannot be read, else what is suspect in it (#766): « 10M » is 10 milli.
+ * Read next to the settings, a tooltip would not be seen.
+ */
+function SettingsProblem() {
+  useLocale(); // The message follows the language.
+  const analysis = useEditorStore((s) => s.analysis);
+  const problems = Object.values(settingProblems(analysis));
+  const problem = problems.find((p) => p.level === "error") ?? problems[0];
+  if (!problem) return null;
+  return (
+    <span
+      role="status"
+      title={problem.message}
+      style={{
+        // Only the room left on the line: a longer line would scroll, and its scroll bar would
+        // hide the frame of the field.
+        flex: "1 1 0",
+        minWidth: 0,
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        fontSize: 12,
+        color: problem.level === "error" ? UI.error : UI.warning,
+        whiteSpace: "nowrap",
+      }}
+    >
+      ⚠ {problem.message}
     </span>
   );
 }
@@ -699,6 +741,7 @@ export function SimulationControls() {
         )}
         {supportsParameterStep(analysis.kind) && <ParameterStepControls />}
         <SchematicParametersControls />
+        <SettingsProblem />
         <SlowWarning />
       </div>
     </>

@@ -275,6 +275,7 @@ describe("duration of the playback (#342)", () => {
   it("takes the frequency of a sine source, the lowest one when there are several", () => {
     expect(sineFrequency(withSource("voltage_source", "sin", "50"))).toBe(50);
     expect(sineFrequency(withSource("current_source", "sin", "2k"))).toBe(2000);
+    expect(sineFrequency(withSource("voltage_source", "sin", "1kHz"))).toBe(1000); // #766
     const two = withSource("voltage_source", "sin", "1k");
     const other = withSource("voltage_source", "sin", "10", "s2").components[0]!;
     expect(sineFrequency({ ...two, components: [...two.components, other] })).toBe(10);

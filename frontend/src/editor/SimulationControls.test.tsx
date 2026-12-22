@@ -239,6 +239,61 @@ describe("warning about many points (#409)", () => {
   });
 });
 
+describe("values typed in the settings (#766)", () => {
+  it("marks a value that cannot be read while it is typed, and says why", async () => {
+    const user = userEvent.setup();
+    dropComponent("voltage_source");
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "ac");
+    const stop = screen.getByLabelText("Fréquence de fin (Hz)");
+    expect(stop).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await user.clear(stop);
+    await user.type(stop, "10kk");
+    expect(stop).toBeInvalid();
+    expect(stop.title).toMatch(/Valeur non reconnue/);
+    const row = screen.getByRole("group", { name: "Réglages de l'analyse" });
+    expect(within(row).getByRole("status")).toHaveTextContent(/Valeur non reconnue/);
+
+    // Written with its unit, as the value of a component.
+    await user.clear(stop);
+    await user.type(stop, "100kHz");
+    expect(stop).toBeValid();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(analysisOf()).toMatchObject({ analysis: { stop_frequency: 1e5 } });
+  });
+
+  it("warns that M is milli, without refusing the value", async () => {
+    const user = userEvent.setup();
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tran");
+    const stop = screen.getByLabelText("Durée de la simulation (s)");
+    await user.clear(stop);
+    await user.type(stop, "10M");
+    expect(stop).toBeValid();
+    expect(screen.getByRole("status")).toHaveTextContent(/milli.*« 10Meg »/);
+    expect(analysisOf()).toMatchObject({ analysis: { stop_time: 0.01 } });
+  });
+
+  it("warns about it in the values of a sweep too", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+    await user.click(screen.getByRole("button", { name: "Balayage…" }));
+    const panel = screen.getByRole("dialog", { name: "Balayage d'un paramètre" });
+    await user.selectOptions(
+      within(panel).getByLabelText("Composant ou température à balayer"),
+      "c3",
+    );
+    const list = within(panel).getByLabelText("Valeurs à balayer, séparées par des espaces");
+    expect(within(panel).getByRole("status")).not.toHaveTextContent(/milli/);
+    await user.clear(list);
+    await user.type(list, "1k 1M");
+    expect(within(panel).getByRole("status")).toHaveTextContent(/2 valeurs.*milli.*« 1Meg »/);
+  });
+});
+
 describe("simulation progress (#242)", () => {
   it("stays hidden when idle or when progress is unknown", () => {
     render(
