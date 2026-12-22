@@ -8,13 +8,14 @@ import {
   spiceText,
   stepValueCount,
   steppableComponents,
+  stepWarning,
   suggestedValues,
   supportsParameterStep,
   toParameterStep,
   type ParameterStep,
   type StepSettings,
 } from "./parameterStep";
-import { DEFAULT_ANALYSIS, formatSimulationProgress } from "./simulation";
+import { DEFAULT_ANALYSIS, formatSimulationProgress, parseSpiceNumber } from "./simulation";
 import { fixtureDoc } from "./testFixtures";
 
 // V1 (DC 10 V, c1), R1 (1k, c2), R2 (1k, c3), two grounds and two labels.
@@ -55,6 +56,8 @@ describe("stepValueCount, as backend/app/engines/sweep.py", () => {
     [{ kind: "linear", start: 0, stop: 1, step: 0.1 }, 11], // 0.1 is not exact in binary
     [{ kind: "decade", start: 10, stop: 1e4, points: 3 }, 10],
     [{ kind: "octave", start: 100, stop: 800, points: 1 }, 4],
+    [{ kind: "decade", start: 1e-300, stop: 1e300, points: 3 }, 1801], // stop / start overflows
+    [{ kind: "octave", start: 2 ** -1000, stop: 2 ** 1000, points: 1 }, 2001],
   ] as [ParameterStep["values"], number][])("%j gives %i values", (values, count) => {
     expect(stepValueCount(values)).toBe(count);
   });
@@ -178,6 +181,22 @@ describe("toParameterStep (#608)", () => {
   });
 });
 
+describe("stepWarning (#766)", () => {
+  it("warns about a value read as milli, in the fields of the chosen mode only", () => {
+    expect(stepWarning(on({ list: "1k 2k" }), "Ω")).toBeNull();
+    expect(stepWarning(on({ list: "1k 1M 2M" }), "Ω")).toMatch(/milli.*« 1Meg »/);
+    const linear = on({ mode: "linear", list: "1M", start: "1k", stop: "3k", step: "1M" });
+    expect(stepWarning(linear, "Ω")).toMatch(/milli/);
+    expect(stepWarning({ ...linear, mode: "decade" }, "Ω")).toBeNull();
+    expect(stepWarning({ ...linear, mode: "decade", stop: "3M" }, "Ω")).toMatch(/« 3Meg »/);
+  });
+
+  it("warns about farads read as femto, and leaves errors to toParameterStep", () => {
+    expect(stepWarning(on({ list: "1f" }), "F")).toMatch(/femto/);
+    expect(stepWarning(on({ list: "abc" }), "Ω")).toBeNull();
+  });
+});
+
 describe("values offered for a component", () => {
   it("writes a value with a SPICE suffix", () => {
     expect([2200, 5e-7, 1e6, 0.5, -5, 0].map(spiceText)).toEqual([
@@ -198,6 +217,19 @@ describe("values offered for a component", () => {
       stop: "2k",
       step: "500",
     });
+  });
+
+  it("reads the unit typed with the value, and never rounds it (#766)", () => {
+    const list = (value: string, unit = "Ω") =>
+      suggestedValues({ id: "c", name: "X1", unit, value, positive: true }).list;
+    expect(list("10kOhm")).toBe("5k 10k 20k");
+    expect(list("12.45k")).toBe("6.225k 12.45k 24.9k");
+    expect(list("4.7uF", "F")).toBe("2.35u 4.7u 9.4u");
+    for (const value of ["12.45k", "10kOhm", "1.2345678Meg", "4.7u", "3.3n", "1e-13"]) {
+      expect(parseSpiceNumber(list(value).split(" ")[1] ?? ""), value).toBe(
+        parseSpiceNumber(value),
+      );
+    }
   });
 
   it("takes the usual value of the unit when the value cannot be read", () => {

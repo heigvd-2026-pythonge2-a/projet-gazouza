@@ -37,7 +37,10 @@ diagramme de Bode du `.ac` : voir [Courbes et sondes](/projet-gazouza/guide/cour
    - `.noise` : la source d'**Entrée**, le nœud de **Sortie**, le nœud de **Référence**
      facultatif, les fréquences de début et de fin, et les **Points** par décade.
 
-   Un réglage invalide (fin plus petite que le début, pas nul…) est signalé avant le calcul.
+   Une valeur illisible (`10kk`) ou un nombre de **Points** invalide est encadré en rouge pendant
+   la saisie, avec la raison au bout de la ligne ; si la fenêtre est étroite, survole le `⚠` pour la
+   lire en entier. Un réglage impossible (fin plus petite que le début, pas nul…) est signalé avant le
+   calcul.
 2. Clique sur **▶ Simuler**. Pendant le calcul, le bouton devient **■ Arrêter** ; pour une analyse
    longue (`.tran`, `.ac`, `.dc`, `.noise`), une barre de progression s'affiche juste à côté. Si le calcul se
    termine au moment où tu cliques sur **■ Arrêter**, le clic ne relance pas de simulation : le

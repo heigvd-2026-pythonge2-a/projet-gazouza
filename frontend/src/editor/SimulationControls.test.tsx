@@ -214,9 +214,11 @@ describe("the number of points of a transient analysis (#334)", () => {
     expect(row).toHaveTextContent("soit un pas de 500 ns");
     expect(analysisOf()).toEqual({ analysis: { kind: "tran", stop_time: 0.01, points: 20000 } });
 
-    // An invalid number hides the step: Simulate says what is wrong.
+    // An invalid number hides the step, and says what is wrong.
     await user.type(screen.getByLabelText("Nombre de points"), "x");
     expect(row).not.toHaveTextContent("soit un pas");
+    expect(screen.getByLabelText("Nombre de points")).toBeInvalid();
+    expect(within(row).getByRole("status")).toHaveTextContent(/Nombre de points invalide/);
   });
 });
 
@@ -236,6 +238,111 @@ describe("warning about many points (#409)", () => {
     expect(screen.getByRole("button", { name: /Simuler/ })).toBeEnabled();
     await user.clear(screen.getByLabelText("Nombre de points"));
     expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("values typed in the settings (#766)", () => {
+  it("marks a value that cannot be read while it is typed, and says why", async () => {
+    const user = userEvent.setup();
+    dropComponent("voltage_source");
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "ac");
+    const stop = screen.getByLabelText("Fréquence de fin (Hz)");
+    expect(stop).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await user.clear(stop);
+    await user.type(stop, "10kk");
+    expect(stop).toBeInvalid();
+    expect(stop.title).toMatch(/Valeur non reconnue/);
+    const row = screen.getByRole("group", { name: "Réglages de l'analyse" });
+    expect(within(row).getByRole("status")).toHaveTextContent(/Valeur non reconnue/);
+
+    // Written with its unit, as the value of a component.
+    await user.clear(stop);
+    await user.type(stop, "100kHz");
+    expect(stop).toBeValid();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(analysisOf()).toMatchObject({ analysis: { stop_frequency: 1e5 } });
+  });
+
+  it("warns that M is milli, without refusing the value", async () => {
+    const user = userEvent.setup();
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tran");
+    const stop = screen.getByLabelText("Durée de la simulation (s)");
+    await user.clear(stop);
+    await user.type(stop, "10M");
+    expect(stop).toBeValid();
+    expect(screen.getByRole("status")).toHaveTextContent(/milli.*« 10Meg »/);
+    expect(analysisOf()).toMatchObject({ analysis: { stop_time: 0.01 } });
+  });
+
+  it("says it with the warning about many points in one message, that never scrolls away", async () => {
+    const user = userEvent.setup();
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tran");
+    const stop = screen.getByLabelText("Durée de la simulation (s)");
+    await user.clear(stop);
+    await user.type(stop, "10M");
+    await user.type(screen.getByLabelText("Pas maximal (s)"), "1n");
+    const message = screen.getByRole("status");
+    expect(message).toHaveTextContent(/milli.*« 10Meg ».*Au moins 10.000.000 points/);
+    // Cut in a narrow window: the whole text is read on hover.
+    expect(message.title).toMatch(/milli[^]*Au moins 10.000.000 points[^]*Aucune limite/);
+    // Room is kept for its « ⚠… », outside the settings that scroll.
+    expect(Number.parseFloat(message.style.minWidth)).toBeGreaterThan(0);
+    expect(message.parentElement).toBe(
+      screen.getByRole("group", { name: "Réglages de l'analyse" }),
+    );
+    expect(message.previousElementSibling).toHaveStyle({ overflowX: "auto" });
+    expect(message.previousElementSibling).toContainElement(stop);
+  });
+
+  it("warns about it in the values of a sweep too", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    render(<SimulationControls />);
+    await user.click(screen.getByRole("button", { name: "Balayage…" }));
+    const panel = screen.getByRole("dialog", { name: "Balayage d'un paramètre" });
+    await user.selectOptions(
+      within(panel).getByLabelText("Composant ou température à balayer"),
+      "c3",
+    );
+    const list = within(panel).getByLabelText("Valeurs à balayer, séparées par des espaces");
+    expect(within(panel).getByRole("status")).not.toHaveTextContent(/milli/);
+    await user.clear(list);
+    await user.type(list, "1k 1M");
+    expect(within(panel).getByRole("status")).toHaveTextContent(/2 valeurs.*milli.*« 1Meg »/);
+
+    // Next to an error too, when it is its reason: 1M is below 1k.
+    await user.selectOptions(within(panel).getByLabelText("Façon de donner les valeurs"), "decade");
+    act(() => editorState().setParameterStep({ start: "1k", stop: "1M" }));
+    expect(within(panel).getByRole("status")).toHaveTextContent(/plus grande.*milli.*« 1Meg »/);
+  });
+
+  it("does not warn about the values of a component that can no longer be swept", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    act(() => {
+      editorState().setParameterStep({ enabled: true, componentId: "c1", list: "1 1M" });
+    });
+    render(<SimulationControls />);
+    await user.click(screen.getByRole("button", { name: /V1/ }));
+    const status = () =>
+      within(screen.getByRole("dialog", { name: "Balayage d'un paramètre" })).getByRole("status");
+    expect(status()).toHaveTextContent(/milli/);
+
+    // The source that .dc sweeps, then a component that is gone.
+    act(() => editorState().setAnalysis({ kind: "dc", dcSource: "c1" }));
+    expect(status()).toHaveTextContent(/La source du balayage DC/);
+    expect(status()).not.toHaveTextContent(/milli/);
+    act(() => {
+      editorState().setAnalysis({ kind: "op" });
+      editorState().setParameterStep({ componentId: "gone" });
+    });
+    expect(status()).not.toBeEmptyDOMElement();
+    expect(status()).not.toHaveTextContent(/milli/);
   });
 });
 

@@ -17,6 +17,8 @@ import {
 } from "./document";
 import { describeNet, describeNode, netItem } from "./netNames";
 import { circuitNodes, type NodeItem } from "./nodes";
+import { SPICE_VALUE_RE } from "./parameters";
+import { valueProblem, type ValueProblem } from "./values";
 
 /**
  * The editor document in the contract format (`Schematic`, docs/format-schema.md), with what
@@ -335,16 +337,71 @@ const SUFFIXES: Record<string, number> = {
   t: 12,
 };
 
-const NUMBER = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(meg|[fpnumkgt])?s?$/i;
-
-/** "10m" -> 0.01, "1.5u" -> 1.5e-6, "2ms" -> 0.002 (a time may end with "s"). Null if invalid. */
+/**
+ * "10m" -> 0.01, "1.5u" -> 1.5e-6, "100kHz" -> 1e5. Null if invalid. Reads what the values of the
+ * components accept, as `parse_value` of `backend/app/netlist/values.py`: a unit may follow and is
+ * ignored, so "5A" is 5 amperes (#766).
+ */
 export function parseSpiceNumber(text: string): number | null {
-  const m = NUMBER.exec(text.trim());
-  if (!m?.[1]) return null;
-  // Through the exponent rather than a product, so "10u" is exactly 1e-5.
-  const exponent = m[2] ? (SUFFIXES[m[2].toLowerCase()] ?? 0) : 0;
-  const value = Number(`${Number(m[1])}e${exponent}`);
+  const { number, suffix = "" } = SPICE_VALUE_RE.exec(text.trim())?.groups ?? {};
+  if (!number) return null;
+  // The suffix goes into the exponent of the text rather than in a product: "10u" is exactly 1e-5.
+  const [mantissa, exponent = "0"] = number.toLowerCase().split("e");
+  const power = Number(exponent) + (SUFFIXES[suffix.toLowerCase()] ?? 0);
+  const value = Number(`${mantissa}e${power}`);
   return Number.isFinite(value) ? value : null;
+}
+
+/** Settings typed as SPICE values, by analysis. */
+const VALUE_SETTINGS = {
+  op: [],
+  tran: ["stopTime", "startTime", "maxStep"],
+  ac: ["acStart", "acStop"],
+  dc: ["dcStart", "dcStop", "dcStep"],
+  tf: [],
+  noise: ["noiseStart", "noiseStop"],
+} as const satisfies Record<AnalysisKind, readonly (keyof AnalysisSettings)[]>;
+
+/** Values that may be left empty. */
+const OPTIONAL_SETTINGS: readonly (keyof AnalysisSettings)[] = ["startTime", "maxStep"];
+
+/** The number of points of the analyses that have one, a plain integer: how `toAnalysis` reads it. */
+const POINTS_SETTINGS: Partial<
+  Record<
+    AnalysisKind,
+    {
+      setting: "tranPoints" | "acPoints" | "noisePoints";
+      read: (text: string) => number | null | string;
+    }
+  >
+> = {
+  tran: { setting: "tranPoints", read: tranPoints },
+  ac: { setting: "acPoints", read: pointsPerDecade },
+  noise: { setting: "noisePoints", read: pointsPerDecade },
+};
+
+/**
+ * What is wrong with the values typed for the chosen analysis, by setting, while they are typed
+ * (#766): the same checks as the values of the components, "M" read as milli included, and those of
+ * `toAnalysis` for a number of points. The backend gets numbers, so nothing else can warn about
+ * "M". How the settings go together (a stop below the start...) is checked by `toAnalysis`.
+ */
+export function settingProblems(
+  s: AnalysisSettings,
+): Partial<Record<keyof AnalysisSettings, ValueProblem>> {
+  const problems: Partial<Record<keyof AnalysisSettings, ValueProblem>> = {};
+  for (const setting of VALUE_SETTINGS[s.kind]) {
+    const text = s[setting] ?? "";
+    if (text.trim() === "" && OPTIONAL_SETTINGS.includes(setting)) continue;
+    const problem = valueProblem(text);
+    if (problem) problems[setting] = problem;
+  }
+  const points = POINTS_SETTINGS[s.kind];
+  const read = points?.read(s[points.setting] ?? "");
+  if (points && typeof read === "string") {
+    problems[points.setting] = { level: "error", message: read };
+  }
+  return problems;
 }
 
 type AnalysisOrError = { analysis: SimulationRequest["analysis"] } | { error: string };
@@ -401,6 +458,15 @@ function tranPoints(text: string): number | null | string {
   return points;
 }
 
+/** The number of points per decade typed for `.ac` and `.noise`, or why it is wrong. */
+function pointsPerDecade(text: string): number | string {
+  const points = Number(text.trim());
+  if (!Number.isInteger(points) || points <= 0) {
+    return t("store.sim.acPointsInvalid");
+  }
+  return points;
+}
+
 /**
  * The time step of a transient analysis, shown next to its settings (#334), as the backend
  * computes it (`tran_max_step` in `backend/app/netlist/writer.py`): the smaller of
@@ -448,7 +514,8 @@ export function estimatedPoints(
   if (a.kind === "ac" || a.kind === "noise") {
     const low = Math.min(a.start_frequency, a.stop_frequency);
     const high = Math.max(a.start_frequency, a.stop_frequency);
-    return Math.log10(high / low) * (a.points_per_decade ?? 20) + 1;
+    // Not log10(high / low): 1e300 / 1e-300 overflows, as in `minimum_points`.
+    return (Math.log10(high) - Math.log10(low)) * (a.points_per_decade ?? 20) + 1;
   }
   return 1;
 }
@@ -511,10 +578,8 @@ function parseFrequencySweep(
   if (stop <= start) {
     return { error: t("store.sim.acStopTooLow") };
   }
-  const points = Number(pointsText.trim());
-  if (!Number.isInteger(points) || points <= 0) {
-    return { error: t("store.sim.acPointsInvalid") };
-  }
+  const points = pointsPerDecade(pointsText);
+  if (typeof points === "string") return { error: points };
   return { start, stop, points };
 }
 
