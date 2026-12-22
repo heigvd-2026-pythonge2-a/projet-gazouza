@@ -17,7 +17,7 @@ Wire ends and diagnostic targets are the exception: they forbid extra keys, beca
 their shapes stay mutually exclusive.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -131,6 +131,8 @@ class Junction(BaseModel):
 
 
 TextSize = Literal["small", "normal", "large", "title"]
+# A height chosen freely, in grid units (#591). Strict: "1.1" and true are not sizes.
+TextHeight = Annotated[float, Field(ge=0.3, le=5, strict=True, allow_inf_nan=False)]
 TextAlign = Literal["left", "center", "right"]
 # Palette names, not hex values: the editor picks the shade for the current theme (#376).
 TextColor = Literal["default", "red", "blue", "green", "gray"]
@@ -150,7 +152,13 @@ class Text(BaseModel):
         description="Top-left corner of the text before the rotation, which turns around it."
     )
     content: str = Field(max_length=2000, description="Text as typed, line breaks included.")
-    size: TextSize = Field(default="normal", description="Font size, chosen by the editor.")
+    size: TextSize | TextHeight = Field(
+        default="normal",
+        description=(
+            "Font size: one of the four named sizes, or the height of the letters in grid "
+            "units, from 0.3 to 5 (#591)."
+        ),
+    )
     bold: bool = False
     italic: bool = False
     align: TextAlign = Field(default="left", description="Alignment of the lines in the block.")
@@ -162,6 +170,14 @@ class Text(BaseModel):
             "Degrees, counter-clockwise (unlike a component, so that an older `90` keeps its "
             "meaning), around `position`. The letters are never upside down: 180 and 270 only "
             "change the side the block grows on."
+        ),
+    )
+    vertical: Literal["up", "down"] = Field(
+        default="up",
+        description=(
+            "Reading direction of a vertical text (`rotation` 90 or 270): from bottom to top "
+            "(`up`, as before #591) or from top to bottom (`down`). Ignored at 0 and 180. "
+            "`mirror` does not change it."
         ),
     )
     mirror: bool = Field(

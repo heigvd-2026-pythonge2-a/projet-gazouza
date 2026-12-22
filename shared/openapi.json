@@ -1871,15 +1871,24 @@
             "description": "Text as typed, line breaks included."
           },
           "size": {
-            "type": "string",
-            "enum": [
-              "small",
-              "normal",
-              "large",
-              "title"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "small",
+                  "normal",
+                  "large",
+                  "title"
+                ]
+              },
+              {
+                "type": "number",
+                "maximum": 5.0,
+                "minimum": 0.3
+              }
             ],
             "title": "Size",
-            "description": "Font size, chosen by the editor.",
+            "description": "Font size: one of the four named sizes, or the height of the letters in grid units, from 0.3 to 5 (#591).",
             "default": "normal"
           },
           "bold": {
@@ -1932,6 +1941,16 @@
             "title": "Rotation",
             "description": "Degrees, counter-clockwise (unlike a component, so that an older `90` keeps its meaning), around `position`. The letters are never upside down: 180 and 270 only change the side the block grows on.",
             "default": 0
+          },
+          "vertical": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Vertical",
+            "description": "Reading direction of a vertical text (`rotation` 90 or 270): from bottom to top (`up`, as before #591) or from top to bottom (`down`). Ignored at 0 and 180. `mirror` does not change it.",
+            "default": "up"
           },
           "mirror": {
             "type": "boolean",

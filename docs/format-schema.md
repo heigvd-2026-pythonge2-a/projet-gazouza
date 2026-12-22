@@ -249,21 +249,23 @@ Mise en forme (#376), tous les champs sont facultatifs et ont une valeur par dé
 
 | Champ | Valeurs | Par défaut |
 |---|---|---|
-| `size` | `"small"`, `"normal"`, `"large"`, `"title"` | `"normal"` |
+| `size` | `"small"`, `"normal"`, `"large"`, `"title"`, ou un nombre de `0.3` à `5` : la hauteur des lettres en unités de grille (#591) | `"normal"` |
 | `bold`, `italic` | `true` / `false` | `false` |
 | `align` | `"left"`, `"center"`, `"right"` (alignement des lignes entre elles) | `"left"` |
 | `color` | `"default"`, `"red"`, `"blue"`, `"green"`, `"gray"` | `"default"` |
 | `frame` | `true` : une bordure autour du texte, sans fond | `false` |
 | `rotation` | `0`, `90`, `180` ou `270` (degrés, sens **antihoraire**) | `0` |
+| `vertical` | sens de lecture d'un texte vertical : `"up"` (de bas en haut) ou `"down"` (de haut en bas) (#591) | `"up"` |
 | `mirror` | `true` : retourné de gauche à droite, avant la rotation | `false` |
 
 La couleur est un **nom** de la palette, pas un code hexadécimal : l'éditeur choisit la nuance
 selon le thème clair ou sombre. Le texte tourne autour de `position` et reste **toujours
-lisible** (#518) : à `90` il se lit de bas en haut ; `180` et `270` ne changent que le côté où le
-bloc s'étend depuis `position`, les lettres ne sont jamais à l'envers. `mirror` fait comme pour
+lisible** (#518) : `180` et `270` ne changent que le côté où le bloc s'étend depuis `position`, les
+lettres ne sont jamais à l'envers. À `90` et `270`, le texte se lit de bas en haut, ou de haut en
+bas avec `vertical: "down"` ; à `0` et `180`, `vertical` est ignoré. `mirror` fait comme pour
 un composant (`x → −x` avant la rotation) : le bloc s'étend de l'autre côté de `position` et ses
-lignes paraissent alignées dans l'autre sens, mais `align` garde sa valeur et les lettres ne sont
-pas retournées.
+lignes paraissent alignées dans l'autre sens, mais `align` garde sa valeur, les lettres ne sont
+pas retournées et le sens de lecture ne change pas.
 
 Le sens antihoraire diffère de celui des composants (horaire) : c'est voulu, pour qu'un ancien
 fichier avec `rotation: 90` s'ouvre à l'identique (le format n'a pas de numéro de version qui
@@ -274,7 +276,9 @@ composant, et fait la conversion lui-même.
 un fichier récent ignore ce qu'elle ne connaît pas (`mirror`, une `rotation` de `180` ou `270`, ou
 toute la mise en forme avant #376) : le texte s'affiche droit, seule la mise en forme est perdue.
 Seul l'ancien backend, appelé directement (API ou serveur MCP), **refuse** un texte avec
-`rotation: 180` ou `270` : avant #518, seuls `0` et `90` existaient.
+`rotation: 180` ou `270` : avant #518, seuls `0` et `90` existaient. De même, avant #591, une
+`size` en nombre est refusée par l'ancien backend et affichée en taille normale par l'ancien
+éditeur ; `vertical` est ignoré.
 
 ```json
 { "id": "t2", "position": { "x": 0, "y": -8 }, "content": "Filtre RC", "size": "title", "bold": true, "frame": true }

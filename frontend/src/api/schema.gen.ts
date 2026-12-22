@@ -1018,11 +1018,10 @@ export interface components {
       content: string;
       /**
        * Size
-       * @description Font size, chosen by the editor.
+       * @description Font size: one of the four named sizes, or the height of the letters in grid units, from 0.3 to 5 (#591).
        * @default normal
-       * @enum {string}
        */
-      size: "small" | "normal" | "large" | "title";
+      size: ("small" | "normal" | "large" | "title") | number;
       /**
        * Bold
        * @default false
@@ -1059,6 +1058,13 @@ export interface components {
        * @enum {integer}
        */
       rotation: 0 | 90 | 180 | 270;
+      /**
+       * Vertical
+       * @description Reading direction of a vertical text (`rotation` 90 or 270): from bottom to top (`up`, as before #591) or from top to bottom (`down`). Ignored at 0 and 180. `mirror` does not change it.
+       * @default up
+       * @enum {string}
+       */
+      vertical: "up" | "down";
       /**
        * Mirror
        * @description Flipped left to right (x -> -x) before the rotation, like a component: the block grows on the other side of `position` and its lines look aligned the other way (`align` itself is unchanged). The letters are never mirrored.
