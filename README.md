@@ -62,8 +62,8 @@ En plus du cahier des charges : sonde de puissance et différence de deux points
 courbes, paramètres de schéma (`.param`) et valeurs en formule, retard de groupe et diagramme
 de Nyquist, écoute d'une courbe, modèles réels des composants des labos, sources commandées,
 sources à formule, transformateur, sources point par point (PWL), interrupteurs, textes libres,
-interface en français ou en anglais, et un serveur MCP pour les assistants IA. La fonction de transfert (`.tf`) et le bruit (`.noise`) sont déjà
-dans le moteur et l'API ; leurs fenêtres dans l'éditeur sont en cours. Le détail est dans le
+interface en français ou en anglais, un serveur MCP pour les assistants IA, et deux analyses de
+plus, la fonction de transfert (`.tf`) et le bruit (`.noise`). Le détail est dans le
 [guide d'utilisation](https://heigvd-2026-pythonge2-a.github.io/projet-gazouza/guide/editeur/).
 
 ---
