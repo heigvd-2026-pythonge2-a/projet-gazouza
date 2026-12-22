@@ -107,6 +107,36 @@ function classifyFetchError(
   return new ApiError("unreachable", t("api.unreachable"), { cause: error });
 }
 
+/**
+ * A result too big for the page (#668): one JavaScript string holds at most ~536 M characters
+ * (`RangeError: Invalid string length`), and the result arrives as one JSON line. Without this,
+ * the user read « server unreachable » after waiting for the whole simulation.
+ */
+const isTooLarge = (error: unknown) => error instanceof RangeError;
+
+const tooLarge = (cause: unknown) => new ApiError("tooLarge", t("api.tooLarge"), { cause });
+
+/** Why the body of an answer could not be read to its end: too big, or as for `fetch` itself. */
+function classifyReadError(
+  error: unknown,
+  signal: AbortSignal | undefined,
+  timeout: AbortSignal,
+  timeoutMs: number,
+): ApiError {
+  if (isTooLarge(error) && !signal?.aborted) return tooLarge(error);
+  return classifyFetchError(error, signal, timeout, timeoutMs);
+}
+
+/** The JSON of a body read whole; `what` names the request in the message of an "invalid" one. */
+function parseJson(text: string, what: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error: unknown) {
+    if (isTooLarge(error)) throw tooLarge(error);
+    throw new ApiError("invalid", t("api.invalid", { request: what }), { cause: error });
+  }
+}
+
 async function send(
   path: string,
   init: RequestInit = {},
@@ -128,8 +158,9 @@ async function send(
     let detail: unknown = undefined;
     try {
       detail = ((await response.json()) as { detail?: unknown }).detail;
-    } catch {
-      // Not JSON: only the status is known.
+    } catch (error: unknown) {
+      if (signal?.aborted) throw classifyFetchError(error, signal, timeout, timeoutMs);
+      // Not JSON, or cut short: only the status is known.
     }
     const text = describeDetail(detail);
     throw new ApiError("http", text ?? t("api.httpError", { status: response.status }), {
@@ -143,7 +174,7 @@ async function send(
 async function request<T>(
   path: string,
   init: RequestInit = {},
-  options: RequestOptions = {},
+  { signal, timeoutMs = DEFAULT_TIMEOUT_MS }: RequestOptions = {},
 ): Promise<T> {
   const what = `${init.method ?? "GET"} ${path}`;
   // Online demo on the website: no backend, answers come from the fixtures. Vite replaces
@@ -152,33 +183,20 @@ async function request<T>(
     const body: unknown = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     return demoRequest<T>(init.method ?? "GET", path, body);
   }
-  const { response } = await send(path, init, options);
+  const { response, timeout } = await send(path, init, { signal, timeoutMs });
+  // Read, then parsed: `response.json()` would mix a body cut short (cancelled, too slow, lost
+  // connection) with one that is not JSON (#766).
+  let text: string;
   try {
-    return (await response.json()) as T;
+    text = await response.text();
   } catch (error: unknown) {
-    throw new ApiError("invalid", t("api.invalid", { request: what }), {
-      cause: error,
-    });
+    throw classifyReadError(error, signal, timeout, timeoutMs);
   }
+  return parseJson(text, what) as T;
 }
 
-/**
- * A result too big for the page (#668): one JavaScript string holds at most ~536 M characters
- * (`RangeError: Invalid string length`), and the result arrives as one JSON line. Without this,
- * the user read « server unreachable » after waiting for the whole simulation.
- */
-const isTooLarge = (error: unknown) => error instanceof RangeError;
-
-const tooLarge = (cause: unknown) => new ApiError("tooLarge", t("api.tooLarge"), { cause });
-
 function parseStreamEvent(line: string, what: string): SimulationEvent {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch (error: unknown) {
-    if (isTooLarge(error)) throw tooLarge(error);
-    throw new ApiError("invalid", t("api.invalid", { request: what }), { cause: error });
-  }
+  const parsed = parseJson(line, what);
   if (typeof parsed !== "object" || parsed === null) {
     throw new ApiError("invalid", t("api.invalid", { request: what }));
   }
@@ -269,9 +287,8 @@ export async function simulateStream(
     finished = true;
   } catch (error: unknown) {
     if (error instanceof ApiError) throw error;
-    // Joining the pieces of the result line, or decoding them, went over the string limit.
-    if (isTooLarge(error) && !signal?.aborted) throw tooLarge(error);
-    throw classifyFetchError(error, signal, timeout, timeoutMs);
+    // Too large when joining the pieces of the result line, or decoding them.
+    throw classifyReadError(error, signal, timeout, timeoutMs);
   } finally {
     if (!finished) void reader.cancel().catch(() => {});
     reader.releaseLock();
