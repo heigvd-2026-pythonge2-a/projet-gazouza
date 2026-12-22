@@ -257,6 +257,24 @@ def test_invalid_free_text_is_rejected(text: dict) -> None:
         Schematic.model_validate({"texts": [text]})
 
 
+def test_limits_of_the_parameters() -> None:
+    """The same as the editor's, so that a file it opens is never refused here (#765)."""
+    parameter = {"name": "P", "value": "1"}
+    assert len(Schematic.model_validate({"parameters": [parameter] * 200}).parameters) == 200
+    long = {"name": "P", "value": "1" * 100_000}
+    assert Schematic.model_validate({"parameters": [long]}).parameters
+    for refused in ([parameter] * 201, [{**long, "value": "1" * 100_001}],
+                    [{"name": "P" * 100_001, "value": "1"}]):  # fmt: skip
+        with pytest.raises(ValidationError):
+            Schematic.model_validate({"parameters": refused})
+
+
+@pytest.mark.parametrize("x", [float("nan"), float("inf"), float("-inf")])
+def test_an_offset_is_a_finite_number(x: float) -> None:
+    with pytest.raises(ValidationError):
+        TextOffset.model_validate({"x": x, "y": 0})
+
+
 # --- Diagnostics --------------------------------------------------------------------------
 
 

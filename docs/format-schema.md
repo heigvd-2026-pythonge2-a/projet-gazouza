@@ -218,6 +218,7 @@ tous les composants qui l'utilisent, et un balayage `.step` sur un seul composan
   (`Rbase` et `RBASE` sont le même paramètre, comme dans ngspice), un nom n'est donné qu'une
   fois, et il ne peut pas être celui d'une fonction ou d'une constante des formules (`sin`, `pi`,
   `time`…).
+- Au plus 200 paramètres, et 100 000 caractères par nom ou valeur, comme dans l'éditeur (#765).
 - `value` : une valeur comme dans un champ (`1k`, `4.7u`), ou une formule des autres paramètres,
   avec ou sans accolades (`2*Rbase`, `{2*Rbase}`). L'ordre de la liste ne compte pas, mais deux
   paramètres ne peuvent pas dépendre l'un de l'autre (une boucle).
