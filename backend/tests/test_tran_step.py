@@ -207,3 +207,57 @@ def test_no_warning_for_an_infinite_analysis() -> None:
 )
 def test_french_si(value: float, unit: str, text: str) -> None:
     assert french_si(value, unit) == text
+
+
+# --- Durations of a pulse -----------------------------------------------------------------------
+
+
+def pulse_diagnostics(schematic: Schematic, stop_time: float = 0.01) -> list[tuple[str, str]]:
+    result = generate_netlist(schematic, TranAnalysis(stop_time=stop_time, points=10_000))
+    found = [("error", d) for d in result.errors] + [("warning", d) for d in result.warnings]
+    return [(kind, str(d.params.get("variant"))) for kind, d in found if d.code == "BAD_VALUE"]
+
+
+@pytest.mark.parametrize(
+    ("width", "period"),
+    [("1.5m", "1m"), ("1m", "1m"), ("{3*1m}", "2m")],
+)
+def test_pulse_longer_than_its_period_is_a_warning(width: str, period: str) -> None:
+    assert pulse_diagnostics(pulse(width, period)) == [("warning", "pulse_period")]
+
+
+@pytest.mark.parametrize(
+    ("width", "period", "rise"),
+    [
+        ("0.5m", "1m", "1n"),
+        ("0.8m", "1m", "100u"),  # exactly the period
+        ("1m", "0", "1n"),  # a single pulse
+        ("20m", "20m", "1n"),  # a step: the simulation ends before the period
+        ("0", "1m", "0"),
+    ],
+)
+def test_pulse_that_fits_says_nothing(width: str, period: str, rise: str) -> None:
+    assert pulse_diagnostics(pulse(width, period, rise)) == []
+
+
+def test_pulse_period_message() -> None:
+    result = generate_netlist(pulse("1.5m", "1m", rise="0"), TranAnalysis(stop_time=0.01))
+    (warning,) = [w for w in result.warnings if w.code == "BAD_VALUE"]
+    assert warning.message == (
+        "V1 : l'impulsion (montée, durée haute et descente : 1,5 ms) est plus longue que sa "
+        "période (1 ms), elle est coupée avant d'être redescendue. Augmente la période, ou écris "
+        "0 pour une seule impulsion."
+    )
+    assert warning.params == {
+        "variant": "pulse_period", "comp": "V1", "duration": 0.0015, "period": 0.001,
+    }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("width", "period", "rise", "count"),
+    [("-1m", "2m", "1n", 1), ("1m", "-2m", "1n", 1), ("1m", "2m", "{0-1u}", 2)],
+)
+def test_negative_duration_of_a_pulse_is_an_error(
+    width: str, period: str, rise: str, count: int
+) -> None:
+    assert pulse_diagnostics(pulse(width, period, rise)) == [("error", "negative")] * count

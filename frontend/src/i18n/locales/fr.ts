@@ -262,6 +262,10 @@ export const fr = {
   "diag.BAD_VALUE.param": "{subject} : « {value} » n'est pas une valeur valide pour « {param} ».",
   "diag.BAD_VALUE.positive":
     "{subject} : « {param} » n'accepte qu'une valeur plus grande que zéro, pas « {value} ».",
+  "diag.BAD_VALUE.negative":
+    "{subject} : « {param} » n'accepte pas une valeur négative (« {value} »).",
+  "diag.BAD_VALUE.pulsePeriod":
+    "{comp} : l'impulsion (montée, durée haute et descente : {duration}) est plus longue que sa période ({period}), elle est coupée avant d'être redescendue. Augmente la période, ou écris 0 pour une seule impulsion.",
   "diag.BAD_VALUE.tranStart":
     "Le début de l'enregistrement ({start}) doit être avant la fin de la simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",

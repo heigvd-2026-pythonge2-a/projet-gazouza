@@ -228,12 +228,12 @@ source, avec la cause.
 Une source de tension ou de courant a une **forme d'onde**. L'inspecteur n'affiche que les
 paramètres de celle que tu as choisie.
 
-| Forme d'onde              | Paramètres                                                                                   | Usage typique                             |
-| ------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| **Continue**              | Tension (ou courant) continue                                                                | Alimentation, polarisation                |
-| **Impulsion**             | Valeur basse, valeur haute, retard, temps de montée, temps de descente, durée haute, période | Échelon, signal carré, réponse indicielle |
-| **Sinusoïde**             | Offset (décalage continu), amplitude, fréquence, retard, amortissement, phase                | Signal alternatif, redressement           |
-| **Point par point (PWL)** | Liste de points « temps valeur »                                                             | Rampe, échelon décalé, suite de niveaux   |
+| Forme d'onde              | Paramètres                                                                                                               | Usage typique                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| **Continue**              | Tension (ou courant) continue                                                                                            | Alimentation, polarisation                |
+| **Impulsion**             | Valeur basse, valeur haute, retard, temps de montée, temps de descente, durée haute, période (`0` : une seule impulsion) | Échelon, signal carré, réponse indicielle |
+| **Sinusoïde**             | Offset (décalage continu), amplitude, fréquence, retard, amortissement, phase                                            | Signal alternatif, redressement           |
+| **Point par point (PWL)** | Liste de points « temps valeur »                                                                                         | Rampe, échelon décalé, suite de niveaux   |
 
 Pour **Point par point**, écris les points comme dans LTspice : un temps (en secondes) puis la
 valeur (en volts ou en ampères), et ainsi de suite, séparés par des espaces, des virgules ou des

@@ -501,6 +501,18 @@ export function translateDiagnostic(
             })
           : diagnostic.message;
       }
+      if (variant === "pulse_period") {
+        const comp = strParam(p, "comp");
+        const duration = numParam(p, "duration");
+        const period = numParam(p, "period");
+        return comp && duration !== undefined && period !== undefined
+          ? translate(locale, "diag.BAD_VALUE.pulsePeriod", {
+              comp,
+              duration: formatDiagSi(duration, "s", locale),
+              period: formatDiagSi(period, "s", locale),
+            })
+          : diagnostic.message;
+      }
       const subject = formatSubject(p, locale, true);
       if (variant?.startsWith("expression_")) {
         return translateExpression(variant, p, subject, locale) ?? diagnostic.message;
@@ -513,7 +525,7 @@ export function translateDiagnostic(
       if (variant === "choice") {
         return translate(locale, "diag.BAD_VALUE.choice", { subject, value });
       }
-      if (variant === "param" || variant === "positive") {
+      if (variant === "param" || variant === "positive" || variant === "negative") {
         const compType = strParam(p, "comp_type");
         const paramName = strParam(p, "param");
         const rawParamLabel = strParam(p, "param_label");
