@@ -1331,6 +1331,7 @@ def test_noise_with_a_linear_sweep_and_a_reference() -> None:
         ".noise V(out) V1 list 10k",
         ".noise V(out) V1 dec 10 1k 10",  # start after stop
         ".tf V(out) V1 dec 10 1 1k",
+        ".tf I(V1) V1 dec 10 1 1k",
         ".tf V(out)",
     ],
 )

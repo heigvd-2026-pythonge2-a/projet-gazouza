@@ -418,7 +418,7 @@ export const en: Record<MessageKey, string> = {
   "diag.IMPORT.paramUnresolved":
     'The parameter "{param}" could not be computed: the values that use it still need fixing.',
   "diag.IMPORT.paramsReplaced":
-    "Psice has no .param: the parameters ({values}) are replaced by their value in the components and analyses.",
+    "The parameters of the file ({values}) are replaced by their value in the components and analyses. To adjust them again, create them with “Parameters (.param)”.",
   "diag.IMPORT.renamedTaken":
     "{name} is renamed {newName}: another component already has this name in the netlist.",
   "diag.IMPORT.renamedPrefix":

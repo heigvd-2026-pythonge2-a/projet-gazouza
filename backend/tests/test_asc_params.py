@@ -84,7 +84,7 @@ def test_param_values_are_written_in_the_components() -> None:
     assert source.params["amplitude"] == "2"
     assert result.analysis is not None  # the .param did not hide the .tran
     assert (
-        "Psice n'a pas de .param : les paramètres (R = 4700, A = 2) sont remplacés"
+        "Les paramètres du fichier (R = 4700, A = 2) sont remplacés par leur valeur"
         in (result.warnings[-1])
     )
     assert not any("ignorée" in w for w in result.warnings)

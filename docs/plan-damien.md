@@ -26,8 +26,8 @@ Le travail a débordé du plan, par exemple :
 - nouveaux composants : sources commandées E, G, F, H, transformateur, sources PWL et sources à
   formule (B), avec leur import `.asc` et des fixtures de référence ;
 - contrat des paramètres de schéma (`.param`, saisis dans l'éditeur depuis #734) ;
-- contrat et API de la fonction de transfert (`.tf`) et du bruit (`.noise`) : leurs fenêtres
-  dans l'éditeur sont en cours ;
+- contrat et API de la fonction de transfert (`.tf`) et du bruit (`.noise`), réglés et lancés
+  depuis l'éditeur, et leur import `.asc` ;
 - durcissement de l'API avant la livraison (taille des requêtes, simulations simultanées,
   fichiers de modèles).
 

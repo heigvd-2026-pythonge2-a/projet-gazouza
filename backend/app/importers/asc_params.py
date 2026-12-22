@@ -1,8 +1,8 @@
 """`.param` of an LTspice file: replace `{R}` or `{2*R}` in the values by a number.
 
-Psice has no `.param` (the netlist only uses Psice data, #77). A lab file often writes
-`.param R=10k` and `{R}` as the value of several resistors: the import computes each value
-once and writes the number in the component, so the circuit still simulates.
+A lab file often writes `.param R=10k` and `{R}` as the value of several resistors: the import
+computes each value once and writes the number in the component, so the circuit still simulates.
+The parameters themselves are not kept, though a Psice schematic can have some (#612).
 
 Only plain arithmetic is understood: SPICE numbers ("4.7k"), other parameters, `+ - * /` and
 brackets. Anything else (functions, `time`, a parameter set by `.step`) is left as it is, and
