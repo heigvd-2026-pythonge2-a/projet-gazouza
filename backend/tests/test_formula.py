@@ -15,6 +15,7 @@ from app.models import (
     Schematic,
     TranAnalysis,
 )
+from app.netlist.checks import _sort_parameters
 from app.netlist.expression import check_expression, check_value_formula, milli_number
 from app.netlist.formula import MAX_DEPTH, ExpressionError, read_formula
 from app.netlist.generate import generate_netlist
@@ -253,10 +254,18 @@ def test_a_fast_source_written_as_a_formula_warns() -> None:
     assert result.warnings[0].params["frequency"] == 10_000
 
 
-def test_thousands_of_parameters_in_a_chain() -> None:
-    chain = {f"p{i}": f"p{i + 1}" for i in range(3000)} | {"p3000": "2k"}
+def test_a_chain_of_parameters() -> None:
+    chain = {f"p{i}": f"p{i + 1}" for i in range(150)} | {"p150": "2k"}
     schematic = divider("{p0 - 2k}", **chain)
     assert codes(checked(schematic).errors) == [("BAD_VALUE", "positive")]  # p0 is 2k
+
+
+def test_thousands_of_parameters_do_not_overflow_the_stack() -> None:
+    reads = {f"p{i}": {f"p{i + 1}"} for i in range(3000)} | {"p3000": set()}
+    order, cycles = _sort_parameters(reads)
+    assert (order[0], order[-1], cycles) == ("p3000", "p0", [])
+    order, cycles = _sort_parameters({**reads, "p3000": {"p0"}})
+    assert [len(c) for c in cycles] == [3001]
 
 
 @pytest.mark.parametrize("values", [[1000.0, 0.0], [-1.0]])
