@@ -210,3 +210,22 @@ def test_ngspice_computes_the_values(r1: str, parameters: dict, out: float) -> N
 )
 def test_one_sign_after_an_operator_is_still_fine(formula: str) -> None:
     assert errors(divider("{" + formula + "}", Rbase="1k")) == []
+
+
+NGSPICE_WORDS = ["dc", "ac", "var", "sqr", "agauss", "aunif", "gauss", "unif", "limit",
+                 "ternary_fcn", "DC"]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", NGSPICE_WORDS)
+def test_a_parameter_named_like_a_word_of_ngspice_is_refused(name: str) -> None:
+    """ngspice stopped on "Error in netlist line no. 6" (#765)."""
+    found = errors(divider("{" + name + "}", **{name: "1k"}))
+    assert ("BAD_PARAMETER", {"parameter": name, "variant": "reserved"}) in found
+
+
+@pytest.mark.parametrize("net", ["temper", "TEMPER", "alli"])
+def test_a_label_named_like_a_word_of_ngspice_is_refused(net: str) -> None:
+    """'temper' crashed ngspice, and the curve of 'alli' was lost without a word (#765)."""
+    schematic = divider("1k")
+    schematic.components[-1].params["net"] = net
+    assert ("BAD_LABEL_NAME", {"value": net, "variant": "reserved"}) in errors(schematic)

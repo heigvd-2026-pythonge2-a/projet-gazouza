@@ -281,7 +281,7 @@ export const fr = {
   "diag.BAD_PARAMETER.name":
     "Paramètre « {parameter} » : un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre ou _.",
   "diag.BAD_PARAMETER.reserved":
-    "Paramètre « {parameter} » : ce nom est déjà celui d'une fonction ou d'une constante des formules.",
+    "Paramètre « {parameter} » : ce nom est réservé (fonction, constante des formules ou mot du simulateur).",
   "diag.BAD_PARAMETER.duplicate":
     "Paramètre « {parameter} » : un autre paramètre porte déjà ce nom (les majuscules ne comptent pas).",
   "diag.BAD_PARAMETER.cycle":

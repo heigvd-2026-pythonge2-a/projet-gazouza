@@ -277,7 +277,7 @@ export const en: Record<MessageKey, string> = {
   "diag.BAD_PARAMETER.name":
     'Parameter "{parameter}": a name is made of letters, digits and _, starting with a letter or _.',
   "diag.BAD_PARAMETER.reserved":
-    'Parameter "{parameter}": this name is already that of a function or a constant of the formulas.',
+    'Parameter "{parameter}": this name is reserved (function, constant of the formulas or word of the simulator).',
   "diag.BAD_PARAMETER.duplicate":
     'Parameter "{parameter}": another parameter already has this name (case does not matter).',
   "diag.BAD_PARAMETER.cycle":
