@@ -205,6 +205,8 @@ def test_ngspice_computes_the_values(r1: str, parameters: dict, out: float) -> N
     assert next(t for t in result.traces if t.net == "out").values == [pytest.approx(out)]
 
 
-@pytest.mark.parametrize("formula", ["1k - (-500)", "-Rbase + 1", "2 * -Rbase", "max(-1, -Rbase)"])
+@pytest.mark.parametrize(
+    "formula", ["1k - (-500)", "-Rbase + 2k", "2 * -Rbase + 3k", "max(1, -Rbase)"]
+)
 def test_one_sign_after_an_operator_is_still_fine(formula: str) -> None:
     assert errors(divider("{" + formula + "}", Rbase="1k")) == []

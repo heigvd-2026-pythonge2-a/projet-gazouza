@@ -1,5 +1,7 @@
 """Write the SPICE lines: one per component, then the analysis line."""
 
+import re
+
 from app.models import (
     AcAnalysis,
     Analysis,
@@ -12,6 +14,7 @@ from app.models import (
     TranAnalysis,
 )
 from app.netlist.expression import braced, parameter_formula
+from app.netlist.formula import read_formula
 from app.netlist.library import PLACEHOLDER, ComponentType, spice_name
 from app.netlist.pwl import format_points, parse_points
 from app.netlist.values import format_value, parse_value
@@ -43,6 +46,9 @@ def component_line(
     for param in ctype.used_params(comp.params):
         if param.kind == "points":  # rewritten from the parsed numbers: '0,0 1ms 5V' -> '0 0 1m 5'
             params[param.name] = format_points(parse_points(params[param.name]))
+        elif param.kind == "expression":
+            # ngspice reads 'p!=2' as the setting 'p!' when p is a parameter (#765).
+            params[param.name] = re.sub(r"\s*!=\s*", " != ", params[param.name])
         elif (formula := braced(params[param.name])) is not None:
             params[param.name] = formula_text(formula)  # '{ 2 * Rbase }' -> '{2*Rbase}'
 
@@ -56,9 +62,9 @@ def component_line(
 
 
 def formula_text(formula: str) -> str:
-    """A checked formula as one SPICE token: '{2*Rbase}'. Its spaces only separate terms
-    from operators (checks.py refuses two terms in a row), so they can go."""
-    return "{" + "".join(formula.split()) + "}"
+    """A checked formula as one SPICE token: '{2*Rbase}', without its spaces and with the
+    brackets ngspice needs: '2 * -a^2' -> '{2*(-a^2)}' (see formula.py)."""
+    return "{" + read_formula(formula).text + "}"
 
 
 def parameter_line(parameter: SchematicParameter) -> str:

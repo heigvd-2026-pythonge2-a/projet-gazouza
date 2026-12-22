@@ -258,6 +258,7 @@ export const en: Record<MessageKey, string> = {
   "diag.MISSING_PARAM": '{subject}: "{param}" is missing.',
   "diag.BAD_VALUE.choice": '{subject}: "{value}" is not a valid choice.',
   "diag.BAD_VALUE.param": '{subject}: "{value}" is not a valid value for "{param}".',
+  "diag.BAD_VALUE.positive": '{subject}: "{param}" only accepts a value above zero, not "{value}".',
   "diag.BAD_VALUE.tranStart":
     "The recording start ({start}) must come before the end of the simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "The analysis contains an infinite or invalid value.",
@@ -285,6 +286,14 @@ export const en: Record<MessageKey, string> = {
     '{subject}: the formula is badly built near "{near}": put an operator (+, -, *, /…) between two terms, and a term after each operator.',
   "diag.BAD_VALUE.expressionNumber":
     '{subject}: "{number}": a number can only be followed by a prefix (k, m, u, meg…); to multiply, write * (2*pi).',
+  "diag.BAD_VALUE.expressionTernary":
+    '{subject}: a "?" goes with a ":", as in "condition ? value1 : value2".',
+  "diag.BAD_VALUE.expressionArgs":
+    "{subject}: {name}() takes {expected} value(s) between its brackets, not {found}.",
+  "diag.BAD_VALUE.expressionDeep":
+    "{subject}: the formula has too many brackets or conditions inside one another.",
+  "diag.BAD_VALUE.expressionResult":
+    "{subject}: the calculation has no result (division by zero, root or logarithm of a negative number, result too large…).",
   "diag.BAD_VALUE.pointsValue": '{subject}: "{value}" is not a number.',
   "diag.BAD_VALUE.pointsOdd":
     '{subject}: {count} numbers: points are "time value" pairs, so the count must be even.',
@@ -339,6 +348,8 @@ export const en: Record<MessageKey, string> = {
     "{name} is already the source swept by the DC analysis: sweep another component, or every curve would be the same.",
   "diag.STEP_INVALID.tooManyValues":
     "The sweep gives {count} values: {max} at most. Narrow the range or reduce the number of points.",
+  "diag.STEP_INVALID.notPositive":
+    "{name} can only take values above zero: change those of the sweep.",
   "diag.TF_INVALID.inputSource":
     "The input source of the transfer function does not exist or is not a source: choose it again in the analysis window.",
   "diag.TF_INVALID.outputSource":

@@ -7,6 +7,7 @@ for the student and `targets` for the editor to highlight.
 import math
 import re
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from app.models import (
@@ -34,17 +35,30 @@ from app.netlist.connectivity import Nodes, touches
 from app.netlist.expression import (
     NAME,
     RESERVED_NAMES,
-    ExpressionError,
     braced,
     check_expression,
     check_value_formula,
     formula_names,
+    milli_number,
     parameter_formula,
 )
-from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, ComponentType, spice_name
+from app.netlist.formula import ExpressionError, read_formula
+from app.netlist.library import (
+    LABEL_NAME,
+    SUBCIRCUIT_PREFIX,
+    ComponentType,
+    ParamDef,
+    spice_name,
+)
 from app.netlist.pwl import SEPARATORS, PointsError, parse_points
 from app.netlist.timestep import french_si, tran_step_warnings
-from app.netlist.values import InvalidValueError, as_mega, is_milli, parse_value_and_suffix
+from app.netlist.values import (
+    InvalidValueError,
+    as_mega,
+    format_value,
+    is_milli,
+    parse_value_and_suffix,
+)
 from app.netlist.writer import tran_max_step
 
 AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
@@ -59,13 +73,23 @@ SOURCE_TYPES = ("voltage_source", "current_source")
 MAX_SHOWN = 30  # characters of a typed value quoted in a message
 # Parameters that must be above zero, or ngspice stops with an unclear message: a breakdown
 # voltage of 0 V or less makes the operating point fail; a transformer ratio of 0 divides by
-# zero ('inf unknown parameter').
+# zero ('inf unknown parameter'). Or it gives a wrong result without a word (#765): a resistor
+# of 0 ohm breaks Kirchhoff's current law by 9 %, and a sine of 0 Hz is drawn at 1 / duration.
 POSITIVE_PARAMS = {
+    ("resistor", "resistance"),
+    ("capacitor", "capacitance"),
+    ("inductor", "inductance"),
+    ("voltage_source", "frequency"),
+    ("current_source", "frequency"),
     ("zener_ideal", "vz"),
     ("transformer", "ratio"),
     ("transformer", "inductance"),
 }
 GROUND_NODE = "0"
+IMPOSSIBLE = (
+    "le calcul n'a pas de résultat (division par zéro, racine ou logarithme d'un nombre "
+    "négatif, résultat trop grand…)."
+)
 
 # Above this many points, a warning says the simulation may be slow (#409). Not a limit.
 WARN_POINTS = 200_000
@@ -203,7 +227,7 @@ def check_structure(
                 params={"variant": "not_tran", "net": label.params.get("net", "")},
             )
     if isinstance(analysis, TranAnalysis) and _finite(analysis):
-        report.warnings += tran_step_warnings(schematic, analysis)
+        report.warnings += tran_step_warnings(schematic, analysis, parameters)
     return report
 
 
@@ -276,12 +300,13 @@ def _check_name(report: Report, comp: Component, ctype: ComponentType) -> None:
         )
 
 
-def _check_parameters(report: Report, schematic: Schematic) -> set[str]:
+def _check_parameters(report: Report, schematic: Schematic) -> dict[str, float | None]:
     """The parameters of the schematic (#612): a valid name, given once, and a value that is a
     number or a formula of the others, without a loop. Returns the names (lower case) the
-    component values may use."""
+    component values may use, each with its value (None if it is wrong)."""
     names = {p.name.strip().lower() for p in schematic.parameters}
-    seen: set[str] = set()
+    values: dict[str, float | None] = {}
+    formulas: dict[str, str] = {}
     reads: dict[str, set[str]] = {}
     shown_names: dict[str, str] = {}
 
@@ -303,23 +328,30 @@ def _check_parameters(report: Report, schematic: Schematic) -> set[str]:
             error(name, "ce nom est déjà celui d'une fonction ou d'une constante des formules.",
                   "reserved")  # fmt: skip
             continue
-        if key in seen:
+        if key in values:
             error(name, "un autre paramètre porte déjà ce nom (les majuscules ne comptent pas).",
                   "duplicate")  # fmt: skip
             continue
-        seen.add(key)
+        values[key] = None
         shown_names[key] = name
         formula = parameter_formula(param.value)
         if formula is None:
+            values[key], suffix = parse_value_and_suffix(param.value)
+            if is_milli(suffix):
+                _warn_milli(report, param.value.strip(), parameter=name)
             continue
         try:
             check_value_formula(formula, names)
         except ExpressionError as problem:
             error(name, str(problem), problem.variant, **problem.params)
             continue
+        formulas[key] = formula
         reads[key] = formula_names(formula) & names
+        if number := milli_number(formula):
+            _warn_milli(report, number, parameter=name)
 
-    for cycle in _cycles(reads):
+    order, cycles = _sort_parameters(reads)
+    for cycle in cycles:
         loop = " → ".join(shown_names.get(n, n) for n in [*cycle, cycle[0]])
         report.error(
             "BAD_PARAMETER",
@@ -327,31 +359,92 @@ def _check_parameters(report: Report, schematic: Schematic) -> set[str]:
             params={"parameter": shown_names.get(cycle[0], cycle[0]), "variant": "cycle",
                     "cycle": loop},
         )  # fmt: skip
-    return seen
+    for key in order:
+        if key not in formulas:
+            continue  # a number, or already an error
+        result = read_formula(formulas[key], values)
+        if result.impossible:  # said once: what reads this one has an unknown value
+            error(shown_names[key], IMPOSSIBLE, "expression_result")
+        else:
+            values[key] = result.value
+    return values
 
 
-def _cycles(reads: dict[str, set[str]]) -> list[list[str]]:
-    """The loops of the graph 'parameter -> the parameters its formula reads', each once."""
+def _sort_parameters(reads: dict[str, set[str]]) -> tuple[list[str], list[list[str]]]:
+    """The graph 'parameter -> the parameters its formula reads': its names, each after the
+    ones it reads, and its loops, each once. Without recursion: a chain of thousands of
+    parameters must not overflow the stack (#765)."""
+    order: list[str] = []
     cycles: list[list[str]] = []
-    state: dict[str, str] = {}  # "open" while on the path, "done" after
+    done: set[str] = set()
+    for start in sorted(reads):
+        if start in done:
+            continue
+        path = [start]
+        position = {start: 0}  # of the names of `path`
+        todo = [iter(sorted(reads[start]))]
+        while path:
+            other = next(todo[-1], None)
+            if other is None:  # everything this one reads is done
+                todo.pop()
+                name = path.pop()
+                del position[name]
+                done.add(name)
+                order.append(name)
+            elif other in position:
+                cycles.append(path[position[other] :])
+            elif other not in done:
+                position[other] = len(path)
+                path.append(other)
+                todo.append(iter(sorted(reads.get(other, ()))))
+    return order, cycles
 
-    def visit(name: str, path: list[str]) -> None:
-        state[name] = "open"
-        for other in sorted(reads.get(name, ())):
-            if state.get(other) == "open":
-                cycles.append(path[path.index(other) :])
-            elif other not in state:
-                visit(other, [*path, other])
-        state[name] = "done"
 
-    for name in sorted(reads):
-        if name not in state:
-            visit(name, [name])
-    return cycles
+def _warn_milli(
+    report: Report, value: str, *, comp: Component | None = None, parameter: str = ""
+) -> None:
+    """MILLI_SUFFIX for a value of `comp`, or else of the parameter of the schematic."""
+    subject: dict[str, str | float | int]
+    if comp is not None:
+        who, subject = capitalize(describe(comp)), {**_subject_params(comp)}
+    else:
+        who, subject = f"Paramètre « {shown(parameter)} »", {"parameter": shown(parameter)}
+    mega = as_mega(value)
+    report.warning(
+        "MILLI_SUFFIX",
+        f"{who} : « {value} » se lit « milli » en SPICE. Pour « méga », écris « {mega} ».",
+        *([ComponentTarget(comp=comp.id)] if comp is not None else []),
+        params={**subject, "value": value, "mega": mega},
+    )
+
+
+def _check_positive(
+    report: Report, comp: Component, param: ParamDef, number: float, value: str
+) -> None:
+    """BAD_VALUE for a value of zero or less where ngspice needs more (POSITIVE_PARAMS)."""
+    if number > 0 or (comp.type, param.name) not in POSITIVE_PARAMS:
+        return
+    report.error(
+        "BAD_VALUE",
+        f"{capitalize(describe(comp))} : « {param.label} » n'accepte qu'une valeur plus grande "
+        f"que zéro, pas « {value} ».",
+        ComponentTarget(comp=comp.id),
+        params={
+            **_subject_params(comp),
+            "variant": "positive",
+            "value": value,
+            "comp_type": comp.type,
+            "param": param.name,
+            "param_label": param.label,
+        },
+    )
 
 
 def _check_params(
-    report: Report, comp: Component, ctype: ComponentType, parameters: set[str]
+    report: Report,
+    comp: Component,
+    ctype: ComponentType,
+    parameters: Mapping[str, float | None],
 ) -> None:
     target = ComponentTarget(comp=comp.id)
     who = capitalize(describe(comp))
@@ -420,7 +513,10 @@ def _check_params(
         elif ctype.spice is not None and (formula := braced(value)) is not None:
             # A value computed by ngspice from the parameters (#612): '{2*Rbase}'.
             try:
-                check_value_formula(formula, parameters)
+                check_value_formula(formula, set(parameters))
+                result = read_formula(formula, parameters)
+                if result.impossible:
+                    raise ExpressionError("expression_result", IMPOSSIBLE)
             except ExpressionError as error:
                 report.error(
                     "BAD_VALUE",
@@ -428,11 +524,15 @@ def _check_params(
                     target,
                     params={**subject, "variant": error.variant, **error.params},
                 )
+                continue
+            if result.value is not None:
+                computed = f"{shown(value)} = {format_value(result.value)}"
+                _check_positive(report, comp, param, result.value, computed)
+            if milli := milli_number(formula):
+                _warn_milli(report, milli, comp=comp)
         else:
             try:
                 number, suffix = parse_value_and_suffix(value)
-                if number <= 0 and (comp.type, param.name) in POSITIVE_PARAMS:
-                    raise InvalidValueError(value)
             except InvalidValueError:
                 report.error(
                     "BAD_VALUE",
@@ -449,21 +549,16 @@ def _check_params(
                     },
                 )
                 continue
+            _check_positive(report, comp, param, number, shown(value))
             if is_milli(suffix):
-                report.warning(
-                    "MILLI_SUFFIX",
-                    f"{who} : « {value} » se lit « milli » en SPICE. Pour « méga », écris "
-                    f"« {as_mega(value)} ».",
-                    target,
-                    params={**subject, "value": value, "mega": as_mega(value)},
-                )
+                _warn_milli(report, value, comp=comp)
 
 
 def _check_expressions(
     report: Report,
     schematic: Schematic,
     library: dict[str, ComponentType],
-    parameters: set[str],
+    parameters: Mapping[str, float | None],
 ) -> None:
     """The formulas of the B sources (#614): v() names a labelled node, i() a voltage source."""
     nodes = {"0"} | {
@@ -483,7 +578,10 @@ def _check_expressions(
             if param.kind != "expression" or not value:
                 continue  # empty: MISSING_PARAM already
             try:
-                check_expression(value, nodes, sources, parameters)
+                check_expression(value, nodes, sources, set(parameters))
+                # '1/0', 'v(in) + ln(0)': ngspice would give 1e32 V or -1e99 V without a word.
+                if read_formula(value, {**parameters, "pi": math.pi}).impossible:
+                    raise ExpressionError("expression_result", IMPOSSIBLE)
             except ExpressionError as error:
                 report.error(
                     "BAD_VALUE",
@@ -491,6 +589,9 @@ def _check_expressions(
                     ComponentTarget(comp=comp.id),
                     params={**_subject_params(comp), "variant": error.variant, **error.params},
                 )
+            else:
+                if milli := milli_number(value):
+                    _warn_milli(report, milli, comp=comp)
 
 
 def _check_duplicate_names(

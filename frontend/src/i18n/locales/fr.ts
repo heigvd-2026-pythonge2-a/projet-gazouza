@@ -260,6 +260,8 @@ export const fr = {
   "diag.MISSING_PARAM": "{subject} : « {param} » n'est pas renseigné.",
   "diag.BAD_VALUE.choice": "{subject} : « {value} » n'est pas un choix possible.",
   "diag.BAD_VALUE.param": "{subject} : « {value} » n'est pas une valeur valide pour « {param} ».",
+  "diag.BAD_VALUE.positive":
+    "{subject} : « {param} » n'accepte qu'une valeur plus grande que zéro, pas « {value} ».",
   "diag.BAD_VALUE.tranStart":
     "Le début de l'enregistrement ({start}) doit être avant la fin de la simulation ({stop}).",
   "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
@@ -288,6 +290,14 @@ export const fr = {
     "{subject} : la formule est mal construite près de « {near} » : il faut un opérateur (+, -, *, /…) entre deux termes, et un terme après chaque opérateur.",
   "diag.BAD_VALUE.expressionNumber":
     "{subject} : « {number} » : un nombre ne peut être suivi que d'un préfixe (k, m, u, meg…) ; pour multiplier, écris * (2*pi).",
+  "diag.BAD_VALUE.expressionTernary":
+    "{subject} : un « ? » va avec un « : », comme dans « condition ? valeur1 : valeur2 ».",
+  "diag.BAD_VALUE.expressionArgs":
+    "{subject} : {name}() attend {expected} valeur(s) entre ses parenthèses, pas {found}.",
+  "diag.BAD_VALUE.expressionDeep":
+    "{subject} : la formule a trop de parenthèses ou de conditions les unes dans les autres.",
+  "diag.BAD_VALUE.expressionResult":
+    "{subject} : le calcul n'a pas de résultat (division par zéro, racine ou logarithme d'un nombre négatif, résultat trop grand…).",
   "diag.BAD_VALUE.pointsValue": "{subject} : « {value} » n'est pas un nombre.",
   "diag.BAD_VALUE.pointsOdd":
     "{subject} : {count} nombres : il faut des couples « temps valeur », donc un nombre pair.",
@@ -347,6 +357,8 @@ export const fr = {
     "{name} est déjà la source balayée par l'analyse DC : balaie un autre composant, sinon toutes les courbes seraient identiques.",
   "diag.STEP_INVALID.tooManyValues":
     "Le balayage donne {count} valeurs : {max} au plus. Réduis l'intervalle ou le nombre de points.",
+  "diag.STEP_INVALID.notPositive":
+    "{name} ne peut prendre que des valeurs plus grandes que zéro : change celles du balayage.",
   "diag.TF_INVALID.inputSource":
     "La source d'entrée de la fonction de transfert n'existe pas ou n'est pas une source : choisis-la à nouveau dans la fenêtre d'analyse.",
   "diag.TF_INVALID.outputSource":

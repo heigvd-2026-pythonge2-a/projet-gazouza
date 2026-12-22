@@ -370,7 +370,7 @@ function translateExpression(
   subject: string | undefined,
   locale: Locale,
 ): string | undefined {
-  const names = ["char", "probe", "node", "name", "near", "number"] as const;
+  const names = ["char", "probe", "node", "name", "near", "number", "expected", "found"] as const;
   const values: Record<string, string> = {};
   for (const name of names) {
     const value = strParam(p, name);
@@ -513,13 +513,13 @@ export function translateDiagnostic(
       if (variant === "choice") {
         return translate(locale, "diag.BAD_VALUE.choice", { subject, value });
       }
-      if (variant === "param") {
+      if (variant === "param" || variant === "positive") {
         const compType = strParam(p, "comp_type");
         const paramName = strParam(p, "param");
         const rawParamLabel = strParam(p, "param_label");
         if (!compType || !paramName || !rawParamLabel) return diagnostic.message;
         const param = translateParamLabel(compType, paramName, rawParamLabel, locale);
-        return translate(locale, "diag.BAD_VALUE.param", { subject, value, param });
+        return translate(locale, `diag.BAD_VALUE.${variant}`, { subject, value, param });
       }
       return diagnostic.message;
     }
@@ -530,7 +530,12 @@ export function translateDiagnostic(
         : diagnostic.message;
     }
     case "MILLI_SUFFIX": {
-      const subject = formatSubject(p, locale, true);
+      // A component, or a parameter of the schematic (#765).
+      const parameter = strParam(p, "parameter");
+      const subject =
+        parameter !== undefined
+          ? translate(locale, "diag.BAD_PARAMETER.subject", { parameter })
+          : formatSubject(p, locale, true);
       const value = strParam(p, "value");
       const mega = strParam(p, "mega");
       return subject && value !== undefined && mega !== undefined
@@ -707,6 +712,8 @@ export function translateDiagnostic(
         return translate(locale, "diag.STEP_INVALID.notSteppable", { name });
       if (variant === "dc_source" && name)
         return translate(locale, "diag.STEP_INVALID.dcSource", { name });
+      if (variant === "not_positive" && name)
+        return translate(locale, "diag.STEP_INVALID.notPositive", { name });
       const count = numParam(p, "count");
       const max = numParam(p, "max");
       if (variant === "too_many_values" && count !== undefined && max !== undefined)

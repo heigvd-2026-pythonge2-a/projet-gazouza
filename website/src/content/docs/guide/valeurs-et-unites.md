@@ -28,8 +28,8 @@ pour méga.
 :::danger[Le piège du M]
 En SPICE, **`M` veut dire milli**, pas méga : `1M` vaut 1 mΩ, un milliardième de `1Meg`. Pour un
 mégohm, écris **`1Meg`**. Psice affiche un avertissement (`MILLI_SUFFIX`) quand il voit un `M`
-majuscule, pour que tu vérifies. Dans les réglages d'une analyse ou d'un balayage, dans une formule
-(`{2*1M}` ou celle d'une source à formule) et dans un paramètre du schéma, l'avertissement
+majuscule, pour que tu vérifies, aussi dans une formule (`{2*1M}` ou celle d'une source à formule)
+et dans un paramètre du schéma. Dans les réglages d'une analyse ou d'un balayage, l'avertissement
 s'affiche seulement dans l'éditeur, pendant la saisie. Pour un paramètre, le bouton
 **Paramètres (.param)** indique aussi « à vérifier ».
 :::
@@ -54,6 +54,11 @@ frappe pour qu'elles ne passent pas inaperçues :
 | `1 k`    | Espace entre le nombre et le suffixe |
 | _(vide)_ | Paramètre non renseigné              |
 
+Une résistance, une capacité, une inductance et la fréquence d'une source sinusoïdale doivent aussi
+être **plus grandes que zéro** : avec `0`, ngspice donnerait un résultat faux sans rien dire. Pour
+une résistance nulle, relie les deux points par un fil ; pour une tension constante, choisis une
+source continue. La règle est la même pour une formule (`{Rbase-1k}`) et pour un balayage.
+
 Une valeur refusée donne l'erreur `BAD_VALUE` (ou `MISSING_PARAM` si le champ est vide), avec le
 nom du composant concerné.
 
@@ -74,6 +79,10 @@ les fonctions des [sources à formule](/projet-gazouza/guide/composants/#sources
 `u()`, `u2()` et `uramp()`) et les noms des paramètres, sans tenir compte des majuscules. Pas de
 `v()`, `i()` ni `time` : la valeur est calculée une seule fois, avant la simulation. Pour suivre
 une tension, utilise une source à formule.
+
+Une condition s'écrit `condition ? valeur1 : valeur2`. Les puissances se calculent de gauche à
+droite (`2^3^2` vaut 64) et sur la valeur absolue du nombre (`(-2)^3` vaut 8 ; `pow(-2, 3)`
+vaut -8). Un calcul impossible (`1/0`, `sqrt(-1)`) est refusé avant la simulation.
 
 Une formule fausse ou un paramètre inconnu donne l'erreur `BAD_VALUE` sur le composant, et un
 paramètre mal écrit l'erreur `BAD_PARAMETER` (voir

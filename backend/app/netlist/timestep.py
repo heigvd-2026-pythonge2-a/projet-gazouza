@@ -6,8 +6,11 @@ with 1000 points: 10 periods between two points).
 """
 
 import math
+from collections.abc import Mapping
 
 from app.models import Component, ComponentTarget, Diagnostic, Schematic, TranAnalysis
+from app.netlist.expression import braced
+from app.netlist.formula import ExpressionError, read_formula
 from app.netlist.values import InvalidValueError, parse_value
 from app.netlist.writer import tran_max_step
 
@@ -50,20 +53,32 @@ def tran_step(analysis: TranAnalysis) -> float:
     return step if step is not None else analysis.recorded_time() / DEFAULT_POINTS
 
 
-def _number(comp: Component, name: str) -> float | None:
-    """A parameter as a float; None when absent or invalid (already reported by checks.py)."""
+# The parameters of the schematic (#612): name in lower case -> value, None if unknown.
+Values = Mapping[str, float | None]
+
+
+def _number(comp: Component, name: str, values: Values) -> float | None:
+    """A parameter as a float, computed if it is a formula ('{2*f0}'); None when absent or
+    invalid (already reported by checks.py)."""
+    text = comp.params.get(name, "")
+    formula = braced(text)
     try:
-        value = parse_value(comp.params.get(name, ""))
-    except InvalidValueError:
+        value = parse_value(text) if formula is None else read_formula(formula, values).value
+    except (InvalidValueError, ExpressionError):
         return None
-    return value if math.isfinite(value) else None
+    return value if value is not None and math.isfinite(value) else None
 
 
-def _limit(comp: Component, stop_time: float) -> tuple[float, str, dict[str, str | float]] | None:
+def _limit(
+    comp: Component, stop_time: float, values: Values
+) -> tuple[float, str, dict[str, str | float]] | None:
     """The largest step that draws this source right, its description, and i18n params."""
     waveform = comp.params.get("waveform")
     if waveform == "sin":
-        frequency, delay = _number(comp, "frequency"), _number(comp, "sin_delay") or 0
+        frequency, delay = (
+            _number(comp, "frequency", values),
+            _number(comp, "sin_delay", values) or 0,
+        )
         if frequency is None or frequency <= 0 or delay >= stop_time:
             return None
         return (
@@ -72,7 +87,7 @@ def _limit(comp: Component, stop_time: float) -> tuple[float, str, dict[str, str
             {"source_kind": "sin", "frequency": frequency},
         )
     if waveform == "pulse":
-        times = [_number(comp, n) for n in ("delay", "rise", "fall", "width", "period")]
+        times = [_number(comp, n, values) for n in ("delay", "rise", "fall", "width", "period")]
         if any(t is None for t in times):
             return None
         delay, rise, fall, width, period = (t or 0 for t in times)
@@ -98,14 +113,17 @@ def _limit(comp: Component, stop_time: float) -> tuple[float, str, dict[str, str
 MAX_ADVISED_POINTS = 1e9
 
 
-def tran_step_warnings(schematic: Schematic, analysis: TranAnalysis) -> list[Diagnostic]:
-    """TRAN_STEP_TOO_LARGE for each source too fast for the step of the analysis."""
+def tran_step_warnings(
+    schematic: Schematic, analysis: TranAnalysis, values: Values | None = None
+) -> list[Diagnostic]:
+    """TRAN_STEP_TOO_LARGE for each source too fast for the step of the analysis. `values`: the
+    parameters of the schematic."""
     step = tran_step(analysis)
     warnings: list[Diagnostic] = []
     for comp in schematic.components:
         if comp.type not in SOURCE_TYPES:
             continue
-        found = _limit(comp, analysis.stop_time)
+        found = _limit(comp, analysis.stop_time, values or {})
         if found is None or step <= found[0] * (1 + 1e-9):  # rounding of stop_time / points
             continue
         limit, what, limit_params = found
