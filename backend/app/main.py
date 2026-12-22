@@ -35,9 +35,11 @@ from app.models import (
     SimulationResultEvent,
     TfAnalysis,
 )
+from app.netlist.connectivity import Nodes
 from app.netlist.generate import generate_netlist as build_netlist
 from app.netlist.generate import netlist_and_nodes
 from app.netlist.leds import led_warnings
+from app.netlist.node_names import restore_result
 
 logger = logging.getLogger(__name__)
 
@@ -320,6 +322,18 @@ def _simulate_now(
     # Netlist errors stop here: the engine returns them without starting ngspice.
     # ngspice errors come back as diagnostics too: always HTTP 200.
     netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
+    result = _run_analysis(request, netlist, nodes, cancel, on_progress)
+    # The engine knows the label 'v+' as 'v_p' (#741): the answer names it as the student did.
+    return restore_result(result, nodes.shown if nodes is not None else {})
+
+
+def _run_analysis(
+    request: SimulationRequest,
+    netlist: NetlistResult,
+    nodes: Nodes | None,
+    cancel: threading.Event,
+    on_progress: ProgressCallback | None,
+) -> SimulationResult:
     if isinstance(request.analysis, TfAnalysis):  # three numbers, no curves (#609)
         return run_tf(netlist, nodes, request.analysis, cancel, stepped=request.step is not None)
     if isinstance(request.analysis, NoiseAnalysis):  # spectra, not traces (#610)

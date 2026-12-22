@@ -64,6 +64,8 @@ class Nodes:
     connected: set[Point] = field(default_factory=set)  # points touched by at least one wire
     label_conflicts: list[list[str]] = field(default_factory=list)  # label ids, per node
     labels_on_ground: list[str] = field(default_factory=list)  # label ids
+    # Name in the netlist -> name in the schematic, when they differ (node_names.rename, #741).
+    shown: dict[str, str] = field(default_factory=dict)
 
 
 def build_nodes(schematic: Schematic, library: dict[str, ComponentType]) -> Nodes:

@@ -357,7 +357,7 @@ def test_label_on_ground() -> None:
     assert codes(errors) == ["LABEL_ON_GROUND"]
 
 
-@pytest.mark.parametrize("net", ["2out", "n1", "N12", "a-b", ""])
+@pytest.mark.parametrize("net", ["12", "n1", "N12", "a b", "a.b", "é", "+-", "_", ""])
 def test_bad_label_name(net: str) -> None:
     errors = check([SOURCE, RESISTOR, GROUND, comp("l1", "label", net=net)],
                    [*LOOP, wire("w4", "c1.+", "l1.1")])  # fmt: skip

@@ -302,7 +302,7 @@ export const en: Record<MessageKey, string> = {
   "diag.BAD_VALUE.pointsOrder": '{subject}: times must increase: "{after}" comes after "{before}".',
   "diag.BAD_VALUE.pointsTooMany": "{subject}: {count} points, at most {max}.",
   "diag.BAD_LABEL_NAME":
-    '"{value}" is not a valid node name: letters, digits, and _, starting with a letter, and not n1, n2… (reserved for automatic node names).',
+    '"{value}" is not a valid node name: letters, digits, _, + and -, but not only digits, and not n1, n2… (reserved for automatic node names).',
   "diag.MILLI_SUFFIX": '{subject}: "{value}" means "milli" in SPICE. For "mega", write "{mega}".',
   "diag.DUPLICATE_NAME.same": "Multiple components are named {name}.",
   "diag.DUPLICATE_NAME.spice": "{names} produce the same netlist name {spice}: rename one of them.",

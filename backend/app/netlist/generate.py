@@ -19,6 +19,7 @@ from app.models import (
 from app.netlist.checks import check_nodes, check_output_nodes, check_structure, initial_voltages
 from app.netlist.connectivity import Nodes, build_nodes
 from app.netlist.library import ComponentType, get_library, spice_name
+from app.netlist.node_names import rename, restore_nets
 from app.netlist.writer import analysis_line, component_line, parameter_line
 
 # Control characters, \r and \n included, plus the Unicode line breaks. A title containing one
@@ -90,7 +91,10 @@ def generate_netlist(
     Predictable mistakes are returned in `errors` / `warnings`, never raised. If there is an
     error, `netlist` is empty.
     """
-    return netlist_and_nodes(schematic, analysis, library)[0]
+    result, nodes = netlist_and_nodes(schematic, analysis, library)
+    if nodes is None or not nodes.shown:
+        return result
+    return result.model_copy(update={"nets": restore_nets(result.nets, nodes.shown)})
 
 
 def netlist_and_nodes(
@@ -99,7 +103,10 @@ def netlist_and_nodes(
     library: dict[str, ComponentType] | None = None,
 ) -> tuple[NetlistResult, Nodes | None]:
     """generate_netlist(), plus the nodes it computed (None if the checks stopped before):
-    the LED warnings after the simulation reuse them instead of computing them again (#534)."""
+    the LED warnings after the simulation reuse them instead of computing them again (#534).
+
+    Both hold the names of the netlist ('v_p' for the label 'v+', #741), which the engine needs:
+    give `Nodes.shown` to `restore_result` before showing the results."""
     library = get_library() if library is None else library
     schematic = upgrade_params(schematic)
 
@@ -112,6 +119,8 @@ def netlist_and_nodes(
     check_output_nodes(report, analysis, nodes)
     if report.errors:
         return NetlistResult(errors=report.errors, warnings=report.warnings), nodes
+
+    schematic, nodes = rename(schematic, nodes, library)
 
     # Names in the netlist: an op-amp "U1" is the element "XU1" (#417). `components` maps them
     # back to the schematic, so the results of ngspice find their component.
