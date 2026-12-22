@@ -497,12 +497,21 @@ def describe(shape: tuple[str, str | int]) -> str:
     return f"a '.model' of type {detail}" if kind == "model" else f"a .subckt with {detail} pins"
 
 
+def _read_json(text: str) -> object:
+    """json.loads(), with a ValueError for brackets nested too deep: a RecursionError would stop
+    the application when it reads the user's files (#765)."""
+    try:
+        return json.loads(text)
+    except RecursionError:
+        raise ValueError("too many brackets inside one another") from None
+
+
 def read_model_file(path: Path) -> ModelFile:
     """Read one model file. Raises ValueError (the file name in the message) if it is broken."""
     try:
         if path.stat().st_size > MAX_MODEL_FILE_BYTES:
             raise ValueError(f"larger than {MAX_MODEL_FILE_BYTES // 1024} kB")
-        return ModelFile.model_validate(json.loads(path.read_text("utf-8")))
+        return ModelFile.model_validate(_read_json(path.read_text("utf-8")))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as error:
         raise ValueError(f"{path.name}: {error}") from error
     except ValueError as error:
@@ -575,8 +584,8 @@ def install_model_file(text: str, file_name: str) -> tuple[ModelFile, Path]:
     if len(text.encode("utf-8")) > MAX_MODEL_FILE_BYTES:
         raise ValueError(f"{name}: larger than {MAX_MODEL_FILE_BYTES // 1024} kB")
     try:
-        model_file = ModelFile.model_validate(json.loads(text))
-    except (json.JSONDecodeError, ValidationError) as error:
+        model_file = ModelFile.model_validate(_read_json(text))
+    except ValueError as error:  # JSONDecodeError and ValidationError are ValueErrors
         raise ValueError(f"{name}: {error}") from error
     with _install_lock:
         library = load_library()

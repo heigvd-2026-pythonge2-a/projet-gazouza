@@ -8,7 +8,7 @@ import threading
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -20,6 +20,7 @@ from app.api.library import router as library_router
 from app.api.models import router as models_router
 from app.api.noise import run_noise
 from app.api.step import run_step
+from app.api.text import refuse_invalid_text
 from app.api.transfer import run_tf
 from app.engines import run_simulation
 from app.models import (
@@ -94,7 +95,7 @@ async def _too_large(scope: Scope, receive: Receive, send: Send) -> None:
     await response(scope, receive, send)
 
 
-app = FastAPI(title="Psice API", version="0.1.0")
+app = FastAPI(title="Psice API", version="0.1.0", dependencies=[Depends(refuse_invalid_text)])
 app.add_middleware(BodyLimit)
 app.include_router(library_router)
 app.include_router(imports_router)
