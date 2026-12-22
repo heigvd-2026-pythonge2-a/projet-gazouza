@@ -6,7 +6,13 @@ import { isUnsaved, serializeDoc } from "../store";
 import { fixtureDoc } from "../store/testFixtures";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { adoptFileName, currentFileName } from "./fileActions";
-import { RECOVERY_DELAY_MS, RECOVERY_KEY, clearRecovery, endRecovery } from "./recovery";
+import {
+  RECOVERY_DELAY_MS,
+  RECOVERY_KEY,
+  clearRecovery,
+  endRecovery,
+  readRecovery,
+} from "./recovery";
 import { RecoveryPrompt } from "./RecoveryPrompt";
 
 const leaveCopy = (fileName: string | null) =>
@@ -72,6 +78,20 @@ describe("RecoveryPrompt", () => {
     const before = stored();
     act(() => editorState().newDocument());
     expect(stored()).toBe(before);
+  });
+
+  it("asks nothing when the panel is shown again after an error, and keeps the last changes (#766)", async () => {
+    const view = render(<RecoveryPrompt />);
+    act(() => void dropComponent("resistor"));
+    await new Promise((r) => setTimeout(r, RECOVERY_DELAY_MS + 100));
+    // Not copied yet when the panel fails (PanelErrorBoundary), then « Réessayer ».
+    act(() => void dropComponent("capacitor", { x: 6, y: 0 }));
+    view.unmount();
+    render(<RecoveryPrompt />);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(editorState().doc.components).toHaveLength(2);
+    // The copy is up to date again.
+    expect(readRecovery()?.doc).toEqual(editorState().doc);
   });
 
   it("offers the secondary windows' copies after this one, keeping the rest once one is restored (#602)", async () => {

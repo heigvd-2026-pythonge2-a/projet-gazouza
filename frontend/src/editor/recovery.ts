@@ -176,8 +176,13 @@ function secondaryKeys(): string[] {
  * fresh start, the copies left by secondary windows (#602), the most recent first. A fresh start
  * of the primary window means no secondary window is open (the launcher opens them later), so
  * every one of their copies was left by a crash. Not on a reload: secondary windows may be open.
+ *
+ * None once this window keeps its own copy: the schematic panel failed and is shown again (« Retry »
+ * of its error message). The schematic is still there, and its copy may be older: restoring it
+ * would lose the last changes (#766).
  */
 export function readRecoveries(): FoundCopy[] {
+  if (copying) return [];
   const own = readRecovery();
   const copies = own ? [own] : [];
   if (getRecoveryKey() !== RECOVERY_KEY || isReload()) return copies;
@@ -224,7 +229,10 @@ function syncRecovery() {
 /** Stops the copies started by `startRecovery`, if they run. */
 let stopRecovery: (() => void) | null = null;
 
-/** Copies were started, and the window has not closed normally since (see `keepRecoveryCopy`). */
+/**
+ * Copies were started, and the window has not closed normally since: the copies found at startup
+ * are answered (see `readRecoveries`, `keepRecoveryCopy`).
+ */
 let copying = false;
 
 /**
