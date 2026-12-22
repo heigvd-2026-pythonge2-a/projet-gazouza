@@ -185,8 +185,10 @@ le tag sur un commit de `main` dont la CI est verte. La page
 
 Ce site est dans `website/` (Astro + [Starlight](https://starlight.astro.build)). Les pages sont
 des fichiers Markdown / MDX en français dans `website/src/content/docs/`, et le menu se règle dans
-`website/astro.config.mjs`. Le workflow `pages.yml` construit le site à chaque PR qui le touche,
-et le publie sur GitHub Pages à chaque fusion sur `main`.
+`website/astro.config.mjs`. La CI (`ci.yml`) construit le site sur chaque PR qui touche
+`website/`, `frontend/` ou `shared/fixtures/` : la démo en ligne vient des deux derniers. Le workflow
+`pages.yml` le publie sur GitHub Pages à chaque fusion sur `main` qui touche ces dossiers, ou à la
+main (onglet Actions, « Run workflow » sur `main`).
 
 Les liens internes s'écrivent avec le chemin de base du site :
 `[Analyses](/projet-gazouza/guide/analyses/)`.
