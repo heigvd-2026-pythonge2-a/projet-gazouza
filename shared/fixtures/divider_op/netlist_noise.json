@@ -1,0 +1,26 @@
+{
+  "netlist": "* Diviseur de tension\nV1 in 0 DC 10 AC 1\nR1 in out 1k\nR2 out 0 1k\n.noise v(out) V1 dec 2 10 100k\n.end\n",
+  "nets": {
+    "in": [
+      "w1",
+      "w5",
+      "w7"
+    ],
+    "out": [
+      "w2",
+      "w6",
+      "w8"
+    ],
+    "0": [
+      "w3",
+      "w4"
+    ]
+  },
+  "components": {
+    "V1": "c1",
+    "R1": "c2",
+    "R2": "c3"
+  },
+  "errors": [],
+  "warnings": []
+}
