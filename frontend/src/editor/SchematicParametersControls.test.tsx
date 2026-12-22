@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MAX_SCHEMATIC_PARAMETERS } from "../store";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { Inspector } from "./Inspector";
 import { SchematicParametersControls } from "./SchematicParametersControls";
@@ -144,5 +145,21 @@ describe("SchematicParametersControls (#612)", () => {
       expect(input).toHaveAttribute("aria-invalid", "true");
     }
     expect(screen.getAllByText(/« inconnu » n'est pas connu/).length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("as many parameters as a schematic file may hold (#766)", () => {
+  it("stops adding, and says why", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      for (let i = 0; i < MAX_SCHEMATIC_PARAMETERS - 1; i++) editorState().addSchematicParameter();
+    });
+    render(<SchematicParametersControls />);
+    await user.click(screen.getByRole("button", { name: /^Paramètres \(\.param\)/ }));
+    const add = screen.getByRole("button", { name: "+ Ajouter un paramètre" });
+    expect(add).toBeEnabled();
+    act(() => editorState().addSchematicParameter());
+    expect(add).toBeDisabled();
+    expect(screen.getByText("Un schéma peut avoir 200 paramètres au plus.")).toBeInTheDocument();
   });
 });

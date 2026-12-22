@@ -1,14 +1,19 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { t } from "../i18n";
 import { dropComponent, editorState, resetEditorStore } from "../test/editorStore";
 import { CloseDialog } from "./CloseDialog";
 import { openLaunchedFile, saveFile } from "./fileActions";
+import { startRecovery } from "./recovery";
 import { answerUnsavedQuestion, askBeforeDroppingChanges } from "./unsavedDialog";
 
-vi.mock("./fileActions", () => ({ saveFile: vi.fn(), openLaunchedFile: vi.fn() }));
+vi.mock("./fileActions", () => ({
+  saveFile: vi.fn(),
+  openLaunchedFile: vi.fn(),
+  currentFileName: () => null,
+}));
 
 const save = vi.mocked(saveFile);
 
@@ -156,6 +161,8 @@ describe("CloseDialog", () => {
   it("removes the recovery copy when the window may close, not when cancelled (#274)", async () => {
     const user = userEvent.setup();
     render(<CloseDialog />);
+    // The copies have started: no question about a copy found at startup is waiting (#766).
+    onTestFinished(startRecovery());
     window.localStorage.setItem("psice.recovery", "{}");
     act(() => void dropComponent("resistor"));
     const cancelled = requestClose();

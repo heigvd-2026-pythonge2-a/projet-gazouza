@@ -4,11 +4,13 @@
 
 import { t } from "../i18n";
 import { nameProblem, netNameProblem, type EditorDoc, type SchematicParameter } from "./document";
+import { MAX_PARAM_LENGTH } from "./fileFormat";
 import { getDef, visibleParams, type ParamDef } from "./library";
 import {
   SPICE_VALUE_RE,
   bracedFormula,
   definedParameterNames,
+  tooLongMessage,
   valueFormulaProblem,
 } from "./parameters";
 
@@ -87,7 +89,8 @@ export function invalidValues(doc: EditorDoc): InvalidValue[] {
 /**
  * What is wrong with `value` typed for the parameter `p` of a component of type `type`, or null:
  * the node name of a label, a braced formula of `parameters` (`{2*Rbase}`), or a SPICE number.
- * Other parameters (choices) are never wrong.
+ * Of the other parameters, only a text too long for a schematic file is wrong (the points of a PWL
+ * source, #766).
  */
 export function paramProblem(
   type: string,
@@ -95,6 +98,7 @@ export function paramProblem(
   value: string,
   parameters: readonly SchematicParameter[] = [],
 ): ValueProblem | null {
+  if (value.length > MAX_PARAM_LENGTH) return { level: "error", message: tooLongMessage(value) };
   if (type === "label" && p.name === "net") {
     const message = netNameProblem(value);
     return message ? { level: "error", message } : null;

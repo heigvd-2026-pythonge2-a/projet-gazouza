@@ -37,10 +37,18 @@ export function serializeDoc(doc: EditorDoc): string {
 }
 
 /** A file that cannot be opened; the message is shown to the user. */
-export class FileFormatError extends Error {}
+export class FileFormatError extends Error {
+  /** The reason alone ("R1 : paramètre resistance trop long"), to put in another sentence. */
+  readonly detail: string;
+
+  constructor(detail: string) {
+    super(t("store.file.invalid", { detail }));
+    this.detail = detail;
+  }
+}
 
 const fail = (detail: string): never => {
-  throw new FileFormatError(t("store.file.invalid", { detail }));
+  throw new FileFormatError(detail);
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -58,7 +66,13 @@ export const MAX_TEXTS = 5_000;
 export const MAX_SCHEMATIC_PARAMETERS = 200;
 export const MAX_WIRE_POINTS = 1_000;
 export const MAX_PARAMS = 64;
-export const MAX_PARAM_LENGTH = 10_000;
+/**
+ * The longest text of a parameter. The longest real one is the points of a PWL source: the 1000
+ * points the backend takes (`MAX_POINTS` in `backend/app/netlist/pwl.py`) are 2000 numbers, up to
+ * about 25 characters each with all their digits. `paramProblem` and `parameterProblems` say it
+ * while typing, so that a schematic is not found too long only when it is opened again (#766).
+ */
+export const MAX_PARAM_LENGTH = 100_000;
 const FORBIDDEN_PARAM_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const inRange = (n: unknown): n is number =>
@@ -106,6 +120,8 @@ function component(v: unknown): PlacedComponent {
   if (!isObject(v) || typeof v.id !== "string" || typeof v.type !== "string") {
     return fail(t("store.file.missingComponentIdOrType"));
   }
+  // In the messages: the name the user sees on the schematic, rather than the internal id.
+  const shown = typeof v.name === "string" && v.name !== "" ? v.name : v.id;
   const def = (() => {
     try {
       return getDef(v.type as string);
@@ -115,20 +131,20 @@ function component(v: unknown): PlacedComponent {
   })();
   const rotation = v.rotation;
   if (!ROTATIONS.includes(rotation as Rotation)) {
-    return fail(t("store.file.rotation", { id: v.id }));
+    return fail(t("store.file.rotation", { id: shown }));
   }
   const params: Record<string, string> = {};
   if (v.params !== undefined) {
-    if (!isObject(v.params)) return fail(t("store.file.params", { id: v.id }));
+    if (!isObject(v.params)) return fail(t("store.file.params", { id: shown }));
     const entries = Object.entries(v.params);
-    if (entries.length > MAX_PARAMS) return fail(t("store.file.tooManyParams", { id: v.id }));
+    if (entries.length > MAX_PARAMS) return fail(t("store.file.tooManyParams", { id: shown }));
     for (const [k, value] of entries) {
       if (FORBIDDEN_PARAM_KEYS.has(k)) continue;
       if (typeof value !== "string") {
-        return fail(t("store.file.param", { id: v.id, name: k }));
+        return fail(t("store.file.param", { id: shown, name: k }));
       }
       if (value.length > MAX_PARAM_LENGTH) {
-        return fail(t("store.file.paramTooLong", { id: v.id, name: k }));
+        return fail(t("store.file.paramTooLong", { id: shown, name: k }));
       }
       params[k] = value;
     }
@@ -147,7 +163,7 @@ function component(v: unknown): PlacedComponent {
     id: v.id as string,
     type: def.type,
     ...(typeof v.name === "string" ? { name: v.name } : {}),
-    position: point(v.position, v.id as string),
+    position: point(v.position, shown),
     rotation: rotation as Rotation,
     mirror: v.mirror === true,
     params,
@@ -192,6 +208,20 @@ export function parseDoc(text: string): EditorDoc {
     return fail(t("store.file.unsupportedVersion", { version: String(data.version) }));
   }
   return readDoc(data.doc);
+}
+
+/**
+ * Why Psice could not open `content` (a schematic file about to be written) again, or null if it
+ * can: a file is never saved without a word when it could not be read back (#766).
+ */
+export function reopenProblem(content: string): string | null {
+  try {
+    parseDoc(content);
+    return null;
+  } catch (error: unknown) {
+    if (error instanceof FileFormatError) return error.detail;
+    throw error;
+  }
 }
 
 /**

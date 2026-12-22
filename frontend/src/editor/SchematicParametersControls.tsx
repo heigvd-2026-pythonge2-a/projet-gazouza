@@ -14,7 +14,7 @@ import {
 } from "react";
 
 import { useLocale, useT } from "../i18n";
-import { parameterProblems, useEditorStore } from "../store";
+import { MAX_SCHEMATIC_PARAMETERS, parameterProblems, useEditorStore } from "../store";
 import { COLORS, UI } from "./theme";
 
 const CONTROL: CSSProperties = {
@@ -41,6 +41,7 @@ function ParametersPanel() {
     () => (locale ? parameterProblems(parameters) : []),
     [parameters, locale],
   );
+  const full = parameters.length >= MAX_SCHEMATIC_PARAMETERS;
   const rowId = useId();
   const nameInputs = useRef<(HTMLInputElement | null)[]>([]);
   const pendingFocusIndex = useRef<number | null>(null);
@@ -149,7 +150,7 @@ function ParametersPanel() {
       )}
       <button
         type="button"
-        disabled={simulating}
+        disabled={simulating || full}
         onClick={() => {
           pendingFocusIndex.current = parameters.length;
           addSchematicParameter();
@@ -157,12 +158,17 @@ function ParametersPanel() {
         style={{
           ...CONTROL,
           alignSelf: "flex-start",
-          cursor: simulating ? "default" : "pointer",
-          opacity: simulating ? 0.5 : 1,
+          cursor: simulating || full ? "default" : "pointer",
+          opacity: simulating || full ? 0.5 : 1,
         }}
       >
         {t("editor.sim.params.add")}
       </button>
+      {full && (
+        <p style={{ margin: 0, fontSize: 12, color: UI.muted }}>
+          {t("editor.sim.params.full", { max: MAX_SCHEMATIC_PARAMETERS })}
+        </p>
+      )}
     </div>
   );
 }

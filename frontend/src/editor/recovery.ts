@@ -4,13 +4,22 @@
 // the name of its file if any) is kept in the localStorage of the window, a moment after each
 // change. It goes once the schematic is saved, replaced by another one or the window closes
 // normally: a copy found at startup means the app did not close properly, and the user is asked
-// whether to restore it (RecoveryPrompt.tsx).
+// whether to restore it (RecoveryPrompt.tsx). A copy that cannot be read is not removed either: the
+// user is told, and may save it in a file (#766).
 //
 // Each secondary window of the desktop app (#589) keeps its copy under its own key, named after
 // the random id the launcher gives it. That id is never reused, so the primary window picks up the
 // copies left by secondary windows when the app starts (#602).
 
-import { isUnsaved, parseDoc, serializeDoc, useEditorStore, type EditorDoc } from "../store";
+import { t } from "../i18n";
+import {
+  FileFormatError,
+  isUnsaved,
+  parseDoc,
+  serializeDoc,
+  useEditorStore,
+  type EditorDoc,
+} from "../store";
 import { currentFileName } from "./fileActions";
 
 /** localStorage key of the copy; the version in the stored value tells its shape. */
@@ -46,14 +55,28 @@ interface StoredCopy {
   content: string;
 }
 
-/** A copy found at startup. */
-export interface RecoveredCopy {
+interface CopyInfo {
   /** localStorage key the copy was read from. */
   key: string;
-  doc: EditorDoc;
   fileName: string | null;
   savedAt: Date | null;
 }
+
+/** A copy found at startup that can be restored. */
+export interface RecoveredCopy extends CopyInfo {
+  doc: EditorDoc;
+}
+
+/** A copy found at startup that Psice cannot open (#766). */
+export interface UnreadableCopy extends CopyInfo {
+  doc: null;
+  /** The schematic as in a .psice file, or all that was stored if even that cannot be found. */
+  content: string;
+  /** Why it cannot be opened, shown to the user. */
+  reason: string;
+}
+
+export type FoundCopy = RecoveredCopy | UnreadableCopy;
 
 function storage(): Storage | null {
   try {
@@ -72,48 +95,53 @@ export function clearRecovery() {
   }
 }
 
-/** Reads the copy stored under `key`; one that cannot be read is removed without a word. */
-function readCopy(key: string): RecoveredCopy | null {
+/** The stored value as a copy, or null if it is not one that this version of Psice writes. */
+function parseStored(text: string): (Partial<StoredCopy> & Pick<StoredCopy, "content">) | null {
+  try {
+    const stored = JSON.parse(text) as Partial<StoredCopy> | null;
+    if (stored?.format !== FORMAT || stored.version !== VERSION) return null;
+    return typeof stored.content === "string" ? { ...stored, content: stored.content } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the copy stored under `key`, null if there is none. It is never removed here (#766). */
+function readCopy(key: string): FoundCopy | null {
   let text: string | null;
   try {
     text = storage()?.getItem(key) ?? null;
   } catch {
     return null;
   }
-  if (text === null) return null;
+  // An empty value holds no work: nothing to offer.
+  if (!text) return null;
+  const stored = parseStored(text);
+  if (!stored) {
+    const reason = t("editor.recovery.unknownFormat");
+    return { key, doc: null, fileName: null, savedAt: null, content: text, reason };
+  }
+  const savedAt = typeof stored.savedAt === "string" ? new Date(stored.savedAt) : null;
+  const info: CopyInfo = {
+    key,
+    fileName: typeof stored.fileName === "string" ? stored.fileName : null,
+    savedAt: savedAt && !Number.isNaN(savedAt.getTime()) ? savedAt : null,
+  };
   try {
-    const stored = JSON.parse(text) as Partial<StoredCopy> | null;
-    if (
-      !stored ||
-      stored.format !== FORMAT ||
-      stored.version !== VERSION ||
-      typeof stored.content !== "string"
-    ) {
-      throw new Error("unknown copy");
-    }
-    const savedAt = typeof stored.savedAt === "string" ? new Date(stored.savedAt) : null;
-    return {
-      key,
-      doc: parseDoc(stored.content),
-      fileName: typeof stored.fileName === "string" ? stored.fileName : null,
-      savedAt: savedAt && !Number.isNaN(savedAt.getTime()) ? savedAt : null,
-    };
-  } catch {
-    try {
-      storage()?.removeItem(key);
-    } catch {
-      // Storage blocked: nothing to remove.
-    }
-    return null;
+    return { ...info, doc: parseDoc(stored.content) };
+  } catch (error: unknown) {
+    const reason =
+      error instanceof FileFormatError ? error.detail : t("editor.recovery.unknownFormat");
+    return { ...info, doc: null, content: stored.content, reason };
   }
 }
 
 /**
- * The copy left by a session of this window that did not close properly, or null. A copy that
- * cannot be read (an older format, broken JSON, a component the library does not know) is removed
- * without a word. Needs the component library (read by `parseDoc`).
+ * The copy left by a session of this window that did not close properly, or null. One that cannot
+ * be read (an older format, broken JSON, a component the library does not know) comes without its
+ * `doc`. Needs the component library (read by `parseDoc`).
  */
-export function readRecovery(): RecoveredCopy | null {
+export function readRecovery(): FoundCopy | null {
   return readCopy(getRecoveryKey());
 }
 
@@ -149,19 +177,22 @@ function secondaryKeys(): string[] {
  * of the primary window means no secondary window is open (the launcher opens them later), so
  * every one of their copies was left by a crash. Not on a reload: secondary windows may be open.
  */
-export function readRecoveries(): RecoveredCopy[] {
+export function readRecoveries(): FoundCopy[] {
   const own = readRecovery();
   const copies = own ? [own] : [];
   if (getRecoveryKey() !== RECOVERY_KEY || isReload()) return copies;
   const others = secondaryKeys()
     .map(readCopy)
-    .filter((copy): copy is RecoveredCopy => copy !== null)
+    .filter((copy) => copy !== null)
     .sort((a, b) => (b.savedAt?.getTime() ?? 0) - (a.savedAt?.getTime() ?? 0));
   return [...copies, ...others];
 }
 
-/** Removes a copy found at startup (ignored, or restored into another window's copy). */
-export function discardCopy(copy: RecoveredCopy) {
+/**
+ * Removes a copy found at startup (ignored, saved in a file, or restored into another window's
+ * copy).
+ */
+export function discardCopy(copy: FoundCopy) {
   try {
     storage()?.removeItem(copy.key);
   } catch {
@@ -235,12 +266,13 @@ export function startRecovery(): () => void {
 
 /**
  * The window closes normally (pagehide, or the close dialog let it go, CloseDialog.tsx): stop the
- * copies and remove the last one, so the next start does not offer it.
+ * copies and remove the last one, so the next start does not offer it. A copy found at startup and
+ * not answered yet is kept: the next start asks again (#766).
  */
 export function endRecovery() {
   stopRecovery?.();
+  if (copying) clearRecovery();
   copying = false;
-  clearRecovery();
 }
 
 /**

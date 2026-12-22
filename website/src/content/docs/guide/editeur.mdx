@@ -294,8 +294,10 @@ modifications non enregistrées. Un schéma LTspice `.asc` déposé est
 importé, comme avec **Ouvrir**.
 Un autre type de fichier est refusé avec un message.
 
-<kbd>Ctrl+S</kbd> enregistre toujours, même sans modification. Si le fichier a été supprimé ou
-déplacé entre-temps, Psice te demande où l'enregistrer.
+<kbd>Ctrl+S</kbd> enregistre même sans modification. Si le fichier a été supprimé ou
+déplacé entre-temps, Psice te demande où l'enregistrer. Seule exception : un schéma que Psice ne
+pourrait pas rouvrir (un texte de plus de 100 000 caractères, par exemple) n'est pas enregistré, et
+un message te dit quoi corriger.
 
 Pour mettre le schéma dans un rapport, le bouton **Exporter** de la barre d'outils l'enregistre en
 image : tout le circuit, sans la grille ni la sélection, cadré sur le circuit. Choisis le format :
@@ -317,6 +319,11 @@ n'est perdu : la question reste affichée. Pour **Ouvrir**, tu choisis d'abord l
 fichier, puis Psice pose la question. Et si un panneau rencontre une erreur
 inattendue, il te propose d'enregistrer une **copie de secours** (`schema-recupere.psice`)
 pour ne rien perdre.
+
+Si Psice s'arrête sans se fermer normalement (plantage, coupure de courant), il te propose au
+démarrage suivant de **restaurer** le schéma non enregistré. S'il ne peut pas l'ouvrir, il te dit
+pourquoi et te propose d'**enregistrer la copie** dans un fichier : elle n'est jamais supprimée sans
+que tu le demandes.
 
 Si Psice se ferme mal (plantage, processus arrêté, ordinateur éteint), tes modifications non
 enregistrées ne sont pas perdues : tant que le schéma a des modifications, Psice en garde une copie

@@ -4,6 +4,7 @@ import rcAnalysis from "../../../shared/fixtures/rc_tran/analysis.json";
 import rcSchematic from "../../../shared/fixtures/rc_tran/schematic.json";
 import { autoImportedLabels } from "../store/labelDirections";
 import { fixtureDoc, fixtureLibrary } from "../store/testFixtures";
+import { pwlDoc, pwlPoints } from "../test/longPwl";
 
 // fileActions remembers the current file in its module: each test loads it (and the store it
 // uses) afresh.
@@ -246,6 +247,45 @@ describe("saving with the system file dialogs", () => {
       expect.objectContaining({ suggestedName: "schema-recupere.psice" }),
     );
     expect(f.isUnsaved(f.state())).toBe(true);
+  });
+});
+
+describe("a schematic Psice could not open again (#766)", () => {
+  it("saves and opens a PWL source of 900 points", async () => {
+    const f = await load();
+    const handle = fakeHandle("pwl.psice");
+    stubPickers(handle);
+    const doc = pwlDoc(pwlPoints(900));
+    f.state().openDocument(doc, true);
+    expect(await f.saveFile()).toBe(true);
+    f.state().newDocument();
+
+    await f.openDroppedFile(new File([handle.written[0]!], "pwl.psice"));
+    expect(alert).not.toHaveBeenCalled();
+    expect(f.state().doc).toEqual(doc);
+  });
+
+  it("is not saved, and the user is told what to fix", async () => {
+    const f = await load();
+    const handle = fakeHandle("circuit.psice");
+    const { showSaveFilePicker } = stubPickers(handle);
+    f.state().dropComponent("resistor", { x: 0, y: 0 });
+    expect(await f.saveFile()).toBe(true);
+
+    const id = f.state().doc.components[0]!.id;
+    f.state().setParam(id, "resistance", "1".repeat(f.MAX_PARAM_LENGTH + 1));
+    expect(await f.saveFile()).toBe(false);
+    expect(alert).toHaveBeenCalledExactlyOnceWith(
+      "Schéma non enregistré : Psice ne pourrait pas le rouvrir (R1 : paramètre resistance trop long). Corrige ce point, puis enregistre de nouveau.",
+    );
+    // The file keeps its readable content, and the changes are still unsaved.
+    expect(handle.written).toHaveLength(1);
+    expect(showSaveFilePicker).toHaveBeenCalledOnce();
+    expect(f.isUnsaved(f.state())).toBe(true);
+
+    f.state().setParam(id, "resistance", "1k");
+    expect(await f.saveFile()).toBe(true);
+    expect(handle.written).toHaveLength(2);
   });
 });
 

@@ -22,6 +22,7 @@ import {
   parseDoc,
   readDoc,
   reloadLibrary,
+  reopenProblem,
   serializeDoc,
   tidyImportedLayout,
   useEditorStore,
@@ -465,6 +466,9 @@ export function saveRescueCopy() {
  * first time, or with `askWhere` (Save as), asks where (system dialog); then writes to the same
  * file. If that file cannot be written any more, asks for another one.
  *
+ * A schematic that Psice could not open again (a text too long, too many wires…) is not saved: the
+ * user is told what to fix, and the file keeps its last readable content (#766).
+ *
  * Resolves to true once the schematic is written, false if the user closed the file dialog or the
  * file could not be written (the user is told). A call during a save waits for that save.
  */
@@ -473,6 +477,11 @@ export function saveFile({ askWhere = false }: { askWhere?: boolean } = {}): Pro
   if (saving) return saving;
   const doc = s.doc;
   const content = serializeDoc(doc);
+  const problem = reopenProblem(content);
+  if (problem !== null) {
+    window.alert(t("editor.file.saveUnreadable", { detail: problem }));
+    return Promise.resolve(false);
+  }
   const api = pickers();
   if (!api) {
     const name = currentFile ? schematicFileName(currentFile.name) : DEFAULT_FILE_NAME;
@@ -517,20 +526,37 @@ export function saveFile({ askWhere = false }: { askWhere?: boolean } = {}): Pro
 /** Saves the schematic in a file chosen by the user (Ctrl+Shift+S). */
 export const saveFileAs = () => saveFile({ askWhere: true });
 
-/** Saves `content` in a new file, chosen with the system dialog or downloaded. */
-export async function saveNewFile(name: string, content: Blob, types: PickerType[]) {
+/**
+ * Saves `content` in a new file, chosen with the system dialog or downloaded. Resolves to true once
+ * it is written, false if the user closed the dialog or the file could not be written (the user is
+ * told).
+ */
+export async function saveNewFile(
+  name: string,
+  content: string | Blob,
+  types: PickerType[],
+): Promise<boolean> {
   const api = pickers();
   if (!api) {
     download(name, content);
-    return;
+    return true;
   }
   try {
     const handle = await api.showSaveFilePicker({ types, suggestedName: name });
     await write(handle, content);
+    return true;
   } catch (error: unknown) {
     if (!isCancel(error)) window.alert(t("editor.file.saveError"));
+    return false;
   }
 }
+
+/**
+ * Saves the content of a recovery copy that Psice cannot open, as it was stored, in a new file
+ * (#766). Resolves like `saveNewFile`.
+ */
+export const saveUnreadableCopy = (content: string): Promise<boolean> =>
+  saveNewFile(RESCUE_FILE_NAME, content, pickerTypes());
 
 /**
  * Exports the schematic as an image, to put in a report: the whole circuit, without the grid nor
