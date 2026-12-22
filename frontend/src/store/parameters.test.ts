@@ -20,6 +20,7 @@ import {
   bracedFormula,
   definedParameterNames,
   formulaNames,
+  milliInFormula,
   nextParameterName,
   parameterFormula,
   parameterProblems,
@@ -110,17 +111,19 @@ describe("parameterProblems", () => {
 
   it("reports empty, invalid ASCII, reserved, and case-insensitive duplicate names", () => {
     expect(parameterProblems([{ name: "  ", value: "1k" }])).toEqual([
-      { field: "name", message: expect.stringMatching(/obligatoire/) },
+      { field: "name", level: "error", message: expect.stringMatching(/obligatoire/) },
     ]);
     for (const bad of ["2x", "R base", "R_é", "R_µ"]) {
       expect(parameterProblems([{ name: bad, value: "1" }])[0]).toEqual({
         field: "name",
+        level: "error",
         message: expect.stringMatching(/lettres, des chiffres et _/),
       });
     }
     for (const reserved of ["pi", "SIN", "time", "u"]) {
       expect(parameterProblems([{ name: reserved, value: "1" }])[0]).toEqual({
         field: "name",
+        level: "error",
         message: expect.stringMatching(/fonction ou d'une constante/),
       });
     }
@@ -129,7 +132,10 @@ describe("parameterProblems", () => {
         { name: "Rbase", value: "1k" },
         { name: "RBASE", value: "2k" },
       ]),
-    ).toEqual([null, { field: "name", message: expect.stringMatching(/porte déjà ce nom/) }]);
+    ).toEqual([
+      null,
+      { field: "name", level: "error", message: expect.stringMatching(/porte déjà ce nom/) },
+    ]);
   });
 
   it("detects dependency cycles across parameters", () => {
@@ -139,11 +145,11 @@ describe("parameterProblems", () => {
         { name: "B", value: "A*2" },
       ]),
     ).toEqual([
-      { field: "value", message: expect.stringMatching(/A → B → A/) },
-      { field: "value", message: expect.stringMatching(/A → B → A/) },
+      { field: "value", level: "error", message: expect.stringMatching(/A → B → A/) },
+      { field: "value", level: "error", message: expect.stringMatching(/A → B → A/) },
     ]);
     expect(parameterProblems([{ name: "A", value: "A+1" }])).toEqual([
-      { field: "value", message: expect.stringMatching(/A → A/) },
+      { field: "value", level: "error", message: expect.stringMatching(/A → A/) },
     ]);
     expect(
       parameterProblems([
@@ -156,6 +162,63 @@ describe("parameterProblems", () => {
       expect.stringMatching(/A → B → C → A/),
       expect.stringMatching(/A → B → C → A/),
     ]);
+  });
+});
+
+describe("M read as milli (#766)", () => {
+  it("warns about the first number in M of a formula, with what was probably meant", () => {
+    for (const [formula, suggestion] of [
+      ["1M", "1Meg"],
+      ["2*Rbase + 2.2M", "2.2Meg"],
+      ["max(1k,.5M)", ".5Meg"],
+      ["1e3M/2M", "1e3Meg"],
+    ] as const) {
+      expect(milliInFormula(formula), formula).toEqual({
+        level: "warning",
+        message: `« M » veut dire milli en SPICE. Pour méga, écris « ${suggestion} ».`,
+      });
+    }
+  });
+
+  it("says nothing about Meg, m, mil, or a name with an M", () => {
+    for (const formula of ["1Meg", "1MEG", "1m", "1mil", "1MIL", "2*R1M", "M", "M2 + 1k", "_1M"]) {
+      expect(milliInFormula(formula), formula).toBeNull();
+    }
+  });
+
+  it("warns about a parameter, a number or a formula", () => {
+    const problems = parameterProblems([
+      { name: "A", value: "1M" },
+      { name: "B", value: "1MOhm" },
+      { name: "C", value: "{2*A + 3M}" },
+      { name: "D", value: "2*A" },
+      { name: "E", value: "1Meg" },
+    ]);
+    expect(problems.map((p) => p && [p.field, p.level])).toEqual([
+      ["value", "warning"],
+      ["value", "warning"],
+      ["value", "warning"],
+      null,
+      null,
+    ]);
+    expect(problems.map((p) => p?.message.match(/écris « (.*) »/)?.[1])).toEqual([
+      "1Meg",
+      "1MegOhm",
+      "3Meg",
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("never hides an error of the same row", () => {
+    expect(
+      parameterProblems([
+        { name: "A", value: "B + 1M" },
+        { name: "B", value: "A" },
+        { name: "C", value: "1M + zz" },
+        { name: "2x", value: "1M" },
+      ]).map((p) => p?.level),
+    ).toEqual(["error", "error", "error", "error"]);
   });
 });
 
@@ -205,8 +268,8 @@ describe("limits of the schematic files (#766)", () => {
         { name: "P3", value: "1k" },
       ]),
     ).toEqual([
-      { field: "name", message: expect.stringMatching(/trop long/) },
-      { field: "value", message: expect.stringMatching(/trop long/) },
+      { field: "name", level: "error", message: expect.stringMatching(/trop long/) },
+      { field: "value", level: "error", message: expect.stringMatching(/trop long/) },
       null,
     ]);
   });

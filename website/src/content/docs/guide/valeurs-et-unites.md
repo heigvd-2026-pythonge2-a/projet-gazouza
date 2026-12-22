@@ -28,8 +28,10 @@ pour méga.
 :::danger[Le piège du M]
 En SPICE, **`M` veut dire milli**, pas méga : `1M` vaut 1 mΩ, un milliardième de `1Meg`. Pour un
 mégohm, écris **`1Meg`**. Psice affiche un avertissement (`MILLI_SUFFIX`) quand il voit un `M`
-majuscule, pour que tu vérifies. Dans les réglages d'une analyse ou d'un balayage, l'avertissement
-s'affiche à côté du champ, pendant la saisie.
+majuscule, pour que tu vérifies. Dans les réglages d'une analyse ou d'un balayage, dans une formule
+(`{2*1M}`) et dans un paramètre du schéma, l'avertissement s'affiche seulement dans l'éditeur,
+pendant la saisie. Pour un paramètre, le bouton **Paramètres (.param)** indique aussi
+« à vérifier ».
 :::
 
 ## Ce qui est accepté

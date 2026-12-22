@@ -5,6 +5,7 @@
 import { numberLocale, t } from "../i18n";
 import type { EditorDoc, SchematicParameter } from "./document";
 import { MAX_PARAM_LENGTH, MAX_SCHEMATIC_PARAMETERS } from "./fileFormat";
+import type { ValueProblem } from "./values";
 
 /** Units allowed after a SPICE suffix, ignored like in SPICE ("1kOhm", "10uF"). */
 const UNITS = ["ohm", "Ω", "hz", "v", "a", "s", "h", "f"];
@@ -20,6 +21,9 @@ const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const ALLOWED_FORMULA = /^[A-Za-z0-9_.+\-*/^(),<>=!&|?: \t]*$/;
 const NUMBER_RE = /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?([A-Za-z]*)/y;
 const NAME_RE = /[A-Za-z_][A-Za-z0-9_]*/y;
+/** The words of a formula: its numbers, each with the letters stuck to it (`1k`), and its names. */
+const WORD_RE =
+  /(?<number>(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?<letters>[A-Za-z]*)|[A-Za-z_][A-Za-z0-9_]*/g;
 const PROBE_RE = /(?<![A-Za-z0-9_])([vViI])\s*\(([^()]*)\)/;
 const SPICE_SUFFIXES = new Set(["", "f", "p", "n", "u", "m", "k", "meg", "g", "t", "mil"]);
 const UNARY = "+-!";
@@ -113,14 +117,32 @@ export function parameterFormula(value: string): string | null {
  */
 export function formulaNames(text: string): Set<string> {
   const names = new Set<string>();
-  const tokenRe = /(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[A-Za-z]*|[A-Za-z_][A-Za-z0-9_]*/g;
-  for (const match of text.matchAll(tokenRe)) {
+  for (const match of text.matchAll(WORD_RE)) {
     const word = match[0];
     if (!word || !/^[A-Za-z_]/.test(word)) continue;
     const after = text.slice((match.index ?? 0) + word.length).trimStart();
     if (!after.startsWith("(")) names.add(word.toLowerCase());
   }
   return names;
+}
+
+/** "M" is milli in SPICE: `suggestion` is what was probably meant (`1Meg`). */
+function milliWarning(suggestion: string): ValueProblem {
+  return { level: "warning", message: t("store.value.milliWarning", { suggestion }) };
+}
+
+/** Warns when a plain number ends in "M" (`"1M"`, `"1MOhm"`), or null. */
+export function milliInNumber(value: string): ValueProblem | null {
+  const { number = "", suffix, unit = "" } = SPICE_VALUE_RE.exec(value.trim())?.groups ?? {};
+  return suffix === "M" ? milliWarning(`${number}Meg${unit}`) : null;
+}
+
+/** Warns about the first number of a formula that ends in "M" (`"2*Rbase + 1M"`), or null. */
+export function milliInFormula(formula: string): ValueProblem | null {
+  for (const { groups } of formula.matchAll(WORD_RE)) {
+    if (groups?.letters === "M") return milliWarning(`${groups.number}Meg`);
+  }
+  return null;
 }
 
 function syntaxError(near: string): { level: "error"; message: string } {
@@ -236,9 +258,8 @@ export function definedParameterNames(parameters: readonly SchematicParameter[])
 }
 
 /** First problem of a schematic parameter row, or null when valid. */
-export interface ParameterRowProblem {
+export interface ParameterRowProblem extends ValueProblem {
   field: "name" | "value";
-  message: string;
 }
 
 function findCycles(reads: ReadonlyMap<string, ReadonlySet<string>>): string[][] {
@@ -274,7 +295,8 @@ export function tooLongMessage(text: string): string {
 /**
  * Validates every schematic parameter row (length, name, duplicate, formula syntax, dependency
  * cycles), returning one problem per row (or null when valid). Mirrors `_check_parameters` in
- * `backend/app/netlist/checks.py`, which has no limit on the length.
+ * `backend/app/netlist/checks.py`, which has no limit on the length. A valid row may still have a
+ * warning: "M" read as milli (#766).
  */
 export function parameterProblems(
   parameters: readonly SchematicParameter[],
@@ -288,25 +310,25 @@ export function parameterProblems(
 
   parameters.forEach((param, i) => {
     if (param.name.length > MAX_PARAM_LENGTH) {
-      problems[i] = { field: "name", message: tooLongMessage(param.name) };
+      problems[i] = { field: "name", level: "error", message: tooLongMessage(param.name) };
       return;
     }
     const name = param.name.trim();
     const key = name.toLowerCase();
     if (!name) {
-      problems[i] = { field: "name", message: t("store.param.nameRequired") };
+      problems[i] = { field: "name", level: "error", message: t("store.param.nameRequired") };
       return;
     }
     if (!PARAM_NAME.test(name)) {
-      problems[i] = { field: "name", message: t("store.param.nameInvalid") };
+      problems[i] = { field: "name", level: "error", message: t("store.param.nameInvalid") };
       return;
     }
     if (RESERVED_PARAM_NAMES.has(key)) {
-      problems[i] = { field: "name", message: t("store.param.nameReserved") };
+      problems[i] = { field: "name", level: "error", message: t("store.param.nameReserved") };
       return;
     }
     if (seen.has(key)) {
-      problems[i] = { field: "name", message: t("store.param.nameDuplicate") };
+      problems[i] = { field: "name", level: "error", message: t("store.param.nameDuplicate") };
       return;
     }
     seen.add(key);
@@ -314,14 +336,14 @@ export function parameterProblems(
     shownNames.set(key, name);
 
     if (param.value.length > MAX_PARAM_LENGTH) {
-      problems[i] = { field: "value", message: tooLongMessage(param.value) };
+      problems[i] = { field: "value", level: "error", message: tooLongMessage(param.value) };
       return;
     }
     const formula = parameterFormula(param.value);
     if (formula === null) return;
     const problem = valueFormulaProblem(formula, allRawNames);
     if (problem) {
-      problems[i] = { field: "value", message: problem.message };
+      problems[i] = { field: "value", level: "error", message: problem.message };
       return;
     }
     reads.set(key, new Set([...formulaNames(formula)].filter((n) => allRawNames.has(n))));
@@ -334,10 +356,18 @@ export function parameterProblems(
     for (const key of cycle) {
       const row = indexByKey.get(key);
       if (row !== undefined && problems[row] === null) {
-        problems[row] = { field: "value", message };
+        problems[row] = { field: "value", level: "error", message };
       }
     }
   }
+
+  // Last, once the cycles are known: a warning must not take the place of an error.
+  parameters.forEach((param, i) => {
+    if (problems[i] !== null) return;
+    const formula = parameterFormula(param.value);
+    const warning = formula === null ? milliInNumber(param.value) : milliInFormula(formula);
+    if (warning) problems[i] = { field: "value", ...warning };
+  });
   return problems;
 }
 
