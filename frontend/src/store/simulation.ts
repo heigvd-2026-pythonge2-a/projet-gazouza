@@ -352,7 +352,7 @@ export function parseSpiceNumber(text: string): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
-/** Settings typed as SPICE values, by analysis (the numbers of points are plain integers). */
+/** Settings typed as SPICE values, by analysis. */
 const VALUE_SETTINGS = {
   op: [],
   tran: ["stopTime", "startTime", "maxStep"],
@@ -362,14 +362,29 @@ const VALUE_SETTINGS = {
   noise: ["noiseStart", "noiseStop"],
 } as const satisfies Record<AnalysisKind, readonly (keyof AnalysisSettings)[]>;
 
-/** Settings that may be left empty. */
+/** Values that may be left empty. */
 const OPTIONAL_SETTINGS: readonly (keyof AnalysisSettings)[] = ["startTime", "maxStep"];
+
+/** The number of points of the analyses that have one, a plain integer: how `toAnalysis` reads it. */
+const POINTS_SETTINGS: Partial<
+  Record<
+    AnalysisKind,
+    {
+      setting: "tranPoints" | "acPoints" | "noisePoints";
+      read: (text: string) => number | null | string;
+    }
+  >
+> = {
+  tran: { setting: "tranPoints", read: tranPoints },
+  ac: { setting: "acPoints", read: pointsPerDecade },
+  noise: { setting: "noisePoints", read: pointsPerDecade },
+};
 
 /**
  * What is wrong with the values typed for the chosen analysis, by setting, while they are typed
- * (#766): the same checks as the values of the components, "M" read as milli included. The backend
- * gets numbers, so nothing else can warn about it. How the settings go together (a stop below the
- * start...) is checked by `toAnalysis`.
+ * (#766): the same checks as the values of the components, "M" read as milli included, and those of
+ * `toAnalysis` for a number of points. The backend gets numbers, so nothing else can warn about
+ * "M". How the settings go together (a stop below the start...) is checked by `toAnalysis`.
  */
 export function settingProblems(
   s: AnalysisSettings,
@@ -380,6 +395,11 @@ export function settingProblems(
     if (text.trim() === "" && OPTIONAL_SETTINGS.includes(setting)) continue;
     const problem = valueProblem(text);
     if (problem) problems[setting] = problem;
+  }
+  const points = POINTS_SETTINGS[s.kind];
+  const read = points?.read(s[points.setting] ?? "");
+  if (points && typeof read === "string") {
+    problems[points.setting] = { level: "error", message: read };
   }
   return problems;
 }
@@ -434,6 +454,15 @@ function tranPoints(text: string): number | null | string {
   const points = Number(text.trim().replace(/[\s']/g, ""));
   if (!Number.isInteger(points) || points < 2) {
     return t("store.sim.tranPointsInvalid");
+  }
+  return points;
+}
+
+/** The number of points per decade typed for `.ac` and `.noise`, or why it is wrong. */
+function pointsPerDecade(text: string): number | string {
+  const points = Number(text.trim());
+  if (!Number.isInteger(points) || points <= 0) {
+    return t("store.sim.acPointsInvalid");
   }
   return points;
 }
@@ -549,10 +578,8 @@ function parseFrequencySweep(
   if (stop <= start) {
     return { error: t("store.sim.acStopTooLow") };
   }
-  const points = Number(pointsText.trim());
-  if (!Number.isInteger(points) || points <= 0) {
-    return { error: t("store.sim.acPointsInvalid") };
-  }
+  const points = pointsPerDecade(pointsText);
+  if (typeof points === "string") return { error: points };
   return { start, stop, points };
 }
 

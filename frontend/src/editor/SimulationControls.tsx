@@ -80,10 +80,21 @@ export const SETTINGS_ROW_HEIGHT = 30;
 const SETTINGS_ROW: CSSProperties = {
   order: 1,
   flexBasis: "100%",
+  minWidth: 0,
   display: "flex",
   alignItems: "center",
   gap: 10,
   height: SETTINGS_ROW_HEIGHT,
+};
+
+/** The settings in that line: they scroll in a narrow window, the message after them does not. */
+const SETTINGS_FIELDS: CSSProperties = {
+  flex: "0 1 auto",
+  minWidth: 0,
+  height: "100%",
+  display: "flex",
+  alignItems: "center",
+  gap: 10,
   overflowX: "auto",
   overflowY: "hidden",
 };
@@ -148,51 +159,40 @@ function TranStepHint() {
   );
 }
 
+/** Room always kept for the message: its « ⚠… », to hover for the whole text. */
+const MESSAGE_MIN_WIDTH = 24;
+
 /**
- * Why a value of the settings cannot be read, else what is suspect in it (#766): « 10M » is 10 milli.
- * Read next to the settings, a tooltip would not be seen.
+ * The message at the end of the line of the settings, read there while a tooltip would not be seen:
+ * why a value cannot be read, else what is suspect in it (« 10M » is 10 milli, #766), and that many
+ * points may take a while (#409). It takes the room left by the settings, and is cut rather than
+ * making the line scroll: the scroll bar would hide the frame of the fields.
  */
-function SettingsProblem() {
-  useLocale(); // The message follows the language.
+function SettingsMessage() {
+  const t = useT();
   const analysis = useEditorStore((s) => s.analysis);
+  const slow = useEditorStore((s) =>
+    slowSimulationWarning(s.analysis, analysisSources(s.doc), analysisNodes(s.doc)),
+  );
   const problems = Object.values(settingProblems(analysis));
   const problem = problems.find((p) => p.level === "error") ?? problems[0];
-  if (!problem) return null;
+  const messages = [problem?.message, slow].filter((message) => message != null);
+  if (messages.length === 0) return null;
   return (
     <span
       role="status"
-      title={problem.message}
+      title={[...messages, ...(slow === null ? [] : [t("editor.sim.slowWarningTitle")])].join("\n")}
       style={{
-        // Only the room left on the line: a longer line would scroll, and its scroll bar would
-        // hide the frame of the field.
         flex: "1 1 0",
-        minWidth: 0,
+        minWidth: MESSAGE_MIN_WIDTH,
         overflow: "hidden",
         textOverflow: "ellipsis",
         fontSize: 12,
-        color: problem.level === "error" ? UI.error : UI.warning,
+        color: problem?.level === "error" ? UI.error : UI.warning,
         whiteSpace: "nowrap",
       }}
     >
-      ⚠ {problem.message}
-    </span>
-  );
-}
-
-/** Says, as soon as the settings give many points, that the simulation may take a while (#409). */
-function SlowWarning() {
-  const t = useT();
-  const message = useEditorStore((s) =>
-    slowSimulationWarning(s.analysis, analysisSources(s.doc), analysisNodes(s.doc)),
-  );
-  if (message === null) return null;
-  return (
-    <span
-      role="status"
-      style={{ fontSize: 12, color: UI.warning, whiteSpace: "nowrap" }}
-      title={t("editor.sim.slowWarningTitle")}
-    >
-      ⚠ {message}
+      {messages.map((message) => `⚠ ${message}`).join(" ")}
     </span>
   );
 }
@@ -582,167 +582,168 @@ export function SimulationControls() {
       </button>
       <SimulationProgressBadge />
       <div role="group" aria-label={t("editor.sim.settings.aria")} style={SETTINGS_ROW}>
-        {analysis.kind === "op" && (
-          <span style={{ fontSize: 12, color: UI.muted }}>{t("editor.sim.op.hint")}</span>
-        )}
-        {analysis.kind === "tran" && (
-          <>
-            <Field
-              caption={t("editor.sim.tran.stopCaption")}
-              label={t("editor.sim.tran.stopLabel")}
-              title={t("editor.sim.tran.stopTitle")}
-              unit="s"
-              setting="stopTime"
-            />
-            <Field
-              caption={t("editor.sim.tran.pointsCaption")}
-              label={t("editor.sim.tran.pointsLabel")}
-              title={t("editor.sim.tran.pointsTitle")}
-              setting="tranPoints"
-              placeholder={String(DEFAULT_TRAN_POINTS)}
-              width={56}
-            />
-            <TranStepHint />
-            <Field
-              caption={t("editor.sim.tran.startCaption")}
-              label={t("editor.sim.tran.startLabel")}
-              title={t("editor.sim.tran.startTitle")}
-              unit="s"
-              setting="startTime"
-              placeholder="0"
-            />
-            <Field
-              caption={t("editor.sim.tran.maxStepCaption")}
-              label={t("editor.sim.tran.maxStepLabel")}
-              title={t("editor.sim.tran.maxStepTitle")}
-              unit="s"
-              setting="maxStep"
-              placeholder={t("editor.sim.tran.maxStepAuto")}
-            />
-          </>
-        )}
-        {analysis.kind === "ac" && (
-          <>
-            <SourceSelect
-              caption={t("editor.sim.ac.sourceCaption")}
-              label={t("editor.sim.ac.sourceLabel")}
-              title={t("editor.sim.ac.sourceTitle")}
-              sources={sources}
-              setting="acSource"
-            />
-            <Field
-              caption={t("editor.sim.ac.startCaption")}
-              label={t("editor.sim.ac.startLabel")}
-              title={t("editor.sim.ac.startTitle")}
-              unit="Hz"
-              setting="acStart"
-            />
-            <Field
-              caption={t("editor.sim.ac.stopCaption")}
-              label={t("editor.sim.ac.stopLabel")}
-              title={t("editor.sim.ac.stopTitle")}
-              unit="Hz"
-              setting="acStop"
-            />
-            <Field
-              caption={t("editor.sim.ac.pointsCaption")}
-              label={t("editor.sim.ac.pointsLabel")}
-              title={t("editor.sim.ac.pointsTitle")}
-              unit={t("editor.sim.ac.pointsUnit")}
-              setting="acPoints"
-              width={36}
-            />
-          </>
-        )}
-        {analysis.kind === "dc" && (
-          <>
-            <SourceSelect
-              caption={t("editor.sim.dc.sourceCaption")}
-              label={t("editor.sim.dc.sourceLabel")}
-              title={t("editor.sim.dc.sourceTitle")}
-              sources={sources}
-              setting="dcSource"
-            />
-            <Field
-              caption={t("editor.sim.dc.startCaption")}
-              label={t("editor.sim.dc.startLabel", { unit: dcUnit })}
-              title={t("editor.sim.dc.startTitle")}
-              unit={dcUnit}
-              setting="dcStart"
-              width={44}
-            />
-            <Field
-              caption={t("editor.sim.dc.stopCaption")}
-              label={t("editor.sim.dc.stopLabel", { unit: dcUnit })}
-              title={t("editor.sim.dc.stopTitle")}
-              unit={dcUnit}
-              setting="dcStop"
-              width={44}
-            />
-            <Field
-              caption={t("editor.sim.dc.stepCaption")}
-              label={t("editor.sim.dc.stepLabel", { unit: dcUnit })}
-              title={t("editor.sim.dc.stepTitle")}
-              unit={dcUnit}
-              setting="dcStep"
-              width={44}
-            />
-          </>
-        )}
-        {analysis.kind === "tf" && (
-          <>
-            <SourceSelect
-              caption={t("editor.sim.tf.sourceCaption")}
-              label={t("editor.sim.tf.sourceLabel")}
-              title={t("editor.sim.tf.sourceTitle")}
-              sources={sources}
-              setting="tfSource"
-            />
-            <TfOutputSelect nodes={nodes} sources={sources} inputSourceId={tfInput} />
-            {tfOutput?.kind === "voltage" && (
-              <RefNodeSelect nodes={nodes} outputNode={tfOutput.node} setting="tfRefPin" />
-            )}
-          </>
-        )}
-        {analysis.kind === "noise" && (
-          <>
-            <SourceSelect
-              caption={t("editor.sim.noise.sourceCaption")}
-              label={t("editor.sim.noise.sourceLabel")}
-              title={t("editor.sim.noise.sourceTitle")}
-              sources={sources}
-              setting="noiseSource"
-            />
-            <NoiseOutputSelect nodes={nodes} inputSourceId={noiseInput} />
-            <RefNodeSelect nodes={nodes} outputNode={noiseOutput} setting="noiseRefPin" />
-            <Field
-              caption={t("editor.sim.ac.startCaption")}
-              label={t("editor.sim.ac.startLabel")}
-              title={t("editor.sim.ac.startTitle")}
-              unit="Hz"
-              setting="noiseStart"
-            />
-            <Field
-              caption={t("editor.sim.ac.stopCaption")}
-              label={t("editor.sim.ac.stopLabel")}
-              title={t("editor.sim.ac.stopTitle")}
-              unit="Hz"
-              setting="noiseStop"
-            />
-            <Field
-              caption={t("editor.sim.ac.pointsCaption")}
-              label={t("editor.sim.ac.pointsLabel")}
-              title={t("editor.sim.ac.pointsTitle")}
-              unit={t("editor.sim.ac.pointsUnit")}
-              setting="noisePoints"
-              width={36}
-            />
-          </>
-        )}
-        {supportsParameterStep(analysis.kind) && <ParameterStepControls />}
-        <SchematicParametersControls />
-        <SettingsProblem />
-        <SlowWarning />
+        <div style={SETTINGS_FIELDS}>
+          {analysis.kind === "op" && (
+            <span style={{ fontSize: 12, color: UI.muted }}>{t("editor.sim.op.hint")}</span>
+          )}
+          {analysis.kind === "tran" && (
+            <>
+              <Field
+                caption={t("editor.sim.tran.stopCaption")}
+                label={t("editor.sim.tran.stopLabel")}
+                title={t("editor.sim.tran.stopTitle")}
+                unit="s"
+                setting="stopTime"
+              />
+              <Field
+                caption={t("editor.sim.tran.pointsCaption")}
+                label={t("editor.sim.tran.pointsLabel")}
+                title={t("editor.sim.tran.pointsTitle")}
+                setting="tranPoints"
+                placeholder={String(DEFAULT_TRAN_POINTS)}
+                width={56}
+              />
+              <TranStepHint />
+              <Field
+                caption={t("editor.sim.tran.startCaption")}
+                label={t("editor.sim.tran.startLabel")}
+                title={t("editor.sim.tran.startTitle")}
+                unit="s"
+                setting="startTime"
+                placeholder="0"
+              />
+              <Field
+                caption={t("editor.sim.tran.maxStepCaption")}
+                label={t("editor.sim.tran.maxStepLabel")}
+                title={t("editor.sim.tran.maxStepTitle")}
+                unit="s"
+                setting="maxStep"
+                placeholder={t("editor.sim.tran.maxStepAuto")}
+              />
+            </>
+          )}
+          {analysis.kind === "ac" && (
+            <>
+              <SourceSelect
+                caption={t("editor.sim.ac.sourceCaption")}
+                label={t("editor.sim.ac.sourceLabel")}
+                title={t("editor.sim.ac.sourceTitle")}
+                sources={sources}
+                setting="acSource"
+              />
+              <Field
+                caption={t("editor.sim.ac.startCaption")}
+                label={t("editor.sim.ac.startLabel")}
+                title={t("editor.sim.ac.startTitle")}
+                unit="Hz"
+                setting="acStart"
+              />
+              <Field
+                caption={t("editor.sim.ac.stopCaption")}
+                label={t("editor.sim.ac.stopLabel")}
+                title={t("editor.sim.ac.stopTitle")}
+                unit="Hz"
+                setting="acStop"
+              />
+              <Field
+                caption={t("editor.sim.ac.pointsCaption")}
+                label={t("editor.sim.ac.pointsLabel")}
+                title={t("editor.sim.ac.pointsTitle")}
+                unit={t("editor.sim.ac.pointsUnit")}
+                setting="acPoints"
+                width={36}
+              />
+            </>
+          )}
+          {analysis.kind === "dc" && (
+            <>
+              <SourceSelect
+                caption={t("editor.sim.dc.sourceCaption")}
+                label={t("editor.sim.dc.sourceLabel")}
+                title={t("editor.sim.dc.sourceTitle")}
+                sources={sources}
+                setting="dcSource"
+              />
+              <Field
+                caption={t("editor.sim.dc.startCaption")}
+                label={t("editor.sim.dc.startLabel", { unit: dcUnit })}
+                title={t("editor.sim.dc.startTitle")}
+                unit={dcUnit}
+                setting="dcStart"
+                width={44}
+              />
+              <Field
+                caption={t("editor.sim.dc.stopCaption")}
+                label={t("editor.sim.dc.stopLabel", { unit: dcUnit })}
+                title={t("editor.sim.dc.stopTitle")}
+                unit={dcUnit}
+                setting="dcStop"
+                width={44}
+              />
+              <Field
+                caption={t("editor.sim.dc.stepCaption")}
+                label={t("editor.sim.dc.stepLabel", { unit: dcUnit })}
+                title={t("editor.sim.dc.stepTitle")}
+                unit={dcUnit}
+                setting="dcStep"
+                width={44}
+              />
+            </>
+          )}
+          {analysis.kind === "tf" && (
+            <>
+              <SourceSelect
+                caption={t("editor.sim.tf.sourceCaption")}
+                label={t("editor.sim.tf.sourceLabel")}
+                title={t("editor.sim.tf.sourceTitle")}
+                sources={sources}
+                setting="tfSource"
+              />
+              <TfOutputSelect nodes={nodes} sources={sources} inputSourceId={tfInput} />
+              {tfOutput?.kind === "voltage" && (
+                <RefNodeSelect nodes={nodes} outputNode={tfOutput.node} setting="tfRefPin" />
+              )}
+            </>
+          )}
+          {analysis.kind === "noise" && (
+            <>
+              <SourceSelect
+                caption={t("editor.sim.noise.sourceCaption")}
+                label={t("editor.sim.noise.sourceLabel")}
+                title={t("editor.sim.noise.sourceTitle")}
+                sources={sources}
+                setting="noiseSource"
+              />
+              <NoiseOutputSelect nodes={nodes} inputSourceId={noiseInput} />
+              <RefNodeSelect nodes={nodes} outputNode={noiseOutput} setting="noiseRefPin" />
+              <Field
+                caption={t("editor.sim.ac.startCaption")}
+                label={t("editor.sim.ac.startLabel")}
+                title={t("editor.sim.ac.startTitle")}
+                unit="Hz"
+                setting="noiseStart"
+              />
+              <Field
+                caption={t("editor.sim.ac.stopCaption")}
+                label={t("editor.sim.ac.stopLabel")}
+                title={t("editor.sim.ac.stopTitle")}
+                unit="Hz"
+                setting="noiseStop"
+              />
+              <Field
+                caption={t("editor.sim.ac.pointsCaption")}
+                label={t("editor.sim.ac.pointsLabel")}
+                title={t("editor.sim.ac.pointsTitle")}
+                unit={t("editor.sim.ac.pointsUnit")}
+                setting="noisePoints"
+                width={36}
+              />
+            </>
+          )}
+          {supportsParameterStep(analysis.kind) && <ParameterStepControls />}
+          <SchematicParametersControls />
+        </div>
+        <SettingsMessage />
       </div>
     </>
   );

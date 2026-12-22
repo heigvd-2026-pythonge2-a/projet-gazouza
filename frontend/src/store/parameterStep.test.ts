@@ -56,6 +56,8 @@ describe("stepValueCount, as backend/app/engines/sweep.py", () => {
     [{ kind: "linear", start: 0, stop: 1, step: 0.1 }, 11], // 0.1 is not exact in binary
     [{ kind: "decade", start: 10, stop: 1e4, points: 3 }, 10],
     [{ kind: "octave", start: 100, stop: 800, points: 1 }, 4],
+    [{ kind: "decade", start: 1e-300, stop: 1e300, points: 3 }, 1801], // stop / start overflows
+    [{ kind: "octave", start: 2 ** -1000, stop: 2 ** 1000, points: 1 }, 2001],
   ] as [ParameterStep["values"], number][])("%j gives %i values", (values, count) => {
     expect(stepValueCount(values)).toBe(count);
   });

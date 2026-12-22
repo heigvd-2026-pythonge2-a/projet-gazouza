@@ -196,8 +196,9 @@ export function stepValueCount(values: ParameterStep["values"]): number {
     if (values.start === values.stop) return 1;
     return Math.floor(Math.abs(values.stop - values.start) / values.step + 1e-9) + 1;
   }
-  const ratio = values.stop / values.start;
-  const span = values.kind === "decade" ? Math.log10(ratio) : Math.log2(ratio);
+  // Not the logarithm of stop / start, which can overflow, as in `estimatedPoints`.
+  const log = values.kind === "decade" ? Math.log10 : Math.log2;
+  const span = log(values.stop) - log(values.start);
   return Math.floor(span * values.points + 1e-9) + 1;
 }
 

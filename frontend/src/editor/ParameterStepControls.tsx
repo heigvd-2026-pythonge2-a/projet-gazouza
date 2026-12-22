@@ -101,7 +101,9 @@ function StepPanel({ unit }: { unit: string }) {
     : settings.target === "temperature"
       ? TEMPERATURE
       : (chosen?.id ?? MISSING);
-  const warning = settings.enabled ? stepWarning(settings, unit) : null;
+  // Not while the swept component is to be chosen again: its values are those of the former one.
+  // Kept next to an error on the values, that "M" often explains: "1k" to "1M" goes down.
+  const warning = settings.enabled && target !== MISSING ? stepWarning(settings, unit) : null;
   const modes = settings.target === "temperature" ? TEMPERATURE_MODES : MODES.map((m) => m.mode);
 
   return (

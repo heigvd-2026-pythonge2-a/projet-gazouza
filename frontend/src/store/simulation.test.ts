@@ -97,6 +97,23 @@ describe("analysis settings", () => {
     expect(Object.keys(settingProblems({ ...tran, stopTime: " " }))).toEqual(["stopTime"]);
   });
 
+  it("says that a number of points is wrong, as the simulation would refuse it", () => {
+    const points = (patch: Partial<typeof DEFAULT_ANALYSIS>) =>
+      settingProblems({ ...DEFAULT_ANALYSIS, ...patch });
+    const invalid = { level: "error", message: expect.stringMatching(/Points|points/) };
+    for (const text of ["abc", "1.5", "1k", "0"]) {
+      expect(points({ kind: "tran", tranPoints: text }), text).toEqual({ tranPoints: invalid });
+      expect(points({ kind: "ac", acPoints: text }), text).toEqual({ acPoints: invalid });
+      expect(points({ kind: "noise", noisePoints: text }), text).toEqual({ noisePoints: invalid });
+    }
+    // Empty: the default of a .tran, but nothing for the points per decade.
+    expect(points({ kind: "tran", tranPoints: " " })).toEqual({});
+    expect(points({ kind: "tran", tranPoints: "20 000" })).toEqual({});
+    expect(points({ kind: "ac", acPoints: "" })).toEqual({ acPoints: invalid });
+    // The field of another analysis is not shown.
+    expect(points({ kind: "dc", tranPoints: "abc", acPoints: "abc" })).toEqual({});
+  });
+
   it("builds the analysis of the request, or says what is wrong", () => {
     expect(toAnalysis(DEFAULT_ANALYSIS)).toEqual({ analysis: { kind: "op" } });
     const tran = { ...DEFAULT_ANALYSIS, kind: "tran", stopTime: "10m", maxStep: "" } as const;

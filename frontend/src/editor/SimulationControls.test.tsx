@@ -214,9 +214,11 @@ describe("the number of points of a transient analysis (#334)", () => {
     expect(row).toHaveTextContent("soit un pas de 500 ns");
     expect(analysisOf()).toEqual({ analysis: { kind: "tran", stop_time: 0.01, points: 20000 } });
 
-    // An invalid number hides the step: Simulate says what is wrong.
+    // An invalid number hides the step, and says what is wrong.
     await user.type(screen.getByLabelText("Nombre de points"), "x");
     expect(row).not.toHaveTextContent("soit un pas");
+    expect(screen.getByLabelText("Nombre de points")).toBeInvalid();
+    expect(within(row).getByRole("status")).toHaveTextContent(/Nombre de points invalide/);
   });
 });
 
@@ -276,6 +278,27 @@ describe("values typed in the settings (#766)", () => {
     expect(analysisOf()).toMatchObject({ analysis: { stop_time: 0.01 } });
   });
 
+  it("says it with the warning about many points in one message, that never scrolls away", async () => {
+    const user = userEvent.setup();
+    render(<SimulationControls />);
+    await user.selectOptions(screen.getByLabelText("Analyse"), "tran");
+    const stop = screen.getByLabelText("Durée de la simulation (s)");
+    await user.clear(stop);
+    await user.type(stop, "10M");
+    await user.type(screen.getByLabelText("Pas maximal (s)"), "1n");
+    const message = screen.getByRole("status");
+    expect(message).toHaveTextContent(/milli.*« 10Meg ».*Au moins 10.000.000 points/);
+    // Cut in a narrow window: the whole text is read on hover.
+    expect(message.title).toMatch(/milli[^]*Au moins 10.000.000 points[^]*Aucune limite/);
+    // Room is kept for its « ⚠… », outside the settings that scroll.
+    expect(Number.parseFloat(message.style.minWidth)).toBeGreaterThan(0);
+    expect(message.parentElement).toBe(
+      screen.getByRole("group", { name: "Réglages de l'analyse" }),
+    );
+    expect(message.previousElementSibling).toHaveStyle({ overflowX: "auto" });
+    expect(message.previousElementSibling).toContainElement(stop);
+  });
+
   it("warns about it in the values of a sweep too", async () => {
     const user = userEvent.setup();
     act(() => editorState().openDocument(fixtureDoc("divider_op")));
@@ -291,6 +314,35 @@ describe("values typed in the settings (#766)", () => {
     await user.clear(list);
     await user.type(list, "1k 1M");
     expect(within(panel).getByRole("status")).toHaveTextContent(/2 valeurs.*milli.*« 1Meg »/);
+
+    // Next to an error too, when it is its reason: 1M is below 1k.
+    await user.selectOptions(within(panel).getByLabelText("Façon de donner les valeurs"), "decade");
+    act(() => editorState().setParameterStep({ start: "1k", stop: "1M" }));
+    expect(within(panel).getByRole("status")).toHaveTextContent(/plus grande.*milli.*« 1Meg »/);
+  });
+
+  it("does not warn about the values of a component that can no longer be swept", async () => {
+    const user = userEvent.setup();
+    act(() => editorState().openDocument(fixtureDoc("divider_op")));
+    act(() => {
+      editorState().setParameterStep({ enabled: true, componentId: "c1", list: "1 1M" });
+    });
+    render(<SimulationControls />);
+    await user.click(screen.getByRole("button", { name: /V1/ }));
+    const status = () =>
+      within(screen.getByRole("dialog", { name: "Balayage d'un paramètre" })).getByRole("status");
+    expect(status()).toHaveTextContent(/milli/);
+
+    // The source that .dc sweeps, then a component that is gone.
+    act(() => editorState().setAnalysis({ kind: "dc", dcSource: "c1" }));
+    expect(status()).toHaveTextContent(/La source du balayage DC/);
+    expect(status()).not.toHaveTextContent(/milli/);
+    act(() => {
+      editorState().setAnalysis({ kind: "op" });
+      editorState().setParameterStep({ componentId: "gone" });
+    });
+    expect(status()).not.toBeEmptyDOMElement();
+    expect(status()).not.toHaveTextContent(/milli/);
   });
 });
 
