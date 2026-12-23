@@ -15,6 +15,7 @@ import {
   type SchematicParameter,
   type TextStyle,
   type WireEnd,
+  isTextHeight,
 } from "./document";
 
 /** Rotations a file may hold: quarter turns and diagonals (#161). */
@@ -94,7 +95,10 @@ const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | undefined 
  */
 function textStyleFields(t: Record<string, unknown>): Partial<TextStyle> {
   const style: Partial<TextStyle> = {};
-  const size = oneOf(t.size, ["small", "normal", "large", "title"] as const);
+  const size =
+    typeof t.size === "number" && isTextHeight(t.size)
+      ? t.size
+      : oneOf(t.size, ["small", "normal", "large", "title"] as const);
   if (size && size !== TEXT_STYLE_DEFAULTS.size) style.size = size;
   if (t.bold === true) style.bold = true;
   if (t.italic === true) style.italic = true;
@@ -104,6 +108,7 @@ function textStyleFields(t: Record<string, unknown>): Partial<TextStyle> {
   if (color && color !== TEXT_STYLE_DEFAULTS.color) style.color = color;
   if (t.frame === true) style.frame = true;
   if (t.rotation === 90 || t.rotation === 180 || t.rotation === 270) style.rotation = t.rotation;
+  if (t.vertical === "down") style.vertical = "down";
   if (t.mirror === true) style.mirror = true;
   return style;
 }

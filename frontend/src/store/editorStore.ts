@@ -280,8 +280,11 @@ interface EditorState {
   placeText: (position: GridPoint) => void;
   /** Changes the content of a free text (one undo step per field edit, like the other fields). */
   setTextContent: (id: string, content: string) => void;
-  /** Sets some style fields of a free text (#375); each call is one step to undo. */
-  setTextStyle: (id: string, patch: Partial<TextStyle>) => void;
+  /**
+   * Sets some style fields of a free text (#375); each call is one step to undo, except with
+   * `merge` (a size being typed, #591): then one step per field edit, as for the content.
+   */
+  setTextStyle: (id: string, patch: Partial<TextStyle>, options?: { merge?: boolean }) => void;
   /** Moves the name or the value of a component: `centre` is where the text is drawn. */
   moveCaption: (id: string, kind: CaptionKind, centre: GridPoint) => void;
   /** Puts the texts of the selected components back to their automatic place. */
@@ -687,7 +690,8 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   setTextContent: (id, content) =>
     set((s) => change(s, setTextContent(s.doc, id, content), `text:${id}`)),
 
-  setTextStyle: (id, patch) => set((s) => change(s, setTextStyle(s.doc, id, patch))),
+  setTextStyle: (id, patch, { merge = false } = {}) =>
+    set((s) => change(s, setTextStyle(s.doc, id, patch), merge ? `textStyle:${id}` : null)),
 
   moveCaption: (id, kind, centre) => set((s) => change(s, moveCaption(s.doc, id, kind, centre))),
 

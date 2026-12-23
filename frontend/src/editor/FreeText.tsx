@@ -6,8 +6,8 @@ import {
   TEXT_FONT_SIZE,
   TEXT_LINE_HEIGHT,
   TEXT_PAD as PAD,
-  TEXT_SIZES,
   setTextMeasure,
+  textFontSize,
   textLayout,
   textStyle,
   type EditorText,
@@ -79,7 +79,7 @@ export function FreeText({
   const empty = t.content === "";
   const emptyLabel = translate("editor.freeText.empty");
   // Everything is drawn in the block before the turn, in a group put on the turned box: lying
-  // across it (the lines going up) or along it, never upside down (#517).
+  // across it (the lines going up or down) or along it, never upside down (#517, #591).
   const layout = textLayout(empty ? { ...t, content: emptyLabel, italic: true } : t);
   const { box } = layout;
   const style = textStyle(t);
@@ -118,9 +118,9 @@ export function FreeText({
       }}
     >
       <Group
-        x={(box.min.x - t.position.x) * GRID}
-        y={((layout.vertical ? box.max.y : box.min.y) - t.position.y) * GRID}
-        rotation={layout.vertical ? -90 : 0}
+        x={((layout.angle === 90 ? box.max.x : box.min.x) - t.position.x) * GRID}
+        y={((layout.angle === -90 ? box.max.y : box.min.y) - t.position.y) * GRID}
+        rotation={layout.angle}
       >
         {/* Clickable area (the letters alone are hard to hit), and the selection box. */}
         <Rect
@@ -151,7 +151,7 @@ export function FreeText({
           wrap="none"
           fontFamily={TEXT_FONT_FAMILY}
           align={layout.align}
-          fontSize={TEXT_SIZES[style.size] * GRID}
+          fontSize={textFontSize(style.size) * GRID}
           lineHeight={TEXT_LINE_HEIGHT / TEXT_FONT_SIZE}
           fill={selected ? colors.selected : fill}
           fontStyle={empty ? "italic" : fontStyleOf(style.bold, style.italic)}
