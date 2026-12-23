@@ -416,8 +416,14 @@ describe("parameter sweep diagnostics (#608)", () => {
     );
   });
 
-  it("keeps the backend's message for the bounds and unknown cases", () => {
-    expect(step({ variant: "bad_values", detail: "x" })).toBe(message);
+  it("translates impossible bounds and a count too large to be given (#766)", () => {
+    expect(step({ variant: "bad_values", detail: "Le pas…" })).toMatch(/^This sweep is impossible/);
+    expect(step({ variant: "too_many_values", max: 100 })).toBe(
+      "The sweep gives far too many values: 100 at most. Narrow the range or reduce the number of points.",
+    );
+  });
+
+  it("keeps the backend's message for unknown cases", () => {
     expect(step({ variant: "not_steppable" })).toBe(message);
   });
 });
@@ -471,5 +477,258 @@ describe("memory size formatting (#701)", () => {
     ).toBe(
       "Insufficient memory for this simulation: results estimated at 1.5 MiB (about 2.9 GiB RAM required, > 1,024 TiB available). Reduce the number of points or simulation duration.",
     );
+  });
+});
+
+// One line per message of the backend outside the import, the formulas, the points, `.tf`, `.noise`
+// and `.step` (tested above): its code, its params and the English text.
+const R1 = { subject_kind: "named", subject_name: "R1" };
+const RESISTANCE = { comp_type: "resistor", param: "resistance", param_label: "Résistance" };
+const MiB = 1024 ** 2;
+const ENGLISH: [code: string, params: Params, text: string | RegExp][] = [
+  ["NO_GROUND", {}, "The circuit has no ground."],
+  ["NO_CONVERGENCE", {}, /^The simulation did not converge/],
+  ["SINGULAR_MATRIX", { node: "out" }, /^Singular matrix: node "out" is floating/],
+  ["VOLTAGE_SOURCE_LOOP", { variant: "one", name: "V1" }, /loop detected around V1\.$/],
+  ["VOLTAGE_SOURCE_LOOP", { variant: "many", names: "V1, L1" }, /loop detected \(V1, L1\)\.$/],
+  ["DUPLICATE_ID", { id: "c1" }, "Two elements share the same ID c1."],
+  ["UNKNOWN_TYPE", { type: "tube" }, 'Component type "tube" does not exist in the library.'],
+  [
+    "MISSING_NAME",
+    { type: "resistor", label: "Résistance" },
+    'A "Resistor" component has no name.',
+  ],
+  [
+    "BAD_PREFIX",
+    { name: "C1", type: "resistor", label: "Résistance", prefix: "R" },
+    /^C1 is not a valid name for "Resistor": it must start with R /,
+  ],
+  [
+    "BAD_PREFIX",
+    { name: "1U", type: "resistor", label: "Résistance", variant: "subcircuit" },
+    /it must start with a letter .* \(e\.g\. U1\)\.$/,
+  ],
+  [
+    "BAD_PREFIX",
+    { name: "R__psice_1", type: "resistor", label: "Résistance", variant: "reserved" },
+    /"__psice_" is reserved for the names added by Psice\.$/,
+  ],
+  ["MISSING_PARAM", { ...R1, ...RESISTANCE }, 'R1: "Resistance" is missing.'],
+  ["BAD_VALUE", { variant: "analysis" }, "The analysis contains an infinite or invalid value."],
+  [
+    "BAD_VALUE",
+    { variant: "tran_start", start: 0.002, stop: 0.001 },
+    /^The recording start \(2.ms\) must come before the end of the simulation \(1.ms\)\.$/,
+  ],
+  [
+    "BAD_VALUE",
+    { variant: "ac_range", start: 1000, stop: 10 },
+    /^The start frequency \(1.kHz\) must be lower than or equal to the stop frequency \(10.Hz\)\.$/,
+  ],
+  ["BAD_VALUE", { ...R1, variant: "choice", value: "x" }, 'R1: "x" is not a valid choice.'],
+  [
+    "BAD_VALUE",
+    { ...R1, ...RESISTANCE, variant: "param", value: "1kk" },
+    'R1: "1kk" is not a valid value for "Resistance".',
+  ],
+  ["BAD_LABEL_NAME", { value: "2out" }, /^"2out" is not a valid node name: letters, digits/],
+  [
+    "BAD_LABEL_NAME",
+    { value: "gnd", variant: "reserved" },
+    /^"gnd" is not a valid node name: gnd, time, .* are reserved by the simulator/,
+  ],
+  ["MILLI_SUFFIX", { ...R1, value: "1M", mega: "1Meg" }, /^R1: "1M" means "milli" in SPICE\./],
+  ["DUPLICATE_NAME", { variant: "same", name: "R1" }, "Multiple components are named R1."],
+  [
+    "DUPLICATE_NAME",
+    { variant: "spice", names: "U1, XU1", spice: "XU1" },
+    /^U1, XU1 produce the same netlist name XU1/,
+  ],
+  ["UNKNOWN_ENDPOINT", { wire: "w1", variant: "pin" }, /^Wire w1 .* component or pin\.$/],
+  ["UNKNOWN_ENDPOINT", { wire: "w1", variant: "junction" }, /^Wire w1 .* junction\.$/],
+  ["WIRE_DANGLING", { wire: "w1" }, "Wire w1 has an unconnected end."],
+  ["JUNCTION_DANGLING", { junction: "j1" }, "Junction j1 connects fewer than 2 wires."],
+  ["AC_SOURCE_NOT_FOUND", { variant: "missing" }, /^The AC analysis .* is not a source\.$/],
+  ["AC_SOURCE_NOT_FOUND", { variant: "not_in_netlist" }, /could not be found in the netlist\.$/],
+  ["DC_SOURCE_NOT_FOUND", { variant: "missing" }, /^The swept source does not exist/],
+  ["DC_SOURCE_NOT_FOUND", { variant: "not_in_netlist" }, /could not be found in the netlist\.$/],
+  ["PIN_NOT_CONNECTED", { ...R1, variant: "single" }, "R1 is not connected to anything."],
+  [
+    "PIN_NOT_CONNECTED",
+    { subject_kind: "unnamed", subject_name: "c7", variant: "pin", pin: "2" },
+    "Pin 2 of component c7 is not connected to anything.",
+  ],
+  ["LABEL_CONFLICT", { names: "in, out" }, "The node has multiple names: in, out."],
+  [
+    "LABEL_ON_GROUND",
+    { subject_kind: "label", subject_name: "out" },
+    "Label out is connected to ground.",
+  ],
+  ["SHORTED_COMPONENT", { ...R1, variant: "ground" }, /^R1 is shorted: .* connected to ground/],
+  ["SHORTED_COMPONENT", { ...R1, variant: "node", node: "in" }, /the same node \(in\)/],
+  ["INITIAL_VOLTAGE", { net: "out", variant: "not_tran" }, /^The initial voltage of label out/],
+  ["INITIAL_VOLTAGE", { net: "out", variant: "conflict", values: "1, 2" }, /\(1, 2\): keep only/],
+  ["LED_OVERCURRENT", { name: "D1", current_ma: 45.5 }, /^LED D1 receives 45\.5 mA/],
+  ["LED_REVERSE_VOLTAGE", { name: "D1", voltage_v: 12 }, /^LED D1 has 12\.0 V reverse voltage/],
+  [
+    "TRAN_STEP_TOO_LARGE",
+    {
+      comp: "V1",
+      step: 0.01,
+      source_kind: "sin",
+      frequency: 1000,
+      variant: "min_points",
+      min_points: 20000,
+    },
+    /^V1 \(1.kHz sine wave\): one point every 10.ms, .* Request at least 20,000 points\.$/,
+  ],
+  [
+    "TRAN_STEP_TOO_LARGE",
+    { comp: "V1", step: 0.01, source_kind: "pulse_high", plateau: 1e-6, variant: "too_many" },
+    /pulse, high duration 1.µs.* reduce the simulation duration\.$/,
+  ],
+  [
+    "TRAN_STEP_TOO_LARGE",
+    { comp: "V1", step: 0.01, source_kind: "pulse_low", plateau: 1e-6, variant: "too_many" },
+    /pulse, low duration 1.µs/,
+  ],
+  ["SIMULATION_TIMEOUT", { timeout: 30 }, /^The ngspice simulation exceeded the 30 s timeout/],
+  ["SIMULATION_TIMEOUT", { variant: "sweep_timeout", timeout: 30 }, /^The sweep exceeded the 30 s/],
+  ["MODEL_FILE_INVALID", { reason: "x" }, /^This model file was rejected; .*: x$/],
+];
+
+/** The same for `SIMULATION_FAILED`, by variant. */
+const FAILED: [params: Params, text: string | RegExp][] = [
+  [
+    { variant: "many_points", points: 250000, advice: "tran_points" },
+    /at least 250,000 points.*duration\.$/,
+  ],
+  [
+    { variant: "many_points", points: 250000, advice: "tran_max_step" },
+    /increase the maximum step/,
+  ],
+  [
+    { variant: "too_many_points", advice: "dc_step" },
+    /excessive number.*increase the sweep step\.$/,
+  ],
+  [{ variant: "too_many_points", advice: "ac_points" }, /reduce the points per decade/],
+  [{ variant: "empty_netlist" }, "The SPICE netlist is empty."],
+  [{ variant: "unsupported_analysis", kind: "x" }, 'Analysis type "x" is not supported yet.'],
+  [{ variant: "bad_timeout" }, /timeout must be strictly positive/],
+  [{ variant: "bad_max_points" }, /points must be strictly positive/],
+  [{ variant: "bad_max_raw_bytes" }, /file size must be strictly positive/],
+  [{ variant: "cancelled" }, "The simulation was cancelled."],
+  [{ variant: "unexpected" }, "The simulation stopped on an unexpected error of Psice."],
+  [{ variant: "netlist_too_large", bytes: 20, max_bytes: 10 }, /\(20 > 10 bytes\)/],
+  [{ variant: "ngspice_not_found" }, /^The ngspice simulator could not be found/],
+  [{ variant: "os_error", detail: "x" }, "Unable to run the ngspice simulator: x."],
+  [{ variant: "syntax" }, "Syntax or model error in SPICE netlist."],
+  [{ variant: "syntax", summary: "x" }, "Error in SPICE netlist: x"],
+  [{ variant: "exit_code", returncode: 1 }, "The ngspice simulation failed (exit code 1)."],
+  [{ variant: "exit_code", returncode: 1, summary: "x" }, /\(exit code 1\): x$/],
+  [{ variant: "no_raw_file" }, /without producing a result file\.$/],
+  [{ variant: "no_raw_file", summary: "x" }, /without producing a result file: x$/],
+  [
+    { variant: "insufficient_memory", estimated_bytes: 3 * MiB, max_bytes: MiB, reason: "ceiling" },
+    /^Estimated results too large: 3 MiB, exceeding .* \(1 MiB\)/,
+  ],
+  [
+    { variant: "insufficient_memory", estimated_bytes: 3 * MiB, max_bytes: MiB, step_count: 4 },
+    /^Insufficient memory for this simulation for the 4 sweep steps: .* limit \(1 MiB\)/,
+  ],
+  [
+    {
+      variant: "insufficient_memory",
+      estimated_bytes: 3 * MiB,
+      max_bytes: MiB,
+      available_ram_bytes: 2 * MiB,
+      needed_ram_bytes: 6 * MiB,
+    },
+    /about 6 MiB RAM required, 2 MiB available/,
+  ],
+  [{ variant: "raw_too_large", bytes: 3, max_bytes: 1 }, /maximum allowed size \(3 > 1 bytes\)/],
+  [
+    { variant: "raw_too_large", bytes: 3 * MiB, max_bytes: MiB, reason: "ceiling", step_count: 2 },
+    /for the 2 sweep steps exceeds the application safety ceiling \(3 MiB > 1 MiB\)/,
+  ],
+  [
+    {
+      variant: "raw_too_large",
+      bytes: 3 * MiB,
+      max_bytes: MiB,
+      available_ram_bytes: 2 * MiB,
+      needed_ram_bytes: 6 * MiB,
+    },
+    /too large for available memory \(3 MiB, about 6 MiB RAM required for 2 MiB available/,
+  ],
+  [{ variant: "raw_inspect_error", detail: "x" }, /^Unable to inspect the result file .*: x\.$/],
+  [{ variant: "raw_read_error", detail: "x" }, /^Unable to read the results .*: x\.$/],
+  [{ variant: "undefined_parameter" }, "A parameter used in the circuit is not defined."],
+  [
+    { variant: "undefined_parameter", name: "a" },
+    'The parameter "a" is not defined in the circuit.',
+  ],
+  [{ variant: "unknown_function" }, "A formula of the netlist uses an unknown function."],
+  [{ variant: "unknown_function", name: "int" }, 'The function "int" is not known in a formula.'],
+  [{ variant: "pwl_non_increasing" }, "The times of the PWL source must strictly increase."],
+  [{ variant: "pwl_non_increasing", name: "V1" }, /source "V1" must strictly increase\.$/],
+  [{ variant: "non_positive_definite" }, /^A magnetic coupling is impossible: K must be/],
+  [{ variant: "non_positive_definite", name: "KT1" }, /^Impossible magnetic coupling \(KT1\)/],
+  [{ variant: "non_positive_definite", names: "KT1, KT2" }, /coupling \(KT1, KT2\)/],
+  [{ variant: "noise_failed" }, "The ngspice noise simulation failed without any result."],
+  [{ variant: "noise_failed", summary: "x" }, "The ngspice noise simulation failed: x"],
+];
+
+describe("every other message in English (#766)", () => {
+  const message = "Message du backend.";
+  const english = (code: string, params?: Params) =>
+    translateDiagnostic({ code, message, params }, "en");
+  const check = (actual: string, expected: string | RegExp) =>
+    typeof expected === "string" ? expect(actual).toBe(expected) : expect(actual).toMatch(expected);
+
+  it.each(ENGLISH)("translates %s %o", (code, params, text) => {
+    check(english(code, params), text);
+  });
+
+  it.each(FAILED)("translates SIMULATION_FAILED %o", (params, text) => {
+    check(english("SIMULATION_FAILED", params), text);
+  });
+
+  it("explains in English what it can only quote in French", () => {
+    expect(english("SIMULATION_FAILED", { variant: "unsafe_netlist", detail: "x" })).toBe(
+      "Psice refuses to simulate this netlist, for safety. Details in French: Message du backend.",
+    );
+    for (const variant of [
+      "raw_parse_error",
+      "noise_parse_error",
+      "noise_no_plot",
+      "noise_missing_vectors",
+      "tf_parse_error",
+    ]) {
+      expect(english("SIMULATION_FAILED", { variant }), variant).toBe(
+        "The results of ngspice cannot be read. Details in French: Message du backend.",
+      );
+    }
+    const unknown: (Params | undefined)[] = [undefined, {}, { variant: "new_case" }];
+    for (const params of unknown) {
+      expect(english("SIMULATION_FAILED", params)).toBe(
+        "The simulation failed. Details in French: Message du backend.",
+      );
+    }
+  });
+
+  it("never shows a text half filled when a value is missing", () => {
+    const all = [...ENGLISH, ...FAILED.map(([params]) => ["SIMULATION_FAILED", params] as const)];
+    for (const [code, { variant = "" }] of all) {
+      expect(english(code, { variant }), `${code} ${variant}`).not.toMatch(/\{\w+\}/);
+    }
+    expect(english("MISSING_PARAM", R1)).toBe(message);
+    expect(english("NEW_CODE")).toBe(message);
+  });
+
+  it("shows the backend's message as is in French", () => {
+    for (const [code, params] of ENGLISH) {
+      expect(translateDiagnostic({ code, message, params }, "fr")).toBe(message);
+    }
   });
 });

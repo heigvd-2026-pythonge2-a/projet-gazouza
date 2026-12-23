@@ -255,11 +255,15 @@ export const en: Record<MessageKey, string> = {
     '{name} is not a valid name for "{label}": it must start with a letter and contain only letters, digits, and _ (e.g. U1).',
   "diag.BAD_PREFIX.regular":
     '{name} is not a valid name for "{label}": it must start with {prefix} and contain only letters, digits, and _.',
+  "diag.BAD_PREFIX.reserved":
+    '{name} is not a valid name for "{label}": "__psice_" is reserved for the names added by Psice.',
   "diag.MISSING_PARAM": '{subject}: "{param}" is missing.',
   "diag.BAD_VALUE.choice": '{subject}: "{value}" is not a valid choice.',
   "diag.BAD_VALUE.param": '{subject}: "{value}" is not a valid value for "{param}".',
   "diag.BAD_VALUE.tranStart":
     "The recording start ({start}) must come before the end of the simulation ({stop}).",
+  "diag.BAD_VALUE.acRange":
+    "The start frequency ({start}) must be lower than or equal to the stop frequency ({stop}).",
   "diag.BAD_VALUE.analysis": "The analysis contains an infinite or invalid value.",
   "diag.BAD_VALUE.expressionChar": '{subject}: the character "{char}" has no place in a formula.',
   "diag.BAD_VALUE.expressionParens": "{subject}: the parentheses do not pair up.",
@@ -292,6 +296,8 @@ export const en: Record<MessageKey, string> = {
     '{subject}: the first time ("{value}") is negative: the simulation starts at 0.',
   "diag.BAD_VALUE.pointsOrder": '{subject}: times must increase: "{after}" comes after "{before}".',
   "diag.BAD_VALUE.pointsTooMany": "{subject}: {count} points, at most {max}.",
+  "diag.BAD_LABEL_NAME.reserved":
+    '"{value}" is not a valid node name: gnd, time, frequency, temper and alli are reserved by the simulator (for the ground, use the ground symbol).',
   "diag.BAD_LABEL_NAME":
     '"{value}" is not a valid node name: letters, digits, and _, starting with a letter, and not n1, n2… (reserved for automatic node names).',
   "diag.MILLI_SUFFIX": '{subject}: "{value}" means "milli" in SPICE. For "mega", write "{mega}".',
@@ -333,6 +339,10 @@ export const en: Record<MessageKey, string> = {
     "{comp} ({source}): one point every {step}, the waveform will be poorly drawn. {advice}",
   "diag.STEP_INVALID.componentNotFound":
     "The swept component does not exist: choose it again in the analysis window.",
+  "diag.STEP_INVALID.badValues":
+    "This sweep is impossible: check the first and last values, and the step or the number of points.",
+  "diag.STEP_INVALID.farTooManyValues":
+    "The sweep gives far too many values: {max} at most. Narrow the range or reduce the number of points.",
   "diag.STEP_INVALID.notSteppable":
     "{name} has no value to sweep: choose a resistor, a capacitor, an inductor or a DC source.",
   "diag.STEP_INVALID.dcSource":
@@ -363,6 +373,7 @@ export const en: Record<MessageKey, string> = {
     "The noise analysis cannot run with a sweep (.step) yet: run it without a sweep.",
   "diag.SIMULATION_TIMEOUT":
     "The ngspice simulation exceeded the {timeout} s timeout and was aborted.",
+  "diag.SIMULATION_TIMEOUT.sweep": "The sweep exceeded the {timeout} s timeout and was aborted.",
   "diag.SIMULATION_FAILED.manyPoints":
     "The simulation will produce at least {points} points: it may be slow and the curves heavy to render. To speed it up, {advice}.",
   "diag.SIMULATION_FAILED.tooManyPoints":
@@ -413,6 +424,25 @@ export const en: Record<MessageKey, string> = {
     "Unable to inspect the result file produced by ngspice: {detail}.",
   "diag.SIMULATION_FAILED.rawReadError":
     "Unable to read the results produced by ngspice: {detail}.",
+  "diag.SIMULATION_FAILED.undefinedParameter": "A parameter used in the circuit is not defined.",
+  "diag.SIMULATION_FAILED.undefinedParameterName":
+    'The parameter "{name}" is not defined in the circuit.',
+  "diag.SIMULATION_FAILED.unknownFunction": "A formula of the netlist uses an unknown function.",
+  "diag.SIMULATION_FAILED.unknownFunctionName": 'The function "{name}" is not known in a formula.',
+  "diag.SIMULATION_FAILED.pwlNonIncreasing": "The times of the PWL source must strictly increase.",
+  "diag.SIMULATION_FAILED.pwlNonIncreasingName":
+    'The times of the PWL source "{name}" must strictly increase.',
+  "diag.SIMULATION_FAILED.nonPositiveDefinite":
+    "A magnetic coupling is impossible: K must be between -1 and 1, and the couplings possible together.",
+  "diag.SIMULATION_FAILED.nonPositiveDefiniteNames":
+    "Impossible magnetic coupling ({names}): K must be between -1 and 1, and the couplings possible together.",
+  "diag.SIMULATION_FAILED.noiseFailed": "The ngspice noise simulation failed without any result.",
+  "diag.SIMULATION_FAILED.noiseFailedDetail": "The ngspice noise simulation failed: {summary}",
+  "diag.SIMULATION_FAILED.unsafeNetlist":
+    "Psice refuses to simulate this netlist, for safety. Details in French: {message}",
+  "diag.SIMULATION_FAILED.unreadable":
+    "The results of ngspice cannot be read. Details in French: {message}",
+  "diag.SIMULATION_FAILED.other": "The simulation failed. Details in French: {message}",
   "diag.MODEL_FILE_INVALID":
     "This model file was rejected; nothing was added. Reason (for the file author): {reason}",
   "diag.IMPORT.paramUnresolved":
