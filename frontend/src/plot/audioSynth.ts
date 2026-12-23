@@ -238,7 +238,7 @@ function getAudioContextCtor(): WebAudioContextCtor | null {
 export function playTranAudio(
   xValues: readonly number[],
   yValues: readonly number[],
-  options: TranAudioOptions & { onEnded?: () => void } = {},
+  options: TranAudioOptions & { onEnded?: () => void; onError?: (error: MessageKey) => void } = {},
 ): TranAudioPlayback | { error: MessageKey } {
   const AudioCtx = getAudioContextCtor();
   if (!AudioCtx) {
@@ -304,10 +304,33 @@ export function playTranAudio(
       }
     };
 
+    const reportError = () => {
+      if (stopped) return;
+      cleanup();
+      options.onError?.("plot.audio.errorUnsupported");
+    };
+
     if (typeof activeCtx.resume === "function" && activeCtx.state === "suspended") {
-      void activeCtx.resume().catch(() => {});
+      void activeCtx.resume().then(
+        () => {
+          if (stopped) return;
+          if (activeCtx.state !== "running") {
+            reportError();
+            return;
+          }
+          try {
+            source.start(0);
+          } catch {
+            reportError();
+          }
+        },
+        () => {
+          reportError();
+        },
+      );
+    } else {
+      source.start(0);
     }
-    source.start(0);
 
     return {
       stop: cleanup,

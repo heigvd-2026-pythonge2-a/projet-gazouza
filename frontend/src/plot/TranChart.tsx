@@ -126,7 +126,7 @@ function CsvExportMenuItem({
         textAlign: "left",
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.6 : 1,
-        outline: "none",
+        outline: "2px solid transparent",
       }}
     >
       <span style={{ display: "block", fontWeight: 500 }}>{label}</span>

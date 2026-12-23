@@ -11,6 +11,7 @@ import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import type { Probe } from "../store";
 import {
+  MAX_STEP_ALIGNED_POINTS,
   TRACE_COLORS,
   activeProbeNames,
   addChartGroup,
@@ -3420,5 +3421,68 @@ describe("signed supply label names (#741)", () => {
     const diffPlot = buildPlotData(augmented)!;
     expect(diffPlot.series.map((s) => s.name)).toContain("v(v+) - v(v-)");
     expect([...activeProbeNames(diffPlot.series, ["v(v+) - v(v-)"])]).toEqual(["v(v+) - v(v-)"]);
+  });
+
+  it("caps merged X axis on large .step .tran sweeps (issue #764)", () => {
+    const stepCount = 100;
+    const pointsPerStep = 1000;
+    const traceCount = 9;
+    const steps = Array.from({ length: stepCount }, (_, s) => {
+      const offset = s * 1e-9;
+      const xs = Array.from(
+        { length: pointsPerStep },
+        (_, i) => (i / (pointsPerStep - 1)) * 1e-3 + offset,
+      );
+      return {
+        step_index: s,
+        value: s + 1,
+        axis: { name: "time", unit: "s", values: xs },
+        traces: Array.from({ length: traceCount }, (_, t) => ({
+          name: `v(n${t})`,
+          kind: "voltage" as const,
+          unit: "V" as const,
+          net: `n${t}`,
+          component_id: null,
+          values: xs.map((x) => Math.sin(x * 1e3) + t),
+          imag: null,
+        })),
+      };
+    });
+    const bigSweep = {
+      analysis: "tran" as const,
+      sweep: {
+        target: "component" as const,
+        name: "R1",
+        unit: "Ω",
+        values: steps.map((s) => s.value),
+      },
+      steps,
+    };
+    const plot = buildPlotData(bigSweep)!;
+    expect(plot.xValues.length).toBeLessThanOrEqual(MAX_STEP_ALIGNED_POINTS);
+    expect(plot.series).toHaveLength(stepCount * traceCount);
+    expect(plot.xValues[0]).toBe(0);
+    expect(plot.xValues[plot.xValues.length - 1]).toBeCloseTo(1e-3 + (stepCount - 1) * 1e-9, 12);
+  });
+
+  it("accepts atto SI prefix in parseCursorInput for .noise jumps (issue #764)", () => {
+    const ctx = { xUnit: "Hz", yUnits: ["V/√Hz", "A/√Hz", "V", "A"] as const };
+    const r1 = parseCursorInput("100 aV/√Hz", ctx);
+    expect(r1).toMatchObject({ kind: "y", unit: "V/√Hz" });
+    if ("value" in r1) expect(r1.value).toBeCloseTo(1e-16, 28);
+    const r2 = parseCursorInput("50aV", ctx);
+    expect(r2).toMatchObject({ kind: "y", unit: "V" });
+    if ("value" in r2) expect(r2.value).toBeCloseTo(5e-17, 28);
+    const r3 = parseCursorInput("2.5 aA", ctx);
+    expect(r3).toMatchObject({ kind: "y", unit: "A" });
+    if ("value" in r3) expect(r3.value).toBeCloseTo(2.5e-18, 28);
+  });
+
+  it("clamps computeLogYRange exponent to -300 for subnormal positive values (issue #764)", () => {
+    const [lo, hi] = computeLogYRange(1e-323, 1e-322);
+    expect(lo).toBe(1e-300);
+    expect(hi).toBe(1e-299);
+    expect(lo).toBeGreaterThan(0);
+    expect(Number.isFinite(Math.log10(lo))).toBe(true);
   });
 });

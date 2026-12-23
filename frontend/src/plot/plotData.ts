@@ -618,11 +618,23 @@ function axesEqual(a: readonly number[], b: readonly number[]): boolean {
   return true;
 }
 
+export const MAX_STEP_ALIGNED_POINTS = 4000;
+
+export interface AlignStepAxesOptions {
+  maxPoints?: number;
+  log?: boolean;
+}
+
 /**
  * Merge multiple sorted-ascending finite X axes into a single strictly-increasing grid.
  * Reuses the first axis directly when all axes already match element-for-element.
+ * When distinct axes merge to more than `maxPoints`, resamples uniformly (or log-uniformly)
+ * while preserving the endpoints so large `.step` `.tran` sweeps do not exhaust memory.
  */
-export function alignStepAxes(axes: readonly (readonly number[])[]): number[] {
+export function alignStepAxes(
+  axes: readonly (readonly number[])[],
+  options: AlignStepAxesOptions = {},
+): number[] {
   if (axes.length === 0) return [];
   const first = axes[0]!;
   if (axes.length === 1) return first.slice();
@@ -646,6 +658,29 @@ export function alignStepAxes(axes: readonly (readonly number[])[]): number[] {
     if (v - prev > eps) {
       out.push(v);
     }
+  }
+  const maxPoints = options.maxPoints ?? MAX_STEP_ALIGNED_POINTS;
+  if (maxPoints >= 2 && out.length > maxPoints) {
+    const minX = out[0]!;
+    const maxX = out[out.length - 1]!;
+    if (maxX <= minX) return [minX];
+    const useLog = Boolean(options.log && minX > 0 && maxX > minX);
+    const sampled = new Array<number>(maxPoints);
+    sampled[0] = minX;
+    if (useLog) {
+      const logMin = Math.log10(minX);
+      const logSpan = Math.log10(maxX) - logMin;
+      for (let i = 1; i < maxPoints - 1; i++) {
+        sampled[i] = 10 ** (logMin + (logSpan * i) / (maxPoints - 1));
+      }
+    } else {
+      const span = maxX - minX;
+      for (let i = 1; i < maxPoints - 1; i++) {
+        sampled[i] = minX + (span * i) / (maxPoints - 1);
+      }
+    }
+    sampled[maxPoints - 1] = maxX;
+    return sampled;
   }
   return out;
 }
@@ -1845,7 +1880,7 @@ export interface CursorInputContext {
 
 const NO_SI_PREFIX_UNITS = new Set(["dB", "°", "°C", "V/V"]);
 const UNIT_INPUT_RE =
-  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[fpnumkgt])([va]\/(?:√hz|sqrt\(hz\))|v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h)|\s*([va]\/(?:√hz|sqrt\(hz\))|v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h))$/i;
+  /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(?:\s*(meg|[afpnumkgt])([va]\/(?:√hz|sqrt\(hz\))|v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h)|\s*([va]\/(?:√hz|sqrt\(hz\))|v\/v|v\/s|a\/s|w\/s|v[·.*]s|a[·.*]s|hz|db|ohm|ω|\u2126|°c|°|j|v|a|w|s|f|h))$/i;
 
 function canonicalUnit(rawUnit: string): PlotUnit | null {
   switch (rawUnit.toLowerCase()) {
@@ -1944,8 +1979,15 @@ export function parseCursorInput(
       return { error: t("plot.cursor.noPrefixAllowed", { value: trimmed, unit }) };
     }
     // Before an explicit unit (e.g. "5MHz", "2MV"), uppercase "M" means mega (1e6), while "m" stays milli (1e-3).
-    const spicePrefix = prefix === "M" ? "meg" : prefix;
-    const value = parseSpiceNumber(`${num}${spicePrefix}`);
+    // Handle atto ("a", 1e-18) locally so `.noise` cursor jumps work without relying on store parsing.
+    let value: number | null;
+    if (prefix.toLowerCase() === "a") {
+      const base = parseSpiceNumber(num);
+      value = base === null ? null : base * 1e-18;
+    } else {
+      const spicePrefix = prefix === "M" ? "meg" : prefix;
+      value = parseSpiceNumber(`${num}${spicePrefix}`);
+    }
     if (value === null) {
       return { error: t("plot.cursor.invalidValue", { value: trimmed }) };
     }
@@ -2806,7 +2848,10 @@ export function computeLogYRange(min: number | null, max: number | null): [numbe
     minExp -= 1;
     maxExp += 1;
   }
-  minExp = Math.max(minExp, maxExp - MAX_LOG_Y_DECADES);
+  minExp = Math.max(minExp, maxExp - MAX_LOG_Y_DECADES, -300);
+  if (maxExp <= minExp) {
+    maxExp = minExp + 1;
+  }
   // `Number("1e-9")` is exact, unlike `10 ** -9`, so the bounds match `computeLogAxisSplits`.
   return [Number(`1e${minExp}`), Number(`1e${maxExp}`)];
 }
