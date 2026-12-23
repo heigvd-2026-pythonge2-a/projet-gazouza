@@ -205,6 +205,25 @@ export function discardCopy(copy: FoundCopy) {
   }
 }
 
+/**
+ * The user answers later: the copy stays for the next start. This window's one moves to another key,
+ * read as the copy of a secondary window, since the copies of the new work take its place. False
+ * when it cannot be written (storage full or blocked): the copy is still where it was.
+ */
+export function postponeCopy(copy: FoundCopy): boolean {
+  if (copy.key !== getRecoveryKey()) return true;
+  try {
+    const store = storage();
+    const text = store?.getItem(copy.key);
+    if (!store || !text) return false;
+    store.setItem(`${RECOVERY_KEY}.later-${Date.now()}`, text);
+    store.removeItem(copy.key);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Keeps the copy in step with the schematic now: written if it has unsaved changes, else gone. */
 function syncRecovery() {
   const state = useEditorStore.getState();

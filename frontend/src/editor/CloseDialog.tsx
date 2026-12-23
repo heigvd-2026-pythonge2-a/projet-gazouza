@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { useT } from "../i18n";
+import { useModalDialog } from "../layout";
 import { openLaunchedFile, saveFile } from "./fileActions";
 import { endRecovery } from "./recovery";
 import { COLORS, UI } from "./theme";
@@ -48,7 +49,6 @@ const MAIN_BUTTON = {
 export function CloseDialog() {
   const pending = useUnsavedDialog((d) => d.pending);
   const [saving, setSaving] = useState(false);
-  const open = pending !== null;
 
   const answer = useCallback((goOn: boolean) => {
     setSaving(false);
@@ -74,17 +74,8 @@ export function CloseDialog() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Keep the editor's shortcuts (Delete, Ctrl+Z…) off while the dialog is shown. Tab, Enter
-      // and Space still move between and press the buttons: those are default actions.
-      e.stopPropagation();
-      if (e.key === "Escape" && !saving) answer(false);
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, saving, answer]);
+  const cancel = useCallback(() => answer(false), [answer]);
+  const dialog = useModalDialog(pending ? "unsaved" : null, cancel, saving);
 
   const saveAndGoOn = async () => {
     setSaving(true);
@@ -113,7 +104,9 @@ export function CloseDialog() {
       }}
     >
       <div
+        ref={dialog}
         role="alertdialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="psice-close-title"
         aria-describedby="psice-close-message"
@@ -136,7 +129,7 @@ export function CloseDialog() {
           {t("editor.unsaved.body")}
         </p>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 }}>
-          <button type="button" style={BUTTON} disabled={saving} onClick={() => answer(false)}>
+          <button type="button" style={BUTTON} disabled={saving} onClick={cancel}>
             {t("editor.unsaved.cancel")}
           </button>
           <button type="button" style={BUTTON} disabled={saving} onClick={() => answer(true)}>
@@ -146,7 +139,7 @@ export function CloseDialog() {
             type="button"
             style={MAIN_BUTTON}
             disabled={saving}
-            autoFocus
+            data-autofocus
             onClick={() => void saveAndGoOn()}
           >
             {question.save}

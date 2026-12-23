@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 
 import { useT } from "../i18n";
+import { useModalDialog } from "../layout";
 import { clearExternalOpen, promptExternalOpen, useExternalOpenDialog } from "./externalOpen";
 import { openLaunchedFile } from "./fileActions";
 import { COLORS, UI } from "./theme";
@@ -34,7 +35,7 @@ const MAIN_BUTTON = {
  */
 export function ExternalOpenDialog() {
   const pending = useExternalOpenDialog((s) => s.pending);
-  const open = pending !== null;
+  const dialog = useModalDialog(pending ? "external-open" : null, clearExternalOpen);
   const t = useT();
 
   useEffect(() => {
@@ -44,17 +45,6 @@ export function ExternalOpenDialog() {
       clearExternalOpen();
     };
   }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Keep the editor's shortcuts off while the dialog is shown.
-      e.stopPropagation();
-      if (e.key === "Escape") clearExternalOpen();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open]);
 
   if (!pending) return null;
 
@@ -88,7 +78,9 @@ export function ExternalOpenDialog() {
       }}
     >
       <div
+        ref={dialog}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="psice-external-open-title"
         aria-describedby="psice-external-open-message"
@@ -122,7 +114,7 @@ export function ExternalOpenDialog() {
               {t("editor.externalOpen.newWindow")}
             </button>
           )}
-          <button type="button" style={MAIN_BUTTON} autoFocus onClick={openHere}>
+          <button type="button" style={MAIN_BUTTON} data-autofocus onClick={openHere}>
             {t("editor.externalOpen.openHere")}
           </button>
         </div>

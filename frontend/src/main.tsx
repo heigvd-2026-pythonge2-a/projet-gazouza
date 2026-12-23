@@ -6,6 +6,7 @@ import { keepRecoveryCopy, LibraryGate, saveRescueCopy } from "./editor";
 import { installLocale } from "./i18n";
 import { AppErrorBoundary } from "./layout";
 import { installTheme } from "./store";
+import "./focus.css";
 
 // Before the first render, so the night-blue theme never flashes white and `<html lang>` matches.
 installTheme();

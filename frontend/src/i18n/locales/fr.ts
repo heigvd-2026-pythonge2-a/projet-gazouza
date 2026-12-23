@@ -1286,6 +1286,7 @@ export const fr = {
   "editor.recovery.others":
     "Autres schémas retrouvés : {count}. Si tu restaures celui-ci, les autres te seront proposés au prochain démarrage.",
   "editor.recovery.ignore": "Ignorer",
+  "editor.recovery.later": "Plus tard",
   "editor.recovery.restore": "Restaurer",
   "editor.recovery.unreadableTitle": "Schéma retrouvé, mais illisible",
   "editor.recovery.unreadableMessage":

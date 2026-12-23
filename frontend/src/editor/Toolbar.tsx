@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { useT } from "../i18n";
+import { useEscapeToClose } from "../layout";
 import { isUnsaved, useEditorStore, usePreferencesStore } from "../store";
 import {
   addModelFile,
@@ -173,14 +174,15 @@ function ExportButton() {
     return () => window.removeEventListener("pointerdown", outside, true);
   }, [open]);
 
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    // The editor's shortcuts must not also see the keys typed in the panel.
-    e.stopPropagation();
-    if (e.key === "Escape") setOpen(false);
+  const close = () => {
+    setOpen(false);
+    // Back to the button that opened the panel, not to the page.
+    ref.current?.querySelector<HTMLButtonElement>("button[aria-haspopup]")?.focus();
   };
+  useEscapeToClose(open, close);
 
   const run = () => {
-    setOpen(false);
+    close();
     void exportImage({ transparent, format });
   };
 
@@ -196,7 +198,8 @@ function ExportButton() {
         <div
           role="dialog"
           aria-label={t("editor.toolbar.exportImage.aria")}
-          onKeyDown={onKeyDown}
+          // The editor's shortcuts must not also see the keys typed in the panel.
+          onKeyDown={(e) => e.stopPropagation()}
           style={{
             position: "absolute",
             top: "calc(100% + 4px)",

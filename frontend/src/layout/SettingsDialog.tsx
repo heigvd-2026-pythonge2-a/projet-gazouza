@@ -21,6 +21,7 @@ import {
   type PlotImageBackground,
   type ThemeMode,
 } from "../store";
+import { keepTabInside } from "./dialogFocus";
 import { isSettingsShortcut } from "./settingsShortcut";
 import type { ResultsPosition } from "./sizes";
 
@@ -118,30 +119,6 @@ const HELP_TEXT: CSSProperties = {
   color: UI.muted,
 };
 
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
-
-function tabbableElements(container: HTMLElement): HTMLElement[] {
-  const candidates = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-  const seenRadioGroups = new Set<string>();
-  return candidates.filter((el) => {
-    if (el.tabIndex < 0) return false;
-    if (el instanceof HTMLInputElement && el.type === "radio" && el.name) {
-      if (el.checked) return true;
-      const hasChecked = candidates.some(
-        (other) =>
-          other instanceof HTMLInputElement &&
-          other.type === "radio" &&
-          other.name === el.name &&
-          other.checked,
-      );
-      if (hasChecked || seenRadioGroups.has(el.name)) return false;
-      seenRadioGroups.add(el.name);
-    }
-    return true;
-  });
-}
-
 export function SettingsDialog({
   resultsPosition,
   onResultsPositionChange,
@@ -235,23 +212,7 @@ export function SettingsDialog({
 
   const onDialogKeyDown = (e: ReactKey<HTMLDivElement>) => {
     e.stopPropagation();
-    if (e.key !== "Tab") return;
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const items = tabbableElements(dialog);
-    if (items.length === 0) return;
-    const first = items[0]!;
-    const last = items[items.length - 1]!;
-    const active = document.activeElement as HTMLElement | null;
-    if (e.shiftKey) {
-      if (!active || active === first || !dialog.contains(active)) {
-        e.preventDefault();
-        last.focus();
-      }
-    } else if (!active || active === last || !dialog.contains(active)) {
-      e.preventDefault();
-      first.focus();
-    }
+    if (e.key === "Tab" && dialogRef.current) keepTabInside(e, dialogRef.current);
   };
 
   const resetAll = () => {

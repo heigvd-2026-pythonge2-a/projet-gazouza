@@ -40,7 +40,6 @@ const controlStyle: CSSProperties = {
   background: "transparent",
   color: "inherit",
   font: "inherit",
-  outline: "none",
 };
 
 function Field(props: {
@@ -133,6 +132,7 @@ function Field(props: {
         {label}
       </label>
       <div
+        className="psice-field"
         style={{
           display: "flex",
           alignItems: "center",
