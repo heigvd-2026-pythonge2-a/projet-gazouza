@@ -93,9 +93,9 @@ class Server:
             # none of them may stop the server (#765).
             return error(None, PARSE_ERROR, f"Parse error: {exc}")
         if has_invalid_text(line):  # the answer could not quote it
-            request_id = message.get("id") if isinstance(message, dict) else None
-            known = request_id if isinstance(request_id, int) else None
-            return error(known, INVALID_REQUEST, "Invalid Unicode character in the message")
+            return error(
+                _writable_id(message), INVALID_REQUEST, "Invalid Unicode character in the message"
+            )
         return self.handle(message)
 
     def handle(self, message: Any) -> dict[str, Any] | None:
@@ -215,6 +215,21 @@ class Server:
             if answer is not None:
                 stdout.write(encode(answer) + b"\n")
                 stdout.flush()
+
+
+def _writable_id(message: Any) -> int | str | None:
+    """The `id` of a message with an invalid character, so that the client finds its request.
+    None if it is not an id (true is an int for Python), or has that character itself."""
+    request_id = message.get("id") if isinstance(message, dict) else None
+    if isinstance(request_id, str):
+        try:
+            request_id.encode("utf-8")
+        except UnicodeEncodeError:
+            return None
+        return request_id
+    if isinstance(request_id, int) and not isinstance(request_id, bool):
+        return request_id
+    return None
 
 
 def _skip_rest_of_line(stdin: IO[bytes]) -> None:

@@ -7,15 +7,16 @@ import re
 
 from fastapi import HTTPException, Request
 
-# How such a character is written in JSON. A valid pair ("\ud83d\ude00") matches too, so this
-# only says where a closer look is needed.
-ESCAPED_SURROGATE = re.compile(rb"\\u[dD][89a-fA-F]")
+# How such a character reaches json.loads(): escaped, as the bytes ED A0 80 to ED BF BF (never in
+# valid UTF-8), or in a UTF-16 body, which has zero bytes (never in a JSON text in UTF-8). A valid
+# pair ("\ud83d\ude00") matches too, so this only says where a closer look is needed.
+MAYBE_SURROGATE = re.compile(rb"\\u[dD][89a-fA-F]|\xed[\xa0-\xbf]|\x00")
 
 
 def has_invalid_text(body: bytes) -> bool:
     """True if the JSON `body` has a text that UTF-8 cannot write. False if it is not JSON:
     the reader of the body says it."""
-    if not ESCAPED_SURROGATE.search(body):
+    if not MAYBE_SURROGATE.search(body):
         return False
     try:
         json.dumps(json.loads(body), ensure_ascii=False).encode("utf-8")
