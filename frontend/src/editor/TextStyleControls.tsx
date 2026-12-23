@@ -1,22 +1,36 @@
-import { useId, type CSSProperties } from "react";
+import { useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 
-import { useT, type MessageKey } from "../i18n";
+import { useNumberLocale, useT, type MessageKey } from "../i18n";
 import {
+  isVerticalText,
+  TEXT_SIZE_MAX,
+  TEXT_SIZE_MIN,
   textAlignAsShown,
+  textFontSize,
+  textSizeOf,
   textStyle,
   useEditorStore,
   type EditorText,
   type TextAlign,
   type TextColor,
-  type TextSize,
+  type TextDirection,
+  type TextSizeName,
 } from "../store";
 import { COLORS, UI } from "./theme";
 
-const SIZES: { value: TextSize; labelKey: MessageKey }[] = [
+const SIZES: { value: TextSizeName; labelKey: MessageKey }[] = [
   { value: "small", labelKey: "editor.textStyle.size.small" },
   { value: "normal", labelKey: "editor.textStyle.size.normal" },
   { value: "large", labelKey: "editor.textStyle.size.large" },
   { value: "title", labelKey: "editor.textStyle.size.title" },
+];
+
+/** Value of the size menu while the height was typed: it is none of the named sizes. */
+const CUSTOM = "custom";
+
+const DIRECTIONS: { value: TextDirection; labelKey: MessageKey }[] = [
+  { value: "up", labelKey: "editor.textStyle.direction.up" },
+  { value: "down", labelKey: "editor.textStyle.direction.down" },
 ];
 
 const ALIGNS: { value: TextAlign; labelKey: MessageKey }[] = [
@@ -51,44 +65,128 @@ const buttonStyle = (pressed: boolean): CSSProperties => ({
   borderRadius: 4,
 });
 
+const fieldStyle: CSSProperties = {
+  padding: "4px 6px",
+  color: "inherit",
+  font: "inherit",
+  background: UI.surface,
+  border: `1px solid ${UI.inputBorder}`,
+  borderRadius: 4,
+};
+
 /**
- * Size, bold, italic, alignment, colour and frame of the selected free text (#375). Each click is
- * one step to undo; a text left at its defaults has no style fields in the file. The text turns
- * and flips like a component (R, M, #517), not from here. The alignment is the one seen on the
- * canvas, which a turned or flipped text keeps reversed in its `align` field.
+ * Size of a free text (#591): one of the named sizes, or any height of the letters. The height
+ * follows the size chosen in the menu; each value typed that can be used is shown at once on the
+ * schematic. Enter keeps it, Escape takes it back, as in the fields of a component.
+ */
+function SizeControls({ text }: { text: EditorText }) {
+  const t = useT();
+  const locale = useNumberLocale();
+  const setTextStyle = useEditorStore((s) => s.setTextStyle);
+  const id = useId();
+  const { size } = textStyle(text);
+  /** What is typed, while the field has the focus: "0." is on the way to a height, not one yet. */
+  const [typed, setTyped] = useState<string | null>(null);
+  /** True once the text was changed since the field got the focus. */
+  const edited = useRef(false);
+  const invalid = typed !== null && textSizeOf(Number.parseFloat(typed)) === null;
+  const limit = (n: number) => n.toLocaleString(locale);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" && e.key !== "Escape") return;
+    e.preventDefault();
+    // Escape must not also reach the app (it would leave full screen or clear the selection).
+    e.stopPropagation();
+    if (e.key === "Escape" && edited.current) useEditorStore.getState().undo();
+    e.currentTarget.blur();
+  };
+
+  return (
+    <>
+      <label htmlFor={id} style={labelStyle}>
+        {t("editor.textStyle.size")}
+      </label>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <select
+          id={id}
+          value={typeof size === "number" ? CUSTOM : size}
+          onChange={(e) => setTextStyle(text.id, { size: e.target.value as TextSizeName })}
+          style={fieldStyle}
+        >
+          {SIZES.map((o) => (
+            <option key={o.value} value={o.value}>
+              {t(o.labelKey)}
+            </option>
+          ))}
+          {typeof size === "number" && (
+            <option value={CUSTOM} disabled>
+              {t("editor.textStyle.size.custom")}
+            </option>
+          )}
+        </select>
+        <input
+          type="number"
+          aria-label={t("editor.textStyle.height")}
+          title={t("editor.textStyle.height")}
+          min={TEXT_SIZE_MIN}
+          max={TEXT_SIZE_MAX}
+          step={0.05}
+          value={typed ?? String(textFontSize(size))}
+          onFocus={() => {
+            edited.current = false;
+            // The heights typed from now on are one undo step of their own, for Escape.
+            useEditorStore.getState().sealHistory();
+          }}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            const next = textSizeOf(e.target.valueAsNumber);
+            if (next === null || next === size) return;
+            edited.current = true;
+            setTextStyle(text.id, { size: next }, { merge: true });
+          }}
+          onBlur={() => setTyped(null)}
+          onKeyDown={onKeyDown}
+          aria-invalid={invalid ? true : undefined}
+          aria-describedby={invalid ? `${id}-problem` : undefined}
+          style={{
+            ...fieldStyle,
+            width: 64,
+            borderColor: invalid ? UI.error : UI.inputBorder,
+          }}
+        />
+        <span aria-hidden="true" style={{ fontSize: 12, color: UI.muted }}>
+          {t("editor.textStyle.heightUnit")}
+        </span>
+      </div>
+      {invalid && (
+        <p id={`${id}-problem`} style={{ margin: "3px 0 0", fontSize: 12, color: UI.error }}>
+          {t("editor.textStyle.heightRange", {
+            min: limit(TEXT_SIZE_MIN),
+            max: limit(TEXT_SIZE_MAX),
+          })}
+        </p>
+      )}
+    </>
+  );
+}
+
+/**
+ * Size, bold, italic, alignment, reading direction (of a vertical text, #591), colour and frame of
+ * the selected free text (#375). Each click is one step to undo; a text left at its defaults has no
+ * style fields in the file. The text turns and flips like a component (R, M, #517), not from here.
+ * The alignment is the one seen on the canvas, which a turned or flipped text keeps reversed in its
+ * `align` field.
  */
 export function TextStyleControls({ text }: { text: EditorText }) {
   const t = useT();
   const setTextStyle = useEditorStore((s) => s.setTextStyle);
-  const sizeId = useId();
   const frameId = useId();
   const style = textStyle(text);
   const shownAlign = textAlignAsShown(text, style.align);
 
   return (
     <>
-      <label htmlFor={sizeId} style={labelStyle}>
-        {t("editor.textStyle.size")}
-      </label>
-      <select
-        id={sizeId}
-        value={style.size}
-        onChange={(e) => setTextStyle(text.id, { size: e.target.value as TextSize })}
-        style={{
-          padding: "4px 6px",
-          color: "inherit",
-          font: "inherit",
-          background: UI.surface,
-          border: `1px solid ${UI.inputBorder}`,
-          borderRadius: 4,
-        }}
-      >
-        {SIZES.map((o) => (
-          <option key={o.value} value={o.value}>
-            {t(o.labelKey)}
-          </option>
-        ))}
-      </select>
+      <SizeControls text={text} />
 
       <span style={labelStyle}>{t("editor.textStyle.style")}</span>
       <div
@@ -136,6 +234,29 @@ export function TextStyleControls({ text }: { text: EditorText }) {
           </button>
         ))}
       </div>
+
+      {isVerticalText(text) && (
+        <>
+          <span style={labelStyle}>{t("editor.textStyle.direction")}</span>
+          <div
+            role="group"
+            aria-label={t("editor.textStyle.direction")}
+            style={{ display: "flex", flexWrap: "wrap", gap: 6 }}
+          >
+            {DIRECTIONS.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                aria-pressed={style.vertical === o.value}
+                style={buttonStyle(style.vertical === o.value)}
+                onClick={() => setTextStyle(text.id, { vertical: o.value })}
+              >
+                {t(o.labelKey)}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
 
       <span style={labelStyle}>{t("editor.textStyle.color")}</span>
       <div

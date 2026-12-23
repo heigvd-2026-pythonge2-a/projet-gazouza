@@ -72,7 +72,11 @@ export interface EditorJunction {
   position: GridPoint;
 }
 
-export type TextSize = "small" | "normal" | "large" | "title";
+export type TextSizeName = "small" | "normal" | "large" | "title";
+/** A named size, or the height of the letters in grid units (`TEXT_SIZE_MIN` to `_MAX`, #591). */
+export type TextSize = TextSizeName | number;
+/** Reading direction of a vertical text: from bottom to top, or from top to bottom (#591). */
+export type TextDirection = "up" | "down";
 export type TextAlign = "left" | "center" | "right";
 /** A name of the palette, not a hex value: the theme picks the shade (#375). */
 export type TextColor = "default" | "red" | "blue" | "green" | "gray";
@@ -91,6 +95,8 @@ export interface TextStyle {
    * readable: at 180 and 270 only the side the block grows on changes, not the letters.
    */
   rotation: TextRotation;
+  /** Only for a text turned by 90 or 270, kept but ignored at 0 and 180; `mirror` leaves it. */
+  vertical: TextDirection;
   /**
    * Flipped left to right before the rotation, like a component: the block grows on the other
    * side of `position` and its alignment is reversed. The letters are never mirrored.
@@ -110,6 +116,7 @@ export const TEXT_STYLE_DEFAULTS: TextStyle = {
   color: "default",
   frame: false,
   rotation: 0,
+  vertical: "up",
   mirror: false,
 };
 
@@ -134,6 +141,7 @@ export const textStyle = (t: EditorText): TextStyle => ({
   color: t.color ?? TEXT_STYLE_DEFAULTS.color,
   frame: t.frame ?? TEXT_STYLE_DEFAULTS.frame,
   rotation: t.rotation ?? TEXT_STYLE_DEFAULTS.rotation,
+  vertical: t.vertical ?? TEXT_STYLE_DEFAULTS.vertical,
   mirror: t.mirror ?? TEXT_STYLE_DEFAULTS.mirror,
 });
 
@@ -169,13 +177,34 @@ export const isEmptyDoc = (doc: EditorDoc): boolean =>
 export const TEXT_FONT_SIZE = 0.7;
 export const TEXT_LINE_HEIGHT = 0.9;
 const TEXT_CHAR_WIDTH = 0.4;
-/** Font size of each size of text, in grid units (`TEXT_FONT_SIZE` is the "normal" one). */
-export const TEXT_SIZES: Record<TextSize, number> = {
+/** Font size of each named size of text, in grid units (`TEXT_FONT_SIZE` is the "normal" one). */
+export const TEXT_SIZES: Record<TextSizeName, number> = {
   small: 0.55,
   normal: TEXT_FONT_SIZE,
   large: 0.95,
   title: 1.3,
 };
+/** Smallest and largest height of the letters chosen freely, in grid units (the contract's limits). */
+export const TEXT_SIZE_MIN = 0.3;
+export const TEXT_SIZE_MAX = 5;
+
+/** Font size of a text, in grid units. */
+export const textFontSize = (size: TextSize): number =>
+  typeof size === "number" ? size : TEXT_SIZES[size];
+
+/** True for a height of the letters that a text can have. */
+export const isTextHeight = (height: number): boolean =>
+  height >= TEXT_SIZE_MIN && height <= TEXT_SIZE_MAX;
+
+/**
+ * The size to give to a text for this height of its letters, or null out of the limits. The height of a
+ * named size gives its name, that every version of Psice can read (#591).
+ */
+export function textSizeOf(height: number): TextSize | null {
+  if (!isTextHeight(height)) return null;
+  const names = Object.keys(TEXT_SIZES) as TextSizeName[];
+  return names.find((name) => TEXT_SIZES[name] === height) ?? height;
+}
 /** Bold letters are wider by about this much. */
 const BOLD_WIDTH = 1.08;
 /** Margin of the box shown around a selected free text, in grid units. */
@@ -225,7 +254,7 @@ export function setTextMeasure(measure: TextMeasure | null): void {
 /** Size of the block of a free text before it is turned, in grid units: line length, lines. */
 function textBlockSize(t: EditorText): { width: number; height: number } {
   const lines = t.content.split("\n");
-  const fontSize = TEXT_SIZES[t.size ?? "normal"];
+  const fontSize = textFontSize(textStyle(t).size);
   // The estimates are for the normal size; the others, and bold, scale them.
   const scale = fontSize / TEXT_FONT_SIZE;
   const estimate = scale * (t.bold ? BOLD_WIDTH : 1);
@@ -244,8 +273,14 @@ export interface TextLayout {
   /** Size of the block before it is turned: along the lines, and across them. */
   width: number;
   height: number;
-  /** The lines go upwards (read with the head tilted left), else they are horizontal. */
+  /** The lines go up or down (read with the head tilted), else they are horizontal. */
   vertical: boolean;
+  /**
+   * Degrees the block is turned by to be drawn in the box, clockwise as on a canvas: -90 when the
+   * lines are read upwards, 90 downwards (#591). Its first line then starts at the bottom left, or
+   * at the top right, of the box.
+   */
+  angle: 0 | -90 | 90;
   /** Alignment of the lines as seen on the canvas. */
   align: TextAlign;
 }
@@ -253,14 +288,16 @@ export interface TextLayout {
 /**
  * The block `[0, width] x [0, height]` of a text, turned like a component (#517): mirrored
  * (x -> -x), then turned counter-clockwise by `rotation` (y down), round `position`. The letters
- * are then drawn upright in the box: across it at 90 and 270, along it at 0 and 180, so they are
- * never upside down. When the block is turned or flipped so that the lines would be read towards
- * `position`, the alignment is reversed: a left-aligned text keeps its lines against the corner
- * it is anchored to.
+ * are then drawn upright in the box: across it at 90 and 270, in the direction chosen with
+ * `vertical` (#591), along it at 0 and 180, so they are never upside down. When the lines are read
+ * towards `position`, the alignment is reversed: a left-aligned text keeps its lines against the
+ * corner it is anchored to.
  */
 export function textLayout(t: EditorText): TextLayout {
   const { width, height } = textBlockSize(t);
-  const { rotation, mirror, align } = textStyle(t);
+  const style = textStyle(t);
+  const { rotation, mirror } = style;
+  const vertical = isVerticalText(t);
   const turn = (x: number, y: number): GridPoint => {
     const mx = mirror ? -x : x;
     switch (rotation) {
@@ -281,15 +318,18 @@ export function textLayout(t: EditorText): TextLayout {
     min: { x: t.position.x + Math.min(a.x, b.x) + 0, y: t.position.y + Math.min(a.y, b.y) + 0 },
     max: { x: t.position.x + Math.max(a.x, b.x) + 0, y: t.position.y + Math.max(a.y, b.y) + 0 },
   };
-  const reversed = mirror !== rotation >= 180;
   return {
     box,
     width,
     height,
-    vertical: rotation === 90 || rotation === 270,
-    align: reversed ? flipAlign(align) : align,
+    vertical,
+    angle: !vertical ? 0 : style.vertical === "down" ? 90 : -90,
+    align: textAlignAsShown(t, style.align),
   };
 }
+
+/** True for a text turned by 90 or 270: only its reading direction can be chosen (#591). */
+export const isVerticalText = (t: EditorText): boolean => textStyle(t).rotation % 180 === 90;
 
 const flipAlign = (a: TextAlign): TextAlign =>
   a === "left" ? "right" : a === "right" ? "left" : a;
@@ -299,8 +339,10 @@ const flipAlign = (a: TextAlign): TextAlign =>
  * other way round (the change is its own inverse): the properties panel shows what is seen.
  */
 export const textAlignAsShown = (t: EditorText, shown: TextAlign): TextAlign => {
-  const { rotation, mirror } = textStyle(t);
-  return mirror !== rotation >= 180 ? flipAlign(shown) : shown;
+  const { rotation, mirror, vertical } = textStyle(t);
+  // Read towards `position`: the block grows backwards (180, up at 270, down at 90) or is flipped.
+  const backwards = isVerticalText(t) && vertical === "down" ? rotation === 90 : rotation >= 180;
+  return mirror !== backwards ? flipAlign(shown) : shown;
 };
 
 /**

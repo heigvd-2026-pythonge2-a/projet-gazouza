@@ -225,6 +225,17 @@
       "content": "Sortie attendue : 5 V",
       "italic": true,
       "color": "blue"
+    },
+    {
+      "id": "t3",
+      "position": {
+        "x": -5,
+        "y": -3
+      },
+      "content": "Source",
+      "size": 0.7,
+      "rotation": 90,
+      "vertical": "down"
     }
   ]
 }

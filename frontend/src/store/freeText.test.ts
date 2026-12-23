@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   TEXT_MAX_LENGTH,
+  TEXT_SIZES,
   addComponent,
   addText,
   copyItems,
@@ -23,8 +24,12 @@ import {
   mirrorTexts,
   rotateTexts,
   textAlignAsShown,
+  textFontSize,
   textLayout,
+  textSizeOf,
   type EditorDoc,
+  type TextRotation,
+  type TextSizeName,
 } from "./document";
 import { clipAnchor, defaultText, useEditorStore } from "./editorStore";
 import { FileFormatError, parseDoc, serializeDoc } from "./fileFormat";
@@ -210,6 +215,7 @@ describe("style of a free text (#375)", () => {
       color: "default",
       frame: false,
       rotation: 0,
+      vertical: "up",
       mirror: false,
     });
     const styled = setTextStyle(doc, id, { size: "title", bold: true, color: "red" });
@@ -443,6 +449,100 @@ describe("text turned and flipped like a component (#517)", () => {
     store().undo();
     expect(store().doc.components[0]!.rotation).toBe(0);
     expect(text(store().doc).rotation).toBeUndefined();
+  });
+});
+
+describe("reading direction and free size (#591)", () => {
+  const ids = new Set(["t1"]);
+  const text = (doc: EditorDoc) => doc.texts.find((t) => t.id === "t1")!;
+  const QUARTERS: TextRotation[] = [0, 90, 180, 270];
+
+  it("reads a vertical text upwards or downwards, in the same box, never upside down", () => {
+    const { doc } = docWithText();
+    for (const mirror of [false, true]) {
+      const at = (rotation: TextRotation, vertical?: "up" | "down") =>
+        textLayout({ ...text(doc), rotation, mirror, vertical });
+      expect(QUARTERS.map((r) => at(r).angle)).toEqual([0, -90, 0, -90]);
+      expect(QUARTERS.map((r) => at(r, "down").angle)).toEqual([0, 90, 0, 90]);
+      for (const r of QUARTERS) expect(at(r, "down").box).toEqual(at(r).box);
+      // Horizontal, the direction changes nothing at all.
+      for (const r of [0, 180] as const) expect(at(r, "down")).toEqual(at(r));
+    }
+  });
+
+  it("keeps the lines against the corner of the text, read in either direction", () => {
+    const { doc } = docWithText();
+    const at = (rotation: TextRotation, mirror = false) =>
+      textLayout({ ...text(doc), rotation, mirror, vertical: "down" }).align;
+    // At 270 the block goes down from its corner, as the lines read; at 90 it goes up from it.
+    expect(QUARTERS.map((r) => at(r))).toEqual(["left", "right", "right", "left"]);
+    expect(QUARTERS.map((r) => at(r, true))).toEqual(["right", "left", "left", "right"]);
+    const down = { ...text(doc), rotation: 90 as const, vertical: "down" as const };
+    expect(textAlignAsShown(down, "left")).toBe("right");
+    expect(textAlignAsShown(down, "center")).toBe("center");
+  });
+
+  it("keeps the direction and the size when the text is turned, flipped, copied and pasted", () => {
+    const { doc, id } = docWithText();
+    const styled = setTextStyle(doc, id, { rotation: 90, vertical: "down", size: 2.5 });
+    const kept = { vertical: "down", size: 2.5 };
+    let turned = styled;
+    for (let i = 0; i < 4; i++) {
+      turned = rotateTexts(turned, ids);
+      expect(text(turned)).toMatchObject(kept);
+    }
+    expect(turned.texts).toEqual(styled.texts);
+    expect(text(mirrorTexts(styled, ids))).toMatchObject(kept);
+    const clip = turnClip(copyItems(styled, ids), { x: 0, y: 0 }, "mirror");
+    expect(clip.texts[0]).toMatchObject(kept);
+    expect(pasteClip(styled, clip, { x: 1, y: 1 }).doc.texts[1]).toMatchObject(kept);
+  });
+
+  it("takes any height between the limits, and the name of a named size", () => {
+    for (const [name, height] of Object.entries(TEXT_SIZES)) {
+      expect(textSizeOf(height)).toBe(name);
+      expect(textFontSize(name as TextSizeName)).toBe(height);
+    }
+    expect(textSizeOf(0.3)).toBe(0.3);
+    expect(textSizeOf(5)).toBe(5);
+    expect(textFontSize(2.5)).toBe(2.5);
+    for (const height of [0.29, 5.01, 0, -1, NaN, Infinity]) expect(textSizeOf(height)).toBeNull();
+  });
+
+  it("scales the box with the height", () => {
+    const { doc } = docWithText();
+    const at = (size: number) => textLayout({ ...text(doc), size });
+    expect(at(1.4).width).toBeCloseTo(2 * at(0.7).width);
+    expect(at(1.4).height).toBeCloseTo(2 * at(0.7).height);
+    const title = textLayout({ ...text(doc), size: "title" });
+    expect(textLayout({ ...text(doc), size: TEXT_SIZES.title })).toEqual(title);
+  });
+
+  it("is saved and opened as it is, and ignores a value it cannot use", () => {
+    const { doc, id } = docWithText();
+    const styled = setTextStyle(doc, id, { rotation: 270, vertical: "down", size: 0.7 });
+    expect(parseDoc(serializeDoc(styled))).toEqual(styled);
+    const opened = (fields: object) => {
+      const file = JSON.parse(serializeDoc(doc));
+      Object.assign(file.doc.texts[0], fields);
+      return parseDoc(JSON.stringify(file)).texts[0]!;
+    };
+    for (const size of [0, 0.29, 5.01, -1, 99, "1.1", true, null]) {
+      expect(opened({ size }).size, String(size)).toBeUndefined();
+    }
+    expect(opened({ vertical: "up" })).toEqual(doc.texts[0]);
+    expect(opened({ vertical: "sideways" })).toEqual(doc.texts[0]);
+  });
+
+  it("merges the heights typed in a row into one undo step", () => {
+    const { doc, id } = docWithText();
+    store().openDocument(doc);
+    store().setTextStyle(id, { bold: true });
+    store().setTextStyle(id, { size: 1 }, { merge: true });
+    store().setTextStyle(id, { size: 1.5 }, { merge: true });
+    expect(text(store().doc).size).toBe(1.5);
+    store().undo();
+    expect(text(store().doc)).toEqual({ ...text(doc), bold: true });
   });
 });
 
