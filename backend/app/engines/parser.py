@@ -684,9 +684,13 @@ def _extract_pin_current_match(var_name: str) -> tuple[str, str, int] | None:
 
 
 def _extract_pmos_components(netlist: str) -> set[str]:
-    """Return lowercase instance names of MOSFETs whose model is declared as PMOS."""
+    """Return lowercase names of top-level MOSFETs whose model is declared as PMOS.
+
+    The title line and `.subckt` bodies are skipped: devices and models are local to a
+    subcircuit, so a PMOS named `M1` inside one says nothing about the schematic's own `M1`.
+    """
     logical_lines: list[str] = []
-    for raw_line in netlist.splitlines():
+    for raw_line in netlist.splitlines()[1:]:
         stripped = raw_line.strip()
         if not stripped or stripped.startswith("*"):
             continue
@@ -700,12 +704,17 @@ def _extract_pmos_components(netlist: str) -> set[str]:
 
     pmos_models: set[str] = {"pmos"}
     mosfet_lines: list[tuple[str, str]] = []
+    subckt_depth = 0
     for line in logical_lines:
         tokens = line.split()
-        if not tokens:
-            continue
         head_lower = tokens[0].lower()
-        if head_lower == ".model" and len(tokens) >= 3:
+        if head_lower == ".subckt":
+            subckt_depth += 1
+        elif head_lower == ".ends":
+            subckt_depth = max(0, subckt_depth - 1)
+        elif subckt_depth > 0:
+            continue
+        elif head_lower == ".model" and len(tokens) >= 3:
             model_name = tokens[1].lower()
             model_spec = tokens[2].lower().lstrip("(")
             if model_spec == "pmos" or model_spec.startswith("pmos("):

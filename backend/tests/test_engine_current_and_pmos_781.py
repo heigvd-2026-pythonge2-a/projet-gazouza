@@ -36,6 +36,27 @@ def test_extract_pmos_components_handles_continuations_and_comments() -> None:
     assert _extract_pmos_components(netlist) == {"m1", "m3", "m4"}
 
 
+def test_extract_pmos_components_ignores_title_and_subcircuits() -> None:
+    netlist = (
+        "M9 d g s b PMOS\n"  # The first line of a netlist is its title, never a device.
+        "M1 d g 0 0 MN\n"
+        "M2 d g vdd vdd MP\n"
+        "M3 d g 0 0 SHARED\n"
+        ".subckt OUTER a y v\n"
+        ".subckt INNER a y v\n"
+        "M1 y a v v MP\n"
+        ".ends INNER\n"
+        "M1 y a v v SHARED\n"
+        ".model SHARED PMOS(Level=1)\n"
+        ".ends OUTER\n"
+        ".model MN NMOS(Level=1 Vto=1 Kp=0.05)\n"
+        ".model MP PMOS(Level=1 Vto=-2 Kp=0.05)\n"
+        ".model SHARED NMOS(Level=1)\n"
+        ".end\n"
+    )
+    assert _extract_pmos_components(netlist) == {"m2"}
+
+
 def test_parse_output_prefers_current_over_c_and_negates_pmos_only() -> None:
     raw = (
         "Title: #781\n"
@@ -217,3 +238,39 @@ def test_ngspice_pmos_current_signs_and_kcl() -> None:
     assert by_name["i(M1:D)"] + by_name["i(M1:G)"] + by_name["i(M1:S)"] == pytest.approx(
         0.0, abs=1e-6
     )
+
+
+@_SKIP_NO_NGSPICE
+@pytest.mark.ngspice
+def test_ngspice_nmos_keeps_its_sign_when_a_subcircuit_has_a_pmos_with_the_same_name() -> None:
+    nl = NetlistResult(
+        netlist=(
+            "* NMOS M1 next to a subcircuit whose PMOS is also called M1\n"
+            "V1 vdd 0 10\n"
+            "V2 g 0 3\n"
+            "RD vdd d 1k\n"
+            "M1 d g 0 0 MN\n"
+            "X1 g o vdd INV\n"
+            "RL o 0 10k\n"
+            ".subckt INV a y v\n"
+            "M1 y a v v MP\n"
+            ".ends INV\n"
+            ".model MN NMOS(Level=1 Vto=1 Kp=0.05)\n"
+            ".model MP PMOS(Level=1 Vto=-2 Kp=0.05)\n"
+            ".end\n"
+        ),
+        nets={
+            "0": ["V1:2", "V2:2", "M1:S", "RL:2"],
+            "vdd": ["V1:1", "RD:1"],
+            "g": ["V2:1", "M1:G"],
+            "d": ["RD:2", "M1:D"],
+            "o": ["RL:1"],
+        },
+        components={"V1": "c_v1", "V2": "c_v2", "RD": "c_rd", "M1": "c_m1", "RL": "c_rl"},
+    )
+    res = run_simulation(nl, OpAnalysis(), ngspice_path=_NGSPICE_BIN)
+    assert res.errors == []
+    by_name = {t.name: t.values[0] for t in res.traces}
+    assert by_name["i(M1:D)"] == pytest.approx(9.9e-3, rel=2e-2)
+    assert by_name["i(M1:D)"] == pytest.approx(by_name["i(RD)"], rel=1e-4)
+    assert by_name["i(M1:S)"] == pytest.approx(-by_name["i(RD)"], rel=1e-4)
