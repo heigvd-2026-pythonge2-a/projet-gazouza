@@ -116,15 +116,16 @@ Texte décoratif (titre, note…) : `position` est son coin haut gauche, `conten
 Mise en forme : tous ces champs sont facultatifs, et un champ absent prend sa valeur par défaut
 (un ancien fichier s'ouvre donc tel quel).
 
-| Champ            | Valeurs                                                                    | Par défaut  |
-| ---------------- | -------------------------------------------------------------------------- | ----------- |
-| `size`           | `"small"`, `"normal"`, `"large"`, `"title"`                                | `"normal"`  |
-| `bold`, `italic` | `true` / `false`                                                           | `false`     |
-| `align`          | `"left"`, `"center"`, `"right"` (alignement des lignes entre elles)        | `"left"`    |
-| `color`          | `"default"`, `"red"`, `"blue"`, `"green"`, `"gray"`                        | `"default"` |
-| `frame`          | `true` : une bordure autour du texte, sans fond                            | `false`     |
-| `rotation`       | `0`, `90`, `180` ou `270` (degrés, sens antihoraire, autour de `position`) | `0`         |
-| `mirror`         | `true` : retourné de gauche à droite, avant la rotation                    | `false`     |
+| Champ            | Valeurs                                                                                                     | Par défaut  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- | ----------- |
+| `size`           | `"small"`, `"normal"`, `"large"`, `"title"`, ou la hauteur des lettres en unités de grille (de `0.3` à `5`) | `"normal"`  |
+| `bold`, `italic` | `true` / `false`                                                                                            | `false`     |
+| `align`          | `"left"`, `"center"`, `"right"` (alignement des lignes entre elles)                                         | `"left"`    |
+| `color`          | `"default"`, `"red"`, `"blue"`, `"green"`, `"gray"`                                                         | `"default"` |
+| `frame`          | `true` : une bordure autour du texte, sans fond                                                             | `false`     |
+| `rotation`       | `0`, `90`, `180` ou `270` (degrés, sens antihoraire, autour de `position`)                                  | `0`         |
+| `vertical`       | Sens de lecture à `90` et `270` : `"up"` (de bas en haut) ou `"down"` (de haut en bas)                      | `"up"`      |
+| `mirror`         | `true` : retourné de gauche à droite, avant la rotation                                                     | `false`     |
 
 La couleur est un **nom** de la palette, pas un code hexadécimal : l'éditeur choisit la nuance
 selon le thème clair ou sombre. Le texte reste toujours lisible : `180` et `270` ne changent que

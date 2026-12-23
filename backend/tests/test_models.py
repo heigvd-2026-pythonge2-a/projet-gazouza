@@ -191,6 +191,7 @@ def test_free_text_without_style_is_plain() -> None:
         "color": "default",
         "frame": False,
         "rotation": 0,
+        "vertical": "up",
         "mirror": False,
     }
 
@@ -204,6 +205,7 @@ def test_free_text_keeps_its_style() -> None:
         "color": "blue",
         "frame": True,
         "rotation": 270,
+        "vertical": "down",
         "mirror": True,
     }
     data = {"id": "t1", "position": {"x": 0, "y": 0}, "content": "Filtre RC", **style}
@@ -219,11 +221,27 @@ def test_free_text_keeps_its_style() -> None:
         {"rotation": 45},  # a text turns by quarter turns only
         {"rotation": -90},
         {"mirror": "maybe"},
+        {"vertical": "left"},
+        {"size": 0.29},  # from 0.3 to 5 grid units
+        {"size": 5.1},
+        {"size": 0},
+        {"size": float("nan")},
+        {"size": float("inf")},
+        {"size": "1.1"},
+        {"size": True},
     ],
 )
 def test_free_text_rejects_an_unknown_style(style: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         Text.model_validate({"id": "t1", "position": {"x": 0, "y": 0}, "content": "x", **style})
+
+
+@pytest.mark.parametrize("size", ["small", "large", 0.3, 1.1, 2, 5])
+def test_free_text_size_is_a_name_or_a_height(size: str | float) -> None:
+    data = {"id": "t1", "position": {"x": 0, "y": 0}, "content": "x", "size": size}
+    text = Text.model_validate(data)
+    assert text.size == size
+    assert Text.model_validate_json(text.model_dump_json()) == text
 
 
 @pytest.mark.parametrize(
