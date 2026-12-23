@@ -4,7 +4,6 @@ import ctypes
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -258,14 +257,12 @@ def test_live_raw_size_cap_terminates_subprocess_early(
         "    sys.stdout.buffer.write(b'Reference value :  1.00000e-04\\r')\n"
         "    sys.stdout.buffer.flush()\n"
         "Path('output.raw').write_bytes(b'X' * 4096)\n"
-        "Path('raw_written.ts').write_text(str(time.monotonic()), encoding='ascii')\n"
         "time.sleep(10)\n"
     )
     real_popen = subprocess.Popen
-    raw_written_ts: list[float] = []
+    children: list[subprocess.Popen[Any]] = []
 
     def _bloated_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
-        cwd = Path(kwargs["cwd"])
         forwarded = {
             k: kwargs[k]
             for k in (
@@ -286,22 +283,12 @@ def test_live_raw_size_cap_terminates_subprocess_early(
         proc = real_popen(
             [sys.executable, "-c", script, "1" if with_progress else "0"], **forwarded
         )
-        orig_wait = proc.wait
-
-        def _tracked_wait(*args: Any, **wkwargs: Any) -> int:
-            rc = orig_wait(*args, **wkwargs)
-            marker = cwd / "raw_written.ts"
-            if not raw_written_ts and marker.is_file():
-                raw_written_ts.append(float(marker.read_text(encoding="ascii")))
-            return rc
-
-        proc.wait = _tracked_wait  # type: ignore[method-assign]
+        children.append(proc)
         return proc
 
     monkeypatch.setattr(runner_module.subprocess, "Popen", _bloated_popen)
 
     progress_items: list[SimulationProgress] = []
-    t0 = time.monotonic()
     result = run_simulation(
         _tran_netlist(),
         TranAnalysis(stop_time=1e-3),
@@ -310,13 +297,11 @@ def test_live_raw_size_cap_terminates_subprocess_early(
         max_raw_bytes=1024,
         on_progress=progress_items.append if with_progress else None,
     )
-    t_end = time.monotonic()
-    elapsed = t_end - t0
 
-    # Terminates well before the 10 s child sleep even under heavy Windows load.
-    assert elapsed < 6.0
-    if raw_written_ts:
-        assert t_end - raw_written_ts[0] < 2.0
+    # The child exits with 0 only when it reaches the end of its 10 s sleep. Checking that it was
+    # killed first does not depend on how busy the machine is, unlike measuring a duration.
+    assert len(children) == 1
+    assert children[0].wait(timeout=10.0) != 0
     assert len(result.errors) == 1
     assert result.errors[0].code == "SIMULATION_FAILED"
     assert result.errors[0].params["variant"] == "raw_too_large"
