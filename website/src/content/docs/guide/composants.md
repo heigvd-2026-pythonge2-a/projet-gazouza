@@ -223,6 +223,15 @@ opérateur entre eux (`v(in) i(V1)`), un opérateur sans rien après (`2*v(in)+`
 des lettres qui ne sont pas un préfixe (`2pi` : écris `2*pi`) donnent une erreur `BAD_VALUE` sur la
 source, avec la cause.
 
+Une formule juste peut aussi ne plus avoir de résultat **pendant** la simulation. `1/(v(in)-5)`
+divise par zéro quand `v(in)` vaut 5 V : ngspice continue avec une valeur énorme (`1e32 V`), et
+Psice affiche un avertissement sur la source. `ln`, `log10`, `sqrt`, `acos` ou `asin` d'une valeur
+interdite arrêtent la simulation, et Psice dit quelle formule peut en être la cause. ngspice
+cherche la solution en partant de 0 V : la formule doit donc se calculer à cette valeur aussi.
+Pour t'en protéger, borne la valeur : `1/max(v(in), 1m)`, `ln(max(v(in), 1u))` ou
+`sqrt(max(v(in), 0))`. Pour un inverse, écris `1/v(in)` plutôt que `v(in)^-1` ou `pow(v(in), -1)` :
+ngspice donne alors à zéro une valeur fausse mais ordinaire, que Psice ne peut pas repérer.
+
 ## Formes d'onde des sources
 
 Une source de tension ou de courant a une **forme d'onde**. L'inspecteur n'affiche que les

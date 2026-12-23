@@ -36,6 +36,7 @@ from app.models import (
     SimulationResultEvent,
     TfAnalysis,
 )
+from app.netlist.behavioral import formula_warnings
 from app.netlist.connectivity import Nodes
 from app.netlist.generate import generate_netlist as build_netlist
 from app.netlist.generate import netlist_and_nodes
@@ -324,6 +325,8 @@ def _simulate_now(
     # ngspice errors come back as diagnostics too: always HTTP 200.
     netlist, nodes = netlist_and_nodes(request.schematic, request.analysis)
     result = _run_analysis(request, netlist, nodes, cancel, on_progress)
+    # A formula like '1/(v(in)-5)' is only known to be wrong once v(in) is computed (#765).
+    result.warnings += formula_warnings(request.schematic, result, nodes)
     # The engine knows the label 'v+' as 'v_p' (#741): the answer names it as the student did.
     return restore_result(result, nodes.shown if nodes is not None else {})
 

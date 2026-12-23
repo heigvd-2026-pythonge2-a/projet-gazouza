@@ -304,6 +304,10 @@ export const fr = {
     "{subject} : {name}() attend {expected} valeur(s) entre ses parenthèses, pas {found}.",
   "diag.BAD_VALUE.expressionDeep":
     "{subject} : la formule a trop de parenthèses ou de conditions les unes dans les autres.",
+  "diag.BAD_VALUE.expressionHuge":
+    "{subject} : la formule atteint {number} pendant la simulation, ce qui n'a pas de sens. Elle divise par zéro, prend le logarithme de zéro ou grandit sans limite : borne sa valeur, par exemple 1/max(v(in), 1m).",
+  "diag.BAD_VALUE.expressionDomain":
+    "{subject} : la formule est peut-être la cause, car {name}() n'a pas de résultat pour toutes les valeurs. Elle doit pouvoir se calculer à tout instant, et aussi à 0 V, d'où part ngspice : borne la valeur, par exemple ln(max(v(in), 1u)).",
   "diag.BAD_VALUE.expressionResult":
     "{subject} : le calcul n'a pas de résultat (division par zéro, racine ou logarithme d'un nombre négatif, résultat trop grand…).",
   "diag.BAD_VALUE.pointsValue": "{subject} : « {value} » n'est pas un nombre.",
