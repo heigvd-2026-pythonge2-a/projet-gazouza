@@ -1552,8 +1552,13 @@ describe("PlotPanel", () => {
       const visibleItem = screen.getByRole("menuitem", { name: /Courbes affichées/ });
       const dcRawItem = screen.getByRole("menuitem", { name: /Toutes les valeurs brutes/ });
       expect(visibleItem).toHaveFocus();
+      // Only the focused entry is framed in Windows high contrast mode (#764).
+      expect(visibleItem.style.outline).toBe("2px solid transparent");
+      expect(dcRawItem.style.outline).not.toContain("solid");
       await user.keyboard("{ArrowDown}");
       expect(dcRawItem).toHaveFocus();
+      expect(dcRawItem.style.outline).toBe("2px solid transparent");
+      expect(visibleItem.style.outline).not.toContain("solid");
       await user.keyboard("{ArrowUp}");
       expect(visibleItem).toHaveFocus();
       await user.keyboard("{ArrowDown}");

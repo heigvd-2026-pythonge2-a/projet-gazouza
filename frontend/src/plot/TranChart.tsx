@@ -28,15 +28,16 @@ import {
   computeTraceMeasurements,
   computeZoomBounds,
   decimatePlotDataForView,
+  decimateSampledSeriesForView,
   formatSlope,
   hitTestCursors,
   hoverCursorForHit,
-  interpolateDrawnAt,
   isNoiseDensityUnit,
   layoutTopCursorBadges,
   maskNonPositiveY,
   nearestIndex,
   pixelToValue,
+  seriesValueAt,
   valueToPixel,
   type CrossingDirection,
   type CrossingEdge,
@@ -126,7 +127,9 @@ function CsvExportMenuItem({
         textAlign: "left",
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.6 : 1,
-        outline: "none",
+        // Windows high contrast replaces the background colour but draws this outline: only the
+        // focused entry may have it, or the whole menu would be framed.
+        outline: active ? "2px solid transparent" : "none",
       }}
     >
       <span style={{ display: "block", fontWeight: 500 }}>{label}</span>
@@ -1189,10 +1192,7 @@ function drawCursors({
     drawVerticalLine(xPos, color, label, badgeX);
     for (const s of plotData.series) {
       if (!visibleNames.has(s.name)) continue;
-      const yArr = plotData.data[s.seriesIndex];
-      const yVal = yArr
-        ? interpolateDrawnAt(plotData.xValues, yArr, xVal, plotData.xLog, plotData.yLog)
-        : null;
+      const yVal = seriesValueAt(plotData, s.seriesIndex, xVal, true);
       if (yVal === null || !Number.isFinite(yVal)) continue;
       const yPos = u.valToPos(yVal, s.unit, true);
       if (!Number.isFinite(yPos) || yPos < bbox.top || yPos > bbox.top + bbox.height) continue;
@@ -1363,6 +1363,15 @@ function decimateForChart(
   widthPx: number,
   visibleNames: ReadonlySet<string>,
 ): DecimatedPlotView {
+  if (pd.samples) {
+    return decimateSampledSeriesForView({
+      series: pd.samples,
+      xMin: min,
+      xMax: max,
+      widthPx,
+      visibleMask: pd.series.map((s) => visibleNames.has(s.name)),
+    });
+  }
   const yArrays: ArrayLike<number | null | undefined>[] = [];
   const visibleMask: boolean[] = [];
   for (let i = 1; i < pd.data.length; i++) {

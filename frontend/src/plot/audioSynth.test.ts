@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  AUDIO_RESUME_TIMEOUT_MS,
   DEFAULT_AUDIO_MAX_GAIN,
   HARD_AUDIO_GAIN_CAP,
   buildTranAudioSamples,
@@ -188,5 +189,171 @@ describe("playTranAudio (#618)", () => {
     const failed = playTranAudio(xs, ys);
     expect(failed).toEqual({ error: "plot.audio.errorUnsupported" });
     expect(failClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles AudioContext.resume rejection, stuck suspended state, and early stop", async () => {
+    const xs = [0, 0.001, 0.002, 0.003, 0.004];
+    const ys = [0, 1, 0, -1, 0];
+
+    const makeMockCtx = (resumeImpl: () => Promise<void>, finalState: AudioContextState) => {
+      const start = vi.fn();
+      const close = vi.fn().mockResolvedValue(undefined);
+      const connect = vi.fn();
+      const disconnect = vi.fn();
+      const ctx = {
+        state: "suspended" as AudioContextState,
+        destination: {},
+        resume: vi.fn(async () => {
+          await resumeImpl();
+          ctx.state = finalState;
+        }),
+        createBuffer: () => ({ getChannelData: () => new Float32Array(44100 * 2) }),
+        createBufferSource: () => ({
+          buffer: null,
+          connect,
+          disconnect,
+          start,
+          stop: vi.fn(),
+          onended: null as (() => void) | null,
+        }),
+        createGain: () => ({ gain: { value: 1 }, connect, disconnect }),
+        close,
+      };
+      return { ctx, start, close };
+    };
+
+    // 1. resume() rejects -> closes context and calls onError, never calls start().
+    const rejected = makeMockCtx(() => Promise.reject(new Error("blocked")), "suspended");
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = class {
+      constructor() {
+        return rejected.ctx;
+      }
+    };
+    const onErr1 = vi.fn();
+    const h1 = playTranAudio(xs, ys, { sampleRate: 8000, targetDurationSec: 0.1, onError: onErr1 });
+    expect("error" in h1).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rejected.start).not.toHaveBeenCalled();
+    expect(rejected.close).toHaveBeenCalledTimes(1);
+    expect(onErr1).toHaveBeenCalledWith("plot.audio.errorUnsupported");
+
+    // 2. resume() resolves but stays "suspended" -> closes context and calls onError.
+    const stuck = makeMockCtx(() => Promise.resolve(), "suspended");
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = class {
+      constructor() {
+        return stuck.ctx;
+      }
+    };
+    const onErr2 = vi.fn();
+    const h2 = playTranAudio(xs, ys, { sampleRate: 8000, targetDurationSec: 0.1, onError: onErr2 });
+    expect("error" in h2).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stuck.start).not.toHaveBeenCalled();
+    expect(stuck.close).toHaveBeenCalledTimes(1);
+    expect(onErr2).toHaveBeenCalledWith("plot.audio.errorUnsupported");
+
+    // 3. stop() before resume() settles -> does not start or call onError.
+    let resolveResume!: () => void;
+    const deferred = makeMockCtx(
+      () => new Promise<void>((resolve) => (resolveResume = resolve)),
+      "running",
+    );
+    (globalThis as unknown as { AudioContext: unknown }).AudioContext = class {
+      constructor() {
+        return deferred.ctx;
+      }
+    };
+    const onErr3 = vi.fn();
+    const h3 = playTranAudio(xs, ys, { sampleRate: 8000, targetDurationSec: 0.1, onError: onErr3 });
+    expect("error" in h3).toBe(false);
+    if (!("error" in h3)) {
+      h3.stop();
+    }
+    resolveResume();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(deferred.start).not.toHaveBeenCalled();
+    expect(onErr3).not.toHaveBeenCalled();
+  });
+
+  it("gives up when AudioContext.resume never settles", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveResume!: () => void;
+      const makeCtx = () => {
+        const start = vi.fn();
+        const close = vi.fn().mockResolvedValue(undefined);
+        const ctx = {
+          state: "suspended" as AudioContextState,
+          destination: {},
+          resume: () =>
+            new Promise<void>((resolve) => {
+              resolveResume = () => {
+                ctx.state = "running";
+                resolve();
+              };
+            }),
+          createBuffer: () => ({ getChannelData: () => new Float32Array(44100 * 2) }),
+          createBufferSource: () => ({
+            buffer: null,
+            connect: vi.fn(),
+            disconnect: vi.fn(),
+            start,
+            stop: vi.fn(),
+            onended: null,
+          }),
+          createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+          close,
+        };
+        (globalThis as unknown as { AudioContext: unknown }).AudioContext = class {
+          constructor() {
+            return ctx;
+          }
+        };
+        return { start, close };
+      };
+      const play = (onError: () => void) =>
+        playTranAudio([0, 0.001, 0.002, 0.003], [0, 1, 0, -1], {
+          sampleRate: 8000,
+          targetDurationSec: 0.1,
+          onError,
+        });
+
+      const stuck = makeCtx();
+      const onStuck = vi.fn();
+      play(onStuck);
+      vi.advanceTimersByTime(AUDIO_RESUME_TIMEOUT_MS - 1);
+      expect(onStuck).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onStuck).toHaveBeenCalledExactlyOnceWith("plot.audio.errorUnsupported");
+      expect(stuck.close).toHaveBeenCalledTimes(1);
+      // An answer that comes too late does not start a playback nobody can stop.
+      resolveResume();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stuck.start).not.toHaveBeenCalled();
+
+      const slow = makeCtx();
+      const onSlow = vi.fn();
+      play(onSlow);
+      vi.advanceTimersByTime(AUDIO_RESUME_TIMEOUT_MS / 2);
+      resolveResume();
+      await vi.advanceTimersByTimeAsync(AUDIO_RESUME_TIMEOUT_MS);
+      expect(slow.start).toHaveBeenCalledTimes(1);
+      expect(onSlow).not.toHaveBeenCalled();
+
+      makeCtx();
+      const onStopped = vi.fn();
+      const handle = play(onStopped);
+      if (!("error" in handle)) handle.stop();
+      vi.advanceTimersByTime(AUDIO_RESUME_TIMEOUT_MS);
+      expect(onStopped).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

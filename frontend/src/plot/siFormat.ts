@@ -47,6 +47,13 @@ export function formatSI(value: number, unit: string, maxFractionDigits = 3): st
     return unit === "°" ? `${formatted}°` : `${formatted} ${unit}`;
   }
   if (value === 0) return unit ? `0 ${unit}` : "0";
+  if (Math.abs(value) < 5e-21) {
+    const formatted = value.toLocaleString(locale, {
+      notation: "scientific",
+      maximumFractionDigits: maxFractionDigits,
+    });
+    return unit ? `${formatted} ${unit}` : formatted;
+  }
   const [scale, prefix] = pickPrefix(value);
   const scaled = value / scale;
   const formatted = scaled.toLocaleString(locale, {

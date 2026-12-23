@@ -11,6 +11,7 @@ import rcTranResult from "../../../shared/fixtures/rc_tran/result.json";
 import type { SimulationResult } from "../api/client";
 import type { Probe } from "../store";
 import {
+  MAX_ALIGNED_VALUES,
   TRACE_COLORS,
   activeProbeNames,
   addChartGroup,
@@ -72,6 +73,7 @@ import {
   reconcileChartGroups,
   removeChartGroup,
   resampleSeriesToAxis,
+  seriesSamples,
   resolveCursorJump,
   resolveCursorYAxis,
   selectLegendTraceNames,
@@ -3420,5 +3422,204 @@ describe("signed supply label names (#741)", () => {
     const diffPlot = buildPlotData(augmented)!;
     expect(diffPlot.series.map((s) => s.name)).toContain("v(v+) - v(v-)");
     expect([...activeProbeNames(diffPlot.series, ["v(v+) - v(v-)"])]).toEqual(["v(v+) - v(v-)"]);
+  });
+
+  it("accepts atto SI prefix in parseCursorInput for .noise jumps (issue #764)", () => {
+    const ctx = { xUnit: "Hz", yUnits: ["V/√Hz", "A/√Hz", "V", "A"] as const };
+    const r1 = parseCursorInput("100 aV/√Hz", ctx);
+    expect(r1).toMatchObject({ kind: "y", unit: "V/√Hz" });
+    if ("value" in r1) expect(r1.value).toBeCloseTo(1e-16, 28);
+    const r2 = parseCursorInput("50aV", ctx);
+    expect(r2).toMatchObject({ kind: "y", unit: "V" });
+    if ("value" in r2) expect(r2.value).toBeCloseTo(5e-17, 28);
+    const r3 = parseCursorInput("2.5 aA", ctx);
+    expect(r3).toMatchObject({ kind: "y", unit: "A" });
+    if ("value" in r3) expect(r3.value).toBeCloseTo(2.5e-18, 28);
+  });
+
+  it("clamps computeLogYRange exponent to -300 for subnormal positive values (issue #764)", () => {
+    const [lo, hi] = computeLogYRange(1e-323, 1e-322);
+    expect(lo).toBe(1e-300);
+    expect(hi).toBe(1e-299);
+    expect(lo).toBeGreaterThan(0);
+    expect(Number.isFinite(Math.log10(lo))).toBe(true);
+  });
+});
+
+describe("large .step .tran sweeps (#764)", () => {
+  const STEPS = 60;
+  const SIGNALS = 6;
+  const POINTS = 400;
+  const STOP = 10e-3;
+
+  /**
+   * One 1 µs pulse per step, on time points of its own as ngspice chooses them: a regular grid,
+   * plus the edges of the pulse. The pulse height is the step number.
+   */
+  function pulseStep(step: number) {
+    const start = 1e-3 + step * 1.37e-4;
+    const edges = [start, start + 1e-8, start + 1e-6, start + 1.01e-6];
+    const grid = Array.from({ length: POINTS }, (_, i) =>
+      i === 0 ? 0 : i === POINTS - 1 ? STOP : ((i + step / STEPS) / POINTS) * STOP,
+    );
+    const xs = [...new Set([...grid, ...edges])].sort((a, b) => a - b);
+    const pulse = xs.map((x) => (x >= edges[1]! && x <= edges[2]! ? step + 1 : 0));
+    return {
+      step_index: step,
+      value: step + 1,
+      axis: { name: "time", unit: "s", values: xs },
+      traces: Array.from({ length: SIGNALS }, (_, k) => ({
+        name: `v(n${k})`,
+        kind: "voltage" as const,
+        unit: "V" as const,
+        net: `n${k}`,
+        component_id: null,
+        values: pulse.map((v) => v * (k + 1)),
+        imag: null,
+      })),
+    };
+  }
+
+  function sweepOf(count: number) {
+    const steps = Array.from({ length: count }, (_, s) => pulseStep(s));
+    return {
+      analysis: "tran" as const,
+      sweep: {
+        target: "component" as const,
+        name: "R1",
+        unit: "Ω",
+        values: steps.map((s) => s.value),
+      },
+      steps,
+    };
+  }
+
+  /** The same step simulated alone: the reference every value is compared with. */
+  function aloneOf(step: number) {
+    const { axis, traces } = pulseStep(step);
+    return buildPlotData({ analysis: "tran" as const, axis, traces })!;
+  }
+
+  const bigSweep = sweepOf(STEPS);
+  const plot = buildPlotData(bigSweep)!;
+  const nameOf = (step: number, k: number) =>
+    plot.series.find((s) => s.stepIndex === step && s.baseName === `v(n${k})`)!.name;
+
+  it("does not copy every series onto the merged axis", () => {
+    expect(plot.xValues.length * plot.series.length).toBeGreaterThan(MAX_ALIGNED_VALUES);
+    expect(plot.series).toHaveLength(STEPS * SIGNALS);
+    expect(plot.data).toHaveLength(1);
+    // The samples are the simulated arrays themselves, not copies.
+    expect(plot.samples).toHaveLength(STEPS * SIGNALS);
+    expect(plot.samples![0]!.yValues).toBe(bigSweep.steps[0]!.traces[0]!.values);
+    expect(plot.xMin).toBe(0);
+    expect(plot.xMax).toBe(STOP);
+  });
+
+  it("keeps the merged axis for a small sweep", () => {
+    const small = buildPlotData(sweepOf(3))!;
+    expect(small.samples).toBeUndefined();
+    expect(small.data).toHaveLength(1 + 3 * SIGNALS);
+  });
+
+  it("measures each step on its own samples", () => {
+    for (const step of [0, 31, STEPS - 1]) {
+      const alone = aloneOf(step);
+      const start = 1e-3 + step * 1.37e-4;
+      for (const range of [
+        undefined,
+        { startX: start - 1e-5, endX: start + 5e-7 },
+        { startX: 0, endX: STOP },
+      ]) {
+        const [got] = computeTraceMeasurements(plot, new Set([nameOf(step, 2)]), range);
+        const [want] = computeTraceMeasurements(alone, new Set(["v(n2)"]), range);
+        expect(got).toEqual({ ...want, name: nameOf(step, 2), color: got!.color });
+      }
+      const [whole] = computeTraceMeasurements(plot, new Set([nameOf(step, 0)]));
+      expect(whole!.max).toBe(step + 1);
+      expect(whole!.riseTime).toBeCloseTo(8e-9, 12);
+    }
+  });
+
+  it("converts a range of sample indexes to the matching time range", () => {
+    const [byIndex] = computeTraceMeasurements(plot, new Set([nameOf(5, 0)]), {
+      startIndex: 100,
+      endIndex: 9000,
+    });
+    const [byTime] = computeTraceMeasurements(plot, new Set([nameOf(5, 0)]), {
+      startX: plot.xValues[100]!,
+      endX: plot.xValues[9000]!,
+    });
+    expect(byIndex).toEqual(byTime);
+  });
+
+  it("reads the cursors, the level jumps and the axis bounds on the samples of the step", () => {
+    const step = 42;
+    const start = 1e-3 + step * 1.37e-4;
+    const readout = computeCursorReadout(plot, start + 5e-7, STOP, new Set([nameOf(step, 1)]));
+    expect(readout.traces[0]!.v1).toBe((step + 1) * 2);
+    expect(readout.traces[0]!.v2).toBe(0);
+    expect(computeAxisDataBounds(plot, "V", new Set([nameOf(step, 1)]))).toEqual({
+      min: 0,
+      max: (step + 1) * 2,
+    });
+    const own = seriesSamples(
+      plot,
+      plot.series.find((s) => s.name === nameOf(step, 1))!.seriesIndex,
+    );
+    expect(findCrossing(own!.xValues, own!.yValues, step + 1, 0)).toMatchObject({
+      status: "found",
+      x: expect.closeTo(start + 5e-9, 12),
+    });
+  });
+
+  it("reads a value at the end of the axis when steps end a rounding error apart", () => {
+    const sweep = sweepOf(STEPS);
+    const last = sweep.steps[7]!.axis.values;
+    last[last.length - 1] = STOP * (1 - 1e-15);
+    const rounded = buildPlotData(sweep)!;
+    const readout = computeCursorReadout(rounded, 0, rounded.xMax, new Set([nameOf(7, 0)]));
+    expect(readout.traces[0]!.v2).toBe(0);
+  });
+
+  it("keeps the samples of the right series in a chart group", () => {
+    const names = [nameOf(3, 4), nameOf(50, 1)];
+    const group = slicePlotDataForGroup(plot, names)!;
+    expect(group.series.map((s) => s.name)).toEqual(
+      plot.series.filter((s) => names.includes(s.name)).map((s) => s.name),
+    );
+    for (const s of group.series) {
+      const source = plot.series.find((p) => p.name === s.name)!;
+      expect(seriesSamples(group, s.seriesIndex)).toBe(seriesSamples(plot, source.seriesIndex));
+    }
+  });
+
+  it("exports the raw values of each step next to its own time column", () => {
+    const lines = buildRawCsv(bigSweep as unknown as SimulationResult)!.split("\n");
+    const header = lines[0]!.split(",");
+    expect(header).toHaveLength(STEPS * (1 + SIGNALS));
+    const step = 12;
+    const col = step * (1 + SIGNALS);
+    expect(header[col]).toContain("R1 = 13 Ω");
+    expect(header[col + 1]).toBe("v(n0) (R1 = 13 Ω) (V)");
+    const cells = lines.slice(1).map((l) => l.split(","));
+    const { axis, traces } = bigSweep.steps[step]!;
+    const filled = cells.filter((r) => r[col] !== "");
+    expect(filled.map((r) => Number(r[col]))).toEqual(axis.values);
+    expect(filled.map((r) => Number(r[col + 3]))).toEqual(traces[2]!.values);
+  });
+
+  it("exports the displayed curves on the merged axis while it stays small enough", () => {
+    const visible = new Set([nameOf(12, 0), nameOf(13, 0)]);
+    const lines = buildPlotCsv(plot, visible)!.split("\n");
+    expect(lines).toHaveLength(1 + plot.xValues.length);
+    expect(lines[0]!.split(",")).toHaveLength(3);
+    const peak = (col: number) => Math.max(...lines.slice(1).map((l) => Number(l.split(",")[col])));
+    expect(peak(1)).toBe(13);
+    expect(peak(2)).toBe(14);
+
+    const all = buildPlotCsv(plot, new Set(plot.series.map((s) => s.name)))!.split("\n");
+    expect(all[0]!.split(",")).toHaveLength(STEPS * (1 + SIGNALS));
+    expect(all.length).toBeLessThan(POINTS + 10);
   });
 });

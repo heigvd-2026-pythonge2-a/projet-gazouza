@@ -9,6 +9,7 @@ import {
   computeDefaultVerticalPositions,
   computeHorizontalCursorReadout,
   resolveCursorYAxis,
+  seriesSamples,
   visibleYAxes,
   type CrossCursorReadout,
   type CursorMode,
@@ -199,17 +200,9 @@ export function usePlotCursors(params: {
         ? plotData.series
             .filter((s) => visibleNames.has(s.name))
             .flatMap((s) => {
-              const yValues = plotData.data[s.seriesIndex];
-              return yValues
-                ? [
-                    {
-                      name: s.name,
-                      unit: s.unit,
-                      xValues: plotData.xValues,
-                      yValues,
-                      xLog: plotData.xLog,
-                    },
-                  ]
+              const samples = seriesSamples(plotData, s.seriesIndex);
+              return samples
+                ? [{ name: s.name, unit: s.unit, ...samples, xLog: plotData.xLog }]
                 : [];
             })
         : EMPTY_TARGET_SERIES,

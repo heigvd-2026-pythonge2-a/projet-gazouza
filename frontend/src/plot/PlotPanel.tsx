@@ -1113,6 +1113,14 @@ function CurveSection({
           prev.forResult === activeResult ? { ...prev, playing: false } : prev,
         );
       },
+      onError: (errKey) => {
+        audioPlaybackRef.current = null;
+        setAudioState((prev) =>
+          prev.forResult === activeResult
+            ? { forResult: activeResult, playing: false, noticeKey: errKey }
+            : prev,
+        );
+      },
     });
     if ("error" in playback) {
       setAudioState({ forResult: result, playing: false, noticeKey: playback.error });

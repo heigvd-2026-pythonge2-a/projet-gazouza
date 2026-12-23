@@ -319,6 +319,10 @@ le bruit total ramené à l'entrée (en `V eff.` ou `A eff.` selon la source d'e
     chaque trace est exportée avec ses parties réelle et imaginaire (`Re` et `Im`) afin de pouvoir
     refaire n'importe quel calcul complexe dans Excel, LibreOffice Calc ou Python
     (`pandas.read_csv`).
+  - Dans un **grand balayage `.step`** en `.tran` (par exemple 100 étapes de 1000 points), une seule
+    colonne de temps commune à toutes les étapes donnerait un fichier trop gros. Chaque étape a
+    alors **sa propre colonne de temps**, suivie de ses courbes, avec exactement les points calculés
+    par la simulation.
 - Le **schéma** en PNG ou en SVG (net à toutes les tailles), pour un rapport.
 - La **netlist** SPICE, pour la comparer avec LTspice ou la simuler ailleurs.
 

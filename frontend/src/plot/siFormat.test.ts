@@ -33,6 +33,8 @@ describe("formatSI", () => {
     expect(formatSI(6e-16, "A/√Hz")).toBe("600 aA/√Hz");
     expect(formatSI(1e-17, "V/√Hz")).toBe("10 aV/√Hz");
     expect(formatSI(1e-18, "A/√Hz")).toBe("1 aA/√Hz");
+    expect(formatSI(1e-22, "V/√Hz")).toMatch(/1.*E-22 V\/√Hz/i);
+    expect(formatSI(-2.5e-23, "A/√Hz")).toMatch(/^-2[.,]5.*E-23 A\/√Hz$/i);
     expect(formatSI(0.002, "S")).toBe("2 mS");
     expect(formatSI(2000, "Ω")).toBe("2 kΩ");
     // Very large input resistances of a `.tf` (real op-amp models) use the tera prefix.

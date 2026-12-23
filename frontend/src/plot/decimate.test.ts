@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { MIN_DECIMATE_BUCKETS, decimatePlotDataForView } from "./decimate";
+import {
+  MIN_DECIMATE_BUCKETS,
+  decimatePlotDataForView,
+  decimateSampledSeriesForView,
+} from "./decimate";
 
 describe("decimatePlotDataForView", () => {
   it("returns original arrays untouched when total points fit within 2 * buckets", () => {
@@ -302,5 +306,91 @@ describe("decimatePlotDataForView", () => {
       expect(outY[i]).not.toBeNull();
       expect(outY[i]!).toBeGreaterThanOrEqual(1e-9);
     }
+  });
+});
+
+describe("decimateSampledSeriesForView (#764)", () => {
+  // Each series has a 1 µs pulse of its own height, on its own time points.
+  const series = Array.from({ length: 80 }, (_, s) => {
+    const start = 1e-3 + s * 1.1e-4;
+    const xValues = [
+      ...Array.from({ length: 100 }, (_, i) => (i === 0 ? 0 : ((i + s / 80) / 100) * 1e-2)),
+      start,
+      start + 1e-8,
+      start + 1e-6,
+      start + 1.01e-6,
+      1e-2,
+    ]
+      .filter((x) => x <= 1e-2)
+      .sort((a, b) => a - b);
+    const yValues = xValues.map((x) => (x > start && x < start + 1.005e-6 ? s + 1 : 0));
+    return { xValues, yValues };
+  });
+  const all = series.map(() => true);
+  const peak = (values: ArrayLike<number | null | undefined>) =>
+    Math.max(...Array.from(values, (v) => v ?? -Infinity));
+
+  it("shows every pulse over the full range, in chronological order", () => {
+    const view = decimateSampledSeriesForView({
+      series,
+      xMin: 0,
+      xMax: 1e-2,
+      widthPx: 600,
+      visibleMask: all,
+    });
+    const xs = Array.from(view.data[0]);
+    expect(xs).toHaveLength(2 + 2 * 600);
+    expect(xs[0]).toBe(0);
+    expect(xs[xs.length - 1]).toBe(1e-2);
+    expect(xs.every((x, i) => i === 0 || x > xs[i - 1]!)).toBe(true);
+    series.forEach((s, i) => {
+      const ys = view.data[i + 1]!;
+      expect(peak(ys)).toBe(i + 1);
+      expect(Array.from(ys)).not.toContain(null);
+      const start = s.xValues[s.yValues.findIndex((y) => y > 0) - 1]!;
+      const at = xs[Array.from(ys).indexOf(i + 1)]!;
+      expect(Math.abs(at - start)).toBeLessThan(2 * (1e-2 / 600));
+    });
+  });
+
+  it("returns the exact samples when few of them are in view", () => {
+    const start = 1e-3 + 10 * 1.1e-4;
+    const view = decimateSampledSeriesForView({
+      series,
+      xMin: start - 1e-7,
+      xMax: start + 2e-6,
+      widthPx: 600,
+      visibleMask: all,
+    });
+    const xs = Array.from(view.data[0]);
+    const own = series[10]!;
+    own.xValues.forEach((x, i) => {
+      if (x < start - 1e-7 || x > start + 2e-6) return;
+      expect(view.data[11]![xs.indexOf(x)]).toBe(own.yValues[i]);
+    });
+    expect(xs).toContain(start + 1e-8);
+    // The other steps have no sample there: their curve is interpolated, not cut.
+    expect(Array.from(view.data[1]!)).not.toContain(null);
+  });
+
+  it("leaves a gap for missing samples and outside of a series, and skips hidden series", () => {
+    const xValues = Array.from({ length: 3000 }, (_, i) => i);
+    const gap = xValues.map((x) => (x >= 1000 && x < 2000 ? null : 1));
+    const short = { xValues: xValues.slice(0, 1500), yValues: xValues.slice(0, 1500) };
+    const view = decimateSampledSeriesForView({
+      series: [{ xValues, yValues: gap }, short, { xValues, yValues: xValues }],
+      xMin: 0,
+      xMax: 2999,
+      widthPx: 300,
+      visibleMask: [true, true, false],
+    });
+    const xs = Array.from(view.data[0]);
+    xs.forEach((x, i) => {
+      if (x > 1010 && x < 1990) expect(view.data[1]![i]).toBeNull();
+      if (x < 990 || x > 2010) expect(view.data[1]![i]).toBe(1);
+      if (x > 1510) expect(view.data[2]![i]).toBeNull();
+      if (x < 1490) expect(view.data[2]![i]).toBeCloseTo(x, -1.3);
+      expect(view.data[3]![i]).toBeNull();
+    });
   });
 });
