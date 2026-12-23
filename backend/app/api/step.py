@@ -47,6 +47,9 @@ STEPPABLE_UNITS = {
     "current_source": "A",
 }
 
+# The values of R, C and L are above zero; a source or a temperature can be zero or less.
+POSITIVE_UNITS = {"Ω", "F", "H"}
+
 SweepRunner = Callable[..., StepSweepResult]
 
 
@@ -74,6 +77,17 @@ def run_step(
     values = step_values(step.values)
     if isinstance(values, Diagnostic):
         return SimulationResult(analysis=analysis.kind, errors=[values], warnings=netlist.warnings)
+
+    if info.unit in POSITIVE_UNITS and min(values, default=1) <= 0:
+        # Same rule as for the value of the component (POSITIVE_PARAMS in checks.py, #765).
+        message = (
+            f"{info.name} ne peut prendre que des valeurs plus grandes que zéro : change celles "
+            "du balayage."
+        )
+        params: dict[str, str | float | int] = {"variant": "not_positive", "name": info.name}
+        targets = [ComponentTarget(comp=info.component_id)] if info.component_id else []
+        error = Diagnostic(code="STEP_INVALID", message=message, targets=targets, params=params)
+        return SimulationResult(analysis=analysis.kind, errors=[error], warnings=netlist.warnings)
 
     config = StepSweepConfig(
         target_kind="temp" if step.target == "temperature" else "component",

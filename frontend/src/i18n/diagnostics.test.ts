@@ -396,6 +396,42 @@ describe("values written as a formula and parameters (#612)", () => {
   });
 });
 
+describe("values and formulas checked before the simulation (#765)", () => {
+  const english = (code: string, params: Record<string, string | number>) =>
+    translateDiagnostic({ code, message: "Message du backend.", params }, "en");
+  const r1 = { subject_kind: "named", subject_name: "R1" };
+
+  it("translates a value of zero or less", () => {
+    const param = { comp_type: "resistor", param: "resistance", param_label: "Résistance" };
+    expect(english("BAD_VALUE", { ...r1, ...param, variant: "positive", value: "{a} = 0" })).toBe(
+      'R1: "Resistance" only accepts a value above zero, not "{a} = 0".',
+    );
+    expect(english("STEP_INVALID", { variant: "not_positive", name: "R1" })).toBe(
+      "R1 can only take values above zero: change those of the sweep.",
+    );
+  });
+
+  it("translates the errors of a formula", () => {
+    const args = { variant: "expression_args", name: "pow", expected: "2", found: "1" };
+    expect(english("BAD_VALUE", { ...r1, ...args })).toBe(
+      "R1: pow() takes 2 value(s) between its brackets, not 1.",
+    );
+    expect(english("BAD_VALUE", { ...r1, variant: "expression_ternary" })).toMatch(/^R1: a "\?"/);
+    expect(english("BAD_VALUE", { ...r1, variant: "expression_deep" })).toMatch(
+      /too many brackets/,
+    );
+    expect(english("BAD_PARAMETER", { parameter: "P", variant: "expression_result" })).toMatch(
+      /^Parameter "P": the calculation has no result/,
+    );
+  });
+
+  it('translates "M" in a parameter of the schematic', () => {
+    expect(english("MILLI_SUFFIX", { parameter: "P", value: "1M", mega: "1Meg" })).toBe(
+      'Parameter "P": "1M" means "milli" in SPICE. For "mega", write "1Meg".',
+    );
+  });
+});
+
 describe("parameter sweep diagnostics (#608)", () => {
   const message = "Message du backend.";
   const step = (params: Record<string, string | number>) =>

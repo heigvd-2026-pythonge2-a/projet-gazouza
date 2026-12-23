@@ -19,17 +19,11 @@ the simulation: no v(), i() or time, and fewer functions (checked with ngspice 4
 
 import re
 
+from app.netlist.formula import NAME, NUMBER, PROBE, ExpressionError, read_formula, syntax_error
 from app.netlist.values import InvalidValueError, parse_value
 
 ALLOWED = re.compile(r"[A-Za-z0-9_.+\-*/^(),<>=!&|?: \t]*")
-# A number with the letters stuck to it ('1k', '2.5meg', '1e-3', '.5', '2pi'): read whole
-# before the names, then the letters are checked against the SPICE suffixes.
-NUMBER = re.compile(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?P<letters>[A-Za-z]*)")
 SUFFIXES = {"", "f", "p", "n", "u", "m", "k", "meg", "g", "t", "mil"}
-# ASCII only: `\w` would also match "é" or "µ" (review of #717).
-NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# v(...) or i(...), not the end of a longer name ('deriv(in)', 'div(in, 2)').
-PROBE = re.compile(r"(?<![A-Za-z0-9_])([vViI])\s*\(([^()]*)\)")
 # Operators between two terms. Two-character ones are read first ('<=' is not '<' then '=').
 BINARY = ("**", "<=", ">=", "==", "!=", "&&", "||", "+", "-", "*", "/", "^", "<", ">", "?", ":")
 UNARY = ("+", "-", "!")
@@ -43,17 +37,10 @@ CONSTANTS = {"time", "pi", "temper", "hertz"}
 # What a .param formula knows besides its parameters: ngspice 47 refuses u(), u2(), uramp(),
 # pi and temper there ("Paramètre « pi » non défini").
 VALUE_FUNCTIONS = FUNCTIONS - {"u", "u2", "uramp"}
+# And what a B source does not know: "no such function 'int'" (#765).
+SOURCE_FUNCTIONS = FUNCTIONS - {"int"}
 # A parameter cannot take these names: the formulas of the B sources would mix them up.
 RESERVED_NAMES = FUNCTIONS | CONSTANTS
-
-
-class ExpressionError(ValueError):
-    """A formula ngspice would refuse. `variant` and `params` go into the Diagnostic."""
-
-    def __init__(self, variant: str, message: str, **params: str) -> None:
-        super().__init__(message)
-        self.variant = variant
-        self.params = params
 
 
 def check_expression(
@@ -90,9 +77,10 @@ def check_expression(
     _check_syntax(
         text,
         PROBE.sub(lambda m: "0".ljust(len(m[0])), text),
-        FUNCTIONS,
+        SOURCE_FUNCTIONS,
         CONSTANTS | (parameters or set()),
     )
+    read_formula(text, many=False)
 
 
 def check_value_formula(text: str, parameters: set[str]) -> None:
@@ -107,6 +95,7 @@ def check_value_formula(text: str, parameters: set[str]) -> None:
             probe=probe[0],
         )
     _check_syntax(text, text, VALUE_FUNCTIONS, parameters)
+    read_formula(text)
 
 
 def formula_names(text: str) -> set[str]:
@@ -119,6 +108,14 @@ def formula_names(text: str) -> set[str]:
         if not word[0].isdigit() and word[0] != "." and not called:
             names.add(word.lower())
     return names
+
+
+def milli_number(text: str) -> str | None:
+    """The first number of a formula that ends in "M", read as milli: '2*Rb + 1M' -> '1M'."""
+    for match in re.finditer(rf"{NUMBER.pattern}|{NAME.pattern}", text):
+        if match["letters"] == "M":
+            return match[0]
+    return None
 
 
 def braced(value: str) -> str | None:
@@ -160,15 +157,6 @@ def _check_text(text: str) -> None:
         raise ExpressionError("expression_parens", "les parenthèses ne vont pas par paires.")
 
 
-def _syntax_error(near: str) -> ExpressionError:
-    return ExpressionError(
-        "expression_syntax",
-        f"la formule est mal construite près de « {near} » : il faut un opérateur (+, -, *, /…) "
-        "entre deux termes, et un terme après chaque opérateur.",
-        near=near,
-    )
-
-
 def _check_syntax(original: str, text: str, functions: set[str], constants: set[str]) -> None:
     """Every word is a number, a function followed by '(' or a constant, and the terms and
     operators alternate. `text` is `original` with each probe replaced by '0' padded to the
@@ -193,7 +181,7 @@ def _check_syntax(original: str, text: str, functions: set[str], constants: set[
                 end += 1  # a probe ('i(V1)') is a '0' padded with spaces in `text`
             word = original[match.start() : end]
             if not want_term:
-                raise _syntax_error(word)
+                raise syntax_error(word)
             if number and number["letters"].lower() not in SUFFIXES:
                 raise ExpressionError(
                     "expression_number",
@@ -216,28 +204,28 @@ def _check_syntax(original: str, text: str, functions: set[str], constants: set[
             continue
         if char == "(":
             if not want_term:
-                raise _syntax_error("(")
+                raise syntax_error("(")
             after_sign = False
             position += 1
             continue
         if char in "),":
             if want_term:
-                raise _syntax_error(char)
+                raise syntax_error(char)
             want_term = char == ","
             after_sign = False
             position += 1
             continue
         if want_term:
             if char not in UNARY or (after_sign and char in "+-"):
-                raise _syntax_error(char)
+                raise syntax_error(char)
             after_sign = char in "+-"
             position += 1
             continue
         operator = next((op for op in BINARY if text.startswith(op, position)), None)
         if operator is None:  # '!' or '=' or '&' alone between two terms
-            raise _syntax_error(char)
+            raise syntax_error(char)
         position += len(operator)
         want_term = True
         after_sign = operator in ("+", "-")
     if want_term:
-        raise _syntax_error(original.strip()[-1])
+        raise syntax_error(original.strip()[-1])
