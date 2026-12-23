@@ -158,8 +158,9 @@ déclenche que si l'utilisateur vide un champ.
 Ces deux types n'ont **pas** de `name` : on peut poser autant de masses qu'on veut, et le nom d'une
 étiquette est uniquement dans `params.net` (pas de doublon).
 
-Un nom d'étiquette ne contient que des lettres, des chiffres et `_`, commence par une lettre, et ne
-doit pas ressembler à un nom automatique (`n1`, `n2`…). SPICE ignore la casse : `Out` et `out`
+Un nom d'étiquette ne contient que des lettres, des chiffres, `_`, `+` et `-` (`out`, `v+`, `-15`,
+`5V`). Il n'est pas fait seulement de chiffres et ne ressemble pas à un nom automatique (`n1`,
+`n2`…). SPICE ignore la casse : `Out` et `out`
 désignent le même nœud.
 
 ## 4. Fils, jonctions et texte libre
@@ -584,7 +585,11 @@ et `step_count` (le nombre de valeurs) : le moteur les remplit (#727) et
    (structure « union-find »). Une jonction est une extrémité comme une autre.
 3. **Nommer les nœuds**, dans cet ordre de priorité :
    1. un nœud qui touche une masse s'appelle `0` ;
-   2. un nœud qui touche une étiquette prend son nom ;
+   2. un nœud qui touche une étiquette prend son nom. Un nom que ngspice lirait comme un calcul ou
+      un nombre (`v+`, `-15`, `5V`) devient dans la netlist un nom sûr et unique (`v_p`, `n_m15`,
+      `n_5V`, puis `v_p_2`… s'il est déjà pris par un nœud, un composant ou un paramètre), aussi
+      dans les formules (#741, `backend/app/netlist/node_names.py`). Lui seul change : `nets`, les
+      courbes et les messages redonnent le nom de l'étiquette ;
    3. les autres s'appellent `n1`, `n2`… dans l'ordre où on les rencontre en parcourant les
       composants (ordre de la liste), puis leurs broches (ordre de la bibliothèque).
 4. **Écrire l'en-tête** : `* ` suivi du `title` du schéma (ou `* Psice` s'il n'y en a pas),
@@ -653,7 +658,7 @@ produites par `engines/` (Antoine) dans `SimulationResult.errors`.
 | `UNKNOWN_ENDPOINT` | erreur | « Le fil w3 est accroché à un composant ou une broche qui n'existe pas. » (ou « … à une jonction qui n'existe pas. ») | le fil |
 | `LABEL_CONFLICT` | erreur | « Le nœud porte plusieurs noms : in et out. » | les étiquettes |
 | `LABEL_ON_GROUND` | erreur | « L'étiquette out est reliée à la masse. » | l'étiquette |
-| `BAD_LABEL_NAME` | erreur | « « 2out » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques). » | l'étiquette |
+| `BAD_LABEL_NAME` | erreur | « « a b » n'est pas un nom de nœud valide : lettres, chiffres, _, + et -, mais pas seulement des chiffres, ni n1, n2… (réservés aux noms automatiques). » | l'étiquette |
 | `AC_SOURCE_NOT_FOUND` | erreur | « La source d'entrée de l'analyse AC n'existe pas ou n'est pas une source. » | aucune |
 | `DC_SOURCE_NOT_FOUND` | erreur | « La source balayée n'existe pas ou n'est pas une source. » | aucune |
 | `NOISE_INVALID` | erreur | Réglage impossible d'une analyse de bruit `.noise` (#610), `params.variant` dit lequel : source d'entrée absente ou qui n'est pas une source (`input_source`), broche de sortie ou de référence qui n'existe pas (`output_pin`), sortie sur la masse (`ground`), référence sur le même nœud que la sortie (`same_net`), fréquence de début pas plus basse que celle de fin (`range`, `params.start` / `stop` en Hz), `.noise` avec un `.step` (`step`). | la source, si elle existe |

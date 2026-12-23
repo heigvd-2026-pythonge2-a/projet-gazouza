@@ -118,6 +118,7 @@ def formula_names(text: str) -> set[str]:
 
 def milli_number(text: str) -> str | None:
     """The first number of a formula that ends in "M", read as milli: '2*Rb + 1M' -> '1M'."""
+    text = PROBE.sub("0", text)  # 'v(5M)' is a node (#741)
     for match in re.finditer(rf"{NUMBER.pattern}|{NAME.pattern}", text):
         if match["letters"] == "M":
             return match[0]

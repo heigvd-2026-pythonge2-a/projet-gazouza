@@ -55,7 +55,9 @@ Une étiquette donne un **nom** au fil sur lequel elle est posée, par exemple `
 nom apparaît dans les courbes (`v(out)`). Deux étiquettes portant le même nom relient leurs fils,
 même sans fil dessiné entre eux.
 
-Un nom d'étiquette ne contient que des lettres, des chiffres et `_`, et commence par une lettre.
+Un nom d'étiquette ne contient que des lettres, des chiffres, `_`, `+` et `-` : `out`, `v+`, `-15`,
+`5V`… mais pas seulement des chiffres. Dans la netlist, `v+` s'écrit `v_p` (ngspice lirait une
+addition) ; partout ailleurs, il garde son nom, aussi dans une formule : `v(v+)`.
 Les majuscules ne comptent pas : `Out` et `out` désignent le même nœud.
 
 #### Tension initiale

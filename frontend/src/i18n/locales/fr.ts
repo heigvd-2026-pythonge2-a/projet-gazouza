@@ -313,7 +313,7 @@ export const fr = {
   "diag.BAD_LABEL_NAME.reserved":
     "« {value} » n'est pas un nom de nœud valide : gnd, time, frequency, temper et alli sont réservés par le simulateur (pour la masse, utilise le symbole de masse).",
   "diag.BAD_LABEL_NAME":
-    "« {value} » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques).",
+    "« {value} » n'est pas un nom de nœud valide : lettres, chiffres, _, + et -, mais pas seulement des chiffres, ni n1, n2… (réservés aux noms automatiques).",
   "diag.MILLI_SUFFIX":
     "{subject} : « {value} » se lit « milli » en SPICE. Pour « méga », écris « {mega} ».",
   "diag.DUPLICATE_NAME.same": "Plusieurs composants s'appellent {name}.",

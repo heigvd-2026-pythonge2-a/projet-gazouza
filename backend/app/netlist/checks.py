@@ -50,6 +50,7 @@ from app.netlist.library import (
     ParamDef,
     spice_name,
 )
+from app.netlist.node_names import NODE_NAME
 from app.netlist.pwl import SEPARATORS, PointsError, parse_points
 from app.netlist.timestep import french_si, tran_step_warnings
 from app.netlist.values import (
@@ -490,11 +491,11 @@ def _check_params(
                     target,
                     params={"value": shown(value), "variant": "reserved"},
                 )
-            elif not LABEL_NAME.fullmatch(value) or AUTOMATIC_NAME.fullmatch(value):
+            elif not NODE_NAME.fullmatch(value) or AUTOMATIC_NAME.fullmatch(value):
                 report.error(
                     "BAD_LABEL_NAME",
-                    f"« {shown(value)} » n'est pas un nom de nœud valide : lettres, chiffres et "
-                    "_, en commençant par une lettre, et pas n1, n2… (réservés aux noms "
+                    f"« {shown(value)} » n'est pas un nom de nœud valide : lettres, chiffres, _, "
+                    "+ et -, mais pas seulement des chiffres, ni n1, n2… (réservés aux noms "
                     "automatiques).",
                     target,
                     params={"value": shown(value)},

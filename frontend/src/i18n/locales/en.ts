@@ -308,7 +308,7 @@ export const en: Record<MessageKey, string> = {
   "diag.BAD_LABEL_NAME.reserved":
     '"{value}" is not a valid node name: gnd, time, frequency, temper and alli are reserved by the simulator (for the ground, use the ground symbol).',
   "diag.BAD_LABEL_NAME":
-    '"{value}" is not a valid node name: letters, digits, and _, starting with a letter, and not n1, n2… (reserved for automatic node names).',
+    '"{value}" is not a valid node name: letters, digits, _, + and -, but not only digits, and not n1, n2… (reserved for automatic node names).',
   "diag.MILLI_SUFFIX": '{subject}: "{value}" means "milli" in SPICE. For "mega", write "{mega}".',
   "diag.DUPLICATE_NAME.same": "Multiple components are named {name}.",
   "diag.DUPLICATE_NAME.spice": "{names} produce the same netlist name {spice}: rename one of them.",
