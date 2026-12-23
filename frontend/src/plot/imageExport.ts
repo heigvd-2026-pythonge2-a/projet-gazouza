@@ -10,9 +10,9 @@ import {
   computeCursorReadout,
   computeLogXRange,
   computeLogYRange,
-  interpolateAt,
-  interpolateDrawnAt,
   isNoiseDensityUnit,
+  seriesSamples,
+  seriesValueAt,
   type PlotUnit,
   type TranPlotData,
 } from "./plotData";
@@ -278,12 +278,13 @@ function computeLogAxisBounds(
 
   for (const s of plotData.series) {
     if (s.unit !== unit || !visibleNames.has(s.name)) continue;
-    const yArr = plotData.data[s.seriesIndex];
-    if (!yArr) continue;
-    const len = Math.min(plotData.xValues.length, yArr.length);
+    const samples = seriesSamples(plotData, s.seriesIndex);
+    if (!samples) continue;
+    const { xValues, yValues } = samples;
+    const len = Math.min(xValues.length, yValues.length);
     for (let i = 0; i < len; i++) {
-      const x = plotData.xValues[i];
-      const y = yArr[i];
+      const x = xValues[i];
+      const y = yValues[i];
       if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(y) || y <= 0) {
         continue;
       }
@@ -338,12 +339,13 @@ function computeAxisBounds(
 
   for (const s of plotData.series) {
     if (s.unit !== unit || !visibleNames.has(s.name)) continue;
-    const yArr = plotData.data[s.seriesIndex];
-    if (!yArr) continue;
-    const len = Math.min(plotData.xValues.length, yArr.length);
+    const samples = seriesSamples(plotData, s.seriesIndex);
+    if (!samples) continue;
+    const { xValues, yValues } = samples;
+    const len = Math.min(xValues.length, yValues.length);
     for (let i = 0; i < len; i++) {
-      const x = plotData.xValues[i];
-      const y = yArr[i];
+      const x = xValues[i];
+      const y = yValues[i];
       if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(y)) continue;
       hasAll = true;
       if (y < allMin) allMin = y;
@@ -444,14 +446,6 @@ function resolveCursorX(
     return plotData.xValues[Math.min(Math.max(0, Math.round(indexProp)), n - 1)] ?? null;
   }
   return null;
-}
-
-/** Value of `series` at `x`, interpolated between samples. */
-function seriesValueAt(plotData: TranPlotData, seriesIndex: number, x: number): number | null {
-  const yArr = plotData.data[seriesIndex];
-  if (!yArr) return null;
-  const yVal = interpolateAt(plotData.xValues, yArr, x, plotData.xLog, plotData.yLog);
-  return yVal !== null && Number.isFinite(yVal) ? yVal : null;
 }
 
 function formatSingleCursorLine(
@@ -650,20 +644,21 @@ export function buildPlotExportLayout(
       leftBounds?.minorTicks?.map((v) => mapYForUnit(v, leftMeta!.scale) ?? plotBottom) ?? [];
 
     const nPts = plotData.xValues.length;
-    let firstIdx = 0;
-    let lastIdx = nPts - 1;
-    if (nPts > 0) {
-      while (firstIdx < nPts && (plotData.xValues[firstIdx] ?? 0) < xBounds.min) firstIdx++;
-      while (lastIdx >= 0 && (plotData.xValues[lastIdx] ?? 0) > xBounds.max) lastIdx--;
-      firstIdx = Math.max(0, firstIdx - 1);
-      lastIdx = Math.min(nPts - 1, lastIdx + 1);
-    }
-
-    const shouldDecimate = plotWidth > 0 && lastIdx - firstIdx + 1 > 2500;
+    /** Indexes of the samples in the X range, plus one on each side. */
+    const indexRange = (xValues: readonly number[]) => {
+      let firstIdx = 0;
+      let lastIdx = xValues.length - 1;
+      while (firstIdx < xValues.length && (xValues[firstIdx] ?? 0) < xBounds.min) firstIdx++;
+      while (lastIdx >= 0 && (xValues[lastIdx] ?? 0) > xBounds.max) lastIdx--;
+      return {
+        firstIdx: Math.max(0, firstIdx - 1),
+        lastIdx: Math.min(xValues.length - 1, lastIdx + 1),
+      };
+    };
     const round2 = (v: number) => Number(v.toFixed(2));
 
     const traces: TracePath[] = visibleSeries.map((s) => {
-      const yArr = plotData.data[s.seriesIndex];
+      const samples = seriesSamples(plotData, s.seriesIndex);
       const segments: Point2D[][] = [];
       let current: Point2D[] = [];
       let curKey: number | null = null;
@@ -701,10 +696,12 @@ export function buildPlotExportLayout(
         }
       };
 
-      if (yArr && nPts > 0) {
+      if (samples) {
+        const { firstIdx, lastIdx } = indexRange(samples.xValues);
+        const shouldDecimate = plotWidth > 0 && lastIdx - firstIdx + 1 > 2500;
         for (let i = firstIdx; i <= lastIdx; i++) {
-          const xVal = plotData.xValues[i];
-          const yVal = yArr[i];
+          const xVal = samples.xValues[i];
+          const yVal = samples.yValues[i];
           if (
             typeof xVal !== "number" ||
             !Number.isFinite(xVal) ||
@@ -781,10 +778,7 @@ export function buildPlotExportLayout(
         );
         const dots: CursorDot[] = [];
         for (const s of visibleSeries) {
-          const yArr = plotData.data[s.seriesIndex];
-          const yVal = yArr
-            ? interpolateDrawnAt(plotData.xValues, yArr, xVal, plotData.xLog, plotData.yLog)
-            : null;
+          const yVal = seriesValueAt(plotData, s.seriesIndex, xVal, true);
           if (yVal === null) continue;
           const yPos = mapYForUnit(yVal, s.unit);
           if (yPos === null || yPos < plotTop || yPos > plotBottom) continue;

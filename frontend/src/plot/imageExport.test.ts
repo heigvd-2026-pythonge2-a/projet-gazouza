@@ -578,6 +578,58 @@ describe("buildPlotSvg", () => {
     expect(chart.cursors[1]!.dots).toHaveLength(1);
     expect(chart.readoutLines[0]!.text).toContain("50 nV/√Hz");
   });
+
+  it("draws and reads each step on its own samples in a large .step sweep (#764)", () => {
+    const steps = Array.from({ length: 70 }, (_, step) => {
+      const start = 1e-3 + step * 1e-4;
+      const xs = Array.from({ length: 500 }, (_, i) =>
+        i === 0 ? 0 : ((i + step / 70) / 500) * 1e-2,
+      )
+        .filter((x) => x < start - 1e-6 || x > start + 2e-6)
+        .concat([start, start + 1e-8, start + 1e-6, start + 1.01e-6, 1e-2])
+        .sort((p, q) => p - q);
+      const pulse = xs.map((x) => (x > start && x < start + 1.005e-6 ? 5 : 0));
+      return {
+        step_index: step,
+        value: step + 1,
+        axis: { name: "time", unit: "s", values: xs },
+        traces: ["v(a)", "v(b)"].map((name) => ({
+          name,
+          kind: "voltage" as const,
+          unit: "V" as const,
+          net: name,
+          component_id: null,
+          values: pulse,
+          imag: null,
+        })),
+      };
+    });
+    const plotData = buildPlotData({
+      analysis: "tran",
+      sweep: { target: "component", name: "R1", unit: "Ω" },
+      steps,
+    })!;
+    expect(plotData.samples).toBeDefined();
+
+    const { name, seriesIndex } = plotData.series.find((s) => s.stepIndex === 40)!;
+    const start = 1e-3 + 40 * 1e-4;
+    const chart: ExportChartSpec = {
+      id: "tran",
+      plotData,
+      visibleNames: new Set([name]),
+      showCursors: true,
+      c1X: start + 5e-7,
+      c2X: 1e-2,
+    };
+    const [layout] = buildPlotExportLayout([chart]).charts;
+    expect(layout!.readoutLines[0]!.text).toContain(`${name}: 5 V`);
+    expect(layout!.readoutLines[1]!.text).toContain(`${name}: 0 V`);
+    expect(layout!.cursors.map((c) => c.dots.length)).toEqual([1, 1]);
+    // The 1 µs pulse is drawn up to its 5 V, where the C1 dot is.
+    const points = layout!.traces[0]!.segments.flat();
+    expect(points).toHaveLength(plotData.samples![seriesIndex - 1]!.xValues.length);
+    expect(Math.min(...points.map((p) => p.y))).toBeCloseTo(layout!.cursors[0]!.dots[0]!.y, 1);
+  });
 });
 
 describe("renderPlotPng & exportPlotImage", () => {

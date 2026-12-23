@@ -2,6 +2,8 @@
 
 import type uPlot from "uplot";
 
+import type { SeriesSamples } from "./plotData";
+
 export const MIN_DECIMATE_BUCKETS = 200;
 
 export interface DecimateViewOptions {
@@ -324,5 +326,135 @@ export function decimatePlotDataForView(options: DecimateViewOptions): Decimated
     isDecimated: true,
     startIdx,
     endIdx,
+  };
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Value at `x` of the segment ending at sample `next` (the first one with `xValues[next] >= x`).
+ * `null` outside the samples or next to a missing one.
+ */
+function valueBefore(series: SeriesSamples, next: number, x: number): number | null {
+  const { xValues, yValues } = series;
+  const x1 = xValues[next];
+  if (x1 === undefined) {
+    // Steps end on the same time point up to rounding.
+    const last = xValues.length - 1;
+    const lastX = xValues[last];
+    const isLast = lastX !== undefined && x - lastX <= Math.abs(x) * 1e-12;
+    return isLast ? finiteOrNull(yValues[last]) : null;
+  }
+  if (x1 === x) return finiteOrNull(yValues[next]);
+  const x0 = xValues[next - 1];
+  if (x0 === undefined) return null;
+  const y0 = finiteOrNull(yValues[next - 1]);
+  const y1 = finiteOrNull(yValues[next]);
+  if (y0 === null || y1 === null) return null;
+  return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+}
+
+/**
+ * Same purpose as `decimatePlotDataForView` for series that each have their own X samples (large
+ * `.step` sweeps, linear axes): builds the shared X axis uPlot needs for the view `[xMin, xMax]`
+ * only.
+ *
+ * - When few samples are in view, that axis is the exact union of the samples of the visible
+ *   series.
+ * - Otherwise it has two points per pixel, on which each series gets its own minimum and maximum
+ *   over that pixel, in chronological order. A short pulse therefore stays visible at any zoom.
+ *
+ * The result is only valid for this view, hence `isDecimated: true` in both cases.
+ */
+export function decimateSampledSeriesForView(options: {
+  series: readonly SeriesSamples[];
+  xMin: number;
+  xMax: number;
+  widthPx: number;
+  visibleMask: readonly boolean[];
+}): DecimatedPlotView {
+  const { series, widthPx, visibleMask } = options;
+  const lo = Math.min(options.xMin, options.xMax);
+  const hi = Math.max(options.xMin, options.xMax);
+  const buckets = Math.max(
+    MIN_DECIMATE_BUCKETS,
+    Math.round(Number.isFinite(widthPx) ? widthPx : MIN_DECIMATE_BUCKETS),
+  );
+
+  // The signals of one step share the same X array: count and merge it once.
+  const axes = new Set(series.filter((_, s) => visibleMask[s]).map((s) => s.xValues));
+  let inView = 0;
+  for (const axis of axes) {
+    inView += Math.max(0, upperBound(axis, hi) - lowerBound(axis, lo) + 1);
+  }
+
+  let xOut: number[];
+  let toValues: (s: SeriesSamples) => (number | null)[];
+
+  if (inView <= 2 * buckets || !(hi > lo)) {
+    const merged = new Set<number>([lo, hi]);
+    for (const axis of axes) {
+      const end = upperBound(axis, hi);
+      for (let i = lowerBound(axis, lo); i <= end; i++) merged.add(axis[i]!);
+    }
+    xOut = [...merged].sort((a, b) => a - b);
+    toValues = (s) => {
+      let next = lowerBound(s.xValues, lo);
+      return xOut.map((x) => {
+        while (next < s.xValues.length && s.xValues[next]! < x) next++;
+        return valueBefore(s, next, x);
+      });
+    };
+  } else {
+    const width = (hi - lo) / buckets;
+    xOut = [lo];
+    for (let b = 0; b < buckets; b++) {
+      xOut.push(lo + (b + 0.25) * width, lo + (b + 0.75) * width);
+    }
+    xOut.push(hi);
+    toValues = (s) => {
+      const { xValues, yValues } = s;
+      let next = lowerBound(xValues, lo);
+      let edgeValue = valueBefore(s, next, lo);
+      const out: (number | null)[] = [edgeValue];
+      for (let b = 0; b < buckets; b++) {
+        // The envelope covers the segments crossing the pixel, hence the values on both edges.
+        let min = edgeValue;
+        let max = edgeValue;
+        let minIsLast = false;
+        const take = (y: number | null) => {
+          if (y === null) return;
+          if (min === null || y < min) {
+            min = y;
+            minIsLast = true;
+          }
+          if (max === null || y > max) {
+            max = y;
+            minIsLast = false;
+          }
+        };
+        const edge = b === buckets - 1 ? hi : lo + (b + 1) * width;
+        while (next < xValues.length && xValues[next]! < edge) {
+          take(finiteOrNull(yValues[next]));
+          next++;
+        }
+        edgeValue = valueBefore(s, next, edge);
+        take(edgeValue);
+        if (minIsLast) out.push(max, min);
+        else out.push(min, max);
+      }
+      out.push(edgeValue);
+      return out;
+    };
+  }
+
+  const hidden = new Array<number | null>(xOut.length).fill(null);
+  return {
+    data: [xOut, ...series.map((s, i) => (visibleMask[i] ? toValues(s) : hidden))],
+    isDecimated: true,
+    startIdx: 0,
+    endIdx: xOut.length - 1,
   };
 }

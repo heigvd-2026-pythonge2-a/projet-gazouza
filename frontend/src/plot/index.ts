@@ -72,6 +72,7 @@ export {
   createInitialChartGroups,
   dbToLinear,
   decimatePlotDataForView,
+  decimateSampledSeriesForView,
   defaultVisibleTraceNames,
   findCrossing,
   formatSlope,

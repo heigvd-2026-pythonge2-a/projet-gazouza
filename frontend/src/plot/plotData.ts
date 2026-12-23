@@ -10,6 +10,7 @@ import { formatSI, formatSignedSI } from "./siFormat";
 export {
   MIN_DECIMATE_BUCKETS,
   decimatePlotDataForView,
+  decimateSampledSeriesForView,
   type DecimateViewOptions,
   type DecimatedPlotView,
 } from "./decimate";
@@ -113,6 +114,12 @@ export interface ComputedTraceInput {
   stepValues?: readonly (readonly (number | null)[])[];
 }
 
+/** The X/Y samples of one series (`xValues` ascending). */
+export interface SeriesSamples {
+  xValues: readonly number[];
+  yValues: ArrayLike<number | null | undefined>;
+}
+
 export interface TranPlotData {
   xLabel: string;
   xUnit: string;
@@ -126,6 +133,13 @@ export interface TranPlotData {
   xMax: number;
   hasVoltage: boolean;
   hasCurrent: boolean;
+  /**
+   * Large `.step` sweeps only: the simulated samples of each series (index `seriesIndex - 1`), on
+   * the time points of its own step. `data` then holds the merged X axis alone, because
+   * interpolating every series onto it would take hundreds of MB. Read the values of a series
+   * through `seriesSamples`, which covers both cases.
+   */
+  samples?: readonly SeriesSamples[];
   /**
    * Base-10 logarithmic Y scales (`.noise` spectral densities). A value `<= 0` has no place on
    * such an axis: the chart and the image export leave a gap there.
@@ -618,23 +632,11 @@ function axesEqual(a: readonly number[], b: readonly number[]): boolean {
   return true;
 }
 
-export const MAX_STEP_ALIGNED_POINTS = 4000;
-
-export interface AlignStepAxesOptions {
-  maxPoints?: number;
-  log?: boolean;
-}
-
 /**
  * Merge multiple sorted-ascending finite X axes into a single strictly-increasing grid.
  * Reuses the first axis directly when all axes already match element-for-element.
- * When distinct axes merge to more than `maxPoints`, resamples uniformly (or log-uniformly)
- * while preserving the endpoints so large `.step` `.tran` sweeps do not exhaust memory.
  */
-export function alignStepAxes(
-  axes: readonly (readonly number[])[],
-  options: AlignStepAxesOptions = {},
-): number[] {
+export function alignStepAxes(axes: readonly (readonly number[])[]): number[] {
   if (axes.length === 0) return [];
   const first = axes[0]!;
   if (axes.length === 1) return first.slice();
@@ -659,30 +661,29 @@ export function alignStepAxes(
       out.push(v);
     }
   }
-  const maxPoints = options.maxPoints ?? MAX_STEP_ALIGNED_POINTS;
-  if (maxPoints >= 2 && out.length > maxPoints) {
-    const minX = out[0]!;
-    const maxX = out[out.length - 1]!;
-    if (maxX <= minX) return [minX];
-    const useLog = Boolean(options.log && minX > 0 && maxX > minX);
-    const sampled = new Array<number>(maxPoints);
-    sampled[0] = minX;
-    if (useLog) {
-      const logMin = Math.log10(minX);
-      const logSpan = Math.log10(maxX) - logMin;
-      for (let i = 1; i < maxPoints - 1; i++) {
-        sampled[i] = 10 ** (logMin + (logSpan * i) / (maxPoints - 1));
-      }
-    } else {
-      const span = maxX - minX;
-      for (let i = 1; i < maxPoints - 1; i++) {
-        sampled[i] = minX + (span * i) / (maxPoints - 1);
-      }
-    }
-    sampled[maxPoints - 1] = maxX;
-    return sampled;
-  }
   return out;
+}
+
+/** Above this many values (about 32 MB), series are no longer copied onto a merged X axis. */
+export const MAX_ALIGNED_VALUES = 4_000_000;
+
+/** Whether aligning `seriesCount` series over distinct `axes` onto `merged` takes too much memory. */
+function exceedsAlignedBudget(
+  axes: readonly (readonly number[])[],
+  merged: readonly number[],
+  seriesCount: number,
+): boolean {
+  return (
+    merged.length * seriesCount > MAX_ALIGNED_VALUES &&
+    axes.some((axis) => axis.length !== merged.length)
+  );
+}
+
+/** Samples of the series at `seriesIndex` (`>= 1`), or `null` when `plotData` has no such series. */
+export function seriesSamples(plotData: TranPlotData, seriesIndex: number): SeriesSamples | null {
+  if (plotData.samples) return plotData.samples[seriesIndex - 1] ?? null;
+  const yValues = plotData.data[seriesIndex];
+  return yValues ? { xValues: plotData.xValues, yValues } : null;
 }
 
 /**
@@ -691,7 +692,7 @@ export function alignStepAxes(
  */
 export function resampleSeriesToAxis(
   srcX: readonly number[],
-  srcY: readonly (number | null)[],
+  srcY: ArrayLike<number | null | undefined>,
   targetX: readonly number[],
   log = false,
 ): (number | null)[] {
@@ -865,7 +866,8 @@ function buildSteppedPlotData(
   const baseTraces = collectStepBaseTraces(validSteps);
   if (baseTraces.length === 0 && computedTraces.length === 0) return null;
 
-  const xValues = alignStepAxes(validSteps.map((s) => s.xValues));
+  const stepAxes = validSteps.map((s) => s.xValues);
+  const xValues = alignStepAxes(stepAxes);
   if (xValues.length === 0) return null;
 
   const stepLabels = buildStepLabels(
@@ -873,17 +875,28 @@ function buildSteppedPlotData(
     result.sweep,
   );
   const series: PlotSeriesMeta[] = [];
+  const seriesCount =
+    baseTraces.length * validSteps.length +
+    computedTraces.reduce((n, c) => n + (c.stepValues ? validSteps.length : 1), 0);
+  const keepOwnSamples = exceedsAlignedBudget(stepAxes, xValues, seriesCount);
   const alignedYArrays: (readonly (number | null)[])[] = [];
-  const missingY = () => new Array<number | null>(xValues.length).fill(null);
+  const samples: SeriesSamples[] = [];
+  const addValues = (srcX: readonly number[], srcY: readonly (number | null)[] | undefined) => {
+    if (keepOwnSamples) {
+      samples.push(srcY ? { xValues: srcX, yValues: srcY } : { xValues: [], yValues: [] });
+    } else {
+      alignedYArrays.push(
+        srcY
+          ? resampleSeriesToAxis(srcX, srcY, xValues, false)
+          : new Array<number | null>(xValues.length).fill(null),
+      );
+    }
+  };
 
   for (const base of baseTraces) {
     for (let k = 0; k < validSteps.length; k++) {
       const sData = validSteps[k]!;
       const trIdx = sData.traces.findIndex((t) => t.name === base.name);
-      const yArr =
-        trIdx >= 0
-          ? resampleSeriesToAxis(sData.xValues, sData.yArrays[trIdx]!, xValues, false)
-          : missingY();
       const stepLabel = stepLabels[k]!;
       const seriesIdx = series.length;
       series.push({
@@ -896,7 +909,7 @@ function buildSteppedPlotData(
         unit: base.unit,
         color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
       });
-      alignedYArrays.push(yArr);
+      addValues(sData.xValues, trIdx >= 0 ? sData.yArrays[trIdx] : undefined);
     }
   }
 
@@ -904,8 +917,6 @@ function buildSteppedPlotData(
     if (computed.stepValues) {
       for (let k = 0; k < validSteps.length; k++) {
         const sData = validSteps[k]!;
-        const rawY = sData.computedYMap.get(cIdx);
-        const yArr = rawY ? resampleSeriesToAxis(sData.xValues, rawY, xValues, false) : missingY();
         const stepLabel = stepLabels[k]!;
         const seriesIdx = series.length;
         series.push({
@@ -919,16 +930,13 @@ function buildSteppedPlotData(
           color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
           isEquation: true,
         });
-        alignedYArrays.push(yArr);
+        addValues(sData.xValues, sData.computedYMap.get(cIdx));
       }
       return;
     }
 
     const baseAxis = result.axis?.values ?? validSteps[0]!.step.axis?.values ?? [];
     const normSingle = normalizeOrderedArrays(baseAxis, [computed.values]);
-    const yArr = normSingle
-      ? resampleSeriesToAxis(normSingle.xValues, normSingle.yArrays[0]!, xValues, false)
-      : missingY();
     const seriesIdx = series.length;
     series.push({
       seriesIndex: seriesIdx + 1,
@@ -939,7 +947,7 @@ function buildSteppedPlotData(
       color: TRACE_COLORS[seriesIdx % TRACE_COLORS.length] ?? "#2563eb",
       isEquation: true,
     });
-    alignedYArrays.push(yArr);
+    addValues(normSingle?.xValues ?? [], normSingle?.yArrays[0]);
   });
 
   if (series.length === 0) return null;
@@ -958,6 +966,7 @@ function buildSteppedPlotData(
     rightAxis,
     series,
     data: [xValues, ...alignedYArrays] as uPlot.AlignedData,
+    ...(keepOwnSamples ? { samples } : {}),
     xMin,
     xMax,
     hasVoltage,
@@ -1870,6 +1879,41 @@ export function interpolateDrawnAt(
   return interpolateSeriesValue(xValues, yValues, x, log, yLog, yLog);
 }
 
+/**
+ * Value of one series at `x`, interpolated between its samples (`null` outside of them).
+ * With `drawn`, a `<= 0` sample on a logarithmic Y axis is a gap, as for `interpolateDrawnAt`.
+ */
+export function seriesValueAt(
+  plotData: TranPlotData,
+  seriesIndex: number,
+  x: number,
+  drawn = false,
+): number | null {
+  const own = seriesSamples(plotData, seriesIndex);
+  if (!own) return null;
+  const interpolate = drawn ? interpolateDrawnAt : interpolateAt;
+  return interpolate(
+    own.xValues,
+    own.yValues,
+    snapToEnds(own.xValues, x),
+    plotData.xLog,
+    plotData.yLog,
+  );
+}
+
+/**
+ * Steps end on the same time point up to rounding: bring `x` back to the first or last sample when
+ * it is within that rounding, as `resampleSeriesToAxis` does, so a cursor there reads a value.
+ */
+function snapToEnds(xValues: readonly number[], x: number): number {
+  for (const end of [xValues[0], xValues[xValues.length - 1]]) {
+    if (end !== undefined && Math.abs(x - end) <= Math.max(Math.abs(x), Math.abs(end)) * 1e-12) {
+      return end;
+    }
+  }
+  return x;
+}
+
 export type CursorInputResult =
   { kind: "x"; value: number } | { kind: "y"; value: number; unit: PlotUnit } | { error: string };
 
@@ -2262,10 +2306,8 @@ export function computeCursorReadout(
   const traces: CursorTraceDelta[] = plotData.series
     .filter((s) => visibleNames.has(s.name))
     .map((s) => {
-      const yArr = plotData.data[s.seriesIndex];
-      const yLog = plotData.yLog ?? false;
-      const v1 = yArr ? interpolateAt(plotData.xValues, yArr, x1, plotData.xLog, yLog) : null;
-      const v2 = yArr ? interpolateAt(plotData.xValues, yArr, x2, plotData.xLog, yLog) : null;
+      const v1 = seriesValueAt(plotData, s.seriesIndex, x1);
+      const v2 = seriesValueAt(plotData, s.seriesIndex, x2);
       const delta = v1 !== null && v2 !== null ? v2 - v1 : null;
       return {
         name: s.name,
@@ -2373,7 +2415,7 @@ export function computeAxisDataBounds(
   let min = Infinity;
   let max = -Infinity;
   for (const s of pool) {
-    const yArr = plotData.data[s.seriesIndex];
+    const yArr = seriesSamples(plotData, s.seriesIndex)?.yValues;
     if (!yArr) continue;
     for (let i = 0; i < yArr.length; i++) {
       const y = yArr[i];
@@ -3328,7 +3370,12 @@ export function slicePlotDataForGroupAxes(
     leftAxis,
     rightAxis,
     series: matched.map((s, idx) => ({ ...s, seriesIndex: idx + 1 })),
-    data: [plotData.xValues, ...matched.map((s) => plotData.data[s.seriesIndex]!)],
+    ...(plotData.samples
+      ? {
+          data: [plotData.xValues] as uPlot.AlignedData,
+          samples: matched.map((s) => plotData.samples![s.seriesIndex - 1]!),
+        }
+      : { data: [plotData.xValues, ...matched.map((s) => plotData.data[s.seriesIndex]!)] }),
     hasVoltage,
     hasCurrent,
   };
@@ -3662,46 +3709,40 @@ export function computeTraceMeasurements(
     range && !isXRange
       ? Math.min(Math.max(0, Math.max(range.startIndex, range.endIndex)), last)
       : last;
-  const loX = isXRange
-    ? Math.min(Math.max(plotData.xMin, Math.min(range.startX, range.endX)), plotData.xMax)
-    : null;
-  const hiX = isXRange
-    ? Math.min(Math.max(plotData.xMin, Math.max(range.startX, range.endX)), plotData.xMax)
-    : null;
-  const scanStart = loX !== null ? firstIndexGt(plotData.xValues, loX) : loIdx;
-  const scanEnd = hiX !== null ? Math.min(last, lastIndexLt(plotData.xValues, hiX)) : hiIdx;
+  // Sample indexes refer to `plotData.xValues`: series on their own axis need the matching X.
+  const useXBounds = isXRange || (range !== undefined && plotData.samples !== undefined);
+  const startX = isXRange ? Math.min(range.startX, range.endX) : plotData.xValues[loIdx]!;
+  const endX = isXRange ? Math.max(range.startX, range.endX) : plotData.xValues[hiIdx]!;
+  const loX = useXBounds ? Math.min(Math.max(plotData.xMin, startX), plotData.xMax) : null;
+  const hiX = useXBounds ? Math.min(Math.max(plotData.xMin, endX), plotData.xMax) : null;
 
   return plotData.series
     .filter((s) => visibleNames.has(s.name))
     .map((s) => {
-      const yArr = plotData.data[s.seriesIndex];
+      const own = seriesSamples(plotData, s.seriesIndex);
       const visitSamples = (visit: (x: number, y: number | null) => boolean | void) => {
-        if (!yArr) return;
-        if (loX !== null && hiX !== null) {
-          const startY = interpolateAt(plotData.xValues, yArr, loX, plotData.xLog);
-          if (visit(loX, startY) === false) return;
-          for (let i = scanStart; i <= scanEnd; i++) {
-            const x = plotData.xValues[i];
-            if (typeof x === "number" && Number.isFinite(x) && x > loX && x < hiX) {
-              const y = yArr[i];
-              const yVal = typeof y === "number" && Number.isFinite(y) ? y : null;
-              if (visit(x, yVal) === false) return;
-            }
+        if (!own) return;
+        const { xValues, yValues } = own;
+        const visitRange = (from: number, to: number): boolean => {
+          for (let i = from; i <= to; i++) {
+            const x = xValues[i];
+            if (typeof x !== "number" || !Number.isFinite(x)) continue;
+            if (loX !== null && hiX !== null && (x <= loX || x >= hiX)) continue;
+            if (visit(x, finiteNumber(yValues[i])) === false) return false;
           }
-          if (hiX > loX) {
-            const endY = interpolateAt(plotData.xValues, yArr, hiX, plotData.xLog);
-            visit(hiX, endY);
-          }
+          return true;
+        };
+        if (loX === null || hiX === null) {
+          visitRange(loIdx, plotData.samples ? xValues.length - 1 : hiIdx);
           return;
         }
-        for (let i = loIdx; i <= hiIdx; i++) {
-          const x = plotData.xValues[i];
-          if (typeof x === "number" && Number.isFinite(x)) {
-            const y = yArr[i];
-            const yVal = typeof y === "number" && Number.isFinite(y) ? y : null;
-            if (visit(x, yVal) === false) return;
-          }
-        }
+        const valueAt = (x: number) =>
+          interpolateAt(xValues, yValues, snapToEnds(xValues, x), plotData.xLog);
+        if (visit(loX, valueAt(loX)) === false) return;
+        const from = firstIndexGt(xValues, loX);
+        const to = Math.min(xValues.length - 1, lastIndexLt(xValues, hiX));
+        if (!visitRange(from, to)) return;
+        if (hiX > loX) visit(hiX, valueAt(hiX));
       };
 
       let count = 0;
@@ -3833,6 +3874,37 @@ function formatCsvNumber(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
 }
 
+interface StepCsvBlock {
+  /** Label of the step (e.g. `R1 = 1 kΩ`), if any. */
+  label: string | undefined;
+  xValues: readonly number[];
+  columns: { header: string; values: ArrayLike<number | null | undefined> }[];
+}
+
+/**
+ * CSV of a sweep too large for one merged X column: the steps are side by side, each one with its
+ * own X column and exactly its simulated samples. Shorter steps leave empty cells at the end.
+ */
+function buildPerStepCsv(xLabel: string, blocks: readonly StepCsvBlock[]): string {
+  const header = blocks.flatMap((b) => [
+    csvCell(b.label ? formatStepSeriesName(xLabel, b.label) : xLabel),
+    ...b.columns.map((c) => csvCell(c.header)),
+  ]);
+  const lines = [header.join(",")];
+  const rowCount = blocks.reduce((n, b) => Math.max(n, b.xValues.length), 0);
+  for (let i = 0; i < rowCount; i++) {
+    lines.push(
+      blocks
+        .flatMap((b) => [
+          formatCsvNumber(b.xValues[i]),
+          ...b.columns.map((c) => formatCsvNumber(c.values[i])),
+        ])
+        .join(","),
+    );
+  }
+  return lines.join("\n");
+}
+
 /**
  * Build RFC 4180 CSV content for `.tran` or `.dc` plot data, including only `visibleNames`.
  * Returns `null` when no visible series or sample exists.
@@ -3844,16 +3916,33 @@ export function buildPlotCsv(
   const visible = plotData.series.filter((s) => visibleNames.has(s.name));
   if (visible.length === 0 || plotData.xValues.length === 0) return null;
 
-  const header = [
-    csvCell(plotData.xLabel),
-    ...visible.map((s) => csvCell(s.unit ? `${s.name} (${s.unit})` : s.name)),
-  ].join(",");
+  const columns = visible.map((s) => ({
+    header: s.unit ? `${s.name} (${s.unit})` : s.name,
+    stepLabel: s.stepLabel,
+    samples: seriesSamples(plotData, s.seriesIndex) ?? { xValues: [], yValues: [] },
+  }));
 
+  if (plotData.samples && plotData.xValues.length * columns.length > MAX_ALIGNED_VALUES) {
+    const blocks: StepCsvBlock[] = [];
+    for (const { header, stepLabel, samples } of columns) {
+      let block = blocks.find((b) => b.label === stepLabel && b.xValues === samples.xValues);
+      if (!block) {
+        block = { label: stepLabel, xValues: samples.xValues, columns: [] };
+        blocks.push(block);
+      }
+      block.columns.push({ header, values: samples.yValues });
+    }
+    return buildPerStepCsv(plotData.xLabel, blocks);
+  }
+
+  const header = [csvCell(plotData.xLabel), ...columns.map((c) => csvCell(c.header))].join(",");
+  const values = columns.map(({ samples }) =>
+    plotData.samples
+      ? resampleSeriesToAxis(samples.xValues, samples.yValues, plotData.xValues)
+      : samples.yValues,
+  );
   const rows = plotData.xValues.map((x, idx) =>
-    [
-      formatCsvNumber(x),
-      ...visible.map((s) => formatCsvNumber(plotData.data[s.seriesIndex]?.[idx])),
-    ].join(","),
+    [formatCsvNumber(x), ...values.map((v) => formatCsvNumber(v[idx]))].join(","),
   );
   return [header, ...rows].join("\n");
 }
@@ -4138,7 +4227,8 @@ function buildSteppedRawCsv(result: SimulationResult): string | null {
   const baseTraces = collectStepBaseTraces(prepared as readonly { traces?: PlotTrace[] }[]);
   if (baseTraces.length === 0) return null;
 
-  const xValues = alignStepAxes(prepared.map((p) => p.xValues));
+  const stepAxes = prepared.map((p) => p.xValues);
+  const xValues = alignStepAxes(stepAxes);
   if (xValues.length === 0) return null;
 
   const stepLabels = buildStepLabels(
@@ -4146,9 +4236,32 @@ function buildSteppedRawCsv(result: SimulationResult): string | null {
     result.sweep,
   );
   const firstAxis = prepared[0]!.axis;
-  const xHeader = csvCell(axisLabelFor(firstAxis.name, firstAxis.unit));
+  const xLabel = axisLabelFor(firstAxis.name, firstAxis.unit);
 
-  const headerCells = [xHeader];
+  const columnCount = baseTraces.length * prepared.length * (isAc ? 2 : 1);
+  if (exceedsAlignedBudget(stepAxes, xValues, columnCount)) {
+    const blocks = prepared.map((p, k): StepCsvBlock => {
+      const label = stepLabels[k]!;
+      const columns: StepCsvBlock["columns"] = [];
+      for (const { name, unit } of baseTraces) {
+        const re = p.reMap.get(name);
+        if (!re) continue;
+        const colName = formatStepSeriesName(name, label);
+        if (isAc) {
+          columns.push(
+            { header: `${colName} Re (${unit})`, values: re },
+            { header: `${colName} Im (${unit})`, values: p.imMap.get(name) ?? [] },
+          );
+        } else {
+          columns.push({ header: unit ? `${colName} (${unit})` : colName, values: re });
+        }
+      }
+      return { label, xValues: p.xValues, columns };
+    });
+    return buildPerStepCsv(xLabel, blocks);
+  }
+
+  const headerCells = [csvCell(xLabel)];
   const columns: (number | null)[][] = [];
   const missingY = () => new Array<number | null>(xValues.length).fill(null);
   const exactGrids = prepared.map((p) => axesEqual(p.xValues, xValues));
