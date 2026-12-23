@@ -576,7 +576,8 @@ export const fr = {
     "{name} et {other} donnent le même nom {spice} dans la netlist : renomme l'un des deux.",
 
   "store.netName.required": "Le nom du nœud est obligatoire.",
-  "store.netName.identifier": "Lettres, chiffres, _, + et - seulement, et pas que des chiffres.",
+  "store.netName.identifier":
+    "Lettres, chiffres, _, + et - seulement, mais pas que des chiffres ni que des signes.",
   "store.netName.reserved": "Ce nom est réservé aux nœuds automatiques (n1, n2…).",
   "store.netName.simulator":
     "gnd, time, frequency, temper et alli sont réservés par le simulateur (pour la masse, utilise le symbole de masse).",
