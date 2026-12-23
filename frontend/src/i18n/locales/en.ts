@@ -299,6 +299,10 @@ export const en: Record<MessageKey, string> = {
     "{subject}: {name}() takes {expected} value(s) between its brackets, not {found}.",
   "diag.BAD_VALUE.expressionDeep":
     "{subject}: the formula has too many brackets or conditions inside one another.",
+  "diag.BAD_VALUE.expressionHuge":
+    "{subject}: the formula reaches {number} during the simulation, which makes no sense. It divides by zero, takes the logarithm of zero or grows without limit: bound its value, for example 1/max(v(in), 1m).",
+  "diag.BAD_VALUE.expressionDomain":
+    "{subject}: the formula may be the cause, because {name}() has no result for some values. It must be computable at any time, and also at 0 V, where ngspice starts: bound the value, for example ln(max(v(in), 1u)).",
   "diag.BAD_VALUE.expressionResult":
     "{subject}: the calculation has no result (division by zero, root or logarithm of a negative number, result too large…).",
   "diag.BAD_VALUE.pointsValue": '{subject}: "{value}" is not a number.',

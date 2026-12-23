@@ -289,6 +289,16 @@ describe("formula of a B source (#614)", () => {
       'B1: "2pi": a number can only be followed by a prefix (k, m, u, meg…); to multiply, write * (2*pi).',
       "B1 : « 2pi » : un nombre ne peut être suivi que d'un préfixe (k, m, u, meg…) ; pour multiplier, écris * (2*pi).",
     ],
+    [
+      { variant: "expression_huge", number: "1e32 V" },
+      "B1: the formula reaches 1e32 V during the simulation, which makes no sense. It divides by zero, takes the logarithm of zero or grows without limit: bound its value, for example 1/max(v(in), 1m).",
+      "B1 : la formule atteint 1e32 V pendant la simulation, ce qui n'a pas de sens. Elle divise par zéro, prend le logarithme de zéro ou grandit sans limite : borne sa valeur, par exemple 1/max(v(in), 1m).",
+    ],
+    [
+      { variant: "expression_domain", name: "ln" },
+      "B1: the formula may be the cause, because ln() has no result for some values. It must be computable at any time, and also at 0 V, where ngspice starts: bound the value, for example ln(max(v(in), 1u)).",
+      "B1 : la formule est peut-être la cause, car ln() n'a pas de résultat pour toutes les valeurs. Elle doit pouvoir se calculer à tout instant, et aussi à 0 V, d'où part ngspice : borne la valeur, par exemple ln(max(v(in), 1u)).",
+    ],
   ];
 
   it.each(cases)("translates %o", (params, english, french) => {
