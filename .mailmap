@@ -1,0 +1,6 @@
+# One name per person in `git shortlog` and `git log --use-mailmap`: the same address was used with
+# several names (GitHub login, name typed on another computer).
+Noé Guenin <noe.guenin@heig-vd.ch>
+Noémi Voélin <noemi.voelin@heig-vd.ch>
+Damien Bignens <damien.bignens@heig-vd.ch>
+Antoine Bezençon <antoine.bezencon@heig-vd.ch>

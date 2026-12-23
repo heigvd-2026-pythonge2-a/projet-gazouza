@@ -50,7 +50,8 @@ jobs:
           echo "$files"
           code='^(backend/|frontend/|shared/|build\.ps1$|\.pre-commit-config\.yaml$|\.github/scripts/|\.github/workflows/ci\.yml$)'
           backend_docs='^(docs/format-schema\.md$|website/src/content/docs/guide/[^/]+\.md$|website/src/content/docs/developpeurs/api\.md$)'
-          website='^(website/|\.github/workflows/(ci|pages)\.yml$)'
+          # The site embeds the demo of the app and its circuits: same paths as pages.yml.
+          website='^(website/|frontend/|shared/fixtures/|\.github/workflows/(ci|pages)\.yml$)'
           if echo "$files" | grep -qE "$code"; then echo "code=true" >> "$GITHUB_OUTPUT"; else echo "code=false" >> "$GITHUB_OUTPUT"; fi
           if echo "$files" | grep -qE "$backend_docs"; then echo "backend_docs=true" >> "$GITHUB_OUTPUT"; else echo "backend_docs=false" >> "$GITHUB_OUTPUT"; fi
           # On main, pages.yml builds and deploys the site.
