@@ -2069,7 +2069,11 @@ def _build_progress(
         start, stop = analysis.start_frequency, analysis.stop_frequency
         if start > 0 and stop > start:
             fraction: float | None = max(
-                0.0, min(1.0, math.log(value / start) / math.log(stop / start))
+                0.0,
+                min(
+                    1.0,
+                    (math.log(value) - math.log(start)) / (math.log(stop) - math.log(start)),
+                ),
             )
         elif stop == start:
             fraction = 1.0 if value >= stop else 0.0
@@ -2783,23 +2787,6 @@ def run_simulation(
                 warnings=warnings,
             )
 
-    if ngspice_path is None:
-        try:
-            executable = locate_ngspice()
-        except NgspiceNotFoundError:
-            return _error_result(
-                analysis,
-                "SIMULATION_FAILED",
-                "Le simulateur ngspice est introuvable. "
-                "Vérifiez son installation dans backend/vendor/ngspice/.",
-                warnings,
-                params={"variant": "ngspice_not_found"},
-            )
-    else:
-        executable = ngspice_path
-
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-    env = _build_ngspice_env(executable)
     num_threads = _select_ngspice_threads(blocks, analysis)
 
     on_stdout_progress: Callable[[float], None] | None = None
@@ -2812,173 +2799,24 @@ def run_simulation(
 
         on_stdout_progress = _on_reference_value
 
-    with tempfile.TemporaryDirectory(
-        prefix="psice_ngspice_", ignore_cleanup_errors=True
-    ) as tmp_dir:
-        tmp_path = Path(tmp_dir)
-        circuit_path = tmp_path / _CIRCUIT_FILENAME
-        raw_path = tmp_path / _RAWFILE_FILENAME
-        circuit_path.write_text(prepared_netlist, encoding="utf-8", newline="\n")
-
-        try:
-            returncode, stdout_text, stderr_text, failure_kind = _run_ngspice_subprocess(
-                [
-                    str(executable),
-                    "-n",
-                    "-D",
-                    f"num_threads={num_threads}",
-                    "-b",
-                    _CIRCUIT_FILENAME,
-                    "-r",
-                    _RAWFILE_FILENAME,
-                ],
-                cwd=tmp_path,
-                env=env,
-                creationflags=creationflags,
-                timeout=timeout,
-                cancel_event=cancel_event,
-                on_stdout_progress=on_stdout_progress,
-                raw_path=raw_path,
-                max_raw_bytes=effective_max_raw_bytes,
-            )
-        except OSError as exc:
-            return _error_result(
-                analysis,
-                "SIMULATION_FAILED",
-                f"Impossible d'exécuter le simulateur ngspice : {exc}.",
-                warnings,
-                params={"variant": "os_error", "detail": str(exc)},
-            )
-
-        if failure_kind == "cancelled":
-            return _error_result(
-                analysis,
-                "SIMULATION_FAILED",
-                "La simulation a été annulée.",
-                warnings,
-                params={"variant": "cancelled"},
-            )
-
-        if failure_kind == "timeout":
-            return _error_result(
-                analysis,
-                "SIMULATION_TIMEOUT",
-                f"La simulation ngspice a dépassé le délai maximal de {timeout:g} s "
-                "et a été interrompue.",
-                warnings,
-                params={"timeout": timeout},
-            )
-
-        if failure_kind == "raw_too_large":
-            observed_bytes = _observed_raw_bytes_after_abort(raw_path, effective_max_raw_bytes)
-            return SimulationResult(
-                analysis=analysis.kind,
-                errors=[
-                    build_raw_too_large_diagnostic(
-                        observed_bytes,
-                        effective_max_raw_bytes,
-                        available_ram_bytes,
-                        estimated=False,
-                    )
-                ],
-                warnings=warnings,
-            )
-
-        if returncode != 0:
-            diagnostic = _build_failure_diagnostic(
-                stdout_text,
-                stderr_text,
-                returncode,
-                netlist_result,
-                node_aliases=node_aliases or None,
-            )
-            return SimulationResult(
-                analysis=analysis.kind,
-                errors=[diagnostic],
-                warnings=warnings,
-            )
-
-        structural_diagnostic = _match_structural_ngspice_diagnostic(
-            stdout_text,
-            stderr_text,
-            netlist_result,
-            node_aliases=node_aliases or None,
+    raw_bytes, job_errors, stdout_text, stderr_text = _run_raw_ngspice_job(
+        prepared_netlist,
+        netlist_result,
+        timeout=timeout,
+        ngspice_path=ngspice_path,
+        max_raw_bytes=effective_max_raw_bytes,
+        cancel_event=cancel_event,
+        node_aliases=node_aliases or None,
+        num_threads=num_threads,
+        on_stdout_progress=on_stdout_progress,
+        available_ram_bytes=available_ram_bytes,
+    )
+    if job_errors or raw_bytes is None:
+        return SimulationResult(
+            analysis=analysis.kind,
+            errors=job_errors,
+            warnings=warnings,
         )
-        if structural_diagnostic is not None:
-            return SimulationResult(
-                analysis=analysis.kind,
-                errors=[structural_diagnostic],
-                warnings=warnings,
-            )
-
-        try:
-            is_raw_file = raw_path.is_file()
-            raw_size = raw_path.stat().st_size if is_raw_file else 0
-        except OSError as exc:
-            return _error_result(
-                analysis,
-                "SIMULATION_FAILED",
-                f"Impossible d'inspecter le fichier de résultats produit par ngspice : {exc}.",
-                warnings,
-                params={"variant": "raw_inspect_error", "detail": str(exc)},
-            )
-
-        if not is_raw_file:
-            diagnostic = _match_ngspice_diagnostic(
-                stdout_text,
-                stderr_text,
-                netlist_result,
-                node_aliases=node_aliases or None,
-            )
-            if diagnostic is not None:
-                return SimulationResult(
-                    analysis=analysis.kind,
-                    errors=[diagnostic],
-                    warnings=warnings,
-                )
-            summary = _extract_error_summary(stderr_text, stdout_text)
-            message = (
-                "La simulation ngspice s'est terminée sans produire de fichier de résultats : "
-                f"{summary}"
-                if summary
-                else "La simulation ngspice s'est terminée sans produire de fichier de résultats."
-            )
-            no_raw_params: dict[str, str | float | int] = (
-                {"variant": "no_raw_file", "summary": summary}
-                if summary
-                else {"variant": "no_raw_file"}
-            )
-            return _error_result(
-                analysis,
-                "SIMULATION_FAILED",
-                message,
-                warnings,
-                params=no_raw_params,
-            )
-
-        if raw_size > effective_max_raw_bytes:
-            return SimulationResult(
-                analysis=analysis.kind,
-                errors=[
-                    build_raw_too_large_diagnostic(
-                        raw_size,
-                        effective_max_raw_bytes,
-                        available_ram_bytes,
-                    )
-                ],
-                warnings=warnings,
-            )
-
-        try:
-            raw_bytes = raw_path.read_bytes()
-        except OSError as exc:
-            return _error_result(
-                analysis,
-                "SIMULATION_FAILED",
-                f"Impossible de lire les résultats produits par ngspice : {exc}.",
-                warnings,
-                params={"variant": "raw_read_error", "detail": str(exc)},
-            )
 
     parsed = parse_ngspice_output(
         raw_bytes,

@@ -58,12 +58,6 @@ from app.engines.sweep import (
     generate_octave_sweep,
     run_parameter_sweep,
 )
-from app.engines.temperature import (
-    TempSweepConfig,
-    parse_temp_sweep_output,
-    prepare_temp_sweep_netlist,
-    run_temperature_sweep,
-)
 from app.engines.transfer import (
     TransferFunctionConfig,
     TransferFunctionResult,
@@ -92,7 +86,6 @@ __all__ = [
     "StepRunResult",
     "StepSweepConfig",
     "StepSweepResult",
-    "TempSweepConfig",
     "TransferFunctionConfig",
     "TransferFunctionResult",
     "UnsafeNetlistError",
@@ -116,16 +109,13 @@ __all__ = [
     "parse_raw_ascii_all",
     "parse_raw_binary",
     "parse_raw_binary_all",
-    "parse_temp_sweep_output",
     "parse_tf_output",
     "prepare_netlist",
     "prepare_noise_netlist",
-    "prepare_temp_sweep_netlist",
     "prepare_tf_netlist",
     "run_noise_analysis",
     "run_parameter_sweep",
     "run_simulation",
-    "run_temperature_sweep",
     "run_transfer_function",
     "validate_netlist_safety",
 ]
