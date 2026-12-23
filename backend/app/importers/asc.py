@@ -162,8 +162,8 @@ def _apply_params(asc: AscFile, result: AscImport) -> None:
         return
     values = ", ".join(f"{name} = {number_text(value)}" for name, value in params.items())
     result.warn(
-        f"Psice n'a pas de .param : les paramètres ({values}) sont remplacés par leur valeur "
-        "dans les composants et les analyses.",
+        f"Les paramètres du fichier ({values}) sont remplacés par leur valeur dans les composants "
+        "et les analyses. Pour les régler à nouveau, crée-les avec « Paramètres (.param) ».",
         "params_replaced",
         values=values,
     )
@@ -1543,6 +1543,8 @@ def _small_signal(
     source = by_name.get(match["source"].lower())
     if source is None or source.type not in ("voltage_source", "current_source"):
         return None
+    if match["kind"].lower() == "tf" and match["sweep"]:  # '.tf' has no frequencies
+        return None
     if match["current"] is not None:  # the current through a voltage source: .tf only
         output = by_name.get(match["current"].lower())
         if match["kind"].lower() != "tf" or output is None or output.type != "voltage_source":
@@ -1564,8 +1566,6 @@ def _small_signal(
     out = _pin_on_node(out_node, nodes, result.schematic)
     ref = None if ref_node == "0" else _pin_on_node(ref_node, nodes, result.schematic)
     if match["kind"].lower() == "tf":
-        if match["sweep"]:
-            return None
         return TfAnalysis(input_source_id=source.id, output_pin=out, output_ref_pin=ref)
     sweep_args = (match["sweep"] or "").split()
     if len(sweep_args) != 4 or sweep_args[0].lower() not in ("dec", "oct", "lin"):

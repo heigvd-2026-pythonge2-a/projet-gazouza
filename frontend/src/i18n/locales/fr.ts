@@ -442,7 +442,7 @@ export const fr = {
   "diag.IMPORT.paramUnresolved":
     "Le paramètre « {param} » n'a pas pu être calculé : les valeurs qui l'utilisent restent à corriger.",
   "diag.IMPORT.paramsReplaced":
-    "Psice n'a pas de .param : les paramètres ({values}) sont remplacés par leur valeur dans les composants et les analyses.",
+    "Les paramètres du fichier ({values}) sont remplacés par leur valeur dans les composants et les analyses. Pour les régler à nouveau, crée-les avec « Paramètres (.param) ».",
   "diag.IMPORT.renamedTaken":
     "{name} est renommé {newName} : un autre composant porte déjà ce nom dans la netlist.",
   "diag.IMPORT.renamedPrefix":
