@@ -232,6 +232,9 @@ function getAudioContextCtor(): WebAudioContextCtor | null {
   return win.AudioContext ?? win.webkitAudioContext ?? null;
 }
 
+/** How long the browser may take to start the audio output before playback is given up. */
+export const AUDIO_RESUME_TIMEOUT_MS = 3000;
+
 /**
  * Synthesize and play a `.tran` trace via the browser's Web Audio API with volume limiting.
  */
@@ -275,9 +278,11 @@ export function playTranAudio(
 
     const activeCtx = ctx;
     let stopped = false;
+    let resumeTimer: ReturnType<typeof setTimeout> | undefined;
     const cleanup = () => {
       if (stopped) return;
       stopped = true;
+      clearTimeout(resumeTimer);
       try {
         source.stop();
       } catch {
@@ -311,8 +316,11 @@ export function playTranAudio(
     };
 
     if (typeof activeCtx.resume === "function" && activeCtx.state === "suspended") {
+      // `resume()` may never settle, e.g. when the browser blocks audio or no output is available.
+      resumeTimer = setTimeout(reportError, AUDIO_RESUME_TIMEOUT_MS);
       void activeCtx.resume().then(
         () => {
+          clearTimeout(resumeTimer);
           if (stopped) return;
           if (activeCtx.state !== "running") {
             reportError();

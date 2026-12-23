@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  AUDIO_RESUME_TIMEOUT_MS,
   DEFAULT_AUDIO_MAX_GAIN,
   HARD_AUDIO_GAIN_CAP,
   buildTranAudioSamples,
@@ -278,5 +279,81 @@ describe("playTranAudio (#618)", () => {
     await Promise.resolve();
     expect(deferred.start).not.toHaveBeenCalled();
     expect(onErr3).not.toHaveBeenCalled();
+  });
+
+  it("gives up when AudioContext.resume never settles", async () => {
+    vi.useFakeTimers();
+    try {
+      let resolveResume!: () => void;
+      const makeCtx = () => {
+        const start = vi.fn();
+        const close = vi.fn().mockResolvedValue(undefined);
+        const ctx = {
+          state: "suspended" as AudioContextState,
+          destination: {},
+          resume: () =>
+            new Promise<void>((resolve) => {
+              resolveResume = () => {
+                ctx.state = "running";
+                resolve();
+              };
+            }),
+          createBuffer: () => ({ getChannelData: () => new Float32Array(44100 * 2) }),
+          createBufferSource: () => ({
+            buffer: null,
+            connect: vi.fn(),
+            disconnect: vi.fn(),
+            start,
+            stop: vi.fn(),
+            onended: null,
+          }),
+          createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+          close,
+        };
+        (globalThis as unknown as { AudioContext: unknown }).AudioContext = class {
+          constructor() {
+            return ctx;
+          }
+        };
+        return { start, close };
+      };
+      const play = (onError: () => void) =>
+        playTranAudio([0, 0.001, 0.002, 0.003], [0, 1, 0, -1], {
+          sampleRate: 8000,
+          targetDurationSec: 0.1,
+          onError,
+        });
+
+      const stuck = makeCtx();
+      const onStuck = vi.fn();
+      play(onStuck);
+      vi.advanceTimersByTime(AUDIO_RESUME_TIMEOUT_MS - 1);
+      expect(onStuck).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onStuck).toHaveBeenCalledExactlyOnceWith("plot.audio.errorUnsupported");
+      expect(stuck.close).toHaveBeenCalledTimes(1);
+      // An answer that comes too late does not start a playback nobody can stop.
+      resolveResume();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stuck.start).not.toHaveBeenCalled();
+
+      const slow = makeCtx();
+      const onSlow = vi.fn();
+      play(onSlow);
+      vi.advanceTimersByTime(AUDIO_RESUME_TIMEOUT_MS / 2);
+      resolveResume();
+      await vi.advanceTimersByTimeAsync(AUDIO_RESUME_TIMEOUT_MS);
+      expect(slow.start).toHaveBeenCalledTimes(1);
+      expect(onSlow).not.toHaveBeenCalled();
+
+      makeCtx();
+      const onStopped = vi.fn();
+      const handle = play(onStopped);
+      if (!("error" in handle)) handle.stop();
+      vi.advanceTimersByTime(AUDIO_RESUME_TIMEOUT_MS);
+      expect(onStopped).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
