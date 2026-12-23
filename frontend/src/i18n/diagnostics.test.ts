@@ -60,7 +60,7 @@ const IMPORT_VARIANTS = [
   "incomplete_flag",
   "incomplete_symbol",
 ];
-const WITH_COUNT = new Set(["label_on_ground", "opamp_pinout"]);
+const WITH_COUNT = new Set(["label_on_ground", "opamp_pinout", "opamp_extra_pin"]);
 
 type Params = Record<string, string | number>;
 
@@ -103,6 +103,12 @@ describe("LTspice import diagnostics (#521)", () => {
           "par décade.",
         params: { variant: "ac_per_decade", sweep: "oct", points: "10", per_decade: 34 },
       },
+      {
+        message:
+          "U1 : l'ampli-op de Psice n'a pas les broches COMP1, COMP2 de LTspice. Ce qui y est " +
+          "branché n'a plus d'effet sur lui.",
+        params: { variant: "opamp_extra_pin", name: "U1", pins: "COMP1, COMP2", count: 2 },
+      },
     ];
     for (const { message, params } of cases) {
       expect(translateImportDiagnostic("?", params, "fr")).toBe(message);
@@ -132,6 +138,10 @@ describe("LTspice import diagnostics (#521)", () => {
         "en",
       ),
     ).toContain("U1: pins +, - are not connected");
+    const extraPins = (pins: string, count: number) =>
+      translateImportDiagnostic("?", { variant: "opamp_extra_pin", name: "U1", pins, count }, "en");
+    expect(extraPins("SHDN", 1)).toContain("does not have the SHDN pin of LTspice");
+    expect(extraPins("COMP1, COMP2", 2)).toContain("does not have the COMP1, COMP2 pins of");
     expect(
       translateDiagnostic(
         {

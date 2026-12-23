@@ -921,13 +921,29 @@ def test_opamps_drawn_otherwise_are_connected(symbol: str, pins: list[tuple[int,
     names = ("inp", "inn", "res", "vcc", "vee")
     nets, result = _opamp_nets(symbol, dict(zip(names, pins, strict=True)))
     assert tuple(nets.values()) == names
-    assert not any("brochage" in w or "n'a pas la broche" in w for w in result.warnings)
+    assert not {w["variant"] for w in result.warning_params} & {"opamp_pinout", "opamp_extra_pin"}
 
 
-def test_extra_pin_of_an_opamp_is_said_when_it_is_used() -> None:
-    _, result = _opamp_nets("LT1195", {"stop": (16, 32)})
+@pytest.mark.parametrize(
+    ("symbol", "nets", "pins", "count", "text"),
+    [
+        ("LT1195", {"stop": (16, 32)}, "SHDN", 1, "n'a pas la broche SHDN de LTspice"),
+        (
+            "LM108A",
+            {"c1": (-16, 32), "c2": (0, 32)},
+            "COMP1, COMP2",
+            2,
+            "n'a pas les broches COMP1, COMP2 de LTspice",
+        ),
+    ],
+)
+def test_extra_pins_of_an_opamp_are_said_when_they_are_used(
+    symbol: str, nets: dict[str, tuple[int, int]], pins: str, count: int, text: str
+) -> None:
+    _, result = _opamp_nets(symbol, nets)
     (warning,) = [w for w in result.warning_params if w["variant"] == "opamp_extra_pin"]
-    assert warning == {"variant": "opamp_extra_pin", "name": "U1", "pins": "SHDN"}
+    assert warning == {"variant": "opamp_extra_pin", "name": "U1", "pins": pins, "count": count}
+    assert any(text in w for w in result.warnings)
 
 
 def test_component_that_is_not_an_opamp_is_explained() -> None:

@@ -1393,11 +1393,13 @@ def _check_extra_pins(asc: AscFile, placed: list[_Placed], result: AscImport) ->
         pins = [pin for pin, point in item.extra.items() if point in used]
         if pins:
             result.warn(
-                f"{item.component.name} : l'ampli-op de Psice n'a pas la broche "
-                f"{', '.join(pins)} de LTspice. Ce qui y est branché n'a plus d'effet sur lui.",
+                f"{item.component.name} : l'ampli-op de Psice n'a pas "
+                f"{'la broche' if len(pins) == 1 else 'les broches'} {', '.join(pins)} de "
+                "LTspice. Ce qui y est branché n'a plus d'effet sur lui.",
                 "opamp_extra_pin",
                 name=item.component.name or "",
                 pins=", ".join(pins),
+                count=len(pins),
             )
 
 
