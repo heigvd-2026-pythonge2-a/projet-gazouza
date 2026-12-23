@@ -327,6 +327,10 @@ def test_flags() -> None:
     assert [c.type for c in components] == ["ground", "ground", "label", "label", "label", "label"]
     assert [c.params["net"] for c in components[2:]] == ["out", "V_out", "N_15", "N_n3"]
     assert len(result.warnings) == 3  # the 3 renamed nodes
+    # Same text as in frontend/src/i18n/diagnostics.test.ts.
+    assert result.warnings[1] == (
+        "Le nœud « 15 » est renommé « N_15 » (nom refusé par Psice ou déjà pris)."
+    )
 
 
 @pytest.mark.parametrize("name", ["v+", "v-", "+15", "-15", "5V", "2x", "Out+", "a_b"])

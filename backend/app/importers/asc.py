@@ -50,7 +50,7 @@ from app.models import (
     Wire,
 )
 from app.models.schematic import TextAlign, TextSize
-from app.netlist.checks import RESERVED_NODE_NAMES
+from app.netlist.checks import AUTOMATIC_NAME, RESERVED_NODE_NAMES
 from app.netlist.connectivity import Nodes, UnionFind, build_nodes
 from app.netlist.expression import ExpressionError, check_expression
 from app.netlist.library import SUBCIRCUIT_PREFIX, get_library, spice_name
@@ -615,8 +615,8 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
             net = names[flag.name.lower()]
             if net != flag.name and not known:
                 result.warn(
-                    f"Le nœud « {flag.name} » est renommé « {net} » (lettres, chiffres, _, "
-                    "+ et - seulement).",
+                    f"Le nœud « {flag.name} » est renommé « {net} » (nom refusé par Psice ou "
+                    "déjà pris).",
                     "node_renamed",
                     node=flag.name,
                     new_name=net,
@@ -687,7 +687,7 @@ def _label_name(name: str, taken: set[str]) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_+\-]", "_", name)
     if (
         not NODE_NAME.fullmatch(cleaned)
-        or re.fullmatch(r"n\d+", cleaned, re.IGNORECASE)
+        or AUTOMATIC_NAME.fullmatch(cleaned)
         or cleaned.lower() in RESERVED_NODE_NAMES  # 'time' -> 'N_time' (review of #705)
     ):
         cleaned = f"N_{cleaned}"
