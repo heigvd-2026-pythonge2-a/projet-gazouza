@@ -13,7 +13,7 @@ elements the engine refuses (`B` sources). The same small macro-model is used fo
 - the supply current is drawn from V+ to V-.
 
 Comparators use the same input stage, a fast high-gain stage and an NPN output transistor:
-open collector (an external pull-up resistor is needed) or with a small pull-up current.
+open collector (an external pull-up resistor is needed) or with a pull-up current.
 
 Run after changing a value below, then `uv run python scripts/export_library.py`:
 
@@ -81,6 +81,9 @@ class Comparator:
     sat_offset: float  # output low: V_OL at a very small sink current (V)
     pull_up: float = 0.0  # current of the output pull-up (A), 0 for an open collector
     pull_up_drop: float = 0.0  # output high: lowest distance to V+ (V)
+    # Output to decision node (F): the output then takes a few microseconds to change, instead of
+    # jumping within one time step, which made it bounce in circuits with positive feedback.
+    feedback: float = 0.0
 
 
 def _input(offset: float, rin: float, bias: float) -> list[str]:
@@ -124,10 +127,10 @@ def opamp_text(a: OpAmp) -> str:
 def comparator_text(c: Comparator) -> str:
     # The decision node `int` swings from 0 to 1.5 V and drives the base of the output
     # transistor, which turns on near 0.75 V: with the datasheet's overdrive, `int` gets there
-    # after the response time (gm = 0.75 V * Cint / (response * overdrive)). The output
+    # after the response time (gm = 0.75 V * C / (response * overdrive)). The output
     # changes over about 1/100 of that swing, hence Rint for the datasheet's gain.
     cint = 1e-12
-    gm = 0.75 * cint / (c.response * c.overdrive)
+    gm = 0.75 * (cint + c.feedback) / (c.response * c.overdrive)
     rint = c.gain / (100 * gm)
     emitter = "0" if c.emitter_at_ground else "vn"
     lines = [
@@ -138,6 +141,7 @@ def comparator_text(c: Comparator) -> str:
         f"Rint int 0 {rint:.6g}",
         f"Cint int 0 {cint:g}",
         "Vh hi 0 DC 1.5",
+        *([f"Cfb out int {c.feedback:g}"] if c.feedback else []),
         "Dh int hi DLIM",
         "Dl 0 int DLIM",
         "Eb b1 e int 0 1",
@@ -322,15 +326,18 @@ COMPARATORS: list[Comparator] = [
         sat_resistance=10.7,
         sat_offset=0.14,
     ),
-    # Micropower: 75 uA pull-up, V_OL 120 mV at 10 mA. The datasheet gives no response
-    # time, only a scope trace (a few microseconds).
+    # Micropower: V_OL 120 mV at 10 mA. Output source current (LT1018 column): 250 uA typical
+    # at 40 V, 140 uA at 1.2 V; 75 uA is its minimum, and the typical value of the LT1017.
+    # The datasheet gives no response time, only curves and scope traces (2 us/div with 10 mV of
+    # overdrive): 10 us is an order of magnitude. With `feedback`, it is slow enough for an
+    # oscillator to change state only once per threshold with steps of up to 2 us (#743).
     Comparator(
         "LT1018",
         "LT1018 (comparateur micropuissance, sortie avec tirage)",
         ADI + "10178fd.pdf",
         gain=3.2e5,
-        response=4e-6,
-        overdrive=5e-3,
+        response=10e-6,
+        overdrive=10e-3,
         rin=10e6,
         offset=0.4e-3,
         bias=15e-9,
@@ -338,8 +345,9 @@ COMPARATORS: list[Comparator] = [
         emitter_at_ground=False,
         sat_resistance=8,
         sat_offset=0.03,
-        pull_up=75e-6,
+        pull_up=250e-6,
         pull_up_drop=0.035,
+        feedback=4e-12,
     ),
 ]
 

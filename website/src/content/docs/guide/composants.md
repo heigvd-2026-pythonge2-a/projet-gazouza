@@ -358,9 +358,10 @@ liste de l'**ampli-op réel**, avec les mêmes broches (`+`, `-`, sortie, `V+`, 
   sortie et l'alimentation, sinon la sortie ne monte pas. Sortie basse : 0,25 V à 8 mA, 0,7 V à
   50 mA ; réponse en 150 ns environ.
 - **LT1018** ([fiche](https://www.analog.com/en/products/lt1018.html)) : comparateur micropuissance
-  dont la sortie monte seule vers `V+` avec un petit courant de **75 µA**, et descend jusqu'à
-  `V-`. Si le montage tire plus de 75 µA sur la sortie haute, elle baisse, comme sur le vrai
-  composant.
+  dont la sortie monte seule vers `V+`, sans résistance de tirage, et descend jusqu'à `V-`. La
+  sortie haute fournit environ **250 µA** (valeur typique de la fiche, 75 µA au minimum) : si le
+  montage tire plus, elle baisse, comme sur le vrai composant. Elle change d'état en quelques
+  microsecondes : pour un oscillateur, garde un pas de calcul de 2 µs au plus.
 
 ### Transistors, diodes et MOSFET
 
