@@ -1,10 +1,13 @@
 """LTspice B sources (bv, bi, bi2) on .asc import (#614)."""
 
+import threading
+
 import pytest
 
 from app.engines import run_simulation
 from app.importers.asc import AscImport, import_asc
-from app.models import OpAnalysis
+from app.main import simulate_request
+from app.models import OpAnalysis, SimulationRequest
 from app.netlist.generate import generate_netlist
 from tests.test_import_asc import has_ngspice
 
@@ -107,3 +110,17 @@ def test_imported_b_sources_simulate_like_ltspice(symbol: str, value: str, out: 
     assert netlist.errors == []
     traces = run_simulation(netlist, OpAnalysis()).traces
     assert next(t for t in traces if t.net == "out").values == [pytest.approx(out)]
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_a_formula_reads_a_node_whose_name_has_a_sign() -> None:
+    # '+15' keeps its name on import (#741), so the formula finds it; the answer names it too.
+    text = circuit("bv", "V=2*V(+15)").replace("FLAG 0 16 in", "FLAG 0 16 +15")
+    result = import_asc(text)
+    assert (result.errors, result.warnings) == ([], [])
+    request = SimulationRequest(schematic=result.schematic, analysis=OpAnalysis())
+    simulation = simulate_request(request, threading.Event())
+    assert simulation.errors == []
+    values = {t.net: t.values for t in simulation.traces if t.net}
+    assert values == {"+15": [pytest.approx(1)], "out": [pytest.approx(2)]}

@@ -486,7 +486,7 @@ export const fr = {
   "diag.IMPORT.renamedPrefix":
     "{name} est renommé {newName} : en SPICE, le nom de ce composant doit commencer par {prefix}.",
   "diag.IMPORT.nodeRenamed":
-    "Le nœud « {node} » est renommé « {newName} » (lettres, chiffres et _ seulement).",
+    "Le nœud « {node} » est renommé « {newName} » (lettres, chiffres, _, + et - seulement).",
   "diag.IMPORT.labelOnGround.one":
     "Étiquette {names} reliée à la masse : LTspice appelle ce nœud 0, elle devient une masse.",
   "diag.IMPORT.labelOnGround.many":
