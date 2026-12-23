@@ -1,2 +1,6 @@
+# Security fixes for packages that only svgo (used by Astro) brings in. Remove a line once svgo asks
+# for a fixed version by itself (`pnpm why css-select`).
 overrides:
+  # The first css-select made for domutils 4: 3.x has no fix for its 6 alerts (4.1.0 has).
+  css-select: "^7.0.0"
   css-what: ">=8.1.0"
