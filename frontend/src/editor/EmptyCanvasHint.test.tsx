@@ -12,7 +12,7 @@ const hint = () => screen.queryByRole("note", { name: "Premiers pas" });
 describe("EmptyCanvasHint", () => {
   it("shows on an empty schematic, with the first palette key and the wire key", () => {
     render(<EmptyCanvasHint />);
-    expect(hint()).toHaveTextContent("appuyez sur 1 pour choisir « Résistance »");
+    expect(hint()).toHaveTextContent("appuie sur 1 pour choisir « Résistance »");
     expect(hint()).toHaveTextContent("touche W");
     expect(hint()).toHaveTextContent("? pour voir tous les raccourcis");
   });
