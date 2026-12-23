@@ -7,7 +7,14 @@ from fastapi.testclient import TestClient
 from app.engines import NgspiceNotFoundError, locate_ngspice
 from app.main import app
 from app.mcp.tools import build_netlist, simulate
-from app.models import Diagnostic, OpAnalysis, Schematic, SimulationResult, Trace
+from app.models import (
+    Diagnostic,
+    OpAnalysis,
+    Schematic,
+    SchematicParameter,
+    SimulationResult,
+    Trace,
+)
 from app.models.netlist import ComponentTarget, NetTarget
 from app.netlist.generate import generate_netlist, netlist_and_nodes
 from app.netlist.node_names import NODE_NAME, restore_result, spice_nodes
@@ -113,6 +120,25 @@ def test_v_plus_and_v_p_stay_two_nodes() -> None:
     result = generate_netlist(circuit("v+", "v_p", "v(V+) - v(v_p)"), OpAnalysis())
     assert "R1 v_p_2 v_p 1k" in result.netlist.splitlines()
     assert set(result.nets) == {"v+", "v_p", "sum", "0"}
+
+
+def with_parameter(name: str, value: str) -> Schematic:
+    schematic = circuit(formula=f"v(v+)*{name}")
+    parameter = SchematicParameter(name=name, value=value)
+    return schematic.model_copy(update={"parameters": [parameter]})
+
+
+@pytest.mark.parametrize("name", ["v_p", "V_P"])
+def test_a_parameter_keeps_its_name(name: str) -> None:
+    schematic = with_parameter(name, "1M")
+    engine, nodes = netlist_and_nodes(schematic, OpAnalysis())
+    assert nodes is not None and nodes.shown["v_p_2"] == "v+"
+    assert f"B1 sum 0 V=v(v_p_2)*{name}" in engine.netlist.splitlines()
+    # The warning on the parameter ('1M' is milli) goes through restore_result() too.
+    result = SimulationResult(analysis="op", traces=[], errors=[], warnings=engine.warnings)
+    (warning,) = restore_result(result, nodes.shown).warnings
+    assert warning.params["parameter"] == name
+    assert f"« {name} »" in warning.message and "v+" not in warning.message
 
 
 def test_an_unknown_node_is_still_refused_in_a_formula() -> None:
