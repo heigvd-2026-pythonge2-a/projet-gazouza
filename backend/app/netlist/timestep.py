@@ -122,6 +122,7 @@ def pulse_warnings(
     makes the period longer instead). Not when the simulation ends before the second pulse: a
     step written as a long pulse is right.
     """
+    shortest_edge = tran_step(analysis)  # what ngspice takes for a rise or a fall of zero
     warnings: list[Diagnostic] = []
     for comp in schematic.components:
         if comp.type not in SOURCE_TYPES or comp.params.get("waveform") != "pulse":
@@ -129,7 +130,7 @@ def pulse_warnings(
         if (times := _pulse_times(comp, values or {})) is None:
             continue
         delay, rise, fall, width, period = times
-        duration = rise + width + fall
+        duration = (rise or shortest_edge) + width + (fall or shortest_edge)
         repeated = period > 0 and delay + period < analysis.stop_time
         # Negative times are errors already; a sum that overflows says nothing.
         if min(rise, width, fall) < 0 or not repeated or not math.isfinite(duration):

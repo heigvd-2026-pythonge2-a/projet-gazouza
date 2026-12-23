@@ -89,6 +89,8 @@ POSITIVE_PARAMS = {
 }
 # Durations of a pulse: ngspice accepts them below zero and draws another curve, without a word
 # (a negative width: high all the time). Zero has a meaning: the shortest edge, a single pulse.
+# Not `delay`, `sin_delay` nor `damping`: below zero, ngspice draws what is asked (the curve is
+# ahead by that time, or grows).
 NOT_NEGATIVE_PARAMS = {"rise", "fall", "width", "period"}
 GROUND_NODE = "0"
 IMPOSSIBLE = (

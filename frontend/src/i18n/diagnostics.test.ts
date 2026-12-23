@@ -406,6 +406,11 @@ describe("values and formulas checked before the simulation (#765)", () => {
     expect(english("BAD_VALUE", { ...r1, ...param, variant: "positive", value: "{a} = 0" })).toBe(
       'R1: "Resistance" only accepts a value above zero, not "{a} = 0".',
     );
+    const width = { comp_type: "voltage_source", param: "width", param_label: "Durée haute" };
+    const v1 = { subject_kind: "named", subject_name: "V1" };
+    expect(english("BAD_VALUE", { ...v1, ...width, variant: "negative", value: "-1m" })).toBe(
+      'V1: "Pulse width" does not accept a negative value ("-1m").',
+    );
     expect(english("STEP_INVALID", { variant: "not_positive", name: "R1" })).toBe(
       "R1 can only take values above zero: change those of the sweep.",
     );

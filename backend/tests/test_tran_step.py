@@ -219,11 +219,16 @@ def pulse_diagnostics(schematic: Schematic, stop_time: float = 0.01) -> list[tup
 
 
 @pytest.mark.parametrize(
-    ("width", "period"),
-    [("1.5m", "1m"), ("1m", "1m"), ("{3*1m}", "2m")],
+    ("width", "period", "rise"),
+    [
+        ("1.5m", "1m", "1n"),
+        ("1m", "1m", "1n"),
+        ("{3*1m}", "2m", "1n"),
+        ("1m", "1m", "0"),  # ngspice draws an edge of zero over one step
+    ],
 )
-def test_pulse_longer_than_its_period_is_a_warning(width: str, period: str) -> None:
-    assert pulse_diagnostics(pulse(width, period)) == [("warning", "pulse_period")]
+def test_pulse_longer_than_its_period_is_a_warning(width: str, period: str, rise: str) -> None:
+    assert pulse_diagnostics(pulse(width, period, rise)) == [("warning", "pulse_period")]
 
 
 @pytest.mark.parametrize(
@@ -234,6 +239,7 @@ def test_pulse_longer_than_its_period_is_a_warning(width: str, period: str) -> N
         ("1m", "0", "1n"),  # a single pulse
         ("20m", "20m", "1n"),  # a step: the simulation ends before the period
         ("0", "1m", "0"),
+        ("0.99m", "1m", "0"),  # two edges of one step (1 µs) fit
     ],
 )
 def test_pulse_that_fits_says_nothing(width: str, period: str, rise: str) -> None:
@@ -241,7 +247,7 @@ def test_pulse_that_fits_says_nothing(width: str, period: str, rise: str) -> Non
 
 
 def test_pulse_period_message() -> None:
-    result = generate_netlist(pulse("1.5m", "1m", rise="0"), TranAnalysis(stop_time=0.01))
+    result = generate_netlist(pulse("1.4m", "1m", rise="50u"), TranAnalysis(stop_time=0.01))
     (warning,) = [w for w in result.warnings if w.code == "BAD_VALUE"]
     assert warning.message == (
         "V1 : l'impulsion (montée, durée haute et descente : 1,5 ms) est plus longue que sa "
@@ -249,8 +255,27 @@ def test_pulse_period_message() -> None:
         "0 pour une seule impulsion."
     )
     assert warning.params == {
-        "variant": "pulse_period", "comp": "V1", "duration": 0.0015, "period": 0.001,
+        "variant": "pulse_period", "comp": "V1", "duration": pytest.approx(0.0015),
+        "period": 0.001,
     }  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "schematic",
+    [
+        pulse("0.5m", "1m", delay="-0.25m"),
+        sine("1k", delay="-0.25m"),
+        source_circuit(
+            waveform="sin", offset="0", amplitude="1", frequency="1k", sin_delay="0",
+            damping="-200", phase="0",
+        ),
+    ],
+    ids=["delay", "sin_delay", "damping"],
+)  # fmt: skip
+def test_a_negative_delay_or_damping_is_fine(schematic: Schematic) -> None:
+    # ngspice draws the curve ahead by that time, or growing: nothing to report.
+    result = generate_netlist(schematic, TranAnalysis(stop_time=0.01, points=10_000))
+    assert (result.errors, result.warnings) == ([], [])
 
 
 @pytest.mark.parametrize(
