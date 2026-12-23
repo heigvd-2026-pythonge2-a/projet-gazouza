@@ -582,9 +582,9 @@ et `step_count` (le nombre de valeurs) : le moteur les remplit (#727) et
    1. un nœud qui touche une masse s'appelle `0` ;
    2. un nœud qui touche une étiquette prend son nom. Un nom que ngspice lirait comme un calcul ou
       un nombre (`v+`, `-15`, `5V`) devient dans la netlist un nom sûr et unique (`v_p`, `n_m15`,
-      `n_5V`, puis `v_p_2`… s'il est déjà pris), aussi dans les formules (#741,
-      `backend/app/netlist/node_names.py`). Lui seul change : `nets`, les courbes et les messages
-      redonnent le nom de l'étiquette ;
+      `n_5V`, puis `v_p_2`… s'il est déjà pris par un nœud, un composant ou un paramètre), aussi
+      dans les formules (#741, `backend/app/netlist/node_names.py`). Lui seul change : `nets`, les
+      courbes et les messages redonnent le nom de l'étiquette ;
    3. les autres s'appellent `n1`, `n2`… dans l'ordre où on les rencontre en parcourant les
       composants (ordre de la liste), puis leurs broches (ordre de la bibliothèque).
 4. **Écrire l'en-tête** : `* ` suivi du `title` du schéma (ou `* Psice` s'il n'y en a pas),

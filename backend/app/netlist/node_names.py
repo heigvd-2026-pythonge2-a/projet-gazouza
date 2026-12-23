@@ -48,10 +48,12 @@ def rename(
     schematic: Schematic, nodes: Nodes, library: dict[str, ComponentType]
 ) -> tuple[Schematic, Nodes]:
     """The checked schematic and its nodes with SPICE names; `Nodes.shown` maps them back."""
-    # The names of the components too: `restore_result` must not mistake a source V_p for v+.
-    components = [c.name for c in schematic.components if c.name]
+    # The names of the components and of the parameters too: `restore_result` must not mistake a
+    # source V_p, or a parameter v_p, for v+.
+    taken = [c.name for c in schematic.components if c.name]
+    taken += [p.name.strip() for p in schematic.parameters]
     names = dict.fromkeys([*nodes.pin_node.values(), *nodes.nets])
-    renamed = spice_nodes(names, components)
+    renamed = spice_nodes(names, taken)
     if not renamed:
         return schematic, nodes
     nodes = replace(
