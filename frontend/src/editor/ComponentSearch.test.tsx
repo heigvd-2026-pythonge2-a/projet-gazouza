@@ -85,7 +85,7 @@ describe("component search (#655)", () => {
     const user = userEvent.setup();
     render(<EditorToolbar />);
     await user.click(searchButton());
-    expect(screen.getByText(/Tapez le nom d'un composant/)).toBeInTheDocument();
+    expect(screen.getByText(/Tape le nom d'un composant/)).toBeInTheDocument();
     await user.type(field(), "xyzzy");
     expect(screen.getByRole("status")).toHaveTextContent("Aucun composant ni modèle");
     await user.keyboard("{Enter}");

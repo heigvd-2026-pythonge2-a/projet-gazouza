@@ -18,7 +18,7 @@ export const fr = {
   "settings.files.associate": "Associer à cette copie",
   "settings.files.unregister": "Supprimer l'association",
   "settings.files.userChoiceNote":
-    "Remarque : si vous avez déjà choisi une application par défaut via « Ouvrir avec » dans Windows, Windows conserve ce choix prioritaire (UserChoice). Dans ce cas, changez le programme par défaut depuis l'Explorateur Windows.",
+    "Remarque : si tu as déjà choisi une application par défaut via « Ouvrir avec » dans Windows, Windows conserve ce choix prioritaire (UserChoice). Dans ce cas, change le programme par défaut depuis l'Explorateur Windows.",
   "settings.files.error": "Impossible de mettre à jour l'association des fichiers .psice.",
   "settings.theme.legend": "Thème",
   "settings.theme.system": "Système",
@@ -57,7 +57,7 @@ export const fr = {
   "layout.error.rescue": "Enregistrer une copie du schéma",
   "layout.error.appTitle": "Une erreur empêche d'afficher Psice.",
   "layout.error.appHint":
-    "Le schéma en cours est encore en mémoire : enregistrez-en une copie avant de recharger.",
+    "Le schéma en cours est encore en mémoire : enregistres-en une copie avant de recharger.",
   "layout.error.reload": "Recharger",
 
   "app.toolbar.tools": "Outils",
@@ -801,11 +801,11 @@ export const fr = {
   "editor.palette.searchTitle":
     "Filtrer les composants par nom. Entrée : choisir le premier, Échap : effacer",
   "editor.palette.empty": "Aucun composant",
-  "editor.palette.emptyModels": "Un modèle réel (LT1055, BC547…) ? Cherchez-le avec Ctrl+K.",
+  "editor.palette.emptyModels": "Un modèle réel (LT1055, BC547…) ? Cherche-le avec Ctrl+K.",
   "editor.componentSearch.aria": "Rechercher un composant ou un modèle",
   "editor.componentSearch.placeholder": "LT1055, BC547, résistance…",
   "editor.componentSearch.hint":
-    "Tapez le nom d'un composant ou d'un modèle réel, puis Entrée pour le poser.",
+    "Tape le nom d'un composant ou d'un modèle réel, puis Entrée pour le poser.",
   "editor.componentSearch.empty": "Aucun composant ni modèle",
   "editor.componentSearch.results": "Composants et modèles trouvés",
   "editor.palette.foldGroup": "Replier ce groupe",
@@ -827,7 +827,7 @@ export const fr = {
   "editor.inspector.multiSelected": "{count} éléments sélectionnés.",
   "editor.inspector.wireNoProps": "Un fil n'a pas de propriétés.",
   "editor.inspector.empty":
-    "Sélectionnez un composant ou un texte pour voir et modifier ses propriétés.",
+    "Sélectionne un composant ou un texte pour voir et modifier ses propriétés.",
 
   "editor.textStyle.size": "Taille",
   "editor.textStyle.size.small": "Petit",
@@ -882,7 +882,7 @@ export const fr = {
   "editor.status.selection.wire": "Sélection : fil",
   "editor.status.selection.multi": "{count} éléments sélectionnés",
   "editor.status.unconnectedTitle":
-    "Ces broches sont marquées en rouge sur le schéma : reliez-les avant de simuler.",
+    "Ces broches sont marquées en rouge sur le schéma : relie-les avant de simuler.",
   "editor.status.unconnected.one": "{count} broche non connectée",
   "editor.status.unconnected.other": "{count} broches non connectées",
   "editor.status.shortcutsTitle": "Tous les raccourcis (touche ?)",
@@ -1026,11 +1026,11 @@ export const fr = {
 
   "editor.emptyHint.aria": "Premiers pas",
   "editor.emptyHint.title": "Le schéma est vide",
-  "editor.emptyHint.drag": "Glissez un composant depuis la palette",
-  "editor.emptyHint.orPressBefore": ", ou appuyez sur ",
+  "editor.emptyHint.drag": "Glisse un composant depuis la palette",
+  "editor.emptyHint.orPressBefore": ", ou appuie sur ",
   "editor.emptyHint.orPressAfter": " pour {action}",
   "editor.emptyHint.pickFirst": "choisir « {label} »",
-  "editor.emptyHint.wireBefore": "Reliez les broches avec un fil (touche ",
+  "editor.emptyHint.wireBefore": "Relie les broches avec un fil (touche ",
   "editor.emptyHint.wireAfter": ")",
   "editor.emptyHint.shortcutsAfter": " pour voir tous les raccourcis",
   "editor.emptyHint.openExample": "Ouvrir un exemple",
@@ -1136,7 +1136,7 @@ export const fr = {
     "Réglage avancé : plus grand pas de calcul, en secondes ; vide : durée / points",
   "editor.sim.tran.maxStepAuto": "auto",
   "editor.sim.slowWarningTitle": "Aucune limite : tu peux lancer, et arrêter avec le bouton Stop",
-  "editor.sim.source.noSourcesTitle": "Posez d'abord une source sur le schéma",
+  "editor.sim.source.noSourcesTitle": "Pose d'abord une source sur le schéma",
   "editor.sim.source.none": "aucune source",
   "editor.sim.ac.sourceCaption": "Entrée",
   "editor.sim.ac.sourceLabel": "Source d'entrée",
@@ -1166,7 +1166,7 @@ export const fr = {
   "editor.sim.dc.stepLabel": "Pas du balayage ({unit})",
   "editor.sim.dc.stepTitle": "Écart entre deux valeurs calculées (100m = 0,1)",
   "editor.sim.node.none": "aucun nœud",
-  "editor.sim.node.noNodesTitle": "Posez d'abord des composants sur le schéma",
+  "editor.sim.node.noNodesTitle": "Pose d'abord des composants sur le schéma",
   "editor.sim.node.ground": "Masse (0 V)",
   "editor.sim.node.refCaption": "Réf.",
   "editor.sim.node.refLabel": "Nœud de référence",
@@ -1188,7 +1188,7 @@ export const fr = {
   "editor.sim.noise.outputLabel": "Nœud de sortie",
   "editor.sim.noise.outputTitle": "Nœud où le bruit de sortie est mesuré",
   "editor.sim.diagnostic.showOnSchematic": "Montrer sur le schéma",
-  "editor.sim.op.hoverHint": "Survolez pour le voir sur le schéma",
+  "editor.sim.op.hoverHint": "Survole pour le voir sur le schéma",
   "editor.sim.report.running": "Simulation en cours…",
   "editor.sim.report.stale":
     "Le schéma a été modifié depuis la dernière simulation : relance-la pour voir les résultats.",
@@ -1264,7 +1264,7 @@ export const fr = {
   "editor.animation.button.stop": "Arrêter l'animation",
   "editor.animation.button.start": "Animer le courant",
   "editor.animation.stale":
-    "Schéma modifié depuis la simulation : relancez-la pour animer le courant.",
+    "Schéma modifié depuis la simulation : relance-la pour animer le courant.",
   "editor.animation.group.aria": "Animation du courant",
   "editor.animation.direction.aria": "Sens du courant",
   "editor.animation.direction.conventional": "Sens conventionnel",
@@ -1290,7 +1290,7 @@ export const fr = {
   "editor.unsaved.cancel": "Annuler",
   "editor.externalOpen.title": "Ouvrir le fichier",
   "editor.externalOpen.body":
-    "Voulez-vous ouvrir « {file} » dans cette fenêtre ou dans une nouvelle fenêtre ?",
+    "Veux-tu ouvrir « {file} » dans cette fenêtre ou dans une nouvelle fenêtre ?",
   "editor.externalOpen.openHere": "Ouvrir ici",
   "editor.externalOpen.newWindow": "Nouvelle fenêtre",
   "editor.externalOpen.cancel": "Annuler",
@@ -1318,7 +1318,7 @@ export const fr = {
   "editor.team.titleAbout": "À propos de Psice",
   "editor.team.subtitle": "Simulateur de circuits pour débutants · version {version}",
   "editor.team.license":
-    "Projet HEIG-VD, 2026. Logiciel libre sous licence MIT : vous pouvez le copier et le modifier, à condition de garder les noms des auteurs.",
+    "Projet HEIG-VD, 2026. Logiciel libre sous licence MIT : tu peux le copier et le modifier, à condition de garder les noms des auteurs.",
   "editor.team.closeHint": "Échap ou clic pour fermer",
   "editor.file.picker.all": "Tous les schémas",
   "editor.file.picker.psice": "Schéma Psice",
@@ -1335,7 +1335,7 @@ export const fr = {
   "editor.file.exportEmpty": "Le schéma est vide : il n'y a rien à exporter.",
   "editor.file.exportError": "Impossible de créer l'image du schéma.",
   "editor.file.dropUnsupported":
-    "« {name} » n'est pas un schéma Psice. Déposez un fichier .psice, ou un schéma LTspice .asc, pour l'ouvrir.",
+    "« {name} » n'est pas un schéma Psice. Dépose un fichier .psice, ou un schéma LTspice .asc, pour l'ouvrir.",
   "editor.file.ltspice.failedList": "Ce fichier LTspice n'a pas pu être importé :\n{list}",
   "editor.file.ltspice.failed": "Ce fichier LTspice n'a pas pu être importé.",
   "editor.file.ltspice.openErrorDetail": "Le schéma importé ne peut pas être ouvert : {message}",
@@ -1499,7 +1499,7 @@ export const fr = {
   "plot.chart.splitByUnitTitle": "Séparer les tensions (V) et les courants (A) sur deux graphiques",
   "plot.chart.splitEachTitle": "Afficher chaque courbe sur un graphique séparé",
   "plot.chart.empty":
-    "Aucune courbe sur ce graphique. Choisissez une grandeur ci-dessus pour l'y déplacer.",
+    "Aucune courbe sur ce graphique. Choisis une grandeur ci-dessus pour l'y déplacer.",
   "plot.chart.resizeAria": "Redimensionner la hauteur du graphique",
   "plot.chart.resizeTitle": "Glisser pour ajuster la hauteur · Double-clic : hauteur par défaut",
   "plot.panel.errorPrefix": "Erreur :",
@@ -1586,9 +1586,10 @@ export const fr = {
   "plot.table.slope": "Pente (ΔY/ΔX)",
   "plot.chart.splitEachUnitTitle": "Séparer chaque grandeur sur son propre graphique",
   "plot.chart.ungraduatedCaption": "Sans axe gradué :",
-  "plot.chart.ungraduatedHint": "déplacez sur un autre graphique pour afficher son axe vertical.",
+  "plot.chart.ungraduatedHint":
+    "déplace la courbe sur un autre graphique pour afficher son axe vertical.",
   "plot.chart.ungraduatedTitle":
-    "Sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe",
+    "Sans axe gradué sur ce graphique — déplace la courbe sur un autre graphique pour afficher son axe",
   "plot.chart.ungraduatedBadge": "sans axe",
   "plot.equation.label": "Équation :",
   "plot.fft.toggleTitle": "Afficher ou masquer le spectre FFT d'une courbe temporelle",
@@ -1631,7 +1632,7 @@ export const fr = {
   "plot.audio.errorUnsupported": "L'API Web Audio n'est pas disponible dans cet environnement.",
   "plot.equation.title": "Trace calculée par équation",
   "plot.equation.titleUngraduated":
-    "Trace calculée par équation (sans axe gradué sur ce graphique — déplacez sur un autre graphique pour afficher son axe)",
+    "Trace calculée par équation (sans axe gradué sur ce graphique — déplace-la sur un autre graphique pour afficher son axe)",
   "plot.equation.removeAria": "Supprimer l'équation {name}",
   "plot.equation.removeTitle": "Supprimer cette équation",
   "plot.equation.duplicate": "Une trace nommée « {name} » existe déjà.",
@@ -1705,7 +1706,7 @@ export const fr = {
   "api.tooLarge":
     "Le résultat de la simulation est trop gros pour être affiché : réduis le nombre de points de l'analyse.",
   "api.demoUnavailable":
-    "La démo en ligne ne simule que les circuits d'exemple, tels quels : installez Psice pour simuler les vôtres.",
+    "La démo en ligne ne simule que les circuits d'exemple, tels quels : installe Psice pour simuler les tiens.",
 } as const;
 
 export type MessageKey = keyof typeof fr;
