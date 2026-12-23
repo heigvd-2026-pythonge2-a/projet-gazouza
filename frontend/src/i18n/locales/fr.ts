@@ -257,6 +257,8 @@ export const fr = {
     "{name} n'est pas un nom valide pour « {label} » : il doit commencer par une lettre et ne contenir que des lettres, des chiffres et _ (par ex. U1).",
   "diag.BAD_PREFIX.regular":
     "{name} n'est pas un nom valide pour « {label} » : il doit commencer par {prefix} et ne contenir que des lettres, des chiffres et _.",
+  "diag.BAD_PREFIX.reserved":
+    "{name} n'est pas un nom valide pour « {label} » : « __psice_ » est réservé aux noms ajoutés par Psice.",
   "diag.MISSING_PARAM": "{subject} : « {param} » n'est pas renseigné.",
   "diag.BAD_VALUE.choice": "{subject} : « {value} » n'est pas un choix possible.",
   "diag.BAD_VALUE.param": "{subject} : « {value} » n'est pas une valeur valide pour « {param} ».",
@@ -264,6 +266,8 @@ export const fr = {
     "{subject} : « {param} » n'accepte qu'une valeur plus grande que zéro, pas « {value} ».",
   "diag.BAD_VALUE.tranStart":
     "Le début de l'enregistrement ({start}) doit être avant la fin de la simulation ({stop}).",
+  "diag.BAD_VALUE.acRange":
+    "La fréquence de début ({start}) doit être inférieure ou égale à la fréquence de fin ({stop}).",
   "diag.BAD_VALUE.analysis": "L'analyse contient une valeur infinie ou invalide.",
   "diag.BAD_VALUE.expressionChar":
     "{subject} : le caractère « {char} » n'a pas sa place dans une formule.",
@@ -306,6 +310,8 @@ export const fr = {
   "diag.BAD_VALUE.pointsOrder":
     "{subject} : les temps doivent croître : « {after} » vient après « {before} ».",
   "diag.BAD_VALUE.pointsTooMany": "{subject} : {count} points, {max} au plus.",
+  "diag.BAD_LABEL_NAME.reserved":
+    "« {value} » n'est pas un nom de nœud valide : gnd, time, frequency, temper et alli sont réservés par le simulateur (pour la masse, utilise le symbole de masse).",
   "diag.BAD_LABEL_NAME":
     "« {value} » n'est pas un nom de nœud valide : lettres, chiffres et _, en commençant par une lettre, et pas n1, n2… (réservés aux noms automatiques).",
   "diag.MILLI_SUFFIX":
@@ -351,6 +357,10 @@ export const fr = {
     "{comp} ({source}) : un point toutes les {step}, la courbe sera mal dessinée. {advice}",
   "diag.STEP_INVALID.componentNotFound":
     "Le composant balayé n'existe pas : choisis-le à nouveau dans la fenêtre d'analyse.",
+  "diag.STEP_INVALID.badValues":
+    "Balayage impossible : vérifie la première et la dernière valeur, et le pas ou le nombre de points.",
+  "diag.STEP_INVALID.farTooManyValues":
+    "Le balayage donne beaucoup trop de valeurs : {max} au plus. Réduis l'intervalle ou le nombre de points.",
   "diag.STEP_INVALID.notSteppable":
     "{name} n'a pas de valeur à balayer : choisis une résistance, un condensateur, une bobine ou une source continue.",
   "diag.STEP_INVALID.dcSource":
@@ -383,6 +393,8 @@ export const fr = {
     "L'analyse de bruit ne se lance pas encore avec un balayage (.step) : lance-la sans balayage.",
   "diag.SIMULATION_TIMEOUT":
     "La simulation ngspice a dépassé le délai maximal de {timeout} s et a été interrompue.",
+  "diag.SIMULATION_TIMEOUT.sweep":
+    "Le balayage a dépassé le délai maximal de {timeout} s et a été interrompu.",
   "diag.SIMULATION_FAILED.manyPoints":
     "La simulation produira au moins {points} points : elle peut être lente et les courbes lourdes à afficher. Pour aller plus vite, {advice}.",
   "diag.SIMULATION_FAILED.tooManyPoints":
@@ -437,6 +449,28 @@ export const fr = {
     "Impossible d'inspecter le fichier de résultats produit par ngspice : {detail}.",
   "diag.SIMULATION_FAILED.rawReadError":
     "Impossible de lire les résultats produits par ngspice : {detail}.",
+  "diag.SIMULATION_FAILED.undefinedParameter":
+    "Un paramètre utilisé dans le circuit n'est pas défini.",
+  "diag.SIMULATION_FAILED.undefinedParameterName":
+    "Paramètre « {name} » non défini dans le circuit.",
+  "diag.SIMULATION_FAILED.unknownFunction": "Fonction inconnue dans une expression de la netlist.",
+  "diag.SIMULATION_FAILED.unknownFunctionName": "Fonction « {name} » inconnue dans l'expression.",
+  "diag.SIMULATION_FAILED.pwlNonIncreasing":
+    "Les instants de la source PWL doivent être strictement croissants.",
+  "diag.SIMULATION_FAILED.pwlNonIncreasingName":
+    "Les instants de la source PWL « {name} » doivent être strictement croissants.",
+  "diag.SIMULATION_FAILED.nonPositiveDefinite":
+    "Un couplage magnétique est impossible : K doit être compris entre -1 et 1, et les couplages possibles ensemble.",
+  "diag.SIMULATION_FAILED.nonPositiveDefiniteNames":
+    "Couplage magnétique impossible ({names}) : K doit être compris entre -1 et 1, et les couplages possibles ensemble.",
+  "diag.SIMULATION_FAILED.noiseFailed":
+    "La simulation de bruit ngspice a échoué sans produire de résultats.",
+  "diag.SIMULATION_FAILED.noiseFailedDetail": "La simulation de bruit ngspice a échoué : {summary}",
+  "diag.SIMULATION_FAILED.unsafeNetlist":
+    "Psice refuse de simuler cette netlist, pour des raisons de sécurité. Détail : {message}",
+  "diag.SIMULATION_FAILED.unreadable":
+    "Les résultats de ngspice ne peuvent pas être lus. Détail : {message}",
+  "diag.SIMULATION_FAILED.other": "La simulation a échoué. Détail : {message}",
   "diag.MODEL_FILE_INVALID":
     "Ce fichier de modèles est refusé, rien n'a été ajouté. Raison (pour la personne qui a écrit le fichier) : {reason}",
   "diag.IMPORT.paramUnresolved":

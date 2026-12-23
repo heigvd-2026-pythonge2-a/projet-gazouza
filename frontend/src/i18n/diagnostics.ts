@@ -107,6 +107,18 @@ function translateManyPointsAdvice(key: string, locale: Locale): string | undefi
   }
 }
 
+/** A failure that ngspice explains with a name, or without one when it could not be read. */
+function translateNamed(
+  key: "undefinedParameter" | "unknownFunction" | "pwlNonIncreasing",
+  params: DiagnosticParams | undefined,
+  locale: Locale,
+): string {
+  const name = strParam(params, "name");
+  return name !== undefined
+    ? translate(locale, `diag.SIMULATION_FAILED.${key}Name`, { name })
+    : translate(locale, `diag.SIMULATION_FAILED.${key}`);
+}
+
 function translateSimulationFailed(
   params: DiagnosticParams | undefined,
   locale: Locale,
@@ -267,8 +279,36 @@ function translateSimulationFailed(
         ? translate(locale, "diag.SIMULATION_FAILED.rawReadError", { detail })
         : fallback;
     }
+    case "undefined_parameter":
+      return translateNamed("undefinedParameter", params, locale);
+    case "unknown_function":
+      return translateNamed("unknownFunction", params, locale);
+    case "pwl_non_increasing":
+      return translateNamed("pwlNonIncreasing", params, locale);
+    case "non_positive_definite": {
+      const names = strParam(params, "names") ?? strParam(params, "name");
+      return names !== undefined
+        ? translate(locale, "diag.SIMULATION_FAILED.nonPositiveDefiniteNames", { names })
+        : translate(locale, "diag.SIMULATION_FAILED.nonPositiveDefinite");
+    }
+    case "noise_failed": {
+      const summary = strParam(params, "summary");
+      return summary
+        ? translate(locale, "diag.SIMULATION_FAILED.noiseFailedDetail", { summary })
+        : translate(locale, "diag.SIMULATION_FAILED.noiseFailed");
+    }
+    case "unsafe_netlist":
+      return translate(locale, "diag.SIMULATION_FAILED.unsafeNetlist", { message: fallback });
+    case "raw_parse_error":
+    case "noise_parse_error":
+    case "noise_no_plot":
+    case "noise_missing_vectors":
+    case "tf_parse_error":
+      return translate(locale, "diag.SIMULATION_FAILED.unreadable", { message: fallback });
     default:
-      return fallback;
+      // The many ways ngspice's answer can be wrong have no `variant`: at least say in the user's
+      // language what happened, and keep the backend's explanation.
+      return translate(locale, "diag.SIMULATION_FAILED.other", { message: fallback });
   }
 }
 
@@ -471,8 +511,9 @@ export function translateDiagnostic(
       const rawLabel = strParam(p, "label");
       if (!name || !type || !rawLabel) return diagnostic.message;
       const label = translateComponentLabel(type, rawLabel, locale);
-      if (strParam(p, "variant") === "subcircuit") {
-        return translate(locale, "diag.BAD_PREFIX.subcircuit", { name, label });
+      const variant = strParam(p, "variant");
+      if (variant === "subcircuit" || variant === "reserved") {
+        return translate(locale, `diag.BAD_PREFIX.${variant}`, { name, label });
       }
       const prefix = strParam(p, "prefix");
       return prefix
@@ -491,6 +532,16 @@ export function translateDiagnostic(
     case "BAD_VALUE": {
       const variant = strParam(p, "variant");
       if (variant === "analysis") return translate(locale, "diag.BAD_VALUE.analysis");
+      if (variant === "ac_range") {
+        const start = numParam(p, "start");
+        const stop = numParam(p, "stop");
+        return start !== undefined && stop !== undefined
+          ? translate(locale, "diag.BAD_VALUE.acRange", {
+              start: formatDiagSi(start, "Hz", locale),
+              stop: formatDiagSi(stop, "Hz", locale),
+            })
+          : diagnostic.message;
+      }
       if (variant === "tran_start") {
         const start = numParam(p, "start");
         const stop = numParam(p, "stop");
@@ -525,8 +576,11 @@ export function translateDiagnostic(
     }
     case "BAD_LABEL_NAME": {
       const value = strParam(p, "value");
+      const reserved = strParam(p, "variant") === "reserved";
       return value !== undefined
-        ? translate(locale, "diag.BAD_LABEL_NAME", { value })
+        ? translate(locale, reserved ? "diag.BAD_LABEL_NAME.reserved" : "diag.BAD_LABEL_NAME", {
+            value,
+          })
         : diagnostic.message;
     }
     case "MILLI_SUFFIX": {
@@ -703,8 +757,8 @@ export function translateDiagnostic(
     case "TRAN_STEP_TOO_LARGE":
       return translateTranStep(p, locale, diagnostic.message);
     case "STEP_INVALID": {
-      // `bad_values` keeps the backend's message: it explains which bound is wrong (#608).
       const variant = strParam(p, "variant");
+      if (variant === "bad_values") return translate(locale, "diag.STEP_INVALID.badValues");
       if (variant === "component_not_found")
         return translate(locale, "diag.STEP_INVALID.componentNotFound");
       const name = strParam(p, "name");
@@ -718,6 +772,8 @@ export function translateDiagnostic(
       const max = numParam(p, "max");
       if (variant === "too_many_values" && count !== undefined && max !== undefined)
         return translate(locale, "diag.STEP_INVALID.tooManyValues", { count, max });
+      if (variant === "too_many_values" && max !== undefined)
+        return translate(locale, "diag.STEP_INVALID.farTooManyValues", { max });
       return diagnostic.message;
     }
     case "TF_INVALID": {
@@ -754,8 +810,9 @@ export function translateDiagnostic(
     }
     case "SIMULATION_TIMEOUT": {
       const timeout = numParam(p, "timeout");
+      const sweep = strParam(p, "variant") === "sweep_timeout";
       return timeout !== undefined
-        ? translate(locale, "diag.SIMULATION_TIMEOUT", {
+        ? translate(locale, sweep ? "diag.SIMULATION_TIMEOUT.sweep" : "diag.SIMULATION_TIMEOUT", {
             timeout: timeout.toLocaleString(numberLocale(locale)),
           })
         : diagnostic.message;
