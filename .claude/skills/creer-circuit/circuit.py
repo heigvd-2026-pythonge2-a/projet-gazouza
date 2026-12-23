@@ -33,9 +33,10 @@ sys.path.insert(0, str(REPO / "backend"))
 
 from app.models.schematic import Schematic
 from app.models.simulation import OpAnalysis
-from app.netlist.checks import AUTOMATIC_NAME, LABEL_NAME
+from app.netlist.checks import AUTOMATIC_NAME, RESERVED_NODE_NAMES
 from app.netlist.generate import generate_netlist
-from app.netlist.library import SUBCIRCUIT_PREFIX, get_library, spice_name
+from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, get_library, spice_name
+from app.netlist.node_names import NODE_NAME
 
 LIBRARY = get_library()
 
@@ -83,10 +84,16 @@ ROW_H = 16
 
 def check_net(net: str) -> None:
     """Raise early on a label name the backend refuses (BAD_LABEL_NAME)."""
-    if not LABEL_NAME.fullmatch(net) or AUTOMATIC_NAME.fullmatch(net):
+    if net.lower() in RESERVED_NODE_NAMES:
         raise ValueError(
-            f"Invalid net name {net!r}: letters, digits and _, starting with a letter, "
-            "and not n1, n2... (reserved for automatic names). Try 'vinv', 'mid'..."
+            f"Invalid net name {net!r}: {', '.join(sorted(RESERVED_NODE_NAMES))} are reserved by "
+            "the simulator (any case). For the ground, use net '0' in `place` or a 'ground' part."
+        )
+    if not NODE_NAME.fullmatch(net) or AUTOMATIC_NAME.fullmatch(net):
+        raise ValueError(
+            f"Invalid net name {net!r}: letters, digits, _, + and -, with at least one letter or "
+            "digit, but not only digits, and not n1, n2... (reserved for automatic names). "
+            "Try 'vinv', 'v+', '-15'..."
         )
 
 

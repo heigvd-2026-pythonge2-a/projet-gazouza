@@ -82,8 +82,11 @@ c.save(r"C:/Users/<utilisateur>/Documents/ampli.psice")
   dans LTspice (nom par défaut) : la netlist écrit `XU1`, donc `U1` et `XU1` ne peuvent pas
   exister ensemble. Pareil pour un **transformateur** : **`T1`** par défaut, `XT1` dans la
   netlist.
-- **Nom de nœud** (`net` d'une étiquette) : lettres, chiffres et `_`, commence par une lettre,
-  et **jamais `n1`, `n2`…** (réservés aux nœuds automatiques).
+- **Nom de nœud** (`net` d'une étiquette) : lettres, chiffres, `_`, `+` et `-`, avec au moins une
+  lettre ou un chiffre, mais pas que des chiffres : `out`, `v+`, `v-`, `-15` et `5V` sont bons,
+  `+` et `15` sont refusés. **Jamais `n1`, `n2`…** (réservés aux nœuds automatiques), ni `gnd`,
+  `time`, `frequency`, `temper`, `alli` (réservés par le simulateur, majuscules ou non). Pour la
+  masse : le nœud `"0"` dans `c.place`, ou un composant `ground`.
 
 ## Ce que fait `circuit.py` pour toi
 
