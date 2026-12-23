@@ -1932,6 +1932,13 @@ export function nameProblem(doc: EditorDoc, c: PlacedComponent, prefix: string):
   });
 }
 
+/**
+ * A node name (#741): letters, digits, "_", "+" and "-", like "v+", "-15" or "5V", but not only
+ * digits, and at least one letter or digit (`NODE_NAME` in `node_names.py`). The backend gives
+ * ngspice a name it can read, and the results come back with this one.
+ */
+const NODE_NAME = /^(?!\d+$)(?=.*[A-Za-z0-9])[A-Za-z0-9_+-]+$/;
+
 /** Node names that mean something else for ngspice (`RESERVED_NODE_NAMES` in `checks.py`). */
 const SIMULATOR_NODES: ReadonlySet<string> = new Set([
   "gnd",
@@ -1944,7 +1951,7 @@ const SIMULATOR_NODES: ReadonlySet<string> = new Set([
 /** Problem with a label's node name, or null if it is fine (docs/format-schema.md). */
 export function netNameProblem(net: string): string | null {
   if (net === "") return t("store.netName.required");
-  if (!IDENTIFIER.test(net)) return t("store.netName.identifier");
+  if (!NODE_NAME.test(net)) return t("store.netName.identifier");
   if (/^n\d+$/i.test(net)) return t("store.netName.reserved");
   if (SIMULATOR_NODES.has(net.toLowerCase())) return t("store.netName.simulator");
   return null;

@@ -556,7 +556,7 @@ export const en: Record<MessageKey, string> = {
     "{name} and {other} produce the same netlist name {spice}: rename one of them.",
 
   "store.netName.required": "Node name is required.",
-  "store.netName.identifier": "Letters, digits and _ only, starting with a letter.",
+  "store.netName.identifier": "Letters, digits, _, + and - only, and not just digits.",
   "store.netName.reserved": "This name is reserved for automatic nodes (n1, n2…).",
   "store.netName.simulator":
     "gnd, time, frequency, temper and alli are reserved by the simulator (for the ground, use the ground symbol).",
