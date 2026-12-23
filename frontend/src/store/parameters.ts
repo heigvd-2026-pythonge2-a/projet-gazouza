@@ -134,9 +134,12 @@ export function milliInNumber(value: string): ValueProblem | null {
   return suffix === "M" ? milliWarning(`${number}Meg${unit}`) : null;
 }
 
-/** Warns about the first number of a formula that ends in "M" (`"2*Rbase + 1M"`), or null. */
+/**
+ * Warns about the first number of a formula that ends in "M" (`"2*Rbase + 1M"`), or null. The node
+ * read by a probe is not a number: `"v(5M)"` (#741).
+ */
 export function milliInFormula(formula: string): ValueProblem | null {
-  for (const { groups } of formula.matchAll(WORD_RE)) {
+  for (const { groups } of formula.replace(PROBE_RE, "0").matchAll(WORD_RE)) {
     if (groups?.letters === "M") return milliWarning(`${groups.number}Meg`);
   }
   return null;

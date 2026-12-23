@@ -254,6 +254,7 @@ describe("sourceFormulaProblem", () => {
       "v( in , out ) + 2*i(V1)",
       "v(anywhere) > 0 ? sin(2*pi*50*time) : u(temper - 27)",
       "max(v(in), 0)",
+      "v(v+) - v(-15) + v(v+, v-)/2", // signs in the names of the nodes (#741)
       "v(in)/(gain - 5)",
     ]) {
       expect(sourceFormulaProblem(formula, values), formula).toBeNull();
@@ -297,6 +298,15 @@ describe("M read as milli (#766)", () => {
     for (const formula of ["1Meg", "1MEG", "1m", "1mil", "1MIL", "2*R1M", "M", "M2 + 1k", "_1M"]) {
       expect(milliInFormula(formula), formula).toBeNull();
     }
+  });
+
+  it("does not take the node of a probe for a number (#741)", () => {
+    for (const formula of ["v(5M)", "v(-5M, +5M)", "1Meg*V( 5M )"]) {
+      expect(milliInFormula(formula), formula).toBeNull();
+    }
+    expect(milliInFormula("v(5M)*2M")?.message).toMatch(/« 2Meg »/);
+    // Not a probe: the end of a longer name.
+    expect(milliInFormula("div(5M, 2)")?.message).toMatch(/« 5Meg »/);
   });
 
   it("warns about a parameter, a number or a formula", () => {

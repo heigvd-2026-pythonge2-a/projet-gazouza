@@ -141,6 +141,27 @@ describe("Inspector", () => {
     expect(name).not.toHaveAttribute("aria-invalid");
   });
 
+  it("takes a label named after a supply, like v+ or -15 (#741)", async () => {
+    const user = userEvent.setup();
+    const label = dropComponent("label");
+    render(<Inspector />);
+    const net = screen.getByLabelText("Nom du nœud");
+    const type = async (text: string) => {
+      await user.clear(net);
+      await user.type(net, text);
+      expect(editorState().doc.components.find((c) => c.id === label.id)!.params.net).toBe(text);
+    };
+
+    for (const text of ["v+", "-15"]) {
+      await type(text);
+      expect(net, text).not.toHaveAttribute("aria-invalid");
+      expect(net, text).not.toHaveAccessibleDescription();
+    }
+    await type("15");
+    expect(net).toHaveAttribute("aria-invalid", "true");
+    expect(net).toHaveAccessibleDescription(/pas que des chiffres/);
+  });
+
   it("checks the values while typing: errors and warnings", async () => {
     const user = userEvent.setup();
     dropComponent("resistor");

@@ -403,7 +403,15 @@ describe("checks shown while editing", () => {
   it("node names", () => {
     expect(netNameProblem("out")).toBeNull();
     expect(netNameProblem("")).toMatch(/obligatoire/);
-    expect(netNameProblem("1out")).toMatch(/Lettres/);
+    // As on the schematics of the course and in LTspice (#741).
+    for (const name of ["v+", "v-", "V+", "+15", "-15", "5V", "1out", "in_+", "_a", "n1+", "0V"]) {
+      expect(netNameProblem(name), name).toBeNull();
+    }
+    for (const name of ["0", "15", "+", "-", "_", "+-", "a b", " v+", "v(a)", "a,b", "a.b", "é"]) {
+      expect(netNameProblem(name), name).toMatch(/Lettres/);
+    }
+    // The message says why "15" and "+" are refused, although their characters are allowed.
+    expect(netNameProblem("+")).toMatch(/pas que des chiffres ni que des signes/);
     expect(netNameProblem("n12")).toMatch(/réservé/);
     for (const name of ["gnd", "GND", "time", "frequency", "temper", "alli"]) {
       expect(netNameProblem(name), name).toMatch(/réservés par le simulateur/);
