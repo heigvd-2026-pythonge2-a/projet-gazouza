@@ -23,6 +23,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SCHEMATIC_VERSION = 2
 
+# The limits of the editor (frontend/src/store/fileFormat.ts), so that a file it opens is
+# always accepted here (#765).
+MAX_SCHEMATIC_PARAMETERS = 200
+MAX_PARAMETER_LENGTH = 100_000  # characters
+
 
 class Point(BaseModel):
     """Position on the grid, in grid units. The y axis points down."""
@@ -39,6 +44,8 @@ class TextOffset(BaseModel):
     same side of it, while the text itself is always drawn upright. The editor snaps it to half
     a grid step.
     """
+
+    model_config = ConfigDict(allow_inf_nan=False)
 
     x: float
     y: float
@@ -198,13 +205,15 @@ class SchematicParameter(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str = Field(
-        description="Letters, digits and _, starting with a letter or _. Case is ignored."
+        max_length=MAX_PARAMETER_LENGTH,
+        description="Letters, digits and _, starting with a letter or _. Case is ignored.",
     )
     value: str = Field(
+        max_length=MAX_PARAMETER_LENGTH,
         description=(
             "A value as the user types it ('1k'), or a formula of the other parameters "
             "('2*Rbase', braces optional)."
-        )
+        ),
     )
 
 
@@ -238,6 +247,7 @@ class Schematic(BaseModel):
     texts: list[Text] = Field(default_factory=list, description="Ignored by the netlist.")
     parameters: list[SchematicParameter] = Field(
         default_factory=list,
+        max_length=MAX_SCHEMATIC_PARAMETERS,
         description=(
             "Named values for the formulas `{...}` of the component values (#612). Empty in "
             "a file written before them."

@@ -1354,6 +1354,7 @@
               "$ref": "#/components/schemas/SchematicParameter"
             },
             "type": "array",
+            "maxItems": 200,
             "title": "Parameters",
             "description": "Named values for the formulas `{...}` of the component values (#612). Empty in a file written before them."
           }
@@ -1366,11 +1367,13 @@
         "properties": {
           "name": {
             "type": "string",
+            "maxLength": 100000,
             "title": "Name",
             "description": "Letters, digits and _, starting with a letter or _. Case is ignored."
           },
           "value": {
             "type": "string",
+            "maxLength": 100000,
             "title": "Value",
             "description": "A value as the user types it ('1k'), or a formula of the other parameters ('2*Rbase', braces optional)."
           }
