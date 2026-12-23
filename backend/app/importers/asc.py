@@ -107,6 +107,8 @@ class _Placed:
     component: Component
     pins: dict[str, tuple[int, int]]
     symbol: str = ""  # LTspice symbol name, for the messages
+    # Pins of the LTspice symbol that Psice's component does not have ('SHDN').
+    extra: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
 def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
@@ -123,6 +125,7 @@ def import_asc(data: bytes | str, title: str | None = None) -> AscImport:
     components = [p.component for p in placed]
     junctions, wires = _connect(asc, placed)
     _check_opamp_pinout(placed, wires, result)
+    _check_extra_pins(asc, placed, result)
 
     result.schematic = Schematic(
         title=title, components=components, junctions=junctions, wires=wires
@@ -211,10 +214,15 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             )
             continue
 
-        pins = {}
-        for pin, dx, dy in definition.pins:
-            ox, oy = place(dx, dy, rotation, mirror)
-            pins[pin] = (symbol.x + ox, symbol.y + oy)
+        def positions(
+            offsets: tuple[tuple[str, int, int], ...],
+            turn: tuple[int, bool] = (rotation, mirror),
+            origin: tuple[int, int] = (symbol.x, symbol.y),
+        ) -> dict[str, tuple[int, int]]:
+            moved = {pin: place(dx, dy, *turn) for pin, dx, dy in offsets}
+            return {pin: (origin[0] + x, origin[1] + y) for pin, (x, y) in moved.items()}
+
+        pins, extra = positions(definition.pins), positions(definition.extra)
         center_x = sum(x for x, _ in pins.values()) / len(pins)
         center_y = sum(y for _, y in pins.values()) / len(pins)
         if definition.flipped:  # the pins stay where LTspice puts them, the drawing turns
@@ -268,7 +276,7 @@ def _components(asc: AscFile, result: AscImport) -> list[_Placed]:
             symbol.attributes
         ):
             result.ac_sources.append(component.id)
-        placed.append(_Placed(component, pins, symbol.name))
+        placed.append(_Placed(component, pins, symbol.name, extra))
         taken_by_file.add(new_name.upper())
         taken_in_netlist |= {new_name.upper(), spice_name(new_name, prefix).upper()}
     return placed
@@ -1348,9 +1356,9 @@ def _behavioral_sources(placed: list[_Placed], result: AscImport) -> list[_Place
 
 
 def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImport) -> None:
-    """Real op-amps of LTspice do not all have the common outline of REAL_OPAMP (LT1195,
-    LT1784... have their own). Their pins then land beside the wires: say why, instead of
-    leaving only "pin not connected" errors that the student cannot explain."""
+    """Some symbols of LTspice's OpAmps folder are not in OTHER_OPAMPS (LT1167 is an
+    instrumentation amplifier, LTC6363 has two outputs). Their pins land beside the wires: say
+    why, instead of leaving only "pin not connected" errors that the student cannot explain."""
     ends = [end for w in wires for end in (w.from_, w.to) if isinstance(end, PinEnd)]
     wired = {(end.comp, end.pin) for end in ends}
     for item in placed:
@@ -1372,6 +1380,26 @@ def _check_opamp_pinout(placed: list[_Placed], wires: list[Wire], result: AscImp
                 pins=", ".join(lone),
                 count=len(lone),
                 symbol=item.symbol,
+            )
+
+
+def _check_extra_pins(asc: AscFile, placed: list[_Placed], result: AscImport) -> None:
+    """A pin the Psice op-amp does not have (SHDN, COMP...), with something attached to it in
+    LTspice: that wire is not imported."""
+    used = {(w.x1, w.y1) for w in asc.wires} | {(w.x2, w.y2) for w in asc.wires}
+    used |= {(flag.x, flag.y) for flag in asc.flags}
+    used |= {point for item in placed for point in item.pins.values()}
+    for item in placed:
+        pins = [pin for pin, point in item.extra.items() if point in used]
+        if pins:
+            result.warn(
+                f"{item.component.name} : l'ampli-op de Psice n'a pas "
+                f"{'la broche' if len(pins) == 1 else 'les broches'} {', '.join(pins)} de "
+                "LTspice. Ce qui y est branché n'a plus d'effet sur lui.",
+                "opamp_extra_pin",
+                name=item.component.name or "",
+                pins=", ".join(pins),
+                count=len(pins),
             )
 
 

@@ -11,6 +11,8 @@ then a horizontal mirror (x -> -x). Psice mirrors first (format-schema.md): see
 
 from dataclasses import dataclass
 
+from app.importers.opamp_pinouts import PINOUTS
+
 GRID = 16  # LTspice units per grid step
 
 
@@ -22,6 +24,8 @@ class SymbolDef:
     # The Psice symbol is the LTspice one upside down (the PNP: collector at the bottom in
     # Psice, at the top in LTspice): turned over on import so the wires do not cross it.
     flipped: bool = False
+    # Pins of the LTspice symbol that the Psice component does not have (SHDN...).
+    extra: tuple[tuple[str, int, int], ...] = ()
 
 
 _DIODE_PINS = (("A", 16, 0), ("K", 16, 64))
@@ -100,6 +104,12 @@ REAL_OPAMP = SymbolDef(
     (("+", -32, 80), ("-", -32, 48), ("out", 32, 64), ("V+", 0, 32), ("V-", 0, 96)),
     "model",
 )
+# The op-amps drawn otherwise (UniversalOpamp2, LT1818...), by name.
+OTHER_OPAMPS: dict[str, SymbolDef] = {
+    name: SymbolDef("opamp_real", pins, "model", extra=extra)
+    for pins, extra, names in PINOUTS
+    for name in names.split()
+}
 
 # A diode whose `.model` is in the file, with a breakdown voltage: the ideal Zener of Psice,
 # with that voltage (see asc._ideal_zener). Same pins as the LTspice diode and zener.
@@ -150,7 +160,7 @@ def find_symbol(name: str) -> SymbolDef | None:
     if key in SYMBOLS:
         return SYMBOLS[key]
     if name.replace("/", "\\").lower().startswith("opamps\\"):
-        return REAL_OPAMP
+        return OTHER_OPAMPS.get(key, REAL_OPAMP)
     return None
 
 
