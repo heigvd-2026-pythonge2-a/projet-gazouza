@@ -303,6 +303,8 @@ le bruit total ramené à l'entrée (en `V eff.` ou `A eff.` selon la source d'e
   - Lorsqu'il y a **plusieurs graphiques** (le **Gain** et la **Phase** d'un diagramme de Bode, ou
     les graphiques ajoutés en `.tran` et `.dc`), tu peux cocher ceux à inclure : ils sont réunis dans une seule image, l'un sous
     l'autre, avec leurs axes X alignés.
+  - Le diagramme de **Nyquist** et le spectre **FFT** ne s'exportent pas en image. Pour Nyquist,
+    **Exporter CSV** donne les valeurs à retracer ailleurs.
 - Les **courbes** en CSV (bouton **Exporter CSV** et son menu **▾** dans le panneau Résultats) :
   - **Courbes affichées** (clic direct sur **Exporter CSV**) : exporte l'axe des abscisses et les
     traces cochées dans la légende (avec leurs unités ; Gain et Phase en `.ac`, densités de bruit
