@@ -8,6 +8,7 @@ import { fixtureLibrary } from "../store/testFixtures";
 import {
   ApiError,
   describeDetail,
+  generateNetlist,
   getHealth,
   getLibrary,
   SIMULATE_TIMEOUT_MS,
@@ -19,6 +20,7 @@ import {
 import { demoUnavailable } from "./demoBackend";
 
 const request = {} as SimulationRequest;
+const NativeReadableStream = new Response("").body!.constructor as typeof globalThis.ReadableStream;
 
 /** Replaces fetch for one test. */
 const stubFetch = (impl: (url: string, init: RequestInit) => Promise<Response>) =>
@@ -110,6 +112,69 @@ describe("API client", () => {
   it("reports an answer that is not JSON", async () => {
     stubFetch(async () => new Response("pas du JSON", { status: 200 }));
     expect((await failure(getHealth())).kind).toBe("invalid");
+    stubFetch(async () => new Response("", { status: 200 }));
+    expect((await failure(getHealth())).kind).toBe("invalid");
+  });
+});
+
+describe("a body that stops before its end (#766)", () => {
+  /** An answer whose headers and first characters came, then nothing until its signal aborts it. */
+  const cutBody = (init: RequestInit, status = 200) =>
+    new Response(
+      new NativeReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"analysis": '));
+          init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+        },
+      }),
+      { status },
+    );
+  /** An answer whose body fails with `error`. */
+  const failingBody = (error: Error) =>
+    new Response(
+      new NativeReadableStream<Uint8Array>({ start: (controller) => controller.error(error) }),
+    );
+  /** Cancels the request once its body is being read. */
+  const cancelledWhileReading = async (status?: number) => {
+    const controller = new AbortController();
+    stubFetch(async (_url, init) => {
+      setTimeout(() => controller.abort(), 5);
+      return cutBody(init, status);
+    });
+    return failure(simulate(request, { signal: controller.signal, timeoutMs: 10_000 }));
+  };
+
+  it("is a cancellation, a timeout or a lost connection, not an unreadable answer", async () => {
+    const aborted = await cancelledWhileReading();
+    expect(aborted.kind).toBe("aborted");
+    expect(aborted.message).toBe("Requête annulée.");
+
+    stubFetch(async (_url, init) => cutBody(init));
+    const timeout = await failure(generateNetlist(request, { timeoutMs: 20 }));
+    expect(timeout.kind).toBe("timeout");
+    expect(timeout.message).toMatch(/pas répondu à temps \(1 s\)/);
+
+    stubFetch(async () => failingBody(new TypeError("network error")));
+    expect((await failure(getLibrary())).kind).toBe("unreachable");
+  });
+
+  it("is a cancellation too in an HTTP error, whose status is kept otherwise", async () => {
+    expect((await cancelledWhileReading(500)).kind).toBe("aborted");
+
+    stubFetch(async (_url, init) => cutBody(init, 500));
+    const slow = await failure(simulate(request, { timeoutMs: 20 }));
+    expect(slow).toMatchObject({ kind: "http", status: 500 });
+  });
+
+  it("says that an answer is too large, when read or when parsed", async () => {
+    stubFetch(async () => failingBody(new RangeError("Invalid string length")));
+    expect((await failure(simulate(request))).kind).toBe("tooLarge");
+
+    stubFetch(async () => new Response("{}"));
+    vi.spyOn(JSON, "parse").mockImplementationOnce(() => {
+      throw new RangeError("Invalid array length");
+    });
+    expect((await failure(simulate(request))).kind).toBe("tooLarge");
   });
 });
 
@@ -169,8 +234,6 @@ describe("API client in English (#521)", () => {
     );
   });
 });
-
-const NativeReadableStream = new Response("").body!.constructor as typeof globalThis.ReadableStream;
 
 /** ReadableStream response built from text chunks (simulating NDJSON streaming). */
 function streamResponse(chunks: string[]): Response {
