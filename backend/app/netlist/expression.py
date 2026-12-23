@@ -39,8 +39,14 @@ CONSTANTS = {"time", "pi", "temper", "hertz"}
 VALUE_FUNCTIONS = FUNCTIONS - {"u", "u2", "uramp"}
 # And what a B source does not know: "no such function 'int'" (#765).
 SOURCE_FUNCTIONS = FUNCTIONS - {"int"}
-# A parameter cannot take these names: the formulas of the B sources would mix them up.
-RESERVED_NAMES = FUNCTIONS | CONSTANTS
+# Other names ngspice 47 cannot give to a parameter (#765, all tried): its own functions, and the
+# words it looks for on the line of a source ('V1 in 0 DC {dc}').
+NGSPICE_NAMES = {
+    "ac", "agauss", "aunif", "dc", "gauss", "limit", "sqr", "ternary_fcn", "unif", "var",
+}  # fmt: skip
+# A parameter cannot take these names: the formulas of the B sources would mix them up, or
+# ngspice would stop on an unclear message.
+RESERVED_NAMES = FUNCTIONS | CONSTANTS | NGSPICE_NAMES
 
 
 def check_expression(

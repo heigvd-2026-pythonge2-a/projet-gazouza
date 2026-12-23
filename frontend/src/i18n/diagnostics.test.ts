@@ -370,7 +370,7 @@ describe("values written as a formula and parameters (#612)", () => {
       'Parameter "2x": a name is made of letters, digits and _, starting with a letter or _.',
     );
     expect(parameter({ parameter: "pi", variant: "reserved" })).toBe(
-      'Parameter "pi": this name is already that of a function or a constant of the formulas.',
+      'Parameter "pi": this name is reserved (function, constant of the formulas or word of the simulator).',
     );
     expect(parameter({ parameter: "RBASE", variant: "duplicate" })).toBe(
       'Parameter "RBASE": another parameter already has this name (case does not matter).',

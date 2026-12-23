@@ -64,8 +64,9 @@ from app.netlist.writer import tran_max_step
 AUTOMATIC_NAME = re.compile(r"n\d+", re.IGNORECASE)
 # Node names ngspice gives a meaning of its own: 'gnd' is the ground (a label 'gnd' would
 # short its node to it), 'time' and 'frequency' are the x axis of a .tran and a .ac
-# (v(time) would be lost, and an .op or .dc read as another analysis).
-RESERVED_NODE_NAMES = frozenset({"gnd", "time", "frequency"})
+# (v(time) would be lost, and an .op or .dc read as another analysis). 'temper' crashes it, and
+# '.save v(alli)' saves every current instead of that voltage (#765).
+RESERVED_NODE_NAMES = frozenset({"gnd", "time", "frequency", "temper", "alli"})
 # The netlist adds sources named V__psice_<name> to read some currents (app/engines): a
 # component may not take such a name.
 SYNTHETIC_NAME_PART = "__psice_"
@@ -325,8 +326,8 @@ def _check_parameters(report: Report, schematic: Schematic) -> dict[str, float |
                   "par une lettre ou _.", "name")  # fmt: skip
             continue
         if key in RESERVED_NAMES:
-            error(name, "ce nom est déjà celui d'une fonction ou d'une constante des formules.",
-                  "reserved")  # fmt: skip
+            message = "ce nom est réservé (fonction, constante des formules ou mot du simulateur)."
+            error(name, message, "reserved")
             continue
         if key in values:
             error(name, "un autre paramètre porte déjà ce nom (les majuscules ne comptent pas).",
@@ -483,9 +484,9 @@ def _check_params(
             if value.lower() in RESERVED_NODE_NAMES:
                 report.error(
                     "BAD_LABEL_NAME",
-                    f"« {shown(value)} » n'est pas un nom de nœud valide : gnd, time et "
-                    "frequency sont réservés par le simulateur (pour la masse, utilise le "
-                    "symbole de masse).",
+                    f"« {shown(value)} » n'est pas un nom de nœud valide : gnd, time, "
+                    "frequency, temper et alli sont réservés par le simulateur (pour la masse, "
+                    "utilise le symbole de masse).",
                     target,
                     params={"value": shown(value), "variant": "reserved"},
                 )
