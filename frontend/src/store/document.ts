@@ -2357,13 +2357,12 @@ export function copyItems(doc: EditorDoc, ids: ReadonlySet<string>): Clip {
   return cleanJunctions(clip, new Set(junctions.map((j) => j.id)));
 }
 
-/**
- * `clip` turned as a whole around `centre` (grid point), before it is pasted (#260): "rotate"
- * turns it a quarter clockwise, "mirror" flips it left to right (x -> -x). Components, junctions,
- * bends, free wire ends and free texts all move together, so wires stay attached and orthogonal.
- */
-export function turnClip(clip: Clip, centre: GridPoint, turn: "rotate" | "mirror"): Clip {
-  const move = (p: GridPoint): GridPoint => {
+/** How a group is turned: a quarter turn clockwise, or flipped left to right (x -> -x). */
+export type GroupTurn = "rotate" | "mirror";
+
+/** What turning a group as a whole round `centre` does to a point, a component or a text of it. */
+function groupTurn(centre: GridPoint, turn: GroupTurn) {
+  const point = (p: GridPoint): GridPoint => {
     const x = p.x - centre.x;
     const y = p.y - centre.y;
     // Same quarter turn as `toWorld`; `+ 0` turns -0 into 0.
@@ -2371,39 +2370,137 @@ export function turnClip(clip: Clip, centre: GridPoint, turn: "rotate" | "mirror
       ? { x: centre.x - y + 0, y: centre.y + x + 0 }
       : { x: centre.x - x + 0, y: p.y };
   };
-  const end = (e: WireEnd): WireEnd => ("comp" in e || "junction" in e ? { ...e } : move(e));
+  // Turning the group then the symbol: one more quarter turn. Flipping it: mirror x -> -x after
+  // a rotation r is the same as a rotation -r after the mirror.
+  const component = (c: PlacedComponent): PlacedComponent => ({
+    ...c,
+    position: point(c.position),
+    ...(turn === "rotate"
+      ? { rotation: rotateCw(c.rotation) }
+      : { rotation: ((360 - c.rotation) % 360) as Rotation, mirror: !c.mirror }),
+  });
+  // A text turns round its corner like a component round its position (#517): its corner moves
+  // with the group, and its own rotation and mirror change like a component's (the rotation of a
+  // text is counter-clockwise, so the signs are the other way round).
+  const text = (t: EditorText): EditorText => {
+    const { rotation, mirror } = textStyle(t);
+    const style: Partial<TextStyle> =
+      turn === "rotate"
+        ? { rotation: ((rotation + 270) % 360) as TextRotation }
+        : { rotation: ((360 - rotation) % 360) as TextRotation, mirror: !mirror };
+    const one = { components: [], wires: [], junctions: [], texts: [t], parameters: [] };
+    const next = setTextStyle(one, t.id, style).texts[0] ?? t;
+    return { ...next, position: point(t.position) };
+  };
+  return { point, component, text };
+}
+
+/**
+ * `clip` turned as a whole around `centre` (grid point), before it is pasted (#260): "rotate"
+ * turns it a quarter clockwise, "mirror" flips it left to right (x -> -x). Components, junctions,
+ * bends, free wire ends and free texts all move together, so wires stay attached and orthogonal.
+ */
+export function turnClip(clip: Clip, centre: GridPoint, turn: GroupTurn): Clip {
+  const { point, component, text } = groupTurn(centre, turn);
+  const end = (e: WireEnd): WireEnd => ("comp" in e || "junction" in e ? { ...e } : point(e));
   return {
-    // Turning the group then the symbol: one more quarter turn. Flipping it: mirror x -> -x after
-    // a rotation r is the same as a rotation -r after the mirror.
-    components: clip.components.map((c) => ({
-      ...structuredClone(c),
-      position: move(c.position),
-      ...(turn === "rotate"
-        ? { rotation: rotateCw(c.rotation) }
-        : { rotation: ((360 - c.rotation) % 360) as Rotation, mirror: !c.mirror }),
-    })),
-    junctions: clip.junctions.map((j) => ({ ...j, position: move(j.position) })),
+    components: clip.components.map((c) => component(structuredClone(c))),
+    junctions: clip.junctions.map((j) => ({ ...j, position: point(j.position) })),
     wires: clip.wires.map((w) => ({
       ...w,
       from: end(w.from),
       to: end(w.to),
-      points: w.points.map(move),
+      points: w.points.map(point),
     })),
-    // A text turns round its corner like a component round its position (#517): its corner
-    // moves with the group, and its own rotation and mirror change like a component's (the
-    // rotation of a text is counter-clockwise, so the signs are the other way round).
-    texts: clip.texts.map((t) => {
-      const { rotation, mirror } = textStyle(t);
-      const style: Partial<TextStyle> =
-        turn === "rotate"
-          ? { rotation: ((rotation + 270) % 360) as TextRotation }
-          : { rotation: ((360 - rotation) % 360) as TextRotation, mirror: !mirror };
-      const one = { components: [], wires: [], junctions: [], texts: [t], parameters: [] };
-      const next = setTextStyle(one, t.id, style).texts[0] ?? t;
-      return { ...next, position: move(t.position) };
-    }),
+    texts: clip.texts.map(text),
     parameters: clip.parameters,
   };
+}
+
+/**
+ * The point the items `ids` turn round: the middle of their positions, so that turning four times
+ * (or flipping twice) brings them back exactly where they were. A quarter turn round the middle
+ * may leave the grid (a group 3 wide and 2 high): the item nearest to the middle is then the
+ * centre. Null when there is no component and no text to turn.
+ */
+function turnCentre(doc: EditorDoc, ids: ReadonlySet<string>, turn: GroupTurn): GridPoint | null {
+  const positions = [...doc.components, ...doc.texts]
+    .filter((item) => ids.has(item.id))
+    .map((item) => item.position);
+  const first = positions[0];
+  if (!first) return null;
+  const xs = positions.map((p) => p.x);
+  const ys = positions.map((p) => p.y);
+  const middle = {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: (Math.min(...ys) + Math.max(...ys)) / 2,
+  };
+  if (turn === "mirror" || Number.isInteger(middle.x + middle.y)) return middle;
+  const distance = (p: GridPoint) => (p.x - middle.x) ** 2 + (p.y - middle.y) ** 2;
+  return positions.reduce((best, p) => (distance(p) < distance(best) ? p : best), first);
+}
+
+/**
+ * Junctions that only join items of `ids`, directly or through other such junctions: they belong
+ * to the group even when they are not selected (components picked one by one).
+ */
+function innerJunctions(doc: EditorDoc, ids: ReadonlySet<string>): Set<string> {
+  const inner = new Set(doc.junctions.map((j) => j.id));
+  const inside = (w: EditorWire, end: WireEnd) =>
+    "comp" in end
+      ? ids.has(end.comp)
+      : "junction" in end
+        ? ids.has(end.junction) || inner.has(end.junction)
+        : ids.has(w.id);
+  // A junction with a wire going outside is not an inner one, nor are those it is wired to.
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const w of doc.wires) {
+      for (const [end, other] of [
+        [w.from, w.to],
+        [w.to, w.from],
+      ] as const) {
+        if ("junction" in end && inner.has(end.junction) && !inside(w, other)) {
+          inner.delete(end.junction);
+          changed = true;
+        }
+      }
+    }
+  }
+  return inner;
+}
+
+/**
+ * Turns the items `ids` as one block (#782), like a copy before it is pasted (`turnClip`): what
+ * is between them (wires, bends, junctions) turns with them, so the nodes stay the same. The
+ * wires going out of the group are re-aligned (see `realignWire`).
+ */
+export function turnItems(doc: EditorDoc, ids: ReadonlySet<string>, turn: GroupTurn): EditorDoc {
+  const centre = turnCentre(doc, ids, turn);
+  if (!centre) return doc;
+  const { point, component, text } = groupTurn(centre, turn);
+  const inner = innerJunctions(doc, ids);
+  const turns = (id: string) => ids.has(id) || inner.has(id);
+  const inside = (w: EditorWire, end: WireEnd) =>
+    "comp" in end ? ids.has(end.comp) : "junction" in end ? turns(end.junction) : ids.has(w.id);
+  const moveEnd = (w: EditorWire, end: WireEnd): WireEnd =>
+    "comp" in end || "junction" in end || !ids.has(w.id) ? end : point(end);
+  const after: EditorDoc = {
+    components: doc.components.map((c) => (ids.has(c.id) ? component(c) : c)),
+    junctions: doc.junctions.map((j) => (turns(j.id) ? { ...j, position: point(j.position) } : j)),
+    wires: doc.wires.map((w) => ({ ...w, from: moveEnd(w, w.from), to: moveEnd(w, w.to) })),
+    texts: doc.texts.map((t) => (ids.has(t.id) ? text(t) : t)),
+    parameters: doc.parameters,
+  };
+  const wires = after.wires.map((w, i) => {
+    const old = doc.wires[i] ?? w;
+    const from = inside(old, old.from);
+    const to = inside(old, old.to);
+    if (from && to) return { ...w, points: old.points.map(point) };
+    if (!from && !to) return old;
+    return realignWire(after, w, old.points, endPosition(doc, old.from), endPosition(doc, old.to));
+  });
+  return { ...after, wires };
 }
 
 /**

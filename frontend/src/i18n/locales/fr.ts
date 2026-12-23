@@ -732,6 +732,8 @@ export const fr = {
 
   "store.notice.diagonal": "Seuls les composants à deux broches se tournent de 45°.",
   "store.notice.wireLoop": "Fil non ajouté : ces deux points sont déjà reliés par des fils.",
+  "store.notice.nodesJoined":
+    "Attention : des nœuds séparés se touchent maintenant, le circuit a changé (Ctrl+Z pour annuler).",
   "store.text.default": "Texte",
 
   "editor.palette.wire": "Fil",

@@ -702,6 +702,8 @@ export const en: Record<MessageKey, string> = {
 
   "store.notice.diagonal": "Only two-pin components can be rotated by 45°.",
   "store.notice.wireLoop": "Wire not added: these two points are already connected by wires.",
+  "store.notice.nodesJoined":
+    "Warning: separate nodes now touch, so the circuit has changed (Ctrl+Z to undo).",
   "store.text.default": "Text",
 
   "editor.palette.wire": "Wire",

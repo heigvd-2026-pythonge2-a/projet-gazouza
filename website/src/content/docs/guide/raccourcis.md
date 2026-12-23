@@ -35,9 +35,9 @@ afficher cette liste à tout moment.
 | Glisser                                                          | Déplacer la sélection (les fils suivent)                                                          |
 | <kbd>Ctrl</kbd> + glisser                                        | Déplacer sans que les fils suivent                                                                |
 | Flèches                                                          | Déplacer la sélection d'un pas                                                                    |
-| <kbd>R</kbd>                                                     | Tourner                                                                                           |
+| <kbd>R</kbd>                                                     | Tourner (plusieurs éléments : tout le groupe, en bloc)                                            |
 | <kbd>Maj+R</kbd>                                                 | Tourner de 45° (composants à deux broches) ; un texte libre : tourner dans l'autre sens           |
-| <kbd>M</kbd>                                                     | Miroir                                                                                            |
+| <kbd>M</kbd>                                                     | Miroir (plusieurs éléments : tout le groupe, en bloc)                                             |
 | Glisser un nom ou une valeur                                     | Déplacer ce texte seul (demi-case, près de son composant)                                         |
 | <kbd>O</kbd>                                                     | Replacer automatiquement les textes de la sélection                                               |
 | <kbd>Suppr</kbd> / <kbd>Retour arrière</kbd>                     | Supprimer                                                                                         |
