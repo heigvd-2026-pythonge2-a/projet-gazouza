@@ -683,19 +683,55 @@ def _extract_pin_current_match(var_name: str) -> tuple[str, str, int] | None:
     return None
 
 
-def _extract_at_current_component(token: str) -> str | None:
-    """Extract lowercase component name from an ngspice '@comp[param]' current token."""
+def _extract_pmos_components(netlist: str) -> set[str]:
+    """Return lowercase instance names of MOSFETs whose model is declared as PMOS."""
+    logical_lines: list[str] = []
+    for raw_line in netlist.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("*"):
+            continue
+        code = stripped.split(";", 1)[0].strip()
+        if not code:
+            continue
+        if code.startswith("+") and logical_lines:
+            logical_lines[-1] = f"{logical_lines[-1]} {code[1:].strip()}"
+        else:
+            logical_lines.append(code)
+
+    pmos_models: set[str] = {"pmos"}
+    mosfet_lines: list[tuple[str, str]] = []
+    for line in logical_lines:
+        tokens = line.split()
+        if not tokens:
+            continue
+        head_lower = tokens[0].lower()
+        if head_lower == ".model" and len(tokens) >= 3:
+            model_name = tokens[1].lower()
+            model_spec = tokens[2].lower().lstrip("(")
+            if model_spec == "pmos" or model_spec.startswith("pmos("):
+                pmos_models.add(model_name)
+        elif head_lower.startswith("m") and len(tokens) >= 6:
+            mosfet_lines.append((head_lower, tokens[5].lower()))
+
+    return {inst_name for inst_name, model_name in mosfet_lines if model_name in pmos_models}
+
+
+def _extract_at_current_component(token: str) -> tuple[str, int] | None:
+    """Extract (lowercase component name, priority offset) from an ngspice '@comp[param]' token."""
     if not token.startswith("@"):
         return None
     if token.endswith("[i]"):
         comp = token[1:-3].strip()
-        return comp if comp.startswith(("r", "c", "v", "l", "b", "e", "f", "g", "h")) else None
+        return (comp, 0) if comp.startswith(("r", "c", "v", "l", "b", "e", "f", "g", "h")) else None
     if token.endswith("[id]"):
         comp = token[1:-4].strip()
-        return comp if comp.startswith("d") else None
+        return (comp, 0) if comp.startswith("d") else None
+    if token.endswith("[current]"):
+        comp = token[1:-9].strip()
+        return (comp, 0) if comp.startswith("i") else None
     if token.endswith("[c]"):
         comp = token[1:-3].strip()
-        return comp if comp.startswith("i") else None
+        return (comp, 2) if comp.startswith("i") else None
     return None
 
 
@@ -703,7 +739,7 @@ def _extract_current_match(var_name: str) -> tuple[str, int] | None:
     """Extract (lowercase_component_name, priority) from a SPICE current vector.
 
     Lower priority numbers take precedence if ngspice emits multiple representations
-    for the same component (e.g. both 'i(v1)' and 'i(@v1[i])').
+    for the same component (e.g. both 'i(v1)' and 'i(@v1[i])', or '@i1[current]' and '@i1[c]').
     """
     lowered = var_name.strip().lower()
     if lowered.startswith("i(") and lowered.endswith(")"):
@@ -711,17 +747,17 @@ def _extract_current_match(var_name: str) -> tuple[str, int] | None:
         if not inner:
             return None
         if inner.startswith("@"):
-            comp = _extract_at_current_component(inner)
-            return (comp, 3) if comp else None
+            extracted = _extract_at_current_component(inner)
+            return (extracted[0], 3 + extracted[1]) if extracted else None
         return (inner, 1)
 
     if lowered.endswith("#branch"):
         comp = lowered.removesuffix("#branch").strip()
         return (comp, 2) if comp else None
 
-    comp = _extract_at_current_component(lowered)
-    if comp is not None:
-        return (comp, 4)
+    extracted = _extract_at_current_component(lowered)
+    if extracted is not None:
+        return (extracted[0], 4 + extracted[1])
 
     return None
 
@@ -794,6 +830,7 @@ def _build_traces(
 
     traces: list[Trace] = []
     controlled_sense_sources = _extract_controlled_sense_sources(netlist_result.netlist)
+    pmos_components = _extract_pmos_components(netlist_result.netlist)
 
     for net in netlist_result.nets:
         if net == "0":
@@ -913,6 +950,10 @@ def _build_traces(
                 merged_real, merged_imag = _sum_mosfet_source_and_bulk(
                     merged_real, merged_imag, bulk_pin
                 )
+            if is_mosfet and comp_lower in pmos_components:
+                merged_real = _negate_values(merged_real)
+                if merged_imag is not None:
+                    merged_imag = _negate_values(merged_imag)
             traces.append(
                 Trace.model_construct(
                     name=f"i({spice_name}:{pin_name})",
