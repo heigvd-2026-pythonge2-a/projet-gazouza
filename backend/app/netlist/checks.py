@@ -52,7 +52,7 @@ from app.netlist.library import (
 )
 from app.netlist.node_names import NODE_NAME
 from app.netlist.pwl import SEPARATORS, PointsError, parse_points
-from app.netlist.timestep import french_si, tran_step_warnings
+from app.netlist.timestep import french_si, pulse_warnings, tran_step_warnings
 from app.netlist.values import (
     InvalidValueError,
     as_mega,
@@ -87,6 +87,11 @@ POSITIVE_PARAMS = {
     ("transformer", "ratio"),
     ("transformer", "inductance"),
 }
+# Durations of a pulse: ngspice accepts them below zero and draws another curve, without a word
+# (a negative width: high all the time). Zero has a meaning: the shortest edge, a single pulse.
+# Not `delay`, `sin_delay` nor `damping`: below zero, ngspice draws what is asked (the curve is
+# ahead by that time, or grows).
+NOT_NEGATIVE_PARAMS = {"rise", "fall", "width", "period"}
 GROUND_NODE = "0"
 IMPOSSIBLE = (
     "le calcul n'a pas de résultat (division par zéro, racine ou logarithme d'un nombre "
@@ -229,6 +234,7 @@ def check_structure(
                 params={"variant": "not_tran", "net": label.params.get("net", "")},
             )
     if isinstance(analysis, TranAnalysis) and _finite(analysis):
+        report.warnings += pulse_warnings(schematic, analysis, parameters)
         report.warnings += tran_step_warnings(schematic, analysis, parameters)
     return report
 
@@ -423,17 +429,23 @@ def _warn_milli(
 def _check_positive(
     report: Report, comp: Component, param: ParamDef, number: float, value: str
 ) -> None:
-    """BAD_VALUE for a value of zero or less where ngspice needs more (POSITIVE_PARAMS)."""
-    if number > 0 or (comp.type, param.name) not in POSITIVE_PARAMS:
+    """BAD_VALUE for a value of zero or less where ngspice needs more (POSITIVE_PARAMS), or a
+    negative duration of a pulse (NOT_NEGATIVE_PARAMS)."""
+    if number <= 0 and (comp.type, param.name) in POSITIVE_PARAMS:
+        variant = "positive"
+        rule = f"n'accepte qu'une valeur plus grande que zéro, pas « {value} »."
+    elif number < 0 and comp.type in SOURCE_TYPES and param.name in NOT_NEGATIVE_PARAMS:
+        variant = "negative"
+        rule = f"n'accepte pas une valeur négative (« {value} »)."
+    else:
         return
     report.error(
         "BAD_VALUE",
-        f"{capitalize(describe(comp))} : « {param.label} » n'accepte qu'une valeur plus grande "
-        f"que zéro, pas « {value} ».",
+        f"{capitalize(describe(comp))} : « {param.label} » {rule}",
         ComponentTarget(comp=comp.id),
         params={
             **_subject_params(comp),
-            "variant": "positive",
+            "variant": variant,
             "value": value,
             "comp_type": comp.type,
             "param": param.name,

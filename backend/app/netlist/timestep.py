@@ -69,6 +69,12 @@ def _number(comp: Component, name: str, values: Values) -> float | None:
     return value if value is not None and math.isfinite(value) else None
 
 
+def _pulse_times(comp: Component, values: Values) -> list[float] | None:
+    """Delay, rise, fall, width and period of a pulse; None if one of them is invalid."""
+    times = [_number(comp, n, values) for n in ("delay", "rise", "fall", "width", "period")]
+    return None if any(t is None for t in times) else [t or 0 for t in times]
+
+
 def _limit(
     comp: Component, stop_time: float, values: Values
 ) -> tuple[float, str, dict[str, str | float]] | None:
@@ -87,10 +93,9 @@ def _limit(
             {"source_kind": "sin", "frequency": frequency},
         )
     if waveform == "pulse":
-        times = [_number(comp, n, values) for n in ("delay", "rise", "fall", "width", "period")]
-        if any(t is None for t in times):
+        if (times := _pulse_times(comp, values)) is None:
             return None
-        delay, rise, fall, width, period = (t or 0 for t in times)
+        delay, rise, fall, width, period = times
         if delay >= stop_time:
             return None
         plateaus = [("durée haute", "pulse_high", width)]
@@ -107,6 +112,55 @@ def _limit(
             {"source_kind": source_kind, "plateau": plateau},
         )
     return None
+
+
+def pulse_warnings(
+    schematic: Schematic, analysis: TranAnalysis, values: Values | None = None
+) -> list[Diagnostic]:
+    """BAD_VALUE (`pulse_period`) for each pulse longer than its period. ngspice cuts it at the
+    end of the period: it goes down for an instant, or never, depending on the step (LTspice
+    makes the period longer instead). Not when the simulation ends before the second pulse: a
+    step written as a long pulse is right.
+    """
+    shortest_edge = tran_step(analysis)  # what ngspice takes for a rise or a fall of zero
+    warnings: list[Diagnostic] = []
+    for comp in schematic.components:
+        if comp.type not in SOURCE_TYPES or comp.params.get("waveform") != "pulse":
+            continue
+        if (times := _pulse_times(comp, values or {})) is None:
+            continue
+        delay, rise, fall, width, period = times
+        duration = rise + width + fall
+        # Only for a pulse without a low part: with one, TRAN_STEP_TOO_LARGE already says that
+        # the step is too large, and a longer period is not the answer.
+        if duration >= period * (1 - 1e-9):
+            duration = (rise or shortest_edge) + width + (fall or shortest_edge)
+        repeated = period > 0 and delay + period < analysis.stop_time
+        # Negative times are errors already; a sum that overflows says nothing.
+        if min(rise, width, fall) < 0 or not repeated or not math.isfinite(duration):
+            continue
+        if duration <= period * (1 + 1e-9):  # rounding of the sum
+            continue
+        name = comp.name or comp.id
+        warnings.append(
+            Diagnostic(
+                code="BAD_VALUE",
+                message=(
+                    f"{name} : l'impulsion (montée, durée haute et descente : "
+                    f"{french_si(duration, 's')}) est plus longue que sa période "
+                    f"({french_si(period, 's')}), elle est coupée avant d'être redescendue. "
+                    "Augmente la période, ou écris 0 pour une seule impulsion."
+                ),
+                targets=[ComponentTarget(comp=comp.id)],
+                params={
+                    "variant": "pulse_period",
+                    "comp": name,
+                    "duration": duration,
+                    "period": period,
+                },
+            )
+        )
+    return warnings
 
 
 # Beyond this, a number of points says nothing to the student (#409).

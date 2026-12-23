@@ -417,6 +417,11 @@ describe("values and formulas checked before the simulation (#765)", () => {
     expect(english("BAD_VALUE", { ...r1, ...param, variant: "positive", value: "{a} = 0" })).toBe(
       'R1: "Resistance" only accepts a value above zero, not "{a} = 0".',
     );
+    const width = { comp_type: "voltage_source", param: "width", param_label: "Durée haute" };
+    const v1 = { subject_kind: "named", subject_name: "V1" };
+    expect(english("BAD_VALUE", { ...v1, ...width, variant: "negative", value: "-1m" })).toBe(
+      'V1: "Pulse width" does not accept a negative value ("-1m").',
+    );
     expect(english("STEP_INVALID", { variant: "not_positive", name: "R1" })).toBe(
       "R1 can only take values above zero: change those of the sweep.",
     );
@@ -424,6 +429,8 @@ describe("values and formulas checked before the simulation (#765)", () => {
 
   it("translates the errors of a formula", () => {
     const args = { variant: "expression_args", name: "pow", expected: "2", found: "1" };
+    const pulse = { variant: "pulse_period", comp: "V1", duration: 0.0015, period: 0.001 };
+    expect(english("BAD_VALUE", pulse)).toMatch(/^V1: the pulse .*: 1\.5 ms\).*period \(1 ms\)/);
     expect(english("BAD_VALUE", { ...r1, ...args })).toBe(
       "R1: pow() takes 2 value(s) between its brackets, not 1.",
     );

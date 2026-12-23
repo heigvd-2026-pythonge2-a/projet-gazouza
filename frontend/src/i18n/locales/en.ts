@@ -261,6 +261,9 @@ export const en: Record<MessageKey, string> = {
   "diag.BAD_VALUE.choice": '{subject}: "{value}" is not a valid choice.',
   "diag.BAD_VALUE.param": '{subject}: "{value}" is not a valid value for "{param}".',
   "diag.BAD_VALUE.positive": '{subject}: "{param}" only accepts a value above zero, not "{value}".',
+  "diag.BAD_VALUE.negative": '{subject}: "{param}" does not accept a negative value ("{value}").',
+  "diag.BAD_VALUE.pulsePeriod":
+    "{comp}: the pulse (rise, high time and fall: {duration}) is longer than its period ({period}), so it is cut before it has come down. Increase the period, or enter 0 for a single pulse.",
   "diag.BAD_VALUE.tranStart":
     "The recording start ({start}) must come before the end of the simulation ({stop}).",
   "diag.BAD_VALUE.acRange":
