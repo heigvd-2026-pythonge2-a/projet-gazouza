@@ -130,7 +130,11 @@ def pulse_warnings(
         if (times := _pulse_times(comp, values or {})) is None:
             continue
         delay, rise, fall, width, period = times
-        duration = (rise or shortest_edge) + width + (fall or shortest_edge)
+        duration = rise + width + fall
+        # Only for a pulse without a low part: with one, TRAN_STEP_TOO_LARGE already says that
+        # the step is too large, and a longer period is not the answer.
+        if duration >= period * (1 - 1e-9):
+            duration = (rise or shortest_edge) + width + (fall or shortest_edge)
         repeated = period > 0 and delay + period < analysis.stop_time
         # Negative times are errors already; a sum that overflows says nothing.
         if min(rise, width, fall) < 0 or not repeated or not math.isfinite(duration):

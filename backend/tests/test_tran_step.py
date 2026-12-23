@@ -246,6 +246,14 @@ def test_pulse_that_fits_says_nothing(width: str, period: str, rise: str) -> Non
     assert pulse_diagnostics(pulse(width, period, rise)) == []
 
 
+@pytest.mark.parametrize(("width", "points"), [("0.95m", 100), ("0.5m", 5)])
+def test_edges_of_zero_with_a_large_step(width: str, points: int) -> None:
+    # Drawn over one step, the edges no longer fit in the period: the step is to blame.
+    analysis = TranAnalysis(stop_time=0.005, points=points)
+    result = generate_netlist(pulse(width, "1m", rise="0"), analysis)
+    assert [w.code for w in result.warnings] == ["TRAN_STEP_TOO_LARGE"]
+
+
 def test_pulse_period_message() -> None:
     result = generate_netlist(pulse("1.4m", "1m", rise="50u"), TranAnalysis(stop_time=0.01))
     (warning,) = [w for w in result.warnings if w.code == "BAD_VALUE"]
