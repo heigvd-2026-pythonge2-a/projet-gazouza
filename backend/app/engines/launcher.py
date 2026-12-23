@@ -2956,7 +2956,8 @@ def _notify_error(message: str) -> None:
 def _report_error(exc: Exception, message: str) -> None:
     """Log a startup failure and present a French error message to the user."""
     logger.error("Launcher failed (%s): %s", type(exc).__name__, exc)
-    logger.debug("Launcher failure details:", exc_info=exc)
+    # INFO reaches psice.log but not the terminal, where the short French message is enough.
+    logger.info("Launcher failure details:", exc_info=exc)
     if sys.stderr is not None:
         print(f"Erreur : {message}", file=sys.stderr)
     elif not getattr(exc, "_displayed_in_window", False) and not getattr(exc, "_notified", False):
@@ -2967,6 +2968,21 @@ _LOG_FILENAME = "psice.log"
 _LOG_MAX_BYTES = 2 * 1024 * 1024
 _LOG_BACKUP_COUNT = 3
 _LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+
+
+def _attach_console_handler(root_logger: logging.Logger) -> None:
+    """Keep warnings visible in the terminal, when there is one (development).
+
+    Python only prints them by itself while the root logger has no handler, so adding the log
+    file would silence the terminal.
+    """
+    if sys.stderr is None:
+        return
+    console = logging.StreamHandler()
+    console.setLevel(logging.WARNING)
+    # pywebview already prints its own messages.
+    console.addFilter(lambda record: record.name != "pywebview")
+    root_logger.addHandler(console)
 
 
 def _configure_file_logging(log_dir: Path | None = None) -> Path | None:
@@ -2992,6 +3008,7 @@ def _configure_file_logging(log_dir: Path | None = None) -> Path | None:
         )
         handler.setFormatter(logging.Formatter(_LOG_FORMAT))
         root_logger.addHandler(handler)
+        _attach_console_handler(root_logger)
         if root_logger.level == logging.NOTSET or root_logger.level > logging.INFO:
             root_logger.setLevel(logging.INFO)
         return log_path
@@ -3000,14 +3017,16 @@ def _configure_file_logging(log_dir: Path | None = None) -> Path | None:
 
 
 def _install_exception_logging() -> None:
-    """Log unhandled main-thread and worker-thread exceptions to configured logging handlers."""
+    """Log unhandled main-thread and worker-thread exceptions to the log file and the terminal.
+
+    The default hooks are not called on top: the logging handlers already print the traceback.
+    """
 
     def _sys_hook(exc_type: type[BaseException], exc: BaseException, tb: Any) -> None:
         if issubclass(exc_type, KeyboardInterrupt):
             sys.__excepthook__(exc_type, exc, tb)
             return
         logger.critical("Unhandled exception", exc_info=(exc_type, exc, tb))
-        sys.__excepthook__(exc_type, exc, tb)
 
     def _thread_hook(args: threading.ExceptHookArgs) -> None:
         exc_type = args.exc_type

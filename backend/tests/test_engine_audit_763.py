@@ -2,11 +2,14 @@
 
 import logging
 import logging.handlers
+import sys
+import threading
 from pathlib import Path
 
 import pytest
 
-from app.engines.launcher import _configure_file_logging
+from app.engines import launcher
+from app.engines.launcher import _configure_file_logging, _install_exception_logging
 from app.engines.runner import _build_progress
 from app.engines.sweep import (
     generate_decade_sweep,
@@ -45,35 +48,104 @@ def test_log_sweeps_and_ac_progress_avoid_ratio_overflow() -> None:
     assert progress.fraction == pytest.approx(0.5)
 
 
+def _read_log(log_path: Path) -> str:
+    for handler in logging.getLogger().handlers:
+        handler.flush()
+    return log_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("restore_process_hooks")
 def test_configure_file_logging_writes_log_is_idempotent_and_handles_errors(
     tmp_path: Path,
 ) -> None:
     root_logger = logging.getLogger()
-    existing_handlers = list(root_logger.handlers)
+    log_path = _configure_file_logging(tmp_path)
+    assert log_path == tmp_path / "psice.log"
+    handler_count = len(root_logger.handlers)
+    # Calling a second time must not attach a duplicate handler.
+    assert _configure_file_logging(tmp_path) == log_path
+    assert len(root_logger.handlers) == handler_count
+    matching = [
+        h
+        for h in root_logger.handlers
+        if isinstance(h, logging.handlers.RotatingFileHandler)
+        and Path(h.baseFilename).resolve() == log_path.resolve()
+    ]
+    assert len(matching) == 1
+
+    logging.getLogger("psice.test.audit763").warning("audit-763-log-entry")
+    assert "audit-763-log-entry" in _read_log(log_path)
+
+    # Pointing to a regular file instead of a directory must return None cleanly.
+    blocker = tmp_path / "not_a_dir"
+    blocker.write_text("x", encoding="utf-8")
+    assert _configure_file_logging(blocker) is None
+
+
+@pytest.mark.usefixtures("restore_process_hooks")
+def test_startup_failure_writes_its_traceback_to_the_log_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def _failing_launch(**_kwargs: object) -> None:
+        raise RuntimeError("audit-763-startup")
+
+    monkeypatch.setattr(launcher, "_resolve_app_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(launcher, "launch", _failing_launch)
+    assert launcher.main([]) == 1
+
+    log_text = _read_log(tmp_path / "psice.log")
+    assert "Launcher failed (RuntimeError): audit-763-startup" in log_text
+    assert "Traceback (most recent call last)" in log_text
+    assert "_failing_launch" in log_text
+
+    err = capsys.readouterr().err
+    assert "Erreur :" in err
+    assert "Traceback" not in err
+
+
+@pytest.mark.usefixtures("restore_process_hooks")
+def test_terminal_still_shows_warnings_and_unhandled_exceptions_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log_path = _configure_file_logging(tmp_path)
+    assert log_path is not None
+    _install_exception_logging()
+
+    def _crash() -> None:
+        raise ValueError("audit-763-thread")
+
+    logging.getLogger("psice.test.audit763").info("audit-763-info")
+    logging.getLogger("psice.test.audit763").warning("audit-763-warning")
+    logging.getLogger("pywebview").warning("audit-763-pywebview")
+    worker = threading.Thread(target=_crash, name="audit-763-worker")
+    worker.start()
+    worker.join()
     try:
-        log_path = _configure_file_logging(tmp_path)
-        assert log_path == tmp_path / "psice.log"
-        # Calling a second time must not attach a duplicate handler.
-        assert _configure_file_logging(tmp_path) == log_path
-        matching = [
-            h
-            for h in root_logger.handlers
-            if isinstance(h, logging.handlers.RotatingFileHandler)
-            and Path(h.baseFilename).resolve() == log_path.resolve()
-        ]
-        assert len(matching) == 1
+        raise KeyError("audit-763-main")
+    except KeyError as exc:
+        sys.excepthook(type(exc), exc, exc.__traceback__)
 
-        test_logger = logging.getLogger("psice.test.audit763")
-        test_logger.warning("audit-763-log-entry")
-        matching[0].flush()
-        assert "audit-763-log-entry" in log_path.read_text(encoding="utf-8")
+    err = capsys.readouterr().err
+    log_text = _read_log(log_path)
+    for text in (err, log_text):
+        assert text.count("audit-763-warning") == 1
+        assert text.count("Unhandled exception in thread audit-763-worker") == 1
+        assert text.count("ValueError: audit-763-thread") == 1
+        assert text.count("KeyError: 'audit-763-main'") == 1
+    assert "audit-763-info" in log_text
+    assert "audit-763-info" not in err
+    # pywebview has its own terminal handler: ours must not print the message a second time.
+    assert "audit-763-pywebview" in log_text
+    assert err.count("audit-763-pywebview") <= 1
 
-        # Pointing to a regular file instead of a directory must return None cleanly.
-        blocker = tmp_path / "not_a_dir"
-        blocker.write_text("x", encoding="utf-8")
-        assert _configure_file_logging(blocker) is None
-    finally:
-        for handler in list(root_logger.handlers):
-            if handler not in existing_handlers:
-                root_logger.removeHandler(handler)
-                handler.close()
+
+@pytest.mark.usefixtures("restore_process_hooks")
+def test_no_terminal_handler_without_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The packaged Windows application has no terminal: `sys.stderr` is None.
+    monkeypatch.setattr(sys, "stderr", None)
+    before = list(logging.getLogger().handlers)
+    assert _configure_file_logging(tmp_path) is not None
+    added = [h for h in logging.getLogger().handlers if h not in before]
+    assert [type(h) for h in added] == [logging.handlers.RotatingFileHandler]

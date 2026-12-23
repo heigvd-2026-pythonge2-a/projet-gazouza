@@ -43,8 +43,10 @@ def _touch(path: Path, content: str = "") -> Path:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_launcher_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Isolate tests from host PSICE_DEV_URL and user data directories."""
+def _isolate_launcher_env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, restore_process_hooks: None
+) -> None:
+    """Isolate tests from host PSICE_DEV_URL, user data directories and logging hooks."""
     monkeypatch.delenv(launcher.DEV_URL_ENV_VAR, raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "localappdata"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
@@ -1783,6 +1785,7 @@ def test_main_cli_success_and_validation_errors(
             }
         )
 
+    real_launch = launcher.launch
     monkeypatch.setattr(launcher, "launch", fake_launch)
     sample_psice = tmp_path / "circuit.psice"
     assert launcher.main([]) == 0
@@ -1832,7 +1835,8 @@ def test_main_cli_success_and_validation_errors(
     ]
 
     # Restore real launch to verify ValueError -> exit code 2 without starting server.
-    monkeypatch.undo()
+    # Not `monkeypatch.undo()`: it would also drop the isolated user data directory.
+    monkeypatch.setattr(launcher, "launch", real_launch)
     with caplog.at_level("ERROR"):
         exit_code = launcher.main(["--dev-url", "https://evil.example:5173"])
     assert exit_code == 2
