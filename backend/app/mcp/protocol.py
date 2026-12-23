@@ -14,6 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import IO, Any
 
+from app.api.text import has_invalid_text
+
 logger = logging.getLogger(__name__)
 
 # Newest first: the server answers with the client's version if it knows it, else the newest.
@@ -86,8 +88,14 @@ class Server:
             return error(None, INVALID_REQUEST, "Message too large")
         try:
             message = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (ValueError, RecursionError) as exc:
+            # Not UTF-8, not JSON, a number of thousands of digits, or brackets nested too deep:
+            # none of them may stop the server (#765).
             return error(None, PARSE_ERROR, f"Parse error: {exc}")
+        if has_invalid_text(line):  # the answer could not quote it
+            return error(
+                _writable_id(message), INVALID_REQUEST, "Invalid Unicode character in the message"
+            )
         return self.handle(message)
 
     def handle(self, message: Any) -> dict[str, Any] | None:
@@ -209,6 +217,21 @@ class Server:
                 stdout.flush()
 
 
+def _writable_id(message: Any) -> int | str | None:
+    """The `id` of a message with an invalid character, so that the client finds its request.
+    None if it is not an id (true is an int for Python), or has that character itself."""
+    request_id = message.get("id") if isinstance(message, dict) else None
+    if isinstance(request_id, str):
+        try:
+            request_id.encode("utf-8")
+        except UnicodeEncodeError:
+            return None
+        return request_id
+    if isinstance(request_id, int) and not isinstance(request_id, bool):
+        return request_id
+    return None
+
+
 def _skip_rest_of_line(stdin: IO[bytes]) -> None:
     """Read and drop what is left of a line too long to keep, up to its line break."""
     while chunk := stdin.readline(MAX_MESSAGE_BYTES):
@@ -253,18 +276,19 @@ def encode(message: dict[str, Any]) -> bytes:
 
     The result of a tool is serialized once (#534): its `structuredContent` is left out of the
     message, then its JSON, already written for the text content, is put back in its place.
-    The bytes are the same as serializing the whole message.
+    The bytes are the same as serializing the whole message. "replace": a character UTF-8 cannot
+    write (from a file name, for example) becomes '?' rather than stopping the server.
     """
     result = message.get("result")
     if not isinstance(result, _ToolResult):
-        return to_json(message).encode("utf-8")
+        return to_json(message).encode("utf-8", "replace")
     # The message is written with an empty object in place of structuredContent, then the JSON
     # is put in that hole: the last `"structuredContent": {}` of the text, since only
     # `"isError"` follows it (a dict keeps its order) and the quotes inside the text content
     # are escaped (").
     hole = {**result, "structuredContent": {}}
     head, _, tail = to_json({**message, "result": hole}).rpartition('"structuredContent": {}')
-    return (head + '"structuredContent": ' + result.text + tail).encode("utf-8")
+    return (head + '"structuredContent": ' + result.text + tail).encode("utf-8", "replace")
 
 
 def error(request_id: Any, code: int, message: str) -> dict[str, Any]:

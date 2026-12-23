@@ -19,6 +19,7 @@ from pydantic import TypeAdapter, ValidationError
 from app import main
 from app.api.imports import import_ltspice
 from app.api.library import library_json_ready
+from app.api.text import has_invalid_text
 from app.importers.asc_reader import MAX_FILE_BYTES as MAX_ASC_BYTES
 from app.importers.asc_reader import AscFormatError, decode
 from app.mcp.protocol import Resource, Server, Tool, ToolError
@@ -131,8 +132,10 @@ def load_schematic(arguments: dict[str, Any]) -> Schematic:
         data = read_file(arguments, (".psice", ".json"), MAX_SCHEMATIC_BYTES)
         try:
             content = json.loads(data.decode("utf-8-sig"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except (ValueError, RecursionError) as exc:
             raise ToolError(f"The file is not valid JSON: {exc}") from exc
+        if has_invalid_text(data):
+            raise ToolError("The file has an invalid Unicode character.")
     else:
         content = arguments["schematic"]
     if isinstance(content, dict) and content.get("format") == FILE_FORMAT:
