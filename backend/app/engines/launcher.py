@@ -13,6 +13,7 @@ import http.client
 import importlib
 import json
 import logging
+import logging.handlers
 import os
 import secrets
 import socket
@@ -2955,11 +2956,92 @@ def _notify_error(message: str) -> None:
 def _report_error(exc: Exception, message: str) -> None:
     """Log a startup failure and present a French error message to the user."""
     logger.error("Launcher failed (%s): %s", type(exc).__name__, exc)
-    logger.debug("Launcher failure details:", exc_info=exc)
+    # INFO reaches psice.log but not the terminal, where the short French message is enough.
+    logger.info("Launcher failure details:", exc_info=exc)
     if sys.stderr is not None:
         print(f"Erreur : {message}", file=sys.stderr)
     elif not getattr(exc, "_displayed_in_window", False) and not getattr(exc, "_notified", False):
         _notify_error(message)
+
+
+_LOG_FILENAME = "psice.log"
+_LOG_MAX_BYTES = 2 * 1024 * 1024
+_LOG_BACKUP_COUNT = 3
+_LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+
+
+def _attach_console_handler(root_logger: logging.Logger) -> None:
+    """Keep warnings visible in the terminal, when there is one (development).
+
+    Python only prints them by itself while the root logger has no handler, so adding the log
+    file would silence the terminal.
+    """
+    if sys.stderr is None:
+        return
+    console = logging.StreamHandler()
+    console.setLevel(logging.WARNING)
+    # pywebview already prints its own messages.
+    console.addFilter(lambda record: record.name != "pywebview")
+    root_logger.addHandler(console)
+
+
+def _configure_file_logging(log_dir: Path | None = None) -> Path | None:
+    """Attach a rotating UTF-8 file handler for the desktop launcher and return the log path."""
+    target_dir = log_dir if log_dir is not None else _resolve_app_data_dir()
+    log_path = target_dir / _LOG_FILENAME
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        root_logger = logging.getLogger()
+        resolved_target = log_path.resolve()
+        for existing in root_logger.handlers:
+            if isinstance(existing, logging.handlers.RotatingFileHandler):
+                try:
+                    if Path(existing.baseFilename).resolve() == resolved_target:
+                        return log_path
+                except OSError:
+                    continue
+        handler = logging.handlers.RotatingFileHandler(
+            log_path,
+            maxBytes=_LOG_MAX_BYTES,
+            backupCount=_LOG_BACKUP_COUNT,
+            encoding="utf-8",
+        )
+        handler.setFormatter(logging.Formatter(_LOG_FORMAT))
+        root_logger.addHandler(handler)
+        _attach_console_handler(root_logger)
+        if root_logger.level == logging.NOTSET or root_logger.level > logging.INFO:
+            root_logger.setLevel(logging.INFO)
+        return log_path
+    except OSError:
+        return None
+
+
+def _install_exception_logging() -> None:
+    """Log unhandled main-thread and worker-thread exceptions to the log file and the terminal.
+
+    The default hooks are not called on top: the logging handlers already print the traceback.
+    """
+
+    def _sys_hook(exc_type: type[BaseException], exc: BaseException, tb: Any) -> None:
+        if issubclass(exc_type, KeyboardInterrupt):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        logger.critical("Unhandled exception", exc_info=(exc_type, exc, tb))
+
+    def _thread_hook(args: threading.ExceptHookArgs) -> None:
+        exc_type = args.exc_type
+        exc = args.exc_value
+        if issubclass(exc_type, SystemExit) or exc is None:
+            return
+        thread_name = args.thread.name if args.thread is not None else "unknown"
+        logger.critical(
+            "Unhandled exception in thread %s",
+            thread_name,
+            exc_info=(exc_type, exc, args.exc_traceback),
+        )
+
+    sys.excepthook = _sys_hook
+    threading.excepthook = _thread_hook
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2978,6 +3060,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(summary)
             return 0
 
+        _configure_file_logging()
+        _install_exception_logging()
         launch(
             dev_url=args.dev_url,
             frontend_dist=args.frontend_dist,

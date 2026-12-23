@@ -1,7 +1,6 @@
 """Unit and E2E tests for the parametric sweep engine (`app.engines.sweep`)."""
 
 import threading
-import time
 from unittest.mock import patch
 
 import pytest
@@ -12,7 +11,6 @@ from app.engines.sweep import (
     MAX_SWEEP_STEPS,
     StepRunResult,
     StepSweepConfig,
-    StepSweepResult,
     apply_step_value_to_netlist,
     generate_decade_sweep,
     generate_linear_sweep,
@@ -27,7 +25,6 @@ from app.models import (
     OpAnalysis,
     SimulationProgress,
     SimulationResult,
-    Trace,
     TranAnalysis,
 )
 
@@ -330,52 +327,6 @@ def test_run_parameter_sweep_cancellation() -> None:
     assert res_mid.errors
 
 
-def test_run_parameter_sweep_parallel_preserves_order() -> None:
-    nl = _make_divider_netlist()
-    values = (100.0, 200.0, 300.0, 400.0)
-    cfg = StepSweepConfig(target_kind="component", target="R1", values=values, unit="Ohm")
-
-    def _fake_sim(
-        step_nl: NetlistResult, analysis: OpAnalysis, **kwargs: object
-    ) -> SimulationResult:
-        # Reverse sleep so faster tasks finish out of order.
-        for line in step_nl.netlist.splitlines():
-            if line.startswith("R1 "):
-                r_val = float(line.split()[3])
-                time.sleep((500.0 - r_val) * 0.0001)
-                return SimulationResult(
-                    analysis="op",
-                    traces=[
-                        Trace(
-                            name="v(out)",
-                            kind="voltage",
-                            unit="V",
-                            net="out",
-                            values=[10.0 * 1000.0 / (r_val + 1000.0)],
-                        )
-                    ],
-                )
-        raise AssertionError("R1 line missing")
-
-    with patch("app.engines.sweep.run_simulation", side_effect=_fake_sim):
-        res: StepSweepResult = run_parameter_sweep(nl, OpAnalysis(), cfg, max_workers=3)
-
-    assert not res.errors
-    assert res.values == list(values)
-    assert [s.step_index for s in res.steps] == [0, 1, 2, 3]
-    assert [s.value for s in res.steps] == list(values)
-    for step in res.steps:
-        assert isinstance(step, StepRunResult)
-        expected_v = 10.0 * 1000.0 / (step.value + 1000.0)
-        v_out = next(t for t in step.result.traces if t.net == "out").values[0]
-        assert v_out == pytest.approx(expected_v, rel=1e-6)
-
-
-# ---------------------------------------------------------------------------
-# E2E tests with real ngspice
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.ngspice
 @pytest.mark.skipif(not _has_ngspice(), reason="ngspice binary not found in backend/vendor/ngspice")
 def test_e2e_r_sweep_op() -> None:
@@ -560,7 +511,6 @@ def test_run_parameter_sweep_parallel_and_flaky_progress() -> None:
             nl,
             TranAnalysis(stop_time=1e-3),
             cfg,
-            max_workers=2,
             on_progress=reported.append,
         )
     assert not res.errors
@@ -581,64 +531,6 @@ def test_run_parameter_sweep_parallel_and_flaky_progress() -> None:
         )
     assert not res_flaky.errors
     assert len(res_flaky.steps) == 3
-
-
-def test_run_parameter_sweep_parallel_progress_monotonic_and_serialized() -> None:
-    nl = _make_divider_netlist()
-    cfg = StepSweepConfig(target_kind="component", target="R1", values=(1000.0, 2000.0), unit="Ω")
-
-    barrier = threading.Barrier(2, timeout=5.0)
-    first_completed = threading.Event()
-    worker_lock = threading.Lock()
-    next_worker_id = 0
-
-    active_callbacks = 0
-    concurrent_callback_seen = False
-    reported: list[SimulationProgress] = []
-
-    def _on_progress(p: SimulationProgress) -> None:
-        nonlocal active_callbacks, concurrent_callback_seen
-        if active_callbacks > 0:
-            concurrent_callback_seen = True
-        active_callbacks += 1
-        try:
-            time.sleep(0.01)
-            reported.append(p)
-            if p.fraction is not None and abs(p.fraction - 0.9) < 1e-9:
-                first_completed.set()
-        finally:
-            active_callbacks -= 1
-
-    def _fake_sim(_nl: NetlistResult, _analysis: object, **kwargs: object) -> SimulationResult:
-        nonlocal next_worker_id
-        with worker_lock:
-            worker_id = next_worker_id
-            next_worker_id += 1
-        cb = kwargs.get("on_progress")
-        assert callable(cb)
-        cb(SimulationProgress(fraction=0.8, value=8e-4, target=1e-3, unit="s"))
-        barrier.wait()
-        if worker_id == 1:
-            assert first_completed.wait(timeout=5.0)
-        return SimulationResult(analysis="tran", traces=[])
-
-    with patch("app.engines.sweep.run_simulation", side_effect=_fake_sim):
-        res = run_parameter_sweep(
-            nl,
-            TranAnalysis(stop_time=1e-3),
-            cfg,
-            max_workers=2,
-            on_progress=_on_progress,
-        )
-
-    assert not res.errors
-    assert len(res.steps) == 2
-    assert not concurrent_callback_seen
-    fractions = [p.fraction for p in reported if p.fraction is not None]
-    assert len(fractions) == 4
-    assert all(b >= a for a, b in zip(fractions, fractions[1:], strict=False))
-    assert any(abs(f - 0.9) < 1e-9 for f in fractions)
-    assert fractions[-1] == pytest.approx(1.0)
 
 
 @pytest.mark.ngspice

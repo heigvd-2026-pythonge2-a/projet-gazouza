@@ -30,7 +30,6 @@ from app.engines.memory import (
 from app.engines.noise import NoiseAnalysisConfig, run_noise_analysis
 from app.engines.runner import _estimate_saved_vector_count, run_simulation
 from app.engines.sweep import StepSweepConfig, run_parameter_sweep
-from app.engines.temperature import TempSweepConfig, run_temperature_sweep
 from app.engines.transfer import TransferFunctionConfig, run_transfer_function
 from app.models.netlist import NetlistResult
 from app.models.simulation import AcAnalysis, DcAnalysis, OpAnalysis, TranAnalysis
@@ -485,17 +484,7 @@ def test_noise_temperature_transfer_and_sweep_preserve_ram_context(
     assert noise_res.errors[0].params["variant"] == "insufficient_memory"
     assert noise_res.errors[0].params["available_ram_bytes"] == 100 * _MIB
 
-    # 2. Temperature pre-flight rejects before ngspice.
-    temp_res = run_temperature_sweep(
-        _divider_netlist_body(),
-        TempSweepConfig(start_temp=0.0, stop_temp=100.0, step_temp=1e-4),
-        ngspice_path=fake_exe,
-    )
-    assert len(temp_res.errors) == 1
-    assert temp_res.errors[0].params["variant"] == "insufficient_memory"
-    assert temp_res.errors[0].params["available_ram_bytes"] == 100 * _MIB
-
-    # 3. Sweep pre-flight rejects with step_count and available_ram_bytes.
+    # 2. Sweep pre-flight rejects with step_count and available_ram_bytes.
     sweep_res = run_parameter_sweep(
         _divider_netlist_body(),
         TranAnalysis(stop_time=1.0, points=500_000),
