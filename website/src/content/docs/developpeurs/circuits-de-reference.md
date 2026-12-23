@@ -39,15 +39,18 @@ Seuls les quatre premiers circuits ont un `circuit.asc` ; ce sont aussi ceux du 
 huit, puisqu'elle répond avec leurs fichiers `result.json`.
 
 Quelques circuits ont aussi des requêtes et réponses pour les autres analyses, produites par
-ngspice et vérifiées par les tests de l'API :
+ngspice et vérifiées par les tests de l'API (leurs netlists, `netlist_*.json`, sont les réponses de
+`POST /api/netlist`) :
 
-| Fichiers                                                         | Contenu                                                                                     |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `lowpass_ac/step.json`, `lowpass_ac/result_step.json`            | Balayage de C1 (100 nF, 159,15 nF, 330 nF) : le champ `step` et la réponse avec ses `steps` |
-| `divider_op/analysis_tf.json`, `divider_op/result_tf.json`       | Fonction de transfert de V1 vers `out` : gain 0,5 V/V, 2 kΩ en entrée, 500 Ω en sortie      |
-| `divider_op/analysis_noise.json`, `divider_op/result_noise.json` | Bruit de 10 Hz à 100 kHz : 2,88 nV/√Hz en sortie, le bruit thermique de R1 // R2 = 500 Ω    |
+| Fichiers                                                         | Contenu                                                                                       |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `lowpass_ac/step.json`, `lowpass_ac/result_step.json`            | Balayage de C1 (100 nF, 159,15 nF, 330 nF) : le champ `step` et la réponse avec ses `steps`   |
+| `divider_op/analysis_tf.json`, `divider_op/result_tf.json`       | Fonction de transfert de V1 vers `out` : gain 0,5 V/V, 2 kΩ en entrée, 500 Ω en sortie        |
+| `divider_op/analysis_noise.json`, `divider_op/result_noise.json` | Bruit de 10 Hz à 100 kHz : 2,88 nV/√Hz en sortie, le bruit thermique de R1 // R2 = 500 Ω      |
+| `half_wave_rectifier/{analysis,step,result}_temperature.json`    | `.dc` de V1 de 0 à 5 V à −20, 27 et 80 °C : la tension de la diode baisse d'environ 1,8 mV/°C |
 
-La démo en ligne rejoue aussi le balayage de C1 du filtre passe-bas.
+La démo en ligne répond aussi à ces requêtes : le balayage de C1 du filtre passe-bas, le `.tf` et le
+`.noise` du diviseur de tension, et le balayage en température du redresseur.
 
 À la racine, `library.json` est la réponse exacte de `GET /api/library`, utilisée par les tests
 de l'éditeur à la place du backend.

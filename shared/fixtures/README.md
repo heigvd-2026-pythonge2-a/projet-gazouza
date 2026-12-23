@@ -63,6 +63,12 @@ Analyse de bruit (`.noise`, #610) : `divider_op/analysis_noise.json` (entrée V1
 R1 // R2 = 500 Ω à 27 °C, et le double ramené à l'entrée (gain 0,5). Produits par ngspice ;
 `tests/test_api_noise.py` vérifie que la route donne toujours ce résultat.
 
+Netlists de ces analyses : `divider_op/netlist_tf.json`, `divider_op/netlist_noise.json` et
+`half_wave_rectifier/netlist_temperature.json` sont les réponses de `POST /api/netlist` (sans le
+balayage, que cette route ne lit pas). La démo en ligne du site s'en sert pour exporter la netlist ;
+`frontend/src/api/demoBackend.test.ts` vérifie qu'elles ne diffèrent de `netlist.json` que par
+l'analyse.
+
 Les mêmes circuits sont expliqués pas à pas dans
 [`docs/exemples-netlist.md`](../../docs/exemples-netlist.md).
 
