@@ -84,6 +84,9 @@ def test_a_current_source_is_judged_on_its_current() -> None:
     assert warned(schematic, voltage("out", 1e35), current(1e32)) == [("expression_huge", "1e32 A")]
     # 1 mA in a node almost open: a huge voltage, but the formula is right.
     assert warned(schematic, voltage("out", 1e20), current(1e-3)) == []
+    # Only a current trace gives a current.
+    other = voltage("out", 1e32).model_copy(update={"component_id": "b"})
+    assert warned(schematic, other, current(1e-3)) == []
 
 
 def test_the_voltage_is_the_one_between_the_two_pins() -> None:
@@ -137,6 +140,17 @@ def test_another_error_does_not_blame_the_formula() -> None:
         ("acos(max(-1, min(1, v(in))))", None),
         ("v(in) > 0 ? ln(v(in)) : 0", None),
         ("ln(max(v(in), 1u)) + sqrt(v(in))", "sqrt"),  # only one of the two is
+        ("sqrt(uramp(v(in)))", None),
+        ("acos(u2(v(in)))", None),
+        ("ln(v(in)-1u)", "ln"),  # a suffix, not the function u()
+        ("ln(hertz-100)", "ln"),
+        ("ln(v(in) > 0 ? v(in) : 1u)", None),
+        ("v(in) > 6 ? 2*(1+ln(v(in)-6)) : 0", None),
+        # A '?' that protects something else.
+        ("(v(in) > 0 ? 1 : 2) + ln(v(in)-6)", "ln"),
+        ("ln((v(in) > 6 ? 1 : 0) + v(in)-6)", "ln"),
+        ("max(v(in) > 0 ? 1 : 2, ln(v(in)-6))", "ln"),
+        ("ln(v(in)-6) > 0 ? 1 : 0", "ln"),
     ],
 )
 def test_the_function_that_may_leave_its_domain(formula: str, function: str | None) -> None:
@@ -218,6 +232,25 @@ def test_a_formula_that_stops_ngspice_is_named(
 
 
 @with_marks
+@pytest.mark.parametrize(
+    "formula",
+    [
+        "ln(hertz-100)",  # the operating point comes first, with hertz = 0
+        "(v(in) > 0 ? 1 : 2) + ln(v(in)-6)",
+        "ln((v(in) > 6 ? 1 : 0) + v(in)-6)",
+        "max(v(in) > 0 ? 1 : 2, ln(v(in)-6))",
+    ],
+)
+def test_an_ac_stopped_by_a_formula_names_it(formula: str) -> None:
+    analysis = AcAnalysis(input_source_id="v", start_frequency=10, stop_frequency=100)
+    result = simulate(circuit(formula), analysis)
+    assert [e.code for e in result.errors] == ["NO_CONVERGENCE"]
+    assert [(w.params["variant"], w.params["name"]) for w in result.warnings] == [
+        ("expression_domain", "ln")
+    ]
+
+
+@with_marks
 def test_a_protected_formula_is_not_blamed_for_another_one() -> None:
     schematic = circuit("ln(v(in)-6)").model_dump(by_alias=True)
     schematic["components"] += [
@@ -234,8 +267,16 @@ def test_a_protected_formula_is_not_blamed_for_another_one() -> None:
 @with_marks
 @pytest.mark.parametrize(
     "formula",
-    ["1/max(v(in), 1m)", "ln(max(v(in), 1u))", "sqrt(max(v(in), 0))", "ln(max(v(in)-4, 1u))"],
+    [
+        "1/max(v(in), 1m)",
+        "ln(max(v(in), 1u))",
+        "sqrt(max(v(in), 0))",
+        "ln(max(v(in)-4, 1u))",
+        "sqrt(uramp(v(in)))",
+        "acos(u2(v(in)))",
+        "ln(v(in) > 0 ? v(in) : 1u)",
+    ],
 )
-def test_the_advice_of_the_messages_works(formula: str) -> None:
+def test_a_protected_formula_simulates_without_a_warning(formula: str) -> None:
     result = simulate(circuit(formula, source=SINE), TranAnalysis(stop_time=2e-3))
     assert (result.errors, result.warnings) == ([], [])

@@ -28,9 +28,10 @@ PARTIAL_FUNCTIONS = re.compile(
     r"(?<![A-Za-z0-9_])(ln|log10|log|sqrt|acosh|acos|asin|atanh)\s*\(", re.IGNORECASE
 )
 # Known only during the simulation, with v() and i().
-CHANGING_NAMES = {"time", "temper"}
+CHANGING_NAMES = {"time", "temper", "hertz"}
 # What a student writes to keep a value in the domain, as the messages say: 'ln(max(v(in), 1u))'.
-GUARDS = {"max", "abs"}
+# Not u(): NAME also finds the suffix of '1u'.
+GUARDS = {"max", "abs", "uramp", "u2"}
 
 
 def formula_warnings(
@@ -77,10 +78,25 @@ def partial_function(formula: str) -> str | None:
     for match in PARTIAL_FUNCTIONS.finditer(formula):
         argument = _argument(formula, match.end())
         names = {name.lower() for name in NAME.findall(PROBE.sub("0", argument))}
-        guarded = names & GUARDS or "?" in formula[: match.start()]
+        guarded = names & GUARDS or _in_ternary(argument) or _in_ternary(formula[: match.start()])
         if not guarded and (PROBE.search(argument) or names & CHANGING_NAMES):
             return match[1].lower()
     return None
+
+
+def _in_ternary(text: str) -> bool:
+    """Whether the end of `text` is still inside a '? :', whatever the brackets opened since:
+    'v(in) > 0 ? 2*(1 + '. Not once its own bracket is closed, '(v(in) > 0 ? 1 : 2) + ', nor in
+    the next value of a function, 'max(v(in) > 0 ? 1 : 2, '."""
+    levels = [False]  # one per open bracket
+    for character in text:
+        if character == "(":
+            levels.append(False)
+        elif character == ")":
+            levels.pop()
+        elif character in "?,":
+            levels[-1] = character == "?"
+    return any(levels)
 
 
 def _argument(formula: str, start: int) -> str:
@@ -94,7 +110,9 @@ def _argument(formula: str, start: int) -> str:
 
 
 def _current_peak(component_id: str, traces: list[Trace]) -> float:
-    trace = next((t for t in traces if t.component_id == component_id), None)
+    trace = next(
+        (t for t in traces if t.kind == "current" and t.component_id == component_id), None
+    )
     return max(map(abs, _values(trace)), default=0.0) if trace else 0.0
 
 
