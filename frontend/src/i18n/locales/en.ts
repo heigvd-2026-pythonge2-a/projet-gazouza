@@ -589,6 +589,8 @@ export const en: Record<MessageKey, string> = {
   "store.file.invalidParameter": "invalid schematic parameter",
   "store.file.parameterTooLong": "schematic parameter too long",
   "store.file.duplicateId": "duplicate id: {id}",
+  "store.file.idTooLong": "id too long",
+  "store.file.nameTooLong": "{id}: name too long",
 
   "store.net.ground": "Ground",
   "store.net.pin.B": "Base",

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { pwlDoc, pwlPoints } from "../test/longPwl";
-import { addComponent, addWire, emptyDoc, pinPosition } from "./document";
+import {
+  addComponent,
+  addWire,
+  emptyDoc,
+  NAME_MAX_LENGTH,
+  pinPosition,
+  renameComponent,
+} from "./document";
 import {
   FileFormatError,
   MAX_COMPONENTS,
@@ -353,5 +360,70 @@ describe("a schematic that is saved can be opened again (#766)", () => {
     const far = pwlDoc("0 0 1m 5");
     far.components[0]!.position = { x: MAX_COORDINATE + 1, y: 0 };
     expect(reopenProblem(serializeDoc(far))).toBe("V1 : position invalide");
+  });
+});
+
+describe("ids and names of a file (#766)", () => {
+  const r = (over: object) => ({
+    id: "c1",
+    type: "resistor",
+    position: { x: 0, y: 0 },
+    rotation: 0,
+    params: {},
+    ...over,
+  });
+  const free = (over: object) => ({
+    id: "w1",
+    from: { x: 0, y: 0 },
+    to: { x: 1, y: 0 },
+    points: [],
+    ...over,
+  });
+
+  it("refuses an empty id", () => {
+    expectInvalid(
+      fileWith((d) => ({ ...d, components: [r({ id: "" })] })),
+      /sans identifiant/,
+    );
+    expectInvalid(
+      fileWith((d) => ({ ...d, junctions: [{ id: "", position: { x: 0, y: 0 } }] })),
+      /jonction sans identifiant/,
+    );
+    expectInvalid(
+      fileWith((d) => ({ ...d, wires: [free({ id: "" })] })),
+      /fil invalide/,
+    );
+    expectInvalid(
+      fileWith((d) => ({ ...d, texts: [{ id: "", position: { x: 0, y: 0 }, content: "a" }] })),
+      /texte/,
+    );
+  });
+
+  it("refuses an id or a name that is too long", () => {
+    const long = "R".repeat(NAME_MAX_LENGTH + 1);
+    expectInvalid(
+      fileWith((d) => ({ ...d, components: [r({ id: long })] })),
+      /identifiant trop long/,
+    );
+    expectInvalid(
+      fileWith((d) => ({ ...d, wires: [free({ id: long })] })),
+      /identifiant trop long/,
+    );
+    expectInvalid(
+      fileWith((d) => ({ ...d, components: [r({ name: long })] })),
+      /c1 : nom trop long/,
+    );
+  });
+
+  it("opens again the longest name the editor lets one type", () => {
+    const { doc, id } = addComponent(emptyDoc(), {
+      type: "resistor",
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      mirror: false,
+    });
+    const renamed = renameComponent(doc, id, "R".repeat(NAME_MAX_LENGTH + 50));
+    expect(renamed.components[0]!.name).toHaveLength(NAME_MAX_LENGTH);
+    expect(parseDoc(serializeDoc(renamed))).toEqual(renamed);
   });
 });

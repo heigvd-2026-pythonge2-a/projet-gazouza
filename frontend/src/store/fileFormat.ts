@@ -3,6 +3,7 @@
 
 import { t } from "../i18n";
 import {
+  NAME_MAX_LENGTH,
   TEXT_MAX_LENGTH,
   TEXT_STYLE_DEFAULTS,
   type EditorDoc,
@@ -85,6 +86,13 @@ function point(v: unknown, what: string): GridPoint {
   return { x: v.x, y: v.y };
 }
 
+/** The id of an item: not empty, and not longer than a name typed in the editor may be (#766). */
+function itemId(v: unknown, missing: string): string {
+  if (typeof v !== "string" || v === "") return fail(missing);
+  if (v.length > NAME_MAX_LENGTH) return fail(t("store.file.idTooLong"));
+  return v;
+}
+
 const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | undefined =>
   list.includes(v as T) ? (v as T) : undefined;
 
@@ -117,11 +125,15 @@ function offset(v: unknown): GridPoint | undefined {
 }
 
 function component(v: unknown): PlacedComponent {
-  if (!isObject(v) || typeof v.id !== "string" || typeof v.type !== "string") {
+  if (!isObject(v) || typeof v.type !== "string") {
     return fail(t("store.file.missingComponentIdOrType"));
   }
+  const id = itemId(v.id, t("store.file.missingComponentIdOrType"));
+  if (typeof v.name === "string" && v.name.length > NAME_MAX_LENGTH) {
+    return fail(t("store.file.nameTooLong", { id }));
+  }
   // In the messages: the name the user sees on the schematic, rather than the internal id.
-  const shown = typeof v.name === "string" && v.name !== "" ? v.name : v.id;
+  const shown = typeof v.name === "string" && v.name !== "" ? v.name : id;
   const def = (() => {
     try {
       return getDef(v.type as string);
@@ -160,7 +172,7 @@ function component(v: unknown): PlacedComponent {
     params.sin_delay = params.delay;
   }
   return {
-    id: v.id as string,
+    id,
     type: def.type,
     ...(typeof v.name === "string" ? { name: v.name } : {}),
     position: point(v.position, shown),
@@ -244,25 +256,25 @@ export function readDoc(raw: unknown): EditorDoc {
 
   const components = raw.components.map(component);
   const junctions: EditorJunction[] = raw.junctions.map((j: unknown) => {
-    if (!isObject(j) || typeof j.id !== "string") return fail(t("store.file.missingJunctionId"));
-    return { id: j.id, position: point(j.position, j.id) };
+    if (!isObject(j)) return fail(t("store.file.missingJunctionId"));
+    const id = itemId(j.id, t("store.file.missingJunctionId"));
+    return { id, position: point(j.position, id) };
   });
   const ids = {
     comps: new Map(components.map((c) => [c.id, c.type])),
     junctions: new Set(junctions.map((j) => j.id)),
   };
   const wires: EditorWire[] = raw.wires.map((w: unknown) => {
-    if (!isObject(w) || typeof w.id !== "string" || !Array.isArray(w.points)) {
-      return fail(t("store.file.invalidWire"));
-    }
+    if (!isObject(w) || !Array.isArray(w.points)) return fail(t("store.file.invalidWire"));
+    const id = itemId(w.id, t("store.file.invalidWire"));
     if (w.points.length > MAX_WIRE_POINTS) {
-      return fail(t("store.file.tooManyWirePoints", { id: w.id }));
+      return fail(t("store.file.tooManyWirePoints", { id }));
     }
     return {
-      id: w.id,
+      id,
       from: wireEnd(w.from, ids),
       to: wireEnd(w.to, ids),
-      points: w.points.map((p: unknown) => point(p, w.id as string)),
+      points: w.points.map((p: unknown) => point(p, id)),
     };
   });
   // Files saved before the free texts (#123) have none.
@@ -272,15 +284,16 @@ export function readDoc(raw: unknown): EditorDoc {
   const rawTexts = raw.texts ?? [];
   if (rawTexts.length > MAX_TEXTS) return fail(t("store.file.tooManyTexts"));
   const texts: EditorText[] = rawTexts.map((item: unknown) => {
-    if (!isObject(item) || typeof item.id !== "string" || typeof item.content !== "string") {
+    if (!isObject(item) || typeof item.content !== "string") {
       return fail(t("store.file.invalidText"));
     }
+    const id = itemId(item.id, t("store.file.invalidText"));
     if (item.content.length > TEXT_MAX_LENGTH) {
-      return fail(t("store.file.textTooLong", { id: item.id }));
+      return fail(t("store.file.textTooLong", { id }));
     }
     return {
-      id: item.id,
-      position: point(item.position, item.id),
+      id,
+      position: point(item.position, id),
       content: item.content,
       ...textStyleFields(item),
     };

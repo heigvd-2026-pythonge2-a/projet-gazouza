@@ -196,6 +196,8 @@ const lineWidth = (line: string): number =>
   line.length === 0 ? TEXT_CHAR_WIDTH : [...line].reduce((w, ch) => w + charWidth(ch), 0);
 /** Longest content of a free text (the contract's limit). */
 export const TEXT_MAX_LENGTH = 2000;
+/** Longest name of a component, and longest id a file may hold: far beyond any real one (#766). */
+export const NAME_MAX_LENGTH = 1000;
 
 /**
  * Measures the width of one line of a free text as it is drawn, in grid units, for a font size
@@ -1837,8 +1839,10 @@ export function moveComponent(doc: EditorDoc, id: string, position: GridPoint): 
   return realignWires(doc, moved);
 }
 
+/** Renames a component (the name is cut to `NAME_MAX_LENGTH`). */
 export function renameComponent(doc: EditorDoc, id: string, name: string): EditorDoc {
-  return updateComponents(doc, new Set([id]), (c) => ({ ...c, name }));
+  const clipped = name.slice(0, NAME_MAX_LENGTH);
+  return updateComponents(doc, new Set([id]), (c) => ({ ...c, name: clipped }));
 }
 
 export function setParam(doc: EditorDoc, id: string, param: string, value: string): EditorDoc {

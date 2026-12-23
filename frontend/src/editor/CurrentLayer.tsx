@@ -62,10 +62,13 @@ export function CurrentLayer({
   doc,
   result,
   settings,
+  visible = true,
 }: {
   doc: EditorDoc;
   result: SimulationResult;
   settings: CurrentAnimation;
+  /** False while the schematic is hidden (results in full screen): the playback waits (#766). */
+  visible?: boolean;
 }) {
   const colors = useCanvasColors();
   const layerRef = useRef<Konva.Layer>(null);
@@ -117,7 +120,7 @@ export function CurrentLayer({
     setAnimationTime(start);
   }, [result, start]);
 
-  const active = !transient || settings.playing;
+  const active = visible && (!transient || settings.playing);
 
   useEffect(() => {
     const layer = layerRef.current;
