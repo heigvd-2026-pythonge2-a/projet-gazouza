@@ -363,9 +363,9 @@ def test_prepare_netlist_save_tokens_for_diodes_and_current_sources() -> None:
     )
 
     prepared = prepare_netlist(netlist_result)
-    assert ".save all @r1[i] @d1[id] @i1[c]" in prepared.splitlines()
+    assert ".save all @r1[i] @d1[id] @i1[current]" in prepared.splitlines()
 
-    # Existing @d1[id] and @i1[c] tokens are deduplicated cleanly.
+    # Existing @d1[id] and @i1[current] tokens are deduplicated cleanly.
     re_prepared = prepare_netlist(
         NetlistResult(netlist=prepared, components=netlist_result.components)
     )
@@ -412,7 +412,7 @@ def test_prepare_netlist_save_tokens_for_diodes_and_current_sources() -> None:
         "@r1[i]",
         "@c1[i]",
         "@d1[id]",
-        "@i1[c]",
+        "@i1[current]",
         "@q1[ic]",
         "@q1[ib]",
         "@q1[ie]",
@@ -3190,7 +3190,7 @@ def test_prepare_netlist_explicit_save_tokens_dedup_idempotency_and_fallback() -
         "@r1[i]",
         "@c1[i]",
         "@d1[id]",
-        "@i1[c]",
+        "@i1[current]",
         "@q1[ic]",
         "@q1[ib]",
         "@q1[ie]",

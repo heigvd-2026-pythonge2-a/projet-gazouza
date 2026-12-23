@@ -222,7 +222,7 @@ def _non_vl_current_save_tokens(comp_lower: str) -> tuple[str, ...]:
     if comp_lower.startswith("d"):
         return (f"@{comp_lower}[id]",)
     if comp_lower.startswith("i"):
-        return (f"@{comp_lower}[c]",)
+        return (f"@{comp_lower}[current]",)
     if comp_lower.startswith("q"):
         return (f"@{comp_lower}[ic]", f"@{comp_lower}[ib]", f"@{comp_lower}[ie]")
     if comp_lower.startswith("m"):
