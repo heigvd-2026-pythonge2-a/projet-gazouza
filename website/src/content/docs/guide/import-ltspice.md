@@ -82,10 +82,11 @@ fichier n'a pas pu être reprise telle quelle, une fenêtre liste les remarques 
   n'est pas repris, avec un avertissement. Comme pour `.ac`, un balayage `.noise` par octave ou
   linéaire devient un nombre de points par décade.
 
-Les positions sont ramenées sur la grille de Psice, et les noms de nœuds sont rendus sûrs pour
-SPICE. Les noms des composants sont gardés, y compris `U1`, `U2` pour les amplis-op ; un nom qui
-ne commence pas par la lettre de son type (`Load` pour une résistance) devient `RLoad`, avec un
-avertissement.
+Les positions sont ramenées sur la grille de Psice. Les noms de nœuds sont gardés, y compris
+`v+`, `+15` ou `5V` ; un nom que Psice n'accepte pas (`V out`, `15`, `n3`, `time`) devient
+`V_out`, `N_15`, `N_n3` ou `N_time`, avec un avertissement. Les noms des composants sont gardés,
+y compris `U1`, `U2` pour les amplis-op ; un nom qui ne commence pas par la lettre de son type
+(`Load` pour une résistance) devient `RLoad`, avec un avertissement.
 
 ## Ce qui ne l'est pas
 

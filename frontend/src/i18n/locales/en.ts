@@ -468,7 +468,7 @@ export const en: Record<MessageKey, string> = {
   "diag.IMPORT.renamedPrefix":
     "{name} is renamed {newName}: in SPICE, the name of this component must start with {prefix}.",
   "diag.IMPORT.nodeRenamed":
-    'The node "{node}" is renamed "{newName}" (letters, digits and _ only).',
+    'The node "{node}" is renamed "{newName}" (name not allowed in Psice, or already taken).',
   "diag.IMPORT.labelOnGround.one":
     "Label {names} is connected to ground: LTspice calls this node 0, so it becomes a ground.",
   "diag.IMPORT.labelOnGround.many":

@@ -322,11 +322,36 @@ def test_lonely_pin_gives_no_wire() -> None:
 
 def test_flags() -> None:
     result = import_asc(asc("FLAG 0 0 0", "FLAG 0 16 GND", "FLAG 0 32 out", "FLAG 0 48 V out",
-                            "FLAG 0 64 2x", "FLAG 0 80 n3"))  # fmt: skip
+                            "FLAG 0 64 15", "FLAG 0 80 n3"))  # fmt: skip
     components = result.schematic.components
     assert [c.type for c in components] == ["ground", "ground", "label", "label", "label", "label"]
-    assert [c.params["net"] for c in components[2:]] == ["out", "V_out", "N_2x", "N_n3"]
+    assert [c.params["net"] for c in components[2:]] == ["out", "V_out", "N_15", "N_n3"]
     assert len(result.warnings) == 3  # the 3 renamed nodes
+    # Same text as in frontend/src/i18n/diagnostics.test.ts.
+    assert result.warnings[1] == (
+        "Le nœud « 15 » est renommé « N_15 » (nom refusé par Psice ou déjà pris)."
+    )
+
+
+@pytest.mark.parametrize("name", ["v+", "v-", "+15", "-15", "5V", "2x", "Out+", "a_b"])
+def test_names_psice_accepts_are_kept(name: str) -> None:
+    # The importer follows the rule of the labels (#741): no renaming, so no warning.
+    result = import_asc(asc(f"FLAG 0 0 {name}"))
+    assert [c.params["net"] for c in result.schematic.components] == [name]
+    assert result.warnings == []
+
+
+@pytest.mark.parametrize(
+    ("names", "nets"),
+    [
+        (["v+", "V+"], ["v+", "v+"]),  # one node: LTspice ignores the case
+        (["v$", "v_"], ["v_", "v__2"]),  # two nodes stay apart
+        (["+", "$"], ["N_+", "N__"]),  # not one letter or digit
+    ],
+)
+def test_two_names_never_become_one(names: list[str], nets: list[str]) -> None:
+    result = import_asc(asc(*(f"FLAG 0 {64 * i} {name}" for i, name in enumerate(names))))
+    assert [c.params["net"] for c in result.schematic.components] == nets
 
 
 def test_iopin_gives_the_label_direction() -> None:
@@ -823,7 +848,8 @@ def test_real_supply_labels_stay_apart() -> None:
     # "+15" and "-15" must not become the same node (that would short the supplies).
     result = import_asc((LTSPICE_DIR / "simu_indicielle_LT1055.asc").read_bytes())
     nets = {c.params["net"] for c in result.schematic.components if c.type == "label"}
-    assert {"P15", "M15", "OUT_P", "OUT_A1", "OUT_A2"} <= nets
+    assert {"+15", "-15", "OUT_P", "OUT_A1", "OUT_A2"} <= nets
+    assert not any(p["variant"] == "node_renamed" for p in result.warning_params)
     assert sum(c.type == "opamp_real" for c in result.schematic.components) == 2
     # The library has the LT1055 (#636): the real model is kept, without a warning.
     assert {c.params["model"] for c in result.schematic.components if c.type == "opamp_real"} == {
@@ -1313,8 +1339,10 @@ def test_ground_as_reference_is_no_reference(directive: str) -> None:
     assert node_of(result, result.analysis.output_pin) == "out"
 
 
-@pytest.mark.parametrize(("name", "node"), [("+out", "Pout"), ("V-out", "VMout"), ("n1", "N_n1")])
-def test_tf_finds_a_label_renamed_on_import(name: str, node: str) -> None:
+@pytest.mark.parametrize(
+    ("name", "node"), [("+out", "+out"), ("V-out", "V-out"), ("out$", "out_"), ("n1", "N_n1")]
+)
+def test_tf_finds_a_label_by_its_ltspice_name(name: str, node: str) -> None:
     """The directive keeps the LTspice name: found through the label, not the Psice node name
     (and a real label 'n1' is never confused with a node Psice numbered itself)."""
     result = divider(f".tf V({name}) V1", out=name)

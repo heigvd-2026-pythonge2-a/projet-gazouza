@@ -87,6 +87,10 @@ describe("LTspice import diagnostics (#521)", () => {
         params: { variant: "renamed_prefix", name: "7", new_name: "R7", prefix: "R" },
       },
       {
+        message: "Le nœud « 15 » est renommé « N_15 » (nom refusé par Psice ou déjà pris).",
+        params: { variant: "node_renamed", node: "15", new_name: "N_15" },
+      },
+      {
         message:
           "Étiquettes « A », « B » reliées à la masse : LTspice appelle ce nœud 0, elles " +
           "deviennent des masses.",

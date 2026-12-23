@@ -50,10 +50,11 @@ from app.models import (
     Wire,
 )
 from app.models.schematic import TextAlign, TextSize
-from app.netlist.checks import RESERVED_NODE_NAMES
+from app.netlist.checks import AUTOMATIC_NAME, RESERVED_NODE_NAMES
 from app.netlist.connectivity import Nodes, UnionFind, build_nodes
 from app.netlist.expression import ExpressionError, check_expression
-from app.netlist.library import LABEL_NAME, SUBCIRCUIT_PREFIX, get_library, spice_name
+from app.netlist.library import SUBCIRCUIT_PREFIX, get_library, spice_name
+from app.netlist.node_names import NODE_NAME
 from app.netlist.pwl import PointsError, format_points, parse_points
 from app.netlist.values import InvalidValueError, format_value, parse_value
 
@@ -614,8 +615,8 @@ def _flags(asc: AscFile, first: int, result: AscImport) -> list[_Placed]:
             net = names[flag.name.lower()]
             if net != flag.name and not known:
                 result.warn(
-                    f"Le nœud « {flag.name} » est renommé « {net} » (lettres, chiffres et _ "
-                    "seulement).",
+                    f"Le nœud « {flag.name} » est renommé « {net} » (nom refusé par Psice ou "
+                    "déjà pris).",
                     "node_renamed",
                     node=flag.name,
                     new_name=net,
@@ -680,13 +681,13 @@ def _merge_labels(schematic: Schematic, result: AscImport) -> None:
 
 
 def _label_name(name: str, taken: set[str]) -> str:
-    """A valid Psice node name close to the LTspice one: '+15' -> 'P15', '-15' -> 'M15',
-    'V out' -> 'V_out', '2x' -> 'N_2x'. Two different LTspice names never give the same one
-    (that would join two nodes, e.g. short +15 V and -15 V). `taken` is in lower case."""
-    cleaned = re.sub(r"[^A-Za-z0-9_]", "_", name.replace("+", "P").replace("-", "M"))
+    """The LTspice name if Psice accepts it ('out', '+15', 'v-', '2x': #741), else a valid one
+    close to it: 'V out' -> 'V_out', '15' -> 'N_15', 'n3' -> 'N_n3'. Two different LTspice names
+    never give the same one (that would join two nodes). `taken` is in lower case."""
+    cleaned = re.sub(r"[^A-Za-z0-9_+\-]", "_", name)
     if (
-        not LABEL_NAME.fullmatch(cleaned)
-        or re.fullmatch(r"n\d+", cleaned, re.IGNORECASE)
+        not NODE_NAME.fullmatch(cleaned)
+        or AUTOMATIC_NAME.fullmatch(cleaned)
         or cleaned.lower() in RESERVED_NODE_NAMES  # 'time' -> 'N_time' (review of #705)
     ):
         cleaned = f"N_{cleaned}"
@@ -1616,7 +1617,7 @@ def _node_named(name: str, nodes: Nodes, result: AscImport) -> str | None:
     of the file carries that name ('N001', a node LTspice named itself, is not kept).
 
     Found through the labels, as `.ic` does, never by the node's name in Psice: a label renamed
-    on import ('+out' -> 'Pout', 'n1' -> 'N_n1') or merged into another one keeps its LTspice
+    on import ('V out' -> 'V_out', 'n1' -> 'N_n1') or merged into another one keeps its LTspice
     name there, and the nodes Psice numbers itself ('n1', 'n2'...) are never found."""
     if name.lower() in GROUND_NAMES:
         return "0"

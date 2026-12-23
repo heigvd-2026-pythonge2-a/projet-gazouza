@@ -1,10 +1,13 @@
 """Initial voltage of a node, carried by its label (#653): checks, netlist, ngspice, import."""
 
+import threading
+
 import pytest
 
 from app.engines import run_simulation
 from app.importers.asc import import_asc
-from app.models import OpAnalysis, Schematic, TranAnalysis
+from app.main import simulate_request
+from app.models import OpAnalysis, Schematic, SimulationRequest, TranAnalysis
 from app.netlist.generate import generate_netlist
 from app.netlist.library import ComponentType, load_library
 from tests.test_spice_models import has_ngspice, part, wire
@@ -136,10 +139,32 @@ def label_ics(result) -> dict[str, str]:
 
 def test_ic_of_a_named_node_goes_on_its_label() -> None:
     result = imported(".ic V(bout)=1uV v( out+ ) = -2")
-    assert label_ics(result) == {
-        "bout": "1e-06",
-        "OutP": "-2",
-    }  # Out+ renamed, found by its LTspice name
+    assert label_ics(result) == {"bout": "1e-06", "Out+": "-2"}
+    assert result.warnings == []
+
+
+@pytest.mark.ngspice
+@pytest.mark.skipif(not has_ngspice(), reason="ngspice is not available")
+def test_ic_of_a_node_with_a_sign_simulates() -> None:
+    # 'Out+' keeps its name on import (#741): the '.ic' line needs its SPICE name too.
+    lines = ["SYMBOL cap 0 0 R0", "SYMATTR InstName C1", "SYMATTR Value 1u",
+             "SYMBOL res 200 0 R0", "SYMATTR InstName R1", "SYMATTR Value 1k",
+             "WIRE 16 0 216 16", "FLAG 16 0 Out+", "FLAG 16 64 0", "FLAG 216 96 0",
+             "TEXT 0 300 Left 2 !.ic V(out+)=-2", "TEXT 0 340 Left 2 !.tran 5m"]  # fmt: skip
+    result = import_asc(HEADER + "\n".join(lines) + "\n")
+    assert result.analysis is not None
+    assert ".ic v(Out_p)=-2" in generate_netlist(result.schematic, result.analysis).netlist
+    request = SimulationRequest(schematic=result.schematic, analysis=result.analysis)
+    simulation = simulate_request(request, threading.Event())
+    assert simulation.errors == []
+    out = next(t for t in simulation.traces if t.net == "Out+").values
+    assert out[0] == pytest.approx(-2, rel=1e-3)
+    assert abs(out[-1]) < 0.05  # 5 time constants later
+
+
+def test_ic_of_a_renamed_node_is_found_by_its_ltspice_name() -> None:
+    result = import_asc(HEADER + "FLAG 0 0 n1\nTEXT 0 300 Left 2 !.ic V(n1)=3\n")
+    assert label_ics(result) == {"N_n1": "3"}
     assert [p["variant"] for p in result.warning_params] == ["node_renamed"]
 
 
@@ -156,6 +181,5 @@ def test_ic_of_a_named_node_goes_on_its_label() -> None:
 )
 def test_ic_parts_psice_cannot_keep_are_reported(directive: str, variant: str, ic: str) -> None:
     result = imported(directive)
-    renamed = ["node_renamed"]  # Out+ -> OutP
-    assert [p["variant"] for p in result.warning_params] == [*renamed, variant]
+    assert [p["variant"] for p in result.warning_params] == [variant]
     assert label_ics(result)["bout"] == ic
