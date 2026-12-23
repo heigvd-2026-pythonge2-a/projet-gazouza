@@ -15,7 +15,8 @@ import {
   type ParameterStep,
   type StepSettings,
 } from "./parameterStep";
-import { DEFAULT_ANALYSIS, formatSimulationProgress, parseSpiceNumber } from "./simulation";
+import { parseSpiceNumber } from "./parameters";
+import { DEFAULT_ANALYSIS, formatSimulationProgress } from "./simulation";
 import { fixtureDoc } from "./testFixtures";
 
 // V1 (DC 10 V, c1), R1 (1k, c2), R2 (1k, c3), two grounds and two labels.

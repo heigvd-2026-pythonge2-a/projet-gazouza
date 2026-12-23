@@ -544,6 +544,8 @@ export const fr = {
   "store.netName.required": "Le nom du nœud est obligatoire.",
   "store.netName.identifier": "Lettres, chiffres et _ seulement, en commençant par une lettre.",
   "store.netName.reserved": "Ce nom est réservé aux nœuds automatiques (n1, n2…).",
+  "store.netName.simulator":
+    "gnd, time, frequency, temper et alli sont réservés par le simulateur (pour la masse, utilise le symbole de masse).",
 
   "store.value.required": "La valeur est obligatoire.",
   "store.value.decimalComma": "Le séparateur décimal est le point, pas la virgule.",
@@ -551,6 +553,9 @@ export const fr = {
     "Le séparateur décimal est le point, pas la virgule : écris « {fixed} ».",
   "store.value.unrecognized":
     "Valeur non reconnue : utilise un nombre avec un suffixe (1k, 10u, 2.2Meg).",
+  "store.value.positive": "La valeur doit être plus grande que zéro.",
+  "store.value.positiveFormula":
+    "La formule donne {value} : la valeur doit être plus grande que zéro.",
   "store.value.milliWarning": "« M » veut dire milli en SPICE. Pour méga, écris « {suggestion} ».",
   "store.value.femtoWarning":
     "« {value} » se lit {number} femto (fF). Pour des farads, écris « {number} ».",
@@ -562,7 +567,7 @@ export const fr = {
   "store.param.nameInvalid":
     "Un nom s'écrit avec des lettres, des chiffres et _, en commençant par une lettre ou _.",
   "store.param.nameReserved":
-    "Ce nom est déjà celui d'une fonction ou d'une constante des formules.",
+    "Ce nom est réservé (fonction, constante des formules ou mot du simulateur).",
   "store.param.nameDuplicate":
     "Un autre paramètre porte déjà ce nom (les majuscules ne comptent pas).",
   "store.param.cycle":
@@ -577,6 +582,14 @@ export const fr = {
     "« {number} » : un nombre ne peut être suivi que d'un préfixe (k, m, u, meg…) ; pour multiplier, écris * (2*pi).",
   "store.param.formulaSyntax":
     "La formule est mal construite près de « {near} » : il faut un opérateur (+, -, *, /…) entre deux termes, et un terme après chaque opérateur.",
+  "store.param.formulaTernary":
+    "Un « ? » va avec un « : », comme dans « condition ? valeur1 : valeur2 ».",
+  "store.param.formulaArgs":
+    "{name}() attend {expected} valeur(s) entre ses parenthèses, pas {found}.",
+  "store.param.formulaDeep":
+    "La formule a trop de parenthèses ou de conditions les unes dans les autres.",
+  "store.param.formulaResult":
+    "Le calcul n'a pas de résultat (division par zéro, racine ou logarithme d'un nombre négatif, résultat trop grand…).",
 
   "store.file.invalid": "Ce fichier n'est pas un schéma Psice valide ({detail}).",
   "store.file.position": "{what} : position invalide",

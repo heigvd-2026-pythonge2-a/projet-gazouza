@@ -172,13 +172,66 @@ describe("paramProblem", () => {
     });
     expect(paramProblem("resistor", resistance!, "{2*R1M}", params)).toBeNull();
     expect(paramProblem("resistor", resistance!, "{1M*zz}", params)?.level).toBe("error");
-    // The formula of a B source: only this warning, the backend checks the rest.
+    // The formula of a B source too.
     for (const type of ["behavioral_voltage", "behavioral_current"]) {
       const expression = getDef(type).params.find((p) => p.kind === "expression")!;
       expect(paramProblem(type, expression, "1M*v(in)")?.level, type).toBe("warning");
       expect(paramProblem(type, expression, "1Meg*v(n1M)"), type).toBeNull();
-      expect(paramProblem(type, expression, "2*"), type).toBeNull();
+      expect(paramProblem(type, expression, "1M*"), type).toMatchObject({ level: "error" });
+      expect(paramProblem(type, expression, ""), type).toBeNull(); // the backend reports it
     }
+  });
+
+  it("checks the formula of a B source with the parameters of the schematic (#766)", () => {
+    const expression = getDef("behavioral_voltage").params.find((p) => p.kind === "expression")!;
+    const problem = (text: string) =>
+      paramProblem("behavioral_voltage", expression, text, [{ name: "gain", value: "10" }]);
+    expect(problem("gain*v(in)")).toBeNull();
+    expect(problem("gains*v(in)")?.message).toMatch(/« gains » n'est pas connu/);
+    expect(problem("v(in)/(gain - 10)")?.message).toMatch(/pas de résultat/);
+  });
+});
+
+describe("values above zero (#766)", () => {
+  const problem = (type: string, name: string, value: string) => {
+    const p = getDef(type).params.find((x) => x.name === name)!;
+    return paramProblem(type, p, value, [
+      { name: "Rbase", value: "1k" },
+      { name: "wrong", value: "1/0" },
+    ]);
+  };
+
+  it("refuses zero and less where ngspice needs more", () => {
+    for (const [type, name] of [
+      ["resistor", "resistance"],
+      ["capacitor", "capacitance"],
+      ["inductor", "inductance"],
+      ["voltage_source", "frequency"],
+      ["current_source", "frequency"],
+      ["zener_ideal", "vz"],
+      ["transformer", "ratio"],
+      ["transformer", "inductance"],
+    ] as const) {
+      for (const value of ["0", "-1", "-1M", "0k"]) {
+        expect(problem(type, name, value), `${type}.${name} = ${value}`).toEqual({
+          level: "error",
+          message: "La valeur doit être plus grande que zéro.",
+        });
+      }
+      expect(problem(type, name, "1"), `${type}.${name}`).toBeNull();
+    }
+    expect(problem("voltage_source", "dc", "0")).toBeNull();
+    expect(problem("voltage_source", "dc", "{-Rbase}")).toBeNull();
+  });
+
+  it("says what a formula gives", () => {
+    expect(problem("resistor", "resistance", "{Rbase - 1k}")?.message).toBe(
+      "La formule donne 0 : la valeur doit être plus grande que zéro.",
+    );
+    expect(problem("resistor", "resistance", "{-Rbase/3}")?.message).toMatch(/donne -333.3 :/);
+    expect(problem("resistor", "resistance", "{1/0}")?.message).toMatch(/pas de résultat/);
+    // The parameter already has its own error.
+    expect(problem("resistor", "resistance", "{2*wrong}")).toBeNull();
   });
 });
 

@@ -4,7 +4,7 @@
 import type { SimulationResult } from "../api/client";
 import { pinPosition, wirePath, type EditorDoc, type GridPoint } from "./document";
 import { getDef } from "./library";
-import { parseSpiceNumber } from "./simulation";
+import { parseSpiceNumber } from "./parameters";
 
 /**
  * Something current flows through, from node `from` to node `to`. A positive current flows

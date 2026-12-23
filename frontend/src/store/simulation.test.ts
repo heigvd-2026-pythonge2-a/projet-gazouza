@@ -15,7 +15,6 @@ import {
   operatingPointLabels,
   operatingPointTable,
   estimatedPoints,
-  parseSpiceNumber,
   settingProblems,
   slowSimulationWarning,
   toAnalysis,
@@ -24,6 +23,7 @@ import {
   withoutShownPointsWarning,
   DEFAULT_ANALYSIS,
 } from "./simulation";
+import { parseSpiceNumber } from "./parameters";
 import { fixtureDoc, fixtureNames, fixtureResult } from "./testFixtures";
 
 describe("toSchematic", () => {

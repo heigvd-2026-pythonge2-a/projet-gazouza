@@ -18,13 +18,14 @@ import {
 import {
   addSchematicParameter,
   bracedFormula,
-  definedParameterNames,
   formulaNames,
   milliInFormula,
   nextParameterName,
   parameterFormula,
   parameterProblems,
+  parameterValues,
   removeSchematicParameter,
+  sourceFormulaProblem,
   updateSchematicParameter,
   valueFormulaProblem,
 } from "./parameters";
@@ -106,7 +107,11 @@ describe("parameterProblems", () => {
       { name: "R3", value: "{max(Rbase, 500)}" },
     ];
     expect(parameterProblems(params)).toEqual([null, null, null]);
-    expect(definedParameterNames(params)).toEqual(new Set(["r2", "rbase", "r3"]));
+    expect([...parameterValues(params)]).toEqual([
+      ["r2", 2000],
+      ["rbase", 1000],
+      ["r3", 1000],
+    ]);
   });
 
   it("reports empty, invalid ASCII, reserved, and case-insensitive duplicate names", () => {
@@ -120,11 +125,22 @@ describe("parameterProblems", () => {
         message: expect.stringMatching(/lettres, des chiffres et _/),
       });
     }
-    for (const reserved of ["pi", "SIN", "time", "u"]) {
+    for (const reserved of [
+      "pi",
+      "SIN",
+      "time",
+      "u",
+      "dc",
+      "AC",
+      "var",
+      "limit",
+      "sqr",
+      "agauss",
+    ]) {
       expect(parameterProblems([{ name: reserved, value: "1" }])[0]).toEqual({
         field: "name",
         level: "error",
-        message: expect.stringMatching(/fonction ou d'une constante/),
+        message: expect.stringMatching(/réservé/),
       });
     }
     expect(
@@ -162,6 +178,103 @@ describe("parameterProblems", () => {
       expect.stringMatching(/A → B → C → A/),
       expect.stringMatching(/A → B → C → A/),
     ]);
+  });
+});
+
+describe("structure and result of a formula (#766)", () => {
+  const known = new Set(["a", "b"]);
+
+  it('refuses a "?" without its ":" and a wrong number of values', () => {
+    for (const formula of ["1 ? 2", "a > 1 ? (1 ? 2) : 3"]) {
+      expect(valueFormulaProblem(formula, known)?.message, formula).toMatch(/« \? » va avec/);
+    }
+    for (const formula of ["1 : 2", "1 ? 2 : 3 : 4", "(1 : 2)"]) {
+      expect(valueFormulaProblem(formula, known)?.message, formula).toMatch(/près de « : »/);
+    }
+    expect(valueFormulaProblem("sqrt(4, 9)", known)?.message).toBe(
+      "sqrt() attend 1 valeur(s) entre ses parenthèses, pas 2.",
+    );
+    expect(valueFormulaProblem("pow(2)", known)?.message).toMatch(/attend 2 .* pas 1/);
+    expect(valueFormulaProblem("max(1)", known)?.message).toMatch(/attend 2 .* pas 1/);
+    expect(valueFormulaProblem("max(1, a, 3)", known)).toBeNull();
+    expect(valueFormulaProblem("!".repeat(5000) + "1", known)?.message).toMatch(/trop de/);
+  });
+
+  it("reports a parameter without a result once, not what reads it", () => {
+    const params = [
+      { name: "A", value: "2*B" },
+      { name: "B", value: "sqrt(-1)" },
+      { name: "C", value: "1/(D - 1k)" },
+      { name: "D", value: "1k" },
+      { name: "E", value: "1 ? 2 : 1/0" },
+    ];
+    expect(parameterProblems(params).map((p) => p?.message)).toEqual([
+      undefined,
+      expect.stringMatching(/pas de résultat/),
+      expect.stringMatching(/pas de résultat/),
+      undefined,
+      undefined,
+    ]);
+    expect(Object.fromEntries(parameterValues(params))).toEqual({
+      a: null,
+      b: null,
+      c: null,
+      d: 1000,
+      e: 2,
+    });
+  });
+
+  it("computes a long chain, and leaves a loop or a wrong row unknown", () => {
+    const chain = Array.from({ length: MAX_SCHEMATIC_PARAMETERS }, (_, i) => ({
+      name: `p${i}`,
+      value: i + 1 < MAX_SCHEMATIC_PARAMETERS ? `p${i + 1}` : "2k",
+    }));
+    expect(parameterProblems(chain).every((p) => p === null)).toBe(true);
+    expect(parameterValues(chain).get("p0")).toBe(2000);
+    const wrong = [
+      { name: "A", value: "B" },
+      { name: "B", value: "A" },
+      { name: "C", value: "zz" },
+      { name: "2x", value: "1" },
+    ];
+    expect([...parameterValues(wrong)]).toEqual([
+      ["a", null],
+      ["b", null],
+      ["c", null],
+    ]);
+  });
+});
+
+describe("sourceFormulaProblem", () => {
+  const values = new Map([["gain", 10]]);
+
+  it("accepts what a B source can read, nodes and sources left to the backend", () => {
+    for (const formula of [
+      "v(in)*gain",
+      "v( in , out ) + 2*i(V1)",
+      "v(anywhere) > 0 ? sin(2*pi*50*time) : u(temper - 27)",
+      "max(v(in), 0)",
+      "v(in)/(gain - 5)",
+    ]) {
+      expect(sourceFormulaProblem(formula, values), formula).toBeNull();
+    }
+  });
+
+  it("refuses int(), max() of three values, and the errors of any formula", () => {
+    const message = (formula: string) => sourceFormulaProblem(formula, values)?.message;
+    expect(message("int(v(in))")).toMatch(/« int » n'est pas connu/);
+    expect(message("max(v(a), v(b), 0)")).toMatch(/attend 2 .* pas 3/);
+    expect(message("v(in) i(V1)")).toMatch(/près de « i\(V1\) »/);
+    expect(message("2*zz")).toMatch(/« zz » n'est pas connu/);
+    expect(message("v(in")).toMatch(/parenthèses/);
+    expect(message("v(in) ? 1")).toMatch(/« \? » va avec/);
+  });
+
+  it("refuses a formula without a result whatever the simulation gives", () => {
+    for (const formula of ["1/0", "v(out) + ln(0)", "v(in)/(gain - 10)", "sqrt(-gain)"]) {
+      expect(sourceFormulaProblem(formula, values)?.message, formula).toMatch(/pas de résultat/);
+    }
+    expect(sourceFormulaProblem("v(in) > 0 ? 1 : 1/0", values)).toBeNull(); // may well be 1
   });
 });
 

@@ -17,7 +17,7 @@ import {
 } from "./document";
 import { describeNet, describeNode, netItem } from "./netNames";
 import { circuitNodes, type NodeItem } from "./nodes";
-import { SPICE_VALUE_RE } from "./parameters";
+import { parseSpiceNumber } from "./parameters";
 import { valueProblem, type ValueProblem } from "./values";
 
 /**
@@ -322,34 +322,6 @@ export function chosenTfOutput(
   }
   const node = chosenOutputNode(nodes, s.tfOutputPin, inputSourceId);
   return node ? { kind: "voltage", node, pin: resolvedPin(node, s.tfOutputPin) } : null;
-}
-
-/** Power of ten of each SPICE suffix. */
-const SUFFIXES: Record<string, number> = {
-  f: -15,
-  p: -12,
-  n: -9,
-  u: -6,
-  m: -3,
-  k: 3,
-  meg: 6,
-  g: 9,
-  t: 12,
-};
-
-/**
- * "10m" -> 0.01, "1.5u" -> 1.5e-6, "100kHz" -> 1e5. Null if invalid. Reads what the values of the
- * components accept, as `parse_value` of `backend/app/netlist/values.py`: a unit may follow and is
- * ignored, so "5A" is 5 amperes (#766).
- */
-export function parseSpiceNumber(text: string): number | null {
-  const { number, suffix = "" } = SPICE_VALUE_RE.exec(text.trim())?.groups ?? {};
-  if (!number) return null;
-  // The suffix goes into the exponent of the text rather than in a product: "10u" is exactly 1e-5.
-  const [mantissa, exponent = "0"] = number.toLowerCase().split("e");
-  const power = Number(exponent) + (SUFFIXES[suffix.toLowerCase()] ?? 0);
-  const value = Number(`${mantissa}e${power}`);
-  return Number.isFinite(value) ? value : null;
 }
 
 /** Settings typed as SPICE values, by analysis. */
