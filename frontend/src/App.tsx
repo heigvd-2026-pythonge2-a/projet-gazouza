@@ -30,6 +30,7 @@ import {
   fitResultsFraction,
   foldOnRelease,
   inspectorHeight,
+  isEscapeTaken,
   isSettingsShortcut,
   loadLayout,
   resultsHeight,
@@ -233,6 +234,8 @@ export default function App() {
     if (normal || settingsOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      // Already used to close something, or about to be: listeners run in the order they were added.
+      if (e.defaultPrevented || isEscapeTaken()) return;
       if (
         (e.target as HTMLElement | null)?.closest(
           'input, textarea, select, [role="dialog"], [role="alertdialog"]',

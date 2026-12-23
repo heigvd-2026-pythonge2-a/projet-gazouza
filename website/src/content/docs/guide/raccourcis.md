@@ -110,6 +110,9 @@ afficher cette liste à tout moment.
 Le bouton **À propos** de la barre d'état ouvre la même fenêtre sans l'animation : version,
 auteurs, licence et lien du dépôt. <kbd>Échap</kbd> ou un clic la ferme.
 
+Dans une fenêtre ou un panneau ouvert, <kbd>Tab</kbd> passe au bouton ou au champ suivant (entouré en
+bleu) et <kbd>Échap</kbd> ferme, sans vider la sélection du schéma.
+
 :::tip[Pour les développeurs]
 Cette liste est la copie de `frontend/src/editor/shortcuts.ts`, qui alimente le panneau
 <kbd>?</kbd> de l'application. Si tu ajoutes un raccourci, mets les deux à jour.

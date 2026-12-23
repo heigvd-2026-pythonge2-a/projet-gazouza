@@ -51,6 +51,19 @@ describe("TeamDialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("takes the focus, keeps Tab on its link, and gives the focus back (#766)", async () => {
+    const user = userEvent.setup();
+    render(<StatusBar />);
+    await user.click(screen.getByRole("button", { name: "À propos" }));
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("link")).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "À propos" })).toHaveFocus();
+  });
+
   it("is listed with the other shortcuts", () => {
     const keys = shortcutGroups()
       .flatMap((g) => g.items)

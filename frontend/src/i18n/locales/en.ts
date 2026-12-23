@@ -1182,6 +1182,7 @@ export const en: Record<MessageKey, string> = {
   "editor.recovery.others":
     "Other schematics found: {count}. If you restore this one, the others will be offered at the next start.",
   "editor.recovery.ignore": "Discard",
+  "editor.recovery.later": "Later",
   "editor.recovery.restore": "Restore",
   "editor.recovery.unreadableTitle": "Schematic recovered, but unreadable",
   "editor.recovery.unreadableMessage":

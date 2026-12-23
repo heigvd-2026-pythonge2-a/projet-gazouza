@@ -46,6 +46,22 @@ describe("ValuePopover", () => {
     expect(param(c.id, "resistance")).toBe("1k");
   });
 
+  it("takes it back from its button too, without Escape reaching the editor (#766)", async () => {
+    const { c, onClose } = open("voltage_source");
+    const before = param(c.id, "dc");
+    const editorKeys = vi.fn();
+    window.addEventListener("keydown", editorKeys);
+    await userEvent.keyboard("9");
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Plus de paramètres…" })).toHaveFocus();
+    editorKeys.mockClear();
+    await userEvent.keyboard("{Escape}");
+    window.removeEventListener("keydown", editorKeys);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(param(c.id, "dc")).toBe(before);
+    expect(editorKeys).not.toHaveBeenCalled();
+  });
+
   it("says what is wrong with the value", async () => {
     const { field } = open("capacitor");
     await userEvent.keyboard("10l");

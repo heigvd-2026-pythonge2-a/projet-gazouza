@@ -109,6 +109,25 @@ describe("CloseDialog", () => {
     window.removeEventListener("keydown", editorKeys);
   });
 
+  it("keeps the focus until it is answered, then gives it back (#766)", async () => {
+    render(
+      <>
+        <button>Nouveau</button>
+        <CloseDialog />
+      </>,
+    );
+    dropComponent("resistor");
+    button("Nouveau").focus();
+    const answer = requestClose();
+    await userEvent.tab();
+    expect(button("Annuler")).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(button("Enregistrer et fermer")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(await answer).toBe(false);
+    expect(button("Nouveau")).toHaveFocus();
+  });
+
   it("answers a second request with the same dialog", async () => {
     render(<CloseDialog />);
     dropComponent("resistor");

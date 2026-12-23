@@ -3,10 +3,10 @@
 // arriving one by one; the status bar button opens it without the animation. Escape or a click
 // closes it.
 
-import { useEffect } from "react";
 import { createPortal } from "react-dom";
 
 import { useT } from "../i18n";
+import { useModalDialog } from "../layout";
 import { version } from "../version";
 import { REPOSITORY_URL, teamMembers } from "./team";
 import { COLORS, UI } from "./theme";
@@ -98,19 +98,8 @@ function Logo() {
 
 export function TeamDialog({ animated, onClose }: { animated: boolean; onClose: () => void }) {
   const t = useT();
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      // Keep the editor's shortcuts off while the window is shown: its Escape would also clear
-      // the selection.
-      e.stopPropagation();
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [onClose]);
+  // No button to choose: the window itself gets the focus, and Tab goes to the link.
+  const dialog = useModalDialog("team", onClose);
 
   // In the page's body, like the unsaved changes question (CloseDialog.tsx): the status bar
   // clips what overflows it.
@@ -133,7 +122,9 @@ export function TeamDialog({ animated, onClose }: { animated: boolean; onClose: 
     >
       <style>{ANIMATION_CSS}</style>
       <div
+        ref={dialog}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="psice-team-title"
         className={animated ? "psice-team-animated" : undefined}

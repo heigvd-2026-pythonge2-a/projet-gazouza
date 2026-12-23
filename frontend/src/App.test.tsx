@@ -164,6 +164,39 @@ describe("App", () => {
     expect(screen.getByRole("region", { name: "Propriétés", hidden: true })).not.toBeVisible();
   });
 
+  it("only closes what is open over the full screen with Escape, wherever the focus is (#766)", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(button("Afficher le schéma en plein écran"));
+    const inFullScreen = () =>
+      expect(screen.getByRole("region", { name: "Propriétés", hidden: true })).not.toBeVisible();
+
+    for (const name of [
+      "Balayage…",
+      "Paramètres (.param)…",
+      "Exporter le schéma en image (PNG ou SVG)…",
+    ]) {
+      await user.click(button(name));
+      act(() => button(name).focus());
+      expect(screen.getByRole("dialog"), name).toBeInTheDocument();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog"), name).toBeNull();
+      inFullScreen();
+    }
+
+    // A window that blocks the app, the focus lost by a click beside it.
+    await user.keyboard("{Control>}{Shift>}E{/Shift}{/Control}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    act(() => (document.activeElement as HTMLElement).blur());
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    inFullScreen();
+
+    // Nothing is open any more: Escape leaves the full screen.
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("region", { name: "Propriétés" })).toBeVisible();
+  });
+
   it("starts without the results, even if they were shown when the app was closed (#96)", () => {
     window.localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ resultsVisible: true }));
     render(<App />);

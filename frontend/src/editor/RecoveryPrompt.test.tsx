@@ -80,6 +80,46 @@ describe("RecoveryPrompt", () => {
     expect(stored()).toBe(before);
   });
 
+  it("asks again at the next start after Escape, whatever is drawn meanwhile (#766)", async () => {
+    leaveCopy("pont.psice");
+    const before = stored();
+    const user = userEvent.setup();
+    const view = render(<RecoveryPrompt />);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(editorState().doc.components).toEqual([]);
+    // The new work is copied, and the window closes normally: its copy goes, not the one put aside.
+    act(() => void dropComponent("resistor"));
+    await new Promise((r) => setTimeout(r, RECOVERY_DELAY_MS + 100));
+    expect(stored()).not.toBeNull();
+    endRecovery();
+    expect(stored()).toBeNull();
+    view.unmount();
+
+    resetEditorStore();
+    render(<RecoveryPrompt />);
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(/« pont\.psice »/);
+    const [key] = Object.keys(window.localStorage).filter((k) => k.startsWith(`${RECOVERY_KEY}.`));
+    expect(window.localStorage.getItem(key!)).toBe(before);
+    await user.click(screen.getByRole("button", { name: "Restaurer" }));
+    expect(editorState().doc).toEqual(fixtureDoc("divider_op"));
+    expect(window.localStorage.getItem(key!)).toBeNull();
+  });
+
+  it("keeps asking when the copy cannot be put aside (#766)", async () => {
+    leaveCopy(null);
+    const before = stored();
+    const user = userEvent.setup();
+    render(<RecoveryPrompt />);
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await user.click(screen.getByRole("button", { name: "Plus tard" }));
+    full.mockRestore();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(stored()).toBe(before);
+  });
+
   it("asks nothing when the panel is shown again after an error, and keeps the last changes (#766)", async () => {
     const view = render(<RecoveryPrompt />);
     act(() => void dropComponent("resistor"));

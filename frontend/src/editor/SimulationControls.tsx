@@ -97,6 +97,9 @@ const SETTINGS_FIELDS: CSSProperties = {
   gap: 10,
   overflowX: "auto",
   overflowY: "hidden",
+  // Room for the focus ring of the first and last fields, that the scrolling area would cut.
+  padding: "0 3px",
+  margin: "0 -3px",
 };
 
 type TextSetting = {

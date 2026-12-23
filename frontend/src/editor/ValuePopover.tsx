@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
 import { useT } from "../i18n";
+import { useEscapeToClose } from "../layout";
 import {
   componentBox,
   getDef,
@@ -122,14 +123,18 @@ export function ValuePopover({
     canvasWidth,
   ]);
 
+  // From the button of the menu too, not only from the field (#766).
+  useEscapeToClose(!gone, () => {
+    if (edited.current) useEditorStore.getState().undo();
+    onClose();
+  });
+
   if (gone) return null;
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter" && e.key !== "Escape") return;
+    if (e.key !== "Enter") return;
     e.preventDefault();
-    // Escape must not also reach the app (it would clear the selection).
     e.stopPropagation();
-    if (e.key === "Escape" && edited.current) useEditorStore.getState().undo();
     onClose();
   };
 
@@ -159,6 +164,7 @@ export function ValuePopover({
         {component.name && ` — ${component.name}`}
       </label>
       <div
+        className="psice-field"
         style={{
           display: "flex",
           alignItems: "center",
@@ -186,7 +192,6 @@ export function ValuePopover({
             background: "transparent",
             font: "inherit",
             fontSize: 13,
-            outline: "none",
           }}
         />
         {param.unit && <span style={{ padding: "0 6px", color: UI.faint }}>{param.unit}</span>}

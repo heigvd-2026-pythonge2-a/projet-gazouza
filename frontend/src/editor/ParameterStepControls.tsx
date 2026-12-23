@@ -2,7 +2,7 @@
 // that opens a small panel to choose what to sweep (a component or the temperature) and its values.
 // The panel floats over the canvas, so the line of the settings keeps its height (#339).
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useMemo, type CSSProperties } from "react";
 
 import { tPlural, useT } from "../i18n";
 import {
@@ -18,6 +18,7 @@ import {
   type StepMode,
   type StepSettings,
 } from "../store";
+import { useFloatingPanel } from "./floatingPanel";
 import { COLORS, UI } from "./theme";
 
 const CONTROL: CSSProperties = {
@@ -240,26 +241,7 @@ export function ParameterStepControls() {
   const built = useMemo(() => toParameterStep(settings, doc, analysis), [settings, doc, analysis]);
   const chosen = chosenStepComponent(steppableComponents(doc), settings.componentId);
   const unit = settings.target === "temperature" ? "°C" : (chosen?.unit ?? "");
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!at) return;
-    const onDown = (e: MouseEvent) => {
-      const inside = (el: HTMLElement | null) => el?.contains(e.target as Node) ?? false;
-      if (!inside(panel.current) && !inside(button.current)) setAt(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAt(null);
-    };
-    window.addEventListener("mousedown", onDown, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [at]);
+  const { at, button, panel, toggle } = useFloatingPanel();
 
   let caption = t("editor.sim.step.button");
   if (settings.enabled) {
@@ -283,15 +265,7 @@ export function ParameterStepControls() {
         aria-expanded={at !== null}
         aria-haspopup="dialog"
         title={t("editor.sim.step.buttonTitle")}
-        onClick={() => {
-          if (at) {
-            setAt(null);
-            return;
-          }
-          // Fixed under the button: the line of the settings would clip a panel inside it.
-          const rect = button.current?.getBoundingClientRect();
-          setAt({ left: rect?.left ?? 0, top: (rect?.bottom ?? 0) + 4 });
-        }}
+        onClick={toggle}
         style={{
           ...CONTROL,
           whiteSpace: "nowrap",
@@ -308,6 +282,7 @@ export function ParameterStepControls() {
           ref={panel}
           role="dialog"
           aria-label={t("editor.sim.step.panelLabel")}
+          tabIndex={-1}
           style={{
             position: "fixed",
             left: at.left,

@@ -137,6 +137,18 @@ describe("EditorToolbar", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(exportImage).toHaveBeenCalledTimes(2);
 
+    expect(open).toHaveFocus();
+
+    // Also when the focus is no longer in the panel, and without clearing the selection (#766).
+    await user.click(open);
+    act(() => open.focus());
+    const editorKeys = vi.fn();
+    window.addEventListener("keydown", editorKeys);
+    await user.keyboard("{Escape}");
+    window.removeEventListener("keydown", editorKeys);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(editorKeys).not.toHaveBeenCalled();
+
     // SVG: chosen, used, and kept for the next export.
     await user.click(open);
     await user.click(screen.getByRole("radio", { name: /SVG/ }));

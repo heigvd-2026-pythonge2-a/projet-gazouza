@@ -2,19 +2,11 @@
 // floating panel to add, edit or remove named values (`Rbase = 1k`) used by `{2*Rbase}` formulas
 // in component fields.
 
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from "react";
+import { useEffect, useId, useMemo, useRef, type CSSProperties } from "react";
 
 import { useLocale, useT } from "../i18n";
 import { MAX_SCHEMATIC_PARAMETERS, parameterProblems, useEditorStore } from "../store";
+import { useFloatingPanel } from "./floatingPanel";
 import { COLORS, UI } from "./theme";
 
 const CONTROL: CSSProperties = {
@@ -26,8 +18,6 @@ const CONTROL: CSSProperties = {
   font: "inherit",
   fontSize: 12,
 };
-
-const MARGIN = 8;
 
 function ParametersPanel() {
   const t = useT();
@@ -192,34 +182,7 @@ export function SchematicParametersControls() {
   const warning = firstError ? undefined : problems.find((p) => p?.level === "warning");
   const invalid = Boolean(firstError);
   const problemColor = invalid ? UI.error : warning ? UI.warning : undefined;
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!at) return;
-    const onDown = (e: MouseEvent) => {
-      const inside = (el: HTMLElement | null) => el?.contains(e.target as Node) ?? false;
-      if (!inside(panel.current) && !inside(button.current)) setAt(null);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAt(null);
-    };
-    window.addEventListener("mousedown", onDown, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [at]);
-
-  useLayoutEffect(() => {
-    const el = panel.current;
-    if (!at || !el) return;
-    const rect = el.getBoundingClientRect();
-    const maxLeft = Math.max(MARGIN, window.innerWidth - rect.width - MARGIN);
-    el.style.left = `${Math.min(Math.max(MARGIN, at.left), maxLeft)}px`;
-  }, [at, parameters.length]);
+  const { at, button, panel, toggle } = useFloatingPanel();
 
   const caption = invalid
     ? t("editor.sim.params.buttonInvalid")
@@ -229,15 +192,6 @@ export function SchematicParametersControls() {
         ? t("editor.sim.params.buttonCount", { count })
         : t("editor.sim.params.button");
 
-  const onPanelKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    // Keep editor shortcuts (R, M, W, T, P, Delete…) from firing while typing inside the panel.
-    e.stopPropagation();
-    if (e.key === "Escape") {
-      setAt(null);
-      button.current?.focus();
-    }
-  };
-
   return (
     <>
       <button
@@ -246,14 +200,7 @@ export function SchematicParametersControls() {
         aria-expanded={at !== null}
         aria-haspopup="dialog"
         title={(firstError ?? warning)?.message ?? t("editor.sim.params.buttonTitle")}
-        onClick={() => {
-          if (at) {
-            setAt(null);
-            return;
-          }
-          const rect = button.current?.getBoundingClientRect();
-          setAt({ left: rect?.left ?? 0, top: (rect?.bottom ?? 0) + 4 });
-        }}
+        onClick={toggle}
         style={{
           ...CONTROL,
           whiteSpace: "nowrap",
@@ -270,7 +217,9 @@ export function SchematicParametersControls() {
           ref={panel}
           role="dialog"
           aria-label={t("editor.sim.params.panelLabel")}
-          onKeyDown={onPanelKeyDown}
+          tabIndex={-1}
+          // Keep editor shortcuts (R, M, W, T, P, Delete…) from firing while typing inside the panel.
+          onKeyDown={(e) => e.stopPropagation()}
           style={{
             position: "fixed",
             left: at.left,

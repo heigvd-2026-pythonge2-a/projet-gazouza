@@ -1,0 +1,20 @@
+/* Where the keyboard is (#766). Not after a click on a button: `:focus-visible` leaves it out. */
+:focus-visible {
+  outline: 2px solid var(--psice-selected, #2563eb);
+  outline-offset: 1px;
+}
+
+/* A window or a panel gets the focus itself when it has nothing to choose: no ring around it. */
+[role="dialog"]:focus-visible,
+[role="alertdialog"]:focus-visible {
+  outline: none;
+}
+
+/* A field drawn as a box around its input and its unit: the ring goes around the box. */
+.psice-field:has(:focus-visible) {
+  outline: 2px solid var(--psice-selected, #2563eb);
+  outline-offset: 1px;
+}
+.psice-field :focus-visible {
+  outline: none;
+}

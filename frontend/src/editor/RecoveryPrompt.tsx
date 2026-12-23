@@ -4,11 +4,13 @@
 import { useEffect, useState } from "react";
 
 import { useNumberLocale, useT } from "../i18n";
+import { useModalDialog } from "../layout";
 import { useEditorStore } from "../store";
 import { adoptFileName, saveUnreadableCopy } from "./fileActions";
 import {
   discardCopy,
   getRecoveryKey,
+  postponeCopy,
   readRecoveries,
   startRecovery,
   type RecoveredCopy,
@@ -40,7 +42,8 @@ const MAIN_BUTTON = {
  * the schematic up to date while the editor is shown. Restored, the schematic is marked as
  * modified. Once one is restored, the others (left by secondary windows, #602) are kept for the
  * next start: restoring them now would replace it. A copy that cannot be opened is only removed
- * once it is saved in a file, or if the user says so.
+ * once it is saved in a file, or if the user says so. « Plus tard », or Escape, keeps them all for
+ * the next start.
  */
 export function RecoveryPrompt() {
   const t = useT();
@@ -54,14 +57,12 @@ export function RecoveryPrompt() {
   // The copies start once the question is answered, so the copy found is not replaced meanwhile.
   useEffect(() => (found ? undefined : startRecovery()), [found]);
 
-  useEffect(() => {
-    if (!found) return;
-    // Keep the editor's shortcuts off while the question is shown. Tab, Enter and Space still
-    // move between and press the buttons.
-    const onKeyDown = (e: KeyboardEvent) => e.stopPropagation();
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [found]);
+  const later = () => {
+    // Could not be put aside: the question stays, rather than losing the copy to the new work.
+    if (found && postponeCopy(found)) setQueue([]);
+  };
+  // Another copy is another question: its main button takes the focus again.
+  const dialog = useModalDialog(found?.key ?? null, later, saving);
 
   if (!found) return null;
 
@@ -106,9 +107,10 @@ export function RecoveryPrompt() {
       }}
     >
       <div
-        // Another copy is another question: its main button takes the focus again.
         key={found.key}
+        ref={dialog}
         role="alertdialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby="psice-recovery-title"
         aria-describedby="psice-recovery-message"
@@ -137,10 +139,13 @@ export function RecoveryPrompt() {
           <button type="button" style={BUTTON} disabled={saving} onClick={discard}>
             {t(found.doc ? "editor.recovery.ignore" : "editor.recovery.deleteCopy")}
           </button>
+          <button type="button" style={BUTTON} disabled={saving} onClick={later}>
+            {t("editor.recovery.later")}
+          </button>
           <button
             type="button"
             style={MAIN_BUTTON}
-            autoFocus
+            data-autofocus
             disabled={saving}
             onClick={() => (found.doc ? restore(found) : void save(found))}
           >

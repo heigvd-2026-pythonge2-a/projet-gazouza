@@ -9,3 +9,10 @@ export { PanelHandle, HANDLE_SIZE } from "./PanelHandle";
 export { AppErrorBoundary } from "./AppErrorBoundary";
 export { SettingsDialog } from "./SettingsDialog";
 export { isSettingsShortcut } from "./settingsShortcut";
+export {
+  isEscapeTaken,
+  isModalShown,
+  tabbableElements,
+  useEscapeToClose,
+  useModalDialog,
+} from "./dialogFocus";
