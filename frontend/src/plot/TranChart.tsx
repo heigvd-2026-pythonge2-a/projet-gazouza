@@ -1695,12 +1695,11 @@ export function TranChart({
       const makeYAxis = (
         meta: NonNullable<TranPlotData["leftAxis"]>,
         side: number,
-        show: boolean,
         showGrid: boolean,
       ): uPlot.Axis => ({
         scale: meta.scale,
         side,
-        show,
+        show: true,
         label: meta.label,
         labelSize: 18,
         // Wider for noise densities, whose ticks (`2,88 nV/√Hz`) would overlap the axis title.
@@ -1744,12 +1743,10 @@ export function TranChart({
         },
       ];
       if (pd.leftAxis) {
-        axes.push(makeYAxis(pd.leftAxis, 3, stInit.hasVisibleLeft, true));
+        axes.push(makeYAxis(pd.leftAxis, 3, true));
       }
       if (pd.rightAxis) {
-        axes.push(
-          makeYAxis(pd.rightAxis, pd.leftAxis ? 1 : 3, stInit.hasVisibleRight, !pd.leftAxis),
-        );
+        axes.push(makeYAxis(pd.rightAxis, pd.leftAxis ? 1 : 3, !pd.leftAxis));
       }
 
       const opts: uPlot.Options = {
@@ -1869,6 +1866,12 @@ export function TranChart({
       };
 
       const instance = new UPlot(opts, initialView.data, host);
+      // uPlot only prepares axes shown at creation: an axis created hidden crashes the chart
+      // when a probe shows it later (`axis.space is not a function`). Create them all, then
+      // hide unused ones before the first draw.
+      if (pd.leftAxis && instance.axes[1]) instance.axes[1].show = stInit.hasVisibleLeft;
+      const rightAxis = pd.rightAxis ? instance.axes[pd.leftAxis ? 2 : 1] : undefined;
+      if (rightAxis) rightAxis.show = stInit.hasVisibleRight;
       uplotRef.current = instance;
       lastSizeRef.current = { width, height: initialHeight };
       syncedSeriesRef.current = pd.series;

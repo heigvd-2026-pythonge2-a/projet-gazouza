@@ -70,7 +70,7 @@ const mockInstances: Array<{
   over: HTMLDivElement;
   ctx: Record<string, unknown>;
   bbox: { left: number; top: number; width: number; height: number };
-  axes: Array<{ label?: string; show?: boolean }>;
+  axes: Array<{ label?: string; show?: boolean; space?: () => number }>;
   series: Array<{ label?: string; scale?: string; show?: boolean }>;
   scales: Record<string, { min: number; max: number }>;
   setData: ReturnType<typeof vi.fn>;
@@ -91,7 +91,7 @@ vi.mock("uplot", () => {
     over: HTMLDivElement;
     ctx: Record<string, unknown> = {};
     bbox = { left: 0, top: 0, width: 400, height: 240 };
-    axes: Array<{ label?: string; show?: boolean }>;
+    axes: Array<{ label?: string; show?: boolean; space?: () => number }>;
     series: Array<{ label?: string; scale?: string; show?: boolean }>;
     scales: Record<string, { min: number; max: number }>;
     setData = vi.fn((nextData: ArrayLike<number | null | undefined>[], resetScales = true) => {
@@ -142,7 +142,15 @@ vi.mock("uplot", () => {
       this.syncYScales();
     });
     setSize = vi.fn();
-    redraw = vi.fn();
+    redraw = vi.fn(() => {
+      // Mirror uPlot: initAxis only populates `space` for axes that were shown at construction,
+      // so revealing an axis created with `show: false` throws on the next redraw.
+      for (const axis of this.axes) {
+        if (axis.show && typeof axis.space !== "function") {
+          throw new TypeError("axis.space is not a function");
+        }
+      }
+    });
     destroy = vi.fn();
 
     constructor(opts: MockOpts, data: ArrayLike<number | null | undefined>[], host: HTMLElement) {
@@ -154,6 +162,7 @@ vi.mock("uplot", () => {
       this.axes = (opts.axes ?? [{}, {}, {}]).map((a) => ({
         label: a.label,
         show: a.show ?? true,
+        ...(a.show !== false ? { space: () => 30 } : {}),
       }));
       this.series = opts.series ?? [];
       this.scales = {
@@ -343,6 +352,44 @@ describe("PlotPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "Masquer les curseurs" }));
     expect(screen.queryByRole("table", { name: "Mesures des curseurs" })).not.toBeInTheDocument();
+  });
+
+  it("initializes hidden Y axes before first draw so probing a current in .tran does not crash", async () => {
+    const user = userEvent.setup();
+    act(() => {
+      editorState().openDocument(fixtureDoc("rc_tran"));
+      editorState().setSimulation(rcResult);
+    });
+    render(<PlotPanel />);
+
+    await waitFor(() => expect(mockInstances).toHaveLength(1));
+    const chart = mockInstances[0]!;
+    // All axes must be passed to uPlot with show: true so uPlot initializes their functions,
+    // then the unused current axis is hidden before the first draw.
+    expect(chart.opts.axes?.every((a) => a.show !== false)).toBe(true);
+    expect(chart.axes[1]?.show).toBe(true);
+    expect(chart.axes[2]?.show).toBe(false);
+
+    // Probe R1: switches visible traces from voltages to i(R1) only.
+    const r1Id = rcResult.traces!.find((t) => t.name === "i(R1)")!.component_id!;
+    act(() => {
+      editorState().startProbe();
+      editorState().probeAt({ component: r1Id });
+    });
+
+    await waitFor(() => {
+      expect(chart.axes[1]?.show).toBe(false);
+      expect(chart.axes[2]?.show).toBe(true);
+    });
+    expect(chart.redraw).toHaveBeenCalled();
+
+    // Re-enabling a voltage trace shows both axes without error.
+    const legend = screen.getByRole("group", { name: "Traces affichées" });
+    await user.click(within(legend).getByLabelText("v(out)"));
+    await waitFor(() => {
+      expect(chart.axes[1]?.show).toBe(true);
+      expect(chart.axes[2]?.show).toBe(true);
+    });
   });
 
   it("dragging C1 directly on its line does not trigger uPlot drag-zoom", async () => {
